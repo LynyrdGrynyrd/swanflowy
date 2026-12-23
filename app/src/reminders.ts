@@ -3,7 +3,7 @@ import { parseDate, remindersIn, type Reminder } from '@swanflowy/core';
 import { isNative } from './data/api.ts';
 import { api, outline, sync } from './data/engine.ts';
 import { reveal } from './address.ts';
-import { toast } from './ui.ts';
+import { save, saved, toast } from './ui.ts';
 
 export type Permission = 'unknown' | 'granted' | 'inexact' | 'ask' | 'denied' | 'unavailable';
 
@@ -33,8 +33,8 @@ function upcoming(): Reminder[] {
 
 /** With the first reminder, ask once whether to notify. */
 async function offer() {
-  if (localStorage.getItem('swanflowy.offered') || (await permissionState()) !== 'ask') return;
-  localStorage.setItem('swanflowy.offered', 'yes');
+  if (saved('offered') || (await permissionState()) !== 'ask') return;
+  save('offered', 'yes');
   toast('Get a notification when it is time?', { label: 'Allow', run: () => void askPermission() }, 0);
 }
 

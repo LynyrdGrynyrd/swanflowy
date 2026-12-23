@@ -5,7 +5,7 @@ import { request as rawRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { create, formatDate, insertTrees, orderLast, Outline, remove, ROOT, type SyncResponse } from '@swanflowy/core';
+import { create, formatDate, insertTrees, orderAfter, Outline, remove, ROOT, type SyncResponse } from '@swanflowy/core';
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
 import { Agents } from '../src/agents.ts';
@@ -70,7 +70,7 @@ async function sync(o: Outline, token: string) {
   throw new Error('did not settle');
 }
 const add = (o: Outline, text: string, parent = ROOT) => {
-  const made = create(parent, orderLast(o, parent), { text });
+  const made = create(parent, orderAfter(o, parent, o.children(parent).at(-1) ?? null), { text });
   o.run([made.draft]);
   return made.id;
 };

@@ -1,7 +1,8 @@
-import type { VoiceSettings } from '@swanflowy/core';
+import { formatDate, type VoiceSettings } from '@swanflowy/core';
 import { ApiError, isNative, messageOf } from './data/api.ts';
 import { api } from './data/engine.ts';
 import { phone } from './phone.ts';
+import { save, saved } from './ui.ts';
 
 /** Speech that is being turned into text. */
 export interface Listening {
@@ -28,8 +29,8 @@ const canPhone = isNative ? phone.speech().then((s) => s.available, () => false)
 export const phoneCanListen = () => canPhone;
 
 /** Which of the two this device uses. The phone needs no connection and sends nothing anywhere. */
-export const usesPhone = async () => (await canPhone) && localStorage.getItem('swanflowy.voice') !== 'server';
-export const usePhone = (on: boolean) => localStorage.setItem('swanflowy.voice', on ? 'phone' : 'server');
+export const usesPhone = async () => (await canPhone) && saved('voice') !== 'server';
+export const usePhone = (on: boolean) => save('voice', on ? 'phone' : 'server');
 
 /** `heard` gets the text so far while someone speaks, where that is possible. */
 export async function listen(heard: (text: string) => void): Promise<Listening> {
@@ -88,7 +89,7 @@ async function record(): Promise<Listening> {
   const text = recorded.then(() => {
     if (cancelled || !parts.length) return '';
     const kind = (recorder.mimeType || 'audio/webm').split(';')[0]!;
-    const time = new Date().toLocaleString('sv').slice(0, 16).replace(':', '.');
+    const time = formatDate(new Date(), true).replace(':', '.');
     return transcribe(new File(parts, `Voice note ${time}.${kind === 'audio/mp4' ? 'm4a' : kind.slice(6)}`, { type: kind }));
   });
   return { stop, cancel: () => { cancelled = true; stop(); }, recorded, text };

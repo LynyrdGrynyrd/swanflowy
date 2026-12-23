@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { fromOpml, fromText, fromTodoist, insertTrees, ROOT, toOpml, toText, type TodoistData, type Tree } from '@swanflowy/core';
+import { formatDate, fromOpml, fromText, fromTodoist, insertTrees, ROOT, toOpml, toText, type TodoistData, type Tree } from '@swanflowy/core';
 import { api, outline } from '../data/engine.ts';
 import { chooseFiles, saveFile } from '../data/files.ts';
 import { readKeep } from '../data/keep.ts';
@@ -17,7 +17,7 @@ function put(name: string, trees: Tree[], message: (bullets: number) => string) 
 
 export function Transfer({ hasServer }: { hasServer: boolean }) {
   const [busy, setBusy] = useState('');
-  const day = () => new Date().toISOString().slice(0, 10);
+  const day = () => formatDate(new Date());
   const top = () => outline.children(ROOT);
   const load = async (file: File) => {
     const text = await file.text();

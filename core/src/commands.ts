@@ -31,10 +31,6 @@ export function orderAfter(o: Outline, parent: string, after: string | null): st
   return orderBetween(orderOf(o, kids[i]), orderOf(o, kids[i + 1]));
 }
 
-export function orderLast(o: Outline, parent: string): string {
-  return orderBetween(orderOf(o, o.children(parent).at(-1)), null);
-}
-
 /** Consecutive keys for `n` nodes placed after `after`, ignoring the nodes that are being moved. */
 function ordersAt(o: Outline, parent: string, after: string | null, n: number, moving: ReadonlySet<string>): string[] {
   const kids = o.children(parent).filter((k) => !moving.has(k));

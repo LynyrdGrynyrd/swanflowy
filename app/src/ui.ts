@@ -49,17 +49,18 @@ export interface UiState {
   tick: number;
 }
 
-const saved = (key: string) => {
+/** Small things that this device remembers. Not all browsers allow it, and nothing depends on it. */
+export const saved = (key: string) => {
   try {
     return localStorage.getItem(`swanflowy.${key}`);
   } catch {
     return null;
   }
 };
-const save = (key: string, value: string) => {
+export const save = (key: string, value: string) => {
   try {
     localStorage.setItem(`swanflowy.${key}`, value);
-  } catch { /* only a preference */ }
+  } catch { /* it is asked again next time */ }
 };
 
 /** The boxes that lie over the page, all closed. The quick box is not one of them: it stays open below the others. */

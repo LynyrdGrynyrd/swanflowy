@@ -135,7 +135,6 @@ export function toggleDoneRows(rows: Row[]) {
     for (const id of done) linger.add(id);
     setTimeout(() => {
       for (const id of done) linger.delete(id);
-      outline.treeVersion++;
       redraw();
     }, 1400);
   }
