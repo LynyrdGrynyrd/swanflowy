@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { create, formatDate, insertTrees, orderLast, Outline, remove, ROOT, type SyncResponse } from '@swanflowy/core';
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
+import { Agents } from '../src/agents.ts';
 import { Database, restoreBackup } from '../src/db.ts';
 
 const PASSWORD = 'correct horse battery';
@@ -263,6 +264,7 @@ describe('backups', () => {
     const o = new Outline();
     const id = add(o, 'precious');
     await sync(o, token);
+    const lost = new Agents(db).create('Lost', 'write');
     const file = db.backup('2026-01-02')!;
     expect(db.backup('2026-01-02')).toBeNull();
     expect(readFileSync(file.replace('.db', '.opml'), 'utf8')).toContain('text="precious"');
@@ -276,14 +278,28 @@ describe('backups', () => {
     o.run([{ t: 'text', id, f: 'text', base: 'precious', v: 'ruined' }]);
     const extra = add(o, 'written after the backup');
     await sync(o, token);
+    new Agents(db).remove(lost.agent.id);
+    const newer = new Agents(db).create('Newer', 'read');
     await stop();
     restoreBackup(join(dir, 'data'), file);
     await start();
+    // Going back does not let anyone in who was removed since.
+    expect(new Agents(db).find(lost.token)).toBeNull();
+    expect(new Agents(db).find(newer.token)).toMatchObject({ name: 'Newer' });
     // A device that is ahead of the restored server adds what is missing and takes the restored text.
     await sync(o, token);
     expect(o.get(id)!.text).toBe('precious');
     expect(o.get(extra)!.text).toBe('written after the backup');
     expect(readdirSync(backups).some((f) => f.startsWith('before-restore-'))).toBe(true);
+
+    await stop();
+    writeFileSync(join(dir, 'data', 'swanflowy.db'), 'not a database any more, '.repeat(500));
+    const aside = restoreBackup(join(dir, 'data'), file);
+    await start();
+    expect(readFileSync(aside, 'utf8')).toContain('not a database any more');
+    const fresh = new Outline();
+    await sync(fresh, token);
+    expect(fresh.get(id)!.text).toBe('precious');
   });
 });
 

@@ -256,16 +256,35 @@ export function restoreBackup(dir: string, backup: string): string {
   }
   const live = join(dir, 'swanflowy.db');
   const aside = join(dir, 'backups', `before-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
-  if (existsSync(live)) {
+  let replaced = existsSync(live);
+  if (replaced) {
     const old = new DatabaseSync(live);
-    old.prepare('VACUUM INTO ?').run(aside);
+    try {
+      old.exec(SCHEMA);
+      old.prepare('VACUUM INTO ?').run(aside);
+    } catch {
+      // It is damaged, which may be why somebody restores. Keep it as it is, and go on without it.
+      replaced = false;
+    }
     old.close();
+    if (!replaced) copyFileSync(live, aside);
   }
   for (const suffix of ['-wal', '-shm']) rmSync(live + suffix, { force: true });
   copyFileSync(backup, live);
   const db = new DatabaseSync(live);
   // A new identity tells every device to compare notes with the server from scratch.
   db.prepare(`UPDATE meta SET value = ? WHERE key = 'epoch'`).run(randomUUID());
+  if (replaced) {
+    // The outline goes back in time, but not who may get in: a device or agent that was removed since has to stay out.
+    db.exec(SCHEMA);
+    db.prepare('ATTACH ? AS replaced').run(aside);
+    db.exec(`
+      DELETE FROM main.sessions; INSERT INTO main.sessions SELECT * FROM replaced.sessions;
+      DELETE FROM main.agents; INSERT INTO main.agents SELECT * FROM replaced.agents;
+      DELETE FROM main.meta WHERE key IN ('password', 'setup_code');
+      INSERT INTO main.meta SELECT * FROM replaced.meta WHERE key IN ('password', 'setup_code');
+    `);
+  }
   db.close();
   return aside;
 }

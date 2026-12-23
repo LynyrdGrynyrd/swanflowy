@@ -119,6 +119,8 @@ docker compose run --rm swanflowy swanflowy restore /data/backups/<file>.db
 docker compose start
 ```
 
+Going back to a backup changes the outline, not who may get in: devices and agents that you removed since stay out.
+
 ## Agents
 
 Under *Settings → Agents* you give each agent access of its own: to only read, to read and add, or to change things too.
