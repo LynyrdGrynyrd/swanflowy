@@ -220,7 +220,7 @@ const ORDINALS: Record<string, string> = { first: '1st', second: '2nd', third: '
  */
 export function parseDue(input: string, now = new Date()): string | null {
   let s = input.trim().toLowerCase().replace(/^@/, '').replace(/\s+/g, ' ');
-  s = s.replace(/\beach\b/g, 'every');
+  s = s.replace(/\b(?:each|ev)\b/g, 'every');
   if (!/\b(every|daily|weekly|monthly|yearly|annually)\b/.test(s)) return parseWhen(s, now);
   s = s.replace(/\b(first|second|third|fourth|fifth)\b/g, (w) => ORDINALS[w]!);
   s = s.replace(/\b(?:every |on )?(?:the )?(\d{1,2}(?:st|nd|rd|th)|last day|(?:\d(?:st|nd|rd|th)|last) [a-z]+day) of every month\b/, 'every $1')

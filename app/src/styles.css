@@ -416,3 +416,9 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
 
 ::highlight(match) { background: var(--mark); color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+.transfer details { margin: 0; border-top: 1px solid var(--line); }
+.transfer details:last-of-type { border-bottom: 1px solid var(--line); }
+.transfer summary { margin: 0; padding: 11px 0; font-weight: 550; }
+.transfer details[open] { padding-bottom: 18px; }
+.transfer details p { max-width: 62ch; color: var(--soft); }
+.transfer details > button.primary { margin-top: 10px; }

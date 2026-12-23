@@ -14,6 +14,7 @@ import { bearerOf, HttpError, json, readBody, readJson } from './http.ts';
 import { answer } from './mcp.ts';
 import { OAuth } from './oauth.ts';
 import { openApi } from './openapi.ts';
+import { readTodoist } from './todoist.ts';
 import { runTool, ToolError } from './tools.ts';
 import { readOp } from './validate.ts';
 import { MAX_AUDIO, Voice } from './voice.ts';
@@ -29,6 +30,8 @@ export interface AppOptions {
   waitMs?: number;
   /** The address people use, when it cannot be told from the request. */
   publicUrl?: string;
+  /** For tests. */
+  todoist?: string;
 }
 
 /** Where the Android app's pages run. They sign in with a token, never with cookies. */
@@ -209,6 +212,8 @@ export function createApp(options: AppOptions): Server {
         return json(req, res, 200, voice.change(await readJson(req, 10_000)));
       case 'POST /api/transcribe':
         return json(req, res, 200, { text: await voice.transcribe(await readBody(req, MAX_AUDIO), req.headers['content-type'] ?? '') });
+      case 'POST /api/import/todoist':
+        return json(req, res, 200, await readTodoist(String((await readJson(req, 10_000)).token ?? '').trim(), options.todoist));
       case 'GET /api/sessions':
         return json(req, res, 200, auth.sessions().map((s) => ({ ...s, current: s.id === session.id })));
     }

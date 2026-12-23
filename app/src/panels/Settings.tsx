@@ -1,14 +1,13 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { fromOpml, fromText, insertTrees, ROOT, toOpml, toText } from '@swanflowy/core';
 import { isNative } from '../data/api.ts';
 import { api, disconnect, outline, sync } from '../data/engine.ts';
-import { saveFile } from '../data/files.ts';
 import { askPermission, permissionState, type Permission } from '../reminders.ts';
 import { useStore } from '../store.ts';
-import { openBullet, setPreference, toast, ui, type Theme } from '../ui.ts';
+import { setPreference, toast, ui, type Theme } from '../ui.ts';
 import { Agents } from './Agents.tsx';
-import { VoiceNotes } from './VoiceNotes.tsx';
 import { ConnectForm } from './Connect.tsx';
+import { Transfer } from './Transfer.tsx';
+import { VoiceNotes } from './VoiceNotes.tsx';
 
 const fail = (e: unknown) => toast(e instanceof Error ? e.message : 'That didn’t work');
 
@@ -28,7 +27,7 @@ export function SettingsPage() {
         </div>
       </section>
       <Reminders />
-      <Transfer />
+      <Transfer hasServer={hasServer} />
       {hasServer ? <><Agents /><VoiceNotes /><Devices /><Password /></> : (
         <section>
           <h2>Your server</h2>
@@ -61,40 +60,6 @@ function Reminders() {
       {(permission === 'ask' || permission === 'inexact' || (permission === 'denied' && isNative)) && (
         <button onClick={() => void askPermission().then(setPermission)}>{{ ask: 'Allow notifications', inexact: 'Allow exact alarms', denied: 'Open phone settings' }[permission]}</button>
       )}
-    </section>
-  );
-}
-
-function Transfer() {
-  const day = () => new Date().toISOString().slice(0, 10);
-  const top = () => outline.children(ROOT);
-  const load = () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    // Android's file chooser does not know .opml, so accept anything there.
-    if (!isNative) input.accept = '.opml,.xml,.txt,.md,text/plain,text/xml';
-    input.onchange = async () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      const text = await file.text();
-      const trees = /<opml[\s>]/i.test(text.slice(0, 2000)) ? fromOpml(text) : fromText(text);
-      if (!trees.length) return toast('There are no bullets in that file');
-      const { drafts } = insertTrees(outline, [{ text: `Imported from ${file.name}`, children: trees }], ROOT, null);
-      outline.run(drafts);
-      openBullet(drafts[0]!.id);
-      toast(`Imported ${drafts.length - 1} bullets`);
-    };
-    input.click();
-  };
-  return (
-    <section>
-      <h2>Import and export</h2>
-      <p>To bring your WorkFlowy lists over: in WorkFlowy, export as OPML, then import that file here. An export contains all bullets but not the attached files.</p>
-      <div className="buttons">
-        <button onClick={load}>Import OPML or text</button>
-        <button onClick={() => void saveFile(`swanflowy-${day()}.opml`, new Blob([toOpml(outline, top())], { type: 'text/x-opml' })).catch(fail)}>Export OPML</button>
-        <button onClick={() => void saveFile(`swanflowy-${day()}.txt`, new Blob([toText(outline, top())], { type: 'text/plain' })).catch(fail)}>Export text</button>
-      </div>
     </section>
   );
 }

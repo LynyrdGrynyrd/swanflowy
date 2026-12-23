@@ -107,6 +107,7 @@ test('export and import', async ({ app }) => {
   await app.locator('aside').getByText('Settings').click();
   const [saved] = await Promise.all([app.waitForEvent('download'), app.getByRole('button', { name: 'Export OPML' }).first().click()]);
   const path = await saved.path();
+  await app.getByText('From WorkFlowy').click();
   const [chooser] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('button', { name: 'Import OPML' }).first().click()]);
   await chooser.setFiles({ name: 'w.opml', mimeType: 'text/xml', buffer: (await import('node:fs')).readFileSync(path) });
   await expect(app.locator('.toast')).toBeVisible();
