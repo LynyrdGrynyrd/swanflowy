@@ -20,6 +20,15 @@ CREATE TABLE IF NOT EXISTS applied_ops (op TEXT PRIMARY KEY, at INTEGER NOT NULL
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL
 );
+-- Programs that may use the outline. Those that signed in through a browser have a token that expires, and one to renew it.
+CREATE TABLE IF NOT EXISTS agents (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, access TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, expires INTEGER,
+  client TEXT, client_hash TEXT, refresh_hash TEXT UNIQUE, last_refresh_hash TEXT, created INTEGER NOT NULL, seen INTEGER
+);
+-- What they changed, with the edits that would undo it.
+CREATE TABLE IF NOT EXISTS agent_log (
+  n INTEGER PRIMARY KEY, at INTEGER NOT NULL, agent TEXT NOT NULL, what TEXT NOT NULL, node TEXT, undo TEXT
+);
 `;
 
 const PAGE = 2000;
@@ -226,6 +235,8 @@ export class Database implements Store {
       this.pruneFiles();
       this.query('DELETE FROM applied_ops WHERE at < ?').run(Date.now() - 365 * DAY);
       this.query('DELETE FROM sessions WHERE seen < ?').run(Date.now() - 180 * DAY);
+      this.query('DELETE FROM agents WHERE client IS NOT NULL AND COALESCE(seen, created) < ?').run(Date.now() - 180 * DAY);
+      this.query('DELETE FROM agent_log WHERE at < ?').run(Date.now() - 90 * DAY);
     }
   }
 

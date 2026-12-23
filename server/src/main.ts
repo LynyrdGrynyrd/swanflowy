@@ -70,6 +70,7 @@ function serve() {
     db, version,
     staticDir: resolve(process.env.STATIC_DIR ?? join(here, '../../app/dist')),
     trustProxy: /^(1|true|yes)$/i.test(process.env.TRUST_PROXY ?? ''),
+    publicUrl: process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).origin : undefined,
     maxUpload: Number(process.env.MAX_UPLOAD_MB ?? 95) * 1024 * 1024,
   });
   const upkeep = () => {

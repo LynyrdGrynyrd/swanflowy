@@ -1,0 +1,130 @@
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { Database } from './db.ts';
+
+/** What an agent may do. Each level includes the ones before it. */
+export const LEVELS = ['read', 'add', 'write'] as const;
+export type Access = (typeof LEVELS)[number];
+export const isAccess = (v: unknown): v is Access => LEVELS.includes(v as Access);
+export const allows = (has: Access, needs: Access) => LEVELS.indexOf(has) >= LEVELS.indexOf(needs);
+
+export interface Agent {
+  id: string;
+  name: string;
+  access: Access;
+  /** Where it signed in from, such as "claude.ai"; null when it was given a key. */
+  client: string | null;
+  created: number;
+  seen: number | null;
+}
+
+export interface Tokens {
+  token: string;
+  refresh: string;
+  /** Seconds until the token has to be renewed. */
+  expiresIn: number;
+}
+
+const COLUMNS = 'id, name, access, client, created, seen';
+const DAY = 86_400_000;
+const hash = (s: string) => createHash('sha256').update(s).digest('hex');
+/** The prefix lets people, and tools that scan for leaked secrets, recognise it. */
+const newToken = () => `swan_${randomBytes(32).toString('base64url')}`;
+
+/** Programs that may use the outline, and what each of them may do. */
+export class Agents {
+  private db: Database;
+
+  constructor(db: Database) {
+    this.db = db;
+  }
+
+  list(): Agent[] {
+    return this.db.query(`SELECT ${COLUMNS} FROM agents ORDER BY created DESC`).all() as unknown as Agent[];
+  }
+
+  /** Two connections with one name could not be told apart in the log. */
+  freeName(wanted: string): string {
+    const base = wanted.replace(/\s+/g, ' ').trim().slice(0, 60) || 'Agent';
+    const taken = new Set(this.list().map((a) => a.name.toLowerCase()));
+    let name = base;
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base} ${n}`;
+    return name;
+  }
+
+  /** A key that stays valid until it is removed. It can be read only now: just its hash is stored. */
+  create(name: string, access: Access): { agent: Agent; token: string } {
+    const token = newToken();
+    const id = randomBytes(8).toString('hex');
+    this.db.query('INSERT INTO agents (id, name, access, token_hash, created) VALUES (?, ?, ?, ?, ?)')
+      .run(id, this.freeName(name), access, hash(token), Date.now());
+    return { agent: this.db.query(`SELECT ${COLUMNS} FROM agents WHERE id = ?`).get(id) as unknown as Agent, token };
+  }
+
+  find(token: string | undefined): Agent | null {
+    if (!token) return null;
+    const row = this.db.query(`SELECT ${COLUMNS}, expires, last_refresh_hash FROM agents WHERE token_hash = ?`).get(hash(token));
+    if (!row || (row.expires !== null && Number(row.expires) < Date.now())) return null;
+    const { expires: _e, last_refresh_hash: last, ...agent } = row as unknown as Agent & { expires: unknown; last_refresh_hash: string | null };
+    if (Date.now() - (agent.seen ?? 0) > 60_000) this.db.query('UPDATE agents SET seen = ? WHERE id = ?').run(Date.now(), agent.id);
+    // The new token arrived, so the refresh token it was traded for is not needed any more.
+    if (last) this.db.query('UPDATE agents SET last_refresh_hash = NULL WHERE id = ?').run(agent.id);
+    return agent;
+  }
+
+  setAccess(id: string, access: Access): void {
+    this.db.query('UPDATE agents SET access = ? WHERE id = ?').run(access, id);
+  }
+
+  remove(id: string): void {
+    this.db.query('DELETE FROM agents WHERE id = ?').run(id);
+  }
+
+  // ---- signing in through a browser (OAuth) --------------------------------------------
+
+  /** Tokens for a program that the owner has just let in. */
+  connect(name: string, access: Access, client: string, clientId: string): Tokens {
+    const id = randomBytes(8).toString('hex');
+    const tokens = { token: newToken(), refresh: newToken(), expiresIn: DAY / 1000 };
+    this.db.query('INSERT INTO agents (id, name, access, token_hash, expires, client, client_hash, refresh_hash, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, this.freeName(name), access, hash(tokens.token), Date.now() + DAY, client, hash(clientId), hash(tokens.refresh), Date.now());
+    return tokens;
+  }
+
+  /**
+   * Trades a refresh token for new tokens. The answer can get lost on the way,
+   * so the old refresh token keeps working until one of the new ones is used.
+   */
+  renew(refresh: string, clientId: string | null): Tokens | null {
+    const used = hash(refresh);
+    const row = this.db.query('SELECT id, client_hash FROM agents WHERE refresh_hash = ? OR last_refresh_hash = ?').get(used, used);
+    if (!row || (clientId !== null && hash(clientId) !== row.client_hash)) return null;
+    const tokens = { token: newToken(), refresh: newToken(), expiresIn: DAY / 1000 };
+    this.db.query('UPDATE agents SET token_hash = ?, expires = ?, refresh_hash = ?, last_refresh_hash = ? WHERE id = ?')
+      .run(hash(tokens.token), Date.now() + DAY, hash(tokens.refresh), used, row.id as string);
+    return tokens;
+  }
+
+  /**
+   * Any program may introduce itself, before anyone has signed in. Nothing is
+   * stored for that: the id it gets contains what it said, sealed by us.
+   */
+  sealClient(client: { name: string; redirects: string[] }): string {
+    const body = Buffer.from(JSON.stringify([client.name, client.redirects])).toString('base64url');
+    return `${body}.${this.seal(body)}`;
+  }
+
+  openClient(id: string): { name: string; redirects: string[] } | null {
+    const [body = '', mark = ''] = id.split('.');
+    const expected = Buffer.from(this.seal(body));
+    if (mark.length !== expected.length || !timingSafeEqual(Buffer.from(mark), expected)) return null;
+    // What passes the seal was written by us.
+    const [name, redirects] = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as [string, string[]];
+    return { name, redirects };
+  }
+
+  private seal(body: string): string {
+    let key = this.db.meta('client_key');
+    if (!key) this.db.setMeta('client_key', (key = randomBytes(32).toString('hex')));
+    return createHmac('sha256', Buffer.from(key, 'hex')).update(body).digest('base64url').slice(0, 27);
+  }
+}

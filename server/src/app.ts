@@ -6,8 +6,15 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { gzipSync } from 'node:zlib';
 import type { Op } from '@swanflowy/core';
+import { Agents, isAccess } from './agents.ts';
 import { Auth, MIN_PASSWORD, type Session } from './auth.ts';
 import type { Database } from './db.ts';
+import { Desk } from './desk.ts';
+import { bearerOf, HttpError, json, readJson } from './http.ts';
+import { answer } from './mcp.ts';
+import { OAuth } from './oauth.ts';
+import { openApi } from './openapi.ts';
+import { runTool, ToolError } from './tools.ts';
 import { readOp } from './validate.ts';
 
 export interface AppOptions {
@@ -19,16 +26,8 @@ export interface AppOptions {
   maxUpload: number;
   /** How long a device's "anything new?" request may stay open. */
   waitMs?: number;
-}
-
-class HttpError extends Error {
-  readonly status: number;
-  readonly headers: Record<string, string>;
-  constructor(status: number, message: string, headers: Record<string, string> = {}) {
-    super(message);
-    this.status = status;
-    this.headers = headers;
-  }
+  /** The address people use, when it cannot be told from the request. */
+  publicUrl?: string;
 }
 
 /** Where the Android app's pages run. They sign in with a token, never with cookies. */
@@ -51,6 +50,12 @@ const CSP = [
 export function createApp(options: AppOptions): Server {
   const { db, maxUpload } = options;
   const auth = new Auth(db);
+  const agents = new Agents(db);
+  const desk = new Desk(db);
+  const oauth = new OAuth({
+    agents, isSetUp: () => auth.isSetUp,
+    checkPassword: (req, password) => guard(req, () => auth.checkPassword(password.slice(0, 1000)), 'Wrong password'),
+  });
   const statics = new Map<string, { mtime: number; body: Buffer; zipped: Buffer | null; etag: string }>();
 
   const server = createServer((req, res) => {
@@ -72,6 +77,8 @@ export function createApp(options: AppOptions): Server {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     if (path === '/healthz') return json(req, res, 200, { ok: true });
+    if (path === '/mcp' || path.startsWith('/api/v1/')) return handleAgent(req, res, method, path);
+    if (await oauth.handle(req, res, method, url, publicAddress(req))) return;
     if (!path.startsWith('/api/')) return serveStatic(req, res, path);
 
     res.setHeader('Cache-Control', 'no-store');
@@ -117,6 +124,38 @@ export function createApp(options: AppOptions): Server {
 
     if (!session) throw new HttpError(401, 'Not signed in');
     return handleSignedIn(req, res, method, path, url, session);
+  }
+
+  /** Programs that work with the outline. They always bring their own token; a browser's cookie does not count. */
+  async function handleAgent(req: IncomingMessage, res: ServerResponse, method: string, path: string): Promise<void> {
+    res.setHeader('Cache-Control', 'no-store');
+    const address = publicAddress(req);
+    if (method === 'GET' && path === '/api/v1/openapi.json') return json(req, res, 200, openApi(address, options.version));
+    // Another website has no business here. Some programs on a computer send an origin of their own, such as "vscode-file://…".
+    const { origin } = req.headers;
+    if (origin !== undefined && /^(https?:|null$)/i.test(origin) && origin !== address) throw new HttpError(403, 'Requests from other websites are not allowed');
+    const agent = agents.find(bearerOf(req) ?? (typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'] : undefined));
+    if (!agent) {
+      const invalid = req.headers.authorization === undefined ? '' : 'error="invalid_token", ';
+      throw new HttpError(401, 'A valid key is needed. Create one in Swanflowy under Settings, Agents.', {
+        'WWW-Authenticate': `Bearer ${invalid}resource_metadata="${address}/.well-known/oauth-protected-resource/mcp"`,
+      });
+    }
+    if (method !== 'POST') throw new HttpError(405, 'Use POST', { Allow: 'POST' });
+    const ctx = { desk, agent, address };
+    const body = await readJson(req, 2 * 1024 * 1024);
+    if (path === '/mcp') {
+      const { status, body: reply } = answer(body, req.headers, ctx, options.version);
+      if (reply === undefined) return void res.writeHead(status).end();
+      return json(req, res, status, reply);
+    }
+    try {
+      const { text, data } = runTool(path.slice('/api/v1/'.length), body, ctx);
+      return json(req, res, 200, { ...data, text: 'text' in data ? data.text : text });
+    } catch (error) {
+      if (error instanceof ToolError) throw new HttpError(400, error.message);
+      throw error;
+    }
   }
 
   async function handleSignedIn(
@@ -165,6 +204,30 @@ export function createApp(options: AppOptions): Server {
       case 'GET /api/sessions':
         return json(req, res, 200, auth.sessions().map((s) => ({ ...s, current: s.id === session.id })));
     }
+    if (path === '/api/agents') {
+      if (method === 'GET') return json(req, res, 200, { agents: agents.list(), log: desk.log() });
+      if (method === 'POST') {
+        const body = await readJson(req, 10_000);
+        if (!isAccess(body.access)) throw new HttpError(400, 'Choose what it may do');
+        return json(req, res, 201, agents.create(String(body.name ?? ''), body.access));
+      }
+    }
+    const agent = path.match(/^\/api\/agents\/([0-9a-f]{16})$/)?.[1];
+    if (agent && method === 'POST') {
+      const body = await readJson(req, 10_000);
+      if (!isAccess(body.access)) throw new HttpError(400, 'Choose what it may do');
+      agents.setAccess(agent, body.access);
+      return json(req, res, 200, {});
+    }
+    if (agent && method === 'DELETE') {
+      agents.remove(agent);
+      return json(req, res, 200, {});
+    }
+    const logged = path.match(/^\/api\/agents\/log\/(\d+)\/undo$/)?.[1];
+    if (logged && method === 'POST') {
+      if (!desk.undo(Number(logged))) throw new HttpError(409, 'That was undone already');
+      return json(req, res, 200, {});
+    }
     const ended = path.match(/^\/api\/sessions\/([0-9a-f]+)$/);
     if (ended && method === 'DELETE') {
       auth.endSession(ended[1]!);
@@ -201,14 +264,23 @@ export function createApp(options: AppOptions): Server {
   }
 
   function tokenOf(req: IncomingMessage): string | undefined {
-    const bearer = req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
-    return bearer ?? req.headers.cookie?.match(new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`))?.[1];
+    return bearerOf(req) ?? req.headers.cookie?.match(new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`))?.[1];
   }
 
   function cookie(req: IncomingMessage, value: string, days: number): string {
     // Read regardless of trustProxy: a forged value could only make the cookie stricter.
     const secure = String(req.headers['x-forwarded-proto'] ?? '').startsWith('https') ? '; Secure' : '';
     return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${days * 86400}${secure}`;
+  }
+
+  /**
+   * The address this request came to, for links and for signing in agents. The
+   * headers can be made up, but only by whoever gets the answer.
+   */
+  function publicAddress(req: IncomingMessage): string {
+    if (options.publicUrl) return options.publicUrl;
+    const proto = String(req.headers['x-forwarded-proto'] ?? '').startsWith('https') ? 'https' : 'http';
+    return URL.parse(`${proto}://${req.headers.host}`)?.origin ?? 'http://localhost';
   }
 
   function addressOf(req: IncomingMessage): string {
@@ -265,31 +337,6 @@ export function createApp(options: AppOptions): Server {
   }
 
   // ---- plumbing -------------------------------------------------------------------
-
-  async function readJson(req: IncomingMessage, limit: number): Promise<Record<string, unknown>> {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    for await (const chunk of req as AsyncIterable<Buffer>) {
-      size += chunk.length;
-      if (size > limit) throw new HttpError(413, 'Request is too large', { Connection: 'close' });
-      chunks.push(chunk);
-    }
-    try {
-      const value: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      if (typeof value === 'object' && value !== null) return value as Record<string, unknown>;
-    } catch { /* reported below */ }
-    throw new HttpError(400, 'Expected JSON');
-  }
-
-  function json(req: IncomingMessage, res: ServerResponse, status: number, value: unknown, headers: Record<string, string> = {}) {
-    let body = Buffer.from(JSON.stringify(value));
-    const zip = body.length > 2000 && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
-    if (zip) body = gzipSync(body, { level: 4 });
-    res.writeHead(status, {
-      'Content-Type': 'application/json', 'Content-Length': body.length, ...(zip ? { 'Content-Encoding': 'gzip' } : {}), ...headers,
-    });
-    res.end(req.method === 'HEAD' ? undefined : body);
-  }
 
   function serveStatic(req: IncomingMessage, res: ServerResponse, path: string) {
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Not allowed');
