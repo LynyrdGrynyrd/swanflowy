@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, normalize, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
-  MIN_PASSWORD, SYNC_VERSION, waitsFor, type AgentList, type BackupStatus, type Op, type ServerStatus, type Session, type SessionList,
+  finishReminder, MIN_PASSWORD, parseDate, SYNC_VERSION, waitsFor, type AgentList, type BackupStatus, type Op, type ServerStatus, type Session, type SessionList,
 } from '@swanflowy/core';
 import { Agents, isAccess } from './agents.ts';
 import { Auth } from './auth.ts';
@@ -18,7 +18,7 @@ import { OAuth } from './oauth.ts';
 import { openApi } from './openapi.ts';
 import { readTodoist } from './todoist.ts';
 import { runTool, ToolError } from './tools.ts';
-import { readOp } from './validate.ts';
+import { readAnswered, readOp } from './validate.ts';
 import { MAX_AUDIO, Voice } from './voice.ts';
 
 export interface AppOptions {
@@ -203,6 +203,11 @@ export function createApp(options: AppOptions): Server {
         return json(req, res, 200, (options.backups?.status() ?? null) satisfies BackupStatus | null);
       case 'GET /api/reminders':
         return json(req, res, 200, db.reminders());
+      case 'POST /api/reminders': {
+        const body = await readJson(req, 100_000);
+        for (const d of readAnswered(body.done)) desk.edit((o) => finishReminder(o, d, parseDate(d.now), d.time));
+        return json(req, res, 200, db.reminders());
+      }
       case 'POST /api/logout':
         auth.endSession(session.id);
         res.setHeader('Set-Cookie', cookie(req, '', 0));

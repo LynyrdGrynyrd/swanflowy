@@ -276,6 +276,25 @@ describe('reminders', () => {
     await sync(o, token);
     expect(await (await call('/api/reminders', { token })).json()).toMatchObject([{ at: soon, title: 'call' }]);
   });
+  it('takes what was done on a notification, wherever the phone is, and only once', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    const id = add(o, 'water @2026-12-23 23:30 every day');
+    const once = add(o, 'call @2026-12-23 09:00');
+    const other = add(o, 'moved @2026-12-24 09:00');
+    await sync(o, token);
+    // Half past eleven in the evening there, which is another day here.
+    const time = Date.now() - 1000;
+    const press = (id: string, at: string) => ({ id, at, time, now: '2026-12-23 23:31' });
+    const done = [press(id, '2026-12-23 23:30'), press(once, '2026-12-23 09:00'), press(other, '2026-12-23 09:00'), press('gone', '2026-12-23 09:00'), 'nonsense', { id }];
+    for (let i = 0; i < 2; i++) expect((await call('/api/reminders', { token, json: { done } })).status).toBe(200);
+    expect(await (await call('/api/reminders', { token, json: {} })).json()).toEqual(db.reminders());
+    await sync(o, token);
+    expect(o.get(id)).toMatchObject({ text: 'water @2026-12-24 23:30 every day', done: null, lastDone: time });
+    expect(o.get(once)!.done).toBe(time);
+    expect(o.get(other)!.done).toBeNull();
+    expect(new Desk(db).log()).toEqual([]);
+  });
 });
 
 describe('a second backup folder', () => {

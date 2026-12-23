@@ -11,4 +11,6 @@
     <string name="widget_description">Write or say something</string>
     <string name="tile">Add to Swanflowy</string>
     <string name="reminders">Reminders</string>
+    <string name="done">Done</string>
+    <string name="snooze">In an hour</string>
 </resources>

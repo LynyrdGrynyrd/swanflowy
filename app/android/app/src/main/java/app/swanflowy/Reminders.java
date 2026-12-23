@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.text.format.DateFormat;
 import android.util.Log;
@@ -14,7 +15,9 @@ import app.swanflowy.Agenda.Item;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -28,6 +31,11 @@ final class Reminders {
     static final String REVEAL = "app.swanflowy.REVEAL";
     private static final String CHANNEL = "reminders";
     private static final String LIST = "list";
+    /** The buttons on a notification. */
+    static final String DONE = "app.swanflowy.DONE";
+    static final String SNOOZE = "app.swanflowy.SNOOZE";
+    private static final long HOUR = 60 * 60 * 1000;
+    private static final String ANSWERED = "answered";
 
     private Reminders() {}
 
@@ -39,7 +47,7 @@ final class Reminders {
         List<Item> items = new ArrayList<>();
         for (int i = 0; i < array.length(); i++) {
             JSONObject o = array.getJSONObject(i);
-            items.add(new Item(o.getString("id"), o.getString("at"), o.getString("title")));
+            items.add(new Item(o.getString("id"), o.getString("at"), o.getString("title"), o.optString("of", o.getString("at"))));
         }
         return items;
     }
@@ -66,6 +74,47 @@ final class Reminders {
         if (next == null) alarms.cancel(wake);
         else if (isExact(context)) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, wake);
         else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, wake);
+    }
+
+    /** One of the buttons was pressed. */
+    static synchronized void press(Context context, Intent intent) {
+        Item item = new Item(intent.getStringExtra("id"), intent.getStringExtra("at"), intent.getStringExtra("title"), intent.getStringExtra("of"));
+        context.getSystemService(NotificationManager.class).cancel(item.key().hashCode());
+        long now = System.currentTimeMillis();
+        List<Item> items = load(context);
+        items.removeIf((other) -> other.isAbout(item.id(), item.of()));
+        if (SNOOZE.equals(intent.getAction())) items.add(new Item(item.id(), Agenda.wall(now + HOUR, ZoneId.systemDefault()), item.title(), item.of()));
+        save(context, items);
+        run(context);
+        if (!DONE.equals(intent.getAction())) return;
+        try {
+            JSONArray answered = answered(context);
+            answered.put(
+                new JSONObject().put("id", item.id()).put("at", item.of()).put("time", now).put("now", Agenda.wall(now, ZoneId.systemDefault()))
+            );
+            store(context).edit().putString(ANSWERED, answered.toString()).commit();
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        RefreshWorker.soon(context);
+    }
+
+    /** What was marked as done here and is not in the outline yet, as far as this side knows. */
+    static synchronized JSONArray answered(Context context) {
+        try {
+            return new JSONArray(store(context).getString(ANSWERED, "[]"));
+        } catch (JSONException e) {
+            return new JSONArray();
+        }
+    }
+
+    /** These have arrived. Others may have been added meanwhile. */
+    static synchronized void arrived(Context context, JSONArray done) {
+        Set<String> gone = new HashSet<>();
+        for (int i = 0; i < done.length(); i++) gone.add(done.opt(i).toString());
+        JSONArray left = new JSONArray(), answered = answered(context);
+        for (int i = 0; i < answered.length(); i++) if (!gone.contains(answered.opt(i).toString())) left.put(answered.opt(i));
+        store(context).edit().putString(ANSWERED, left.toString()).commit();
     }
 
     static boolean isExact(Context context) {
@@ -95,11 +144,23 @@ final class Reminders {
                 .setWhen(time)
                 .setShowWhen(true)
                 .setAutoCancel(true)
+                .addAction(button(context, item, DONE, R.string.done))
+                .addAction(button(context, item, SNOOZE, R.string.snooze))
                 .setContentIntent(
                     PendingIntent.getActivity(context, number, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
                 )
                 .build()
         );
+    }
+
+    private static android.app.Notification.Action button(Context context, Item item, String action, int label) {
+        Intent press = new Intent(context, ReminderReceiver.class)
+            .setAction(action)
+            .putExtra("id", item.id()).putExtra("at", item.at()).putExtra("title", item.title()).putExtra("of", item.of());
+        PendingIntent intent = PendingIntent.getBroadcast(
+            context, item.key().hashCode(), press, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        return new android.app.Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_reminder), context.getString(label), intent).build();
     }
 
     private static List<Item> load(Context context) {
@@ -114,7 +175,9 @@ final class Reminders {
     private static void save(Context context, List<Item> items) {
         JSONArray array = new JSONArray();
         try {
-            for (Item item : items) array.put(new JSONObject().put("id", item.id()).put("at", item.at()).put("title", item.title()));
+            for (Item item : items) {
+                array.put(new JSONObject().put("id", item.id()).put("at", item.at()).put("title", item.title()).put("of", item.of()));
+            }
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }

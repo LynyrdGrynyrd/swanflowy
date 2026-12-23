@@ -44,6 +44,12 @@ export class Desk {
       .run(Date.now(), agent, what.slice(0, 300), node, JSON.stringify(undo));
   }
 
+  /** Makes edits for the owner. */
+  edit(make: (o: Outline) => Draft[]): void {
+    this.outline.run(make(this.read()), { undo: false });
+    this.sync();
+  }
+
   log(limit = 100): LogEntry[] {
     return this.db.query('SELECT n, at, agent, what, node, undo IS NOT NULL AS u FROM agent_log ORDER BY n DESC LIMIT ?').all(limit)
       .map(({ u, ...row }) => ({ ...(row as unknown as LogEntry), canUndo: u === 1 }));

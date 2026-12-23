@@ -52,6 +52,19 @@ public class AgendaTest {
     }
 
     @Test
+    public void keepsWhatWasSnoozedUntilTheBulletHasAnotherTime() {
+        long now = at("2026-12-25T09:05");
+        Item snoozed = new Item("a", Agenda.wall(at("2026-12-25T10:05"), ZONE), "Call", call.at());
+        assertEquals("2026-12-25 10:05", snoozed.at());
+        List<Item> known = List.of(tea, snoozed);
+        // The time that has passed is still in the outline. It is not shown again itself.
+        assertEquals(List.of(tea, snoozed), Agenda.update(known, List.of(call, tea), false, now, ZONE));
+        assertEquals(List.of(snoozed), Agenda.due(Agenda.update(known, List.of(call, tea), false, now, ZONE), at("2026-12-25T10:05"), ZONE));
+        assertEquals(List.of(tea), Agenda.update(known, List.of(tea), false, now, ZONE));
+        assertEquals(List.of(tea, snoozed), Agenda.update(known, List.of(tea), true, now, ZONE));
+    }
+
+    @Test
     public void showsWhatWasMissedWhileThePhoneWasOff() {
         assertEquals(List.of(call, tea), Agenda.due(List.of(call, tea), at("2026-12-27T10:00"), ZONE));
         assertEquals(List.of(), Agenda.due(List.of(call, tea), at("2027-02-01T10:00"), ZONE));

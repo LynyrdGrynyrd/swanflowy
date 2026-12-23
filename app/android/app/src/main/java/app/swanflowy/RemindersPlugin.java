@@ -16,6 +16,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import org.json.JSONArray;
 import org.json.JSONException;
 
 /** The web page's side of the reminders; see app/src/reminders.ts. */
@@ -60,6 +61,14 @@ public class RemindersPlugin extends Plugin {
         }
     }
 
+    /** Hands over what was marked as done on a notification. The page puts it in the outline; if the server knows already, that changes nothing. */
+    @PluginMethod
+    public void answered(PluginCall call) {
+        JSONArray done = Reminders.answered(getContext());
+        Reminders.arrived(getContext(), done);
+        call.resolve(new JSObject().put("done", done));
+    }
+
     @PluginMethod
     public void connect(PluginCall call) {
         String url = call.getString("url", "");
@@ -78,7 +87,7 @@ public class RemindersPlugin extends Plugin {
     @PluginMethod
     public void request(PluginCall call) {
         switch (state()) {
-            case "ask" -> requestPermissionForAlias(NOTIFICATIONS, call, "answered");
+            case "ask" -> requestPermissionForAlias(NOTIFICATIONS, call, "decided");
             case "denied" -> {
                 getActivity().startActivity(
                     new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName())
@@ -97,7 +106,7 @@ public class RemindersPlugin extends Plugin {
     }
 
     @PermissionCallback
-    private void answered(PluginCall call) {
+    private void decided(PluginCall call) {
         permission(call);
     }
 

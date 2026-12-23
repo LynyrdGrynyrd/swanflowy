@@ -2,7 +2,7 @@ import { formatDate, joinDue, moveDue, nextDue, splitDue } from './dates.ts';
 import { blankNode, newId } from './id.ts';
 import { orderBetween, ordersBetween } from './order.ts';
 import type { Outline } from './outline.ts';
-import { dueIn, relink, withDue } from './text.ts';
+import { dueIn, relink, remindersIn, withDue, type Reminder } from './text.ts';
 import { ROOT, type Draft, type Node } from './types.ts';
 
 /** Which completed bullets to skip over: moves should follow what is on screen. */
@@ -166,9 +166,9 @@ export function toggleDone(o: Outline, ids: readonly string[], now = new Date())
 
 /**
  * Completing something that repeats moves it to its next date, with everything inside open again. Reopening it on the
- * same day puts it back on today.
+ * same day puts it back on today. `at` is when it happens, if `now` is only what the clock on the wall says there.
  */
-export function setDone(o: Outline, ids: readonly string[], done: boolean, now = new Date()): Draft[] {
+export function setDone(o: Outline, ids: readonly string[], done: boolean, now = new Date(), at = now.getTime()): Draft[] {
   return ids.flatMap((id): Draft[] => {
     const node = o.get(id);
     if (!node) return [];
@@ -178,11 +178,17 @@ export function setDone(o: Outline, ids: readonly string[], done: boolean, now =
         : finishedOn(node, now) ? moveDue(joinDue(due.date, due.repeat), joinDue(formatDate(now), splitDue(due.date).time)) : null;
       if (next) {
         const inside = done ? [...o.walk(id)].filter((n) => n.done !== null) : [];
-        return [redate(node, next), { t: 'set', id, f: 'lastDone', v: done ? now.getTime() : null }, ...inside.map((n): Draft => ({ t: 'set', id: n.id, f: 'done', v: null }))];
+        return [redate(node, next), { t: 'set', id, f: 'lastDone', v: done ? at : null }, ...inside.map((n): Draft => ({ t: 'set', id: n.id, f: 'done', v: null }))];
       }
     }
-    return (node.done !== null) === done ? [] : [{ t: 'set', id, f: 'done', v: done ? now.getTime() : null }];
+    return (node.done !== null) === done ? [] : [{ t: 'set', id, f: 'done', v: done ? at : null }];
   });
+}
+
+/** "Done" on the notification of a reminder, which can arrive much later: nothing, if the bullet has moved on since. */
+export function finishReminder(o: Outline, { id, at }: Pick<Reminder, 'id' | 'at'>, now?: Date, time?: number): Draft[] {
+  const node = o.get(id);
+  return node && !o.isDeleted(id) && remindersIn(node).some((r) => r.at === at) ? setDone(o, [id], true, now, time) : [];
 }
 
 /** When it was finished, if that was on the same day as `now`. Something that repeats is open again by then. */

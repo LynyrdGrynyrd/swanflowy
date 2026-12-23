@@ -1,5 +1,5 @@
 import { registerPlugin } from '@capacitor/core';
-import { DAY, parseDate, remindersIn, type Reminder } from '@swanflowy/core';
+import { DAY, finishReminder, parseDate, remindersIn, type Answered, type Reminder } from '@swanflowy/core';
 import { reveal } from './address.ts';
 import { isNative } from './data/api.ts';
 import { api, outline, sync } from './data/engine.ts';
@@ -11,6 +11,8 @@ export type Permission = 'unknown' | 'granted' | 'inexact' | 'ask' | 'denied' | 
 interface RemindersPlugin {
   /** `unsent`: the server does not have all of these yet. */
   schedule(options: { reminders: Reminder[]; unsent: boolean }): Promise<void>;
+  /** What was marked as done on a notification since the last time. */
+  answered(): Promise<{ done: Answered[] }>;
   /** Lets the phone ask the server for reminders added on other devices. */
   connect(options: { url: string; token: string }): Promise<void>;
   permission(): Promise<{ state: Permission }>;
@@ -93,6 +95,13 @@ export function startReminders() {
     });
     tell();
     void plugin.addListener('opened', ({ id }) => reveal(id));
+    const catchUp = () => void plugin.answered().then(({ done }) => {
+      for (const d of done) outline.run(finishReminder(outline, d, new Date(d.time)), { undo: false });
+    }).catch(console.error);
+    catchUp();
+    // Also when only the notifications were in front of it.
+    addEventListener('focus', catchUp);
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && catchUp());
   } else {
     navigator.serviceWorker?.addEventListener('message', (e: MessageEvent<{ reveal?: string }>) => e.data?.reveal && reveal(e.data.reveal));
   }

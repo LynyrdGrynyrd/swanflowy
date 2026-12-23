@@ -1,4 +1,4 @@
-import { isId, isKind, type FileRef, type Kind, type Node, type Op, type Priority, type ScalarField } from '@swanflowy/core';
+import { isId, isKind, type Answered, type FileRef, type Kind, type Node, type Op, type Priority, type ScalarField } from '@swanflowy/core';
 import { isObject } from './http.ts';
 
 /** Checks edits before they reach the database, so that a faulty client cannot store rows that break others. */
@@ -39,6 +39,13 @@ function node(v: unknown, id: string): Node | null {
     ...(v.priority ? { priority: v.priority as Priority } : {}), ...(v.lastDone ? { lastDone: v.lastDone as number } : {}), ...(typeof v.by === 'string' && v.by ? { by: v.by.slice(0, 100) } : {}),
     view: v.view as Node['view'], deleted: v.deleted as Node['deleted'], created: v.created, updated: v.updated, st, seq: 0,
   };
+}
+
+const isMoment = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(v);
+
+export function readAnswered(v: unknown): Answered[] {
+  const ok = (d: unknown) => isObject(d) && isId(d.id) && isMoment(d.at) && isMoment(d.now) && isTime(d.time);
+  return Array.isArray(v) ? (v.filter(ok) as Answered[]) : [];
 }
 
 export function readOp(v: unknown): Op | null {

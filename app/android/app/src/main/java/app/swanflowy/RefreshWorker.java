@@ -6,7 +6,9 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
+import androidx.work.ExistingWorkPolicy;
 import androidx.work.NetworkType;
+import androidx.work.OneTimeWorkRequest;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
 import androidx.work.Worker;
@@ -20,11 +22,16 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import org.json.JSONException;
+import org.json.JSONObject;
 
-/** Now and then asks the server for reminders that were added on other devices while the app is closed. */
+/**
+ * While the app is closed: tells the server what was marked as done on a notification, and asks it for reminders that
+ * were added on other devices.
+ */
 public class RefreshWorker extends Worker {
 
     private static final String NAME = "refresh";
+    private static final Constraints ONLINE = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
 
     public RefreshWorker(@NonNull Context context, @NonNull WorkerParameters parameters) {
         super(context, parameters);
@@ -32,9 +39,16 @@ public class RefreshWorker extends Worker {
 
     static void start(Context context) {
         PeriodicWorkRequest request = new PeriodicWorkRequest.Builder(RefreshWorker.class, 15, TimeUnit.MINUTES)
-            .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setConstraints(ONLINE)
             .build();
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.UPDATE, request);
+    }
+
+    /** Right away, or as soon as there is a connection. If the server does not answer then, the next regular turn tries again. */
+    static void soon(Context context) {
+        if (Reminders.store(context).getString("url", "").isEmpty()) return;
+        OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(RefreshWorker.class).setConstraints(ONLINE).build();
+        WorkManager.getInstance(context).enqueueUniqueWork("answer", ExistingWorkPolicy.APPEND_OR_REPLACE, request);
     }
 
     static void stop(Context context) {
@@ -48,16 +62,21 @@ public class RefreshWorker extends Worker {
         String url = store.getString("url", "");
         if (url.isEmpty()) return Result.success();
         try {
-            JSONArray answer = fetch(url + "/api/reminders", store.getString("token", ""));
-            // Edits that the server does not have yet may include reminders; keep those too.
-            if (answer != null) Reminders.update(getApplicationContext(), Reminders.parse(answer), store.getBoolean("unsent", false));
+            JSONArray done = Reminders.answered(getApplicationContext());
+            JSONArray answer = fetch(url + "/api/reminders", store.getString("token", ""), done);
+            if (answer == null) return Result.success();
+            // Edits that the server does not have yet may include reminders; keep those too. What was done may be about
+            // such a bullet, so the app has to look at it as well.
+            boolean unsent = store.getBoolean("unsent", false);
+            if (!unsent) Reminders.arrived(getApplicationContext(), done);
+            Reminders.update(getApplicationContext(), Reminders.parse(answer), unsent);
         } catch (IOException | JSONException e) {
             Log.i("Swanflowy", "The server could not be reached for reminders: " + e.getMessage());
         }
         return Result.success(); // there is always a next time
     }
 
-    private static JSONArray fetch(String address, String token) throws IOException, JSONException {
+    private static JSONArray fetch(String address, String token, JSONArray done) throws IOException, JSONException {
         HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
         try {
             connection.setConnectTimeout(20_000);
@@ -65,6 +84,12 @@ public class RefreshWorker extends Worker {
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("Authorization", "Bearer " + token);
             connection.setRequestProperty("X-Swanflowy", "1");
+            if (done.length() > 0) {
+                connection.setDoOutput(true); // makes it a POST
+                connection.setRequestProperty("Content-Type", "application/json");
+                byte[] body = new JSONObject().put("done", done).toString().getBytes(StandardCharsets.UTF_8);
+                connection.getOutputStream().write(body);
+            }
             if (connection.getResponseCode() != 200) return null;
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             try (InputStream in = connection.getInputStream()) {

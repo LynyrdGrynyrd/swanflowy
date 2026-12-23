@@ -91,6 +91,7 @@ another app to Swanflowy.
 
 Reminders come from the phone itself, also when the app is closed. A reminder that you set on another device reaches a
 closed app within about 15 minutes, or later when Android is saving battery, so set last-minute ones on the phone.
+On the notification you can mark it as done, or have it come back in an hour, without opening the app.
 In a browser, reminders only appear while Swanflowy is open.
 
 To build the APK you need Node 24, Java 21 and the Android SDK:

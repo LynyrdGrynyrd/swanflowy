@@ -67,6 +67,16 @@ export interface VoiceSettings {
   ready: boolean;
 }
 
+/** "Done" on a notification, while the app was closed. */
+export interface Answered {
+  /** The reminder: its bullet and its time. */
+  id: string;
+  at: string;
+  /** When it was pressed, and what the clock said there: the server may be in another time zone. */
+  time: number;
+  now: string;
+}
+
 /** GET /api/backups */
 export interface BackupStatus {
   /** When the last one was made on the server itself. */
