@@ -25,6 +25,7 @@ export interface Tokens {
 }
 
 const COLUMNS = 'id, name, access, client, created, seen';
+const MINUTE = 60_000;
 const DAY = 86_400_000;
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 /** The prefix lets people, and tools that scan for leaked secrets, recognise it. */
@@ -66,7 +67,7 @@ export class Agents {
     if (!row || (row.expires !== null && Number(row.expires) < Date.now())) return null;
     const { expires: _e, last_refresh_hash: last, ...agent } = row as unknown as Agent & { expires: unknown; last_refresh_hash: string | null };
     if (Date.now() - (agent.seen ?? 0) > 60_000) this.db.query('UPDATE agents SET seen = ? WHERE id = ?').run(Date.now(), agent.id);
-    // The new token arrived, so the refresh token it was traded for is not needed any more.
+    // The new token arrived, so the refresh token it was traded for is not needed any more. Whoever still sends it has a copy.
     if (last) this.db.query('UPDATE agents SET last_refresh_hash = NULL WHERE id = ?').run(agent.id);
     return agent;
   }
@@ -79,12 +80,16 @@ export class Agents {
     this.db.query('DELETE FROM agents WHERE id = ?').run(id);
   }
 
+  removeAll(): void {
+    this.db.query('DELETE FROM agents').run();
+  }
+
   // ---- signing in through a browser (OAuth) --------------------------------------------
 
   /** Tokens for a program that the owner has just let in. */
   connect(name: string, access: Access, client: string, clientId: string): Tokens {
     const id = randomBytes(8).toString('hex');
-    const tokens = { token: newToken(), refresh: newToken(), expiresIn: DAY / 1000 };
+    const tokens = this.newTokens(id);
     this.db.query('INSERT INTO agents (id, name, access, token_hash, expires, client, client_hash, refresh_hash, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, this.freeName(name), access, hash(tokens.token), Date.now() + DAY, client, hash(clientId), hash(tokens.refresh), Date.now());
     return tokens;
@@ -95,13 +100,34 @@ export class Agents {
    * so the old refresh token keeps working until one of the new ones is used.
    */
   renew(refresh: string, clientId: string | null): Tokens | null {
-    const used = hash(refresh);
-    const row = this.db.query('SELECT id, client_hash FROM agents WHERE refresh_hash = ? OR last_refresh_hash = ?').get(used, used);
+    const id = this.idIn(refresh);
+    const row = id && this.db.query('SELECT name, client_hash, expires, refresh_hash, last_refresh_hash FROM agents WHERE id = ?').get(id);
     if (!row || (clientId !== null && hash(clientId) !== row.client_hash)) return null;
-    const tokens = { token: newToken(), refresh: newToken(), expiresIn: DAY / 1000 };
+    const used = hash(refresh);
+    if (used !== row.refresh_hash && used !== row.last_refresh_hash) {
+      // We made this one, and it was traded in before: somebody has a copy, and there is no telling who is the thief.
+      // Two windows of one program can also do this, but then within moments of each other.
+      if (Date.now() - (Number(row.expires) - DAY) > MINUTE) {
+        console.error(`Disconnected the agent "${row.name}": a token that it had already traded in was used again. If that was not you, change your password.`);
+        this.remove(id);
+      }
+      return null;
+    }
+    const tokens = this.newTokens(id);
     this.db.query('UPDATE agents SET token_hash = ?, expires = ?, refresh_hash = ?, last_refresh_hash = ? WHERE id = ?')
-      .run(hash(tokens.token), Date.now() + DAY, hash(tokens.refresh), used, row.id as string);
+      .run(hash(tokens.token), Date.now() + DAY, hash(tokens.refresh), used, id);
     return tokens;
+  }
+
+  private newTokens(id: string): Tokens {
+    // The refresh token says which connection it is for, so that an old one is recognised however often it was renewed since.
+    const body = `${id}${randomBytes(32).toString('base64url')}`;
+    return { token: newToken(), refresh: `swan_${body}.${this.seal(body)}`, expiresIn: DAY / 1000 };
+  }
+
+  private idIn(refresh: string): string | null {
+    const [, id, rest, mark] = refresh.match(/^swan_([0-9a-f]{16})([\w-]{43})\.([\w-]{27})$/) ?? [];
+    return mark && timingSafeEqual(Buffer.from(mark), Buffer.from(this.seal(`${id}${rest}`))) ? id! : null;
   }
 
   /**

@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
+import { isIP } from 'node:net';
 import type { Database } from './db.ts';
 
 export interface Session {
@@ -16,10 +17,36 @@ const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
 export const MIN_PASSWORD = 10;
 
+/**
+ * Who a visitor counts as when guessing is slowed down, from the closest
+ * neighbours to the widest: one customer has a whole /64 of IPv6 addresses,
+ * often a /48, and can rent a /32.
+ */
+export function networksOf(address: string): string[] {
+  let ip = address.replace(/^\[([^\]]*)\](:\d+)?$/, '$1').replace(/%.*$/, '').toLowerCase();
+  const mapped = ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/)?.[1];
+  if (mapped) ip = mapped;
+  if (isIP(ip) === 4) return [ip, `${ip.replace(/\.\d+$/, '')}.*`];
+  if (isIP(ip) !== 6) return [address.slice(0, 100)];
+  // The last groups do not matter here, and only they can be written as an IPv4 address.
+  const [start = '', end] = ip.split('::').map((half) => half.replace(/\d+\.\d+\.\d+\.\d+$/, '0:0'));
+  const groups = start ? start.split(':') : [];
+  const rest = end ? end.split(':') : [];
+  while (groups.length + rest.length < 8) groups.push('0');
+  const all = [...groups, ...rest].map((g) => parseInt(g, 16).toString(16));
+  return [4, 3, 2].map((n) => `${all.slice(0, n).join(':')}::/${n * 16}`);
+}
+/** Failures that are free, and the longest wait in seconds, for each of those. The wider ones have other people in them too. */
+const PATIENCE = [{ free: 5, longest: 900 }, { free: 20, longest: 60 }, { free: 100, longest: 60 }];
+const DAY = 86_400_000;
+
 export class Auth {
   private db: Database;
   private failures = new Map<string, { count: number; until: number }>();
   private checking = 0;
+  private busy = new Set<string>();
+  /** Networks that the owner's signed-in devices use. */
+  private known = new Set<string>();
 
   constructor(db: Database) {
     this.db = db;
@@ -63,11 +90,17 @@ export class Auth {
     return timingSafeEqual(await derive(password, Buffer.from(salt, 'hex')), Buffer.from(key, 'hex'));
   }
 
-  /** Forget the password and sign every device out. A new setup code is needed to continue. */
+  /** Changes when the password does. */
+  get passwordMark(): string {
+    return sha256(this.db.meta('password') ?? '');
+  }
+
+  /** Forget the password, sign every device out and disconnect every agent. A new setup code is needed to continue. */
   reset(): string {
     this.db.setMeta('password', null);
     this.db.setMeta('setup_code', null);
     this.db.query('DELETE FROM sessions').run();
+    this.db.query('DELETE FROM agents').run();
     return this.setupCode();
   }
 
@@ -76,30 +109,50 @@ export class Auth {
   /**
    * Runs a password or code check, slowing down repeated failures: five free
    * tries per address, then a wait that doubles each time, up to 15 minutes.
-   * Returns the seconds to wait when the attempt was not even looked at.
+   * Whole networks have a limit as well. Returns the seconds to wait when the
+   * attempt was not even looked at.
    */
   async attempt(address: string, check: () => Promise<boolean> | boolean): Promise<boolean | { wait: number }> {
     const now = Date.now();
-    const past = this.failures.get(address);
-    if (past && past.until > now) return { wait: Math.ceil((past.until - now) / 1000) };
-    // Checking a password is deliberately expensive; do not let that be used to tie up the NAS.
-    if (this.checking >= 4) return { wait: 2 };
+    const networks = networksOf(address);
+    const own = networks[0]!;
+    const known = this.known.has(own);
+    // A stranger who shares the owner's provider must not be able to keep the owner out.
+    const counted = known ? [own] : networks;
+    const until = Math.max(...counted.map((n) => this.failures.get(n)?.until ?? 0));
+    if (until > now) return { wait: Math.ceil((until - now) / 1000) };
+    // Checking a password is deliberately expensive; do not let that be used to tie up the NAS. One place is kept for the owner.
+    if (this.busy.has(own) || this.checking >= (known ? 5 : 4)) return { wait: 2 };
     this.checking++;
+    this.busy.add(own);
     try {
       if (await check()) {
-        this.failures.delete(address);
+        for (const n of networks) this.failures.delete(n);
         return true;
       }
     } finally {
       this.checking--;
+      this.busy.delete(own);
     }
-    const count = (this.failures.get(address)?.count ?? 0) + 1;
-    const wait = count < 5 ? 0 : Math.min(2 ** (count - 5) * 5, 900);
-    this.failures.set(address, { count, until: Date.now() + wait * 1000 });
+    counted.forEach((n, i) => {
+      const { free, longest } = PATIENCE[i]!;
+      const past = this.failures.get(n);
+      const count = (past && past.until > now - DAY ? past.count : 0) + 1;
+      const wait = count < free ? 0 : Math.min(2 ** (count - free) * 5, longest);
+      this.failures.set(n, { count, until: Date.now() + wait * 1000 });
+    });
     if (this.failures.size > 10_000) {
       for (const [key, f] of this.failures) if (f.until < now) this.failures.delete(key);
     }
     return false;
+  }
+
+  /** Remembers where a signed-in device is. */
+  sawOwner(address: string): void {
+    const own = networksOf(address)[0]!;
+    if (this.known.has(own)) return;
+    if (this.known.size >= 100) this.known.clear();
+    this.known.add(own);
   }
 
   // ---- sessions -------------------------------------------------------------

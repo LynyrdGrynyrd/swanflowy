@@ -58,9 +58,10 @@ export function createApp(options: AppOptions): Server {
   const desk = new Desk(db);
   const voice = new Voice(db.dir);
   const oauth = new OAuth({
-    agents, isSetUp: () => auth.isSetUp,
+    agents, isSetUp: () => auth.isSetUp, passwordMark: () => auth.passwordMark,
     checkPassword: (req, password) => guard(req, () => auth.checkPassword(password.slice(0, 1000)), 'Wrong password'),
   });
+  let toldAboutProxy = false;
   const statics = new Map<string, { mtime: number; body: Buffer; zipped: Buffer | null; etag: string }>();
 
   const server = createServer((req, res) => {
@@ -128,6 +129,7 @@ export function createApp(options: AppOptions): Server {
     }
 
     if (!session) throw new HttpError(401, 'Not signed in');
+    auth.sawOwner(addressOf(req));
     return handleSignedIn(req, res, method, path, url, session);
   }
 
@@ -204,6 +206,7 @@ export function createApp(options: AppOptions): Server {
         await guard(req, () => auth.checkPassword(String(body.current ?? '').slice(0, 1000)), 'Wrong password', 403);
         await auth.setPassword(password);
         auth.endOtherSessions(session.id);
+        if (body.keepAgents !== true) agents.removeAll();
         return json(req, res, 200, {});
       }
       case 'GET /api/voice':
@@ -297,6 +300,10 @@ export function createApp(options: AppOptions): Server {
   }
 
   function addressOf(req: IncomingMessage): string {
+    if (!options.trustProxy && !toldAboutProxy && req.headers['x-forwarded-for'] !== undefined) {
+      toldAboutProxy = true;
+      console.error('Requests come through a reverse proxy, but TRUST_PROXY is not set. All visitors look the same now, so one who guesses passwords can keep you out too.');
+    }
     // The last entry is the one our own proxy added; earlier ones can be made up by the sender.
     const forwarded = options.trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)?.trim() : '';
     return forwarded || (req.socket.remoteAddress ?? '');

@@ -71,8 +71,9 @@ notes.example.com {
 With nginx or Nginx Proxy Manager, also allow large uploads: `client_max_body_size 100m;`. The proxy must add
 `X-Forwarded-For` and `X-Forwarded-Proto`; Caddy and Nginx Proxy Manager do so by themselves.
 
-On the open internet the password is the only lock, so make it a long one. Guessing is slowed down after five tries. There
-is no second factor.
+On the open internet the password is the only lock, so make it a long one. Guessing is slowed down after five tries, for
+whole networks as well. There is no second factor. Set `TRUST_PROXY`, or all visitors count as one and somebody who
+guesses can keep you out too; the log says so when it is missing.
 
 ## Laptop
 
@@ -121,7 +122,8 @@ docker compose start
 ## Agents
 
 Under *Settings → Agents* you give each agent access of its own: to only read, to read and add, or to change things too.
-What an agent adds carries its name, and *What they did* in the same place can undo each change.
+What an agent adds carries its name, and *What they did* in the same place can undo each change. Changing the password
+disconnects all agents unless you untick that; `reset-password` always does.
 
 **Programs on your computer or network**, such as Claude Code, Codex, Gemini CLI or a script. Make a key; the page then
 shows the command for Claude Code. For others, give the address `https://<your server>/mcp` as an HTTP (streamable) MCP

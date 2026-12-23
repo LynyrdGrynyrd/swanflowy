@@ -103,10 +103,11 @@ function Password() {
     const form = e.currentTarget;
     const data = new FormData(form);
     try {
-      await api.send('/api/password', { json: { current: data.get('current'), password: data.get('password') } });
+      await api.send('/api/password', { json: { current: data.get('current'), password: data.get('password'), keepAgents: data.get('agents') === null } });
+      const agentsToo = data.get('agents') !== null;
       form.reset();
       setError('');
-      toast('Password changed. Other devices have to sign in again; agents keep their access.');
+      toast(`Password changed. Other devices ${agentsToo ? 'and agents have to connect' : 'have to sign in'} again.`);
     } catch (x) {
       setError(x instanceof Error ? x.message : 'That didn’t work');
     }
@@ -117,6 +118,7 @@ function Password() {
       <form onSubmit={submit} className="stack">
         <label>Current password<input name="current" type="password" autoComplete="current-password" required /></label>
         <label>New password<input name="password" type="password" autoComplete="new-password" minLength={10} required /></label>
+        <label className="tick"><input name="agents" type="checkbox" defaultChecked />Disconnect all agents too</label>
         {error && <p className="error" role="alert">{error}</p>}
         <button>Change password</button>
       </form>

@@ -1,4 +1,4 @@
-import { bullet, caretIn, expect, expectOutline, focusedText, menu, outlineOf, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, menu, outlineOf, PASSWORD, test, write } from './fixtures.ts';
 
 test('boards: columns, cards, dragging', async ({ app }) => {
   await write(app, `
@@ -123,6 +123,11 @@ test('settings: theme and password', async ({ app }) => {
   await expect(app.locator('html')).toHaveAttribute('data-theme', 'dark');
   await app.reload();
   await expect(app.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await app.getByLabel('Current password').fill(PASSWORD);
+  await app.getByLabel('New password').fill('something else entirely');
+  await expect(app.getByLabel('Disconnect all agents too')).toBeChecked();
+  await app.getByRole('button', { name: 'Change password' }).click();
+  await expect(app.locator('.toast')).toHaveText(/Other devices and agents have to connect again/);
 });
 
 test('Enter after a complete tag starts a new bullet; Enter in an unfinished one completes it', async ({ app }) => {

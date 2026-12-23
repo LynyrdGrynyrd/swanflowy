@@ -106,6 +106,7 @@ describe('tools', () => {
     expect(found).toMatchObject({ total: 1, results: [{ title: 'Kitchen #home', kind: 'todo', path: ['Projects'], url: `${base}/#/${me.id('Kitchen')}` }] });
     expect((await act('search', { query: 'what about garden furniture' })).note).toMatch(/some of them/);
     expect((await act('search', { query: 'zebra' })).total).toBe(0);
+    expect((await act('search', { query: 'x '.repeat(300) })).error).toMatch(/500 characters at most/);
     const short = (t: string) => me.id(t).slice(0, 7);
     const read = await act('fetch', { id: short('Kitchen') });
     expect(read.id).toBe(me.id('Kitchen'));
@@ -333,7 +334,8 @@ describe('signing in through a browser', () => {
     expect(wrong.page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
     expect([wrong.status, wrong.location]).toEqual([401, null]);
     expect(wrong.text).toContain('Wrong password');
-    expect(wrong.text).toMatch(/value="read" checked/);
+    expect(wrong.html).not.toContain(' checked'); // the owner has to choose
+    expect(wrong.text).toMatch(/value="read" required checked/);
     const no = await answerPage(kept.url, { answer: 'no' });
     expect(new URL(no.location!).searchParams.get('error')).toBe('access_denied');
     for (let i = 0; i < 5; i++) await answerPage(kept.url, { password: 'nope', access: 'read', answer: 'yes' });
@@ -369,7 +371,62 @@ describe('signing in through a browser', () => {
     expect(await token({ ...again, code })).toMatchObject({ body: { error: 'invalid_grant' } }); // the wrong try used it up
     const url = new URL(kept.url);
     url.searchParams.delete('code_challenge');
-    expect(new URL((await fetch(url, { redirect: 'manual' })).headers.get('location')!).searchParams.get('error')).toBe('invalid_request');
+    // Not sent on: a link to this server must not lead anywhere else by itself.
+    const refused = await fetch(url, { redirect: 'manual' });
+    expect([refused.status, refused.headers.get('location')]).toEqual([400, null]);
+    expect(await refused.text()).toContain('invalid_request');
+  });
+
+  it('takes the answer only from its own page', async () => {
+    const { kept } = await begin();
+    const send = async (headers: Record<string, string>, password = PASSWORD) =>
+      (await fetch(`${base}/oauth/authorize`, {
+        method: 'POST', redirect: 'manual', headers, body: new URLSearchParams([...kept.url.searchParams, ['access', 'read'], ['answer', 'yes'], ['password', password]]),
+      })).status;
+    for (let i = 0; i < 8; i++) {
+      for (const other of [{ 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'same-site' }, { origin: 'https://evil.example' }, { origin: 'null' }]) expect(await send(other as any, 'nope')).toBe(403);
+    }
+    // None of that counts as the owner's own mistakes.
+    expect(await send({ 'sec-fetch-site': 'same-origin' })).toBe(303);
+    expect(await send({ origin: base })).toBe(303);
+  });
+
+  it('disconnects a program when somebody else uses a copy of its token', async () => {
+    const { kept } = await connectAll();
+    const client_id = kept.client.client_id as string;
+    const works = async (t: string) => (await post('/api/v1/tasks', {}, { authorization: `Bearer ${t}` })).status === 200;
+    const renew = async (refresh_token: string) => (await token({ grant_type: 'refresh_token', refresh_token, client_id })).body;
+    const thief = await renew(kept.tokens.refresh_token);
+    expect(await works(thief.access_token)).toBe(true);
+    // Two windows of one program that renew at the same time are no theft.
+    expect((await renew(kept.tokens.refresh_token)).error).toBe('invalid_grant');
+    expect(await works(thief.access_token)).toBe(true);
+    const later = await renew(thief.refresh_token);
+    expect(await works(later.access_token)).toBe(true);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 5 * 60_000 });
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await renew(`${kept.tokens.refresh_token.slice(0, -1)}_`)).error).toBe('invalid_grant'); // made up
+    expect(await works(later.access_token)).toBe(true);
+    expect((await renew(kept.tokens.refresh_token)).error).toBe('invalid_grant');
+    expect(await works(later.access_token)).toBe(false);
+    expect(new Agents(db).list()).toEqual([]);
+    expect(said.mock.calls[0]![0]).toContain('used again');
+    said.mockRestore();
+  });
+
+  it('ends with the password, unless the owner wants to keep it', async () => {
+    const { kept } = await connectAll();
+    const code = new URL((await answerPage(kept.url, { password: PASSWORD, access: 'write', answer: 'yes' })).location!).searchParams.get('code')!;
+    const change = (current: string, password: string, more = {}) => asOwner('POST', '/api/password', { current, password, ...more });
+    expect((await change(PASSWORD, 'another long password', { keepAgents: true })).status).toBe(200);
+    expect(new Agents(db).list()).toHaveLength(1);
+    // A code from before cannot be used after.
+    expect(await token({ grant_type: 'authorization_code', code, client_id: kept.client.client_id, code_verifier: kept.verifier })).toMatchObject({ body: { error: 'invalid_grant' } });
+    expect((await change('another long password', PASSWORD)).status).toBe(200);
+    expect(new Agents(db).list()).toEqual([]);
+    await newKey('write');
+    new Auth(db).reset();
+    expect(new Agents(db).list()).toEqual([]);
   });
 
   it('renews tokens, even when an answer got lost, until the owner removes the connection', async () => {

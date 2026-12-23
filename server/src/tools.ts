@@ -24,7 +24,7 @@ export interface Result {
 
 /** The part of JSON Schema that is used here. */
 type Field = { description: string } & (
-  | { type: 'string'; enum?: readonly string[] }
+  | { type: 'string'; enum?: readonly string[]; maxLength?: number }
   | { type: 'integer'; minimum: number; maximum: number }
   | { type: 'boolean' }
   | { type: 'array'; items: { type: 'string' }; minItems: number; maxItems: number }
@@ -175,6 +175,7 @@ export function readArgs(schema: Schema, given: unknown): Args {
     switch (field.type) {
       case 'string':
         if (typeof value !== 'string') throw wrong('text');
+        if (field.maxLength && value.length > field.maxLength) throw wrong(`${field.maxLength} characters at most`);
         if (field.enum && !field.enum.includes(value)) throw wrong(`one of: ${field.enum.join(', ')}`);
         break;
       case 'integer':
@@ -238,7 +239,7 @@ changed:7d, created:24h, by:agent. Completed items are left out unless is:done i
     needs: 'read',
     asJson: true,
     input: obj({
-      query: { type: 'string', description: 'What to look for, for example: kitchen is:todo' },
+      query: { type: 'string', maxLength: 500, description: 'What to look for, for example: kitchen is:todo' },
       limit: { type: 'integer', minimum: 1, maximum: 100, description: 'How many results at most. Default 20.' },
     }, ['query']),
     run(args, { desk, address, now = new Date() }) {
@@ -250,8 +251,11 @@ changed:7d, created:24h, by:agent. Completed items are left out unless is:done i
       const nodes = [...o.walk()].filter((n) => !n.mirrorOf && (n.text || n.note));
       let hits = nodes.filter((n) => (query.wantsDone || n.done === null) && query.test(n));
       let note: string | undefined;
-      const inTitle = (n: Node) => query.words.filter((w) => fold(plainText(n.text)).includes(w)).length;
-      if (hits.length) hits.sort((a, b) => inTitle(b) - inTitle(a) || b.updated - a.updated);
+      const inTitle = (n: Node) => {
+        const words = fold(plainText(n.text));
+        return query.words.filter((w) => words.includes(w)).length;
+      };
+      if (hits.length) hits = hits.map((n) => ({ n, s: inTitle(n) })).sort((a, b) => b.s - a.s || b.n.updated - a.n.updated).map((x) => x.n);
       else {
         // Agents often ask in sentences. Something close is more use to them than nothing.
         const words = query.words.filter((w) => w.length > 3);

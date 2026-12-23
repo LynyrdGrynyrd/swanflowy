@@ -19,6 +19,7 @@ interface Grant {
   challenge: string;
   access: Access;
   expires: number;
+  passwordMark: string;
 }
 
 interface Asked {
@@ -62,6 +63,8 @@ function describe(redirect: string): string {
 export interface OAuthOptions {
   agents: Agents;
   isSetUp: () => boolean;
+  /** Changes when the password does. */
+  passwordMark: () => string;
   /** Throws when the password is wrong or there were too many tries. */
   checkPassword: (req: IncomingMessage, password: string) => Promise<void>;
 }
@@ -149,12 +152,13 @@ export class OAuth {
     const read = this.read(params, address);
     if ('problem' in read) return page(res, 400, `<h1>Cannot connect</h1><p>${esc(read.problem)}</p>`);
     const { asked } = read;
-    if ('refuse' in read) return this.sendBack(res, asked, address, { error: read.refuse, error_description: read.why });
+    // Sending the visitor back at once would let anyone make a link to us that leads elsewhere.
+    if ('refuse' in read) return page(res, 400, `<h1>Cannot connect</h1><p>${esc(read.why)} (${read.refuse}).</p>`);
     const kept = ['response_type', 'client_id', 'redirect_uri', 'state', 'code_challenge', 'code_challenge_method', 'resource', 'scope']
       .flatMap((k) => params.getAll(k).map((v) => `<input type="hidden" name="${k}" value="${esc(v)}">`)).join('');
-    const access = problem?.access ?? 'write';
+    const access = problem?.access;
     const choice = (value: Access, label: string, more: string) =>
-      `<label><input type="radio" name="access" value="${value}"${access === value ? ' checked' : ''}><span><b>${label}</b><small>${more}</small></span></label>`;
+      `<label><input type="radio" name="access" value="${value}" required${access === value ? ' checked' : ''}><span><b>${label}</b><small>${more}</small></span></label>`;
     page(res, problem?.status ?? 200, `<h1>Connect to your outline?</h1>
 <p>A program that calls itself <b>${esc(asked.name)}</b> asks for access. The answer goes to <b>${esc(describe(asked.redirect))}</b>.</p>
 <form method="post" action="/oauth/authorize">${kept}
@@ -171,6 +175,11 @@ ${problem ? `<p class="problem" role="alert">${esc(problem.message)}</p>` : ''}
 
   private async decide(req: IncomingMessage, res: ServerResponse, address: string) {
     const form = new URLSearchParams((await readBody(req, 50_000)).toString('utf8'));
+    // Otherwise any website could make the owner's browser send wrong passwords, until the owner is kept out.
+    const site = req.headers['sec-fetch-site'];
+    if (site === undefined ? ![undefined, address].includes(req.headers.origin) : site !== 'same-origin') {
+      throw new HttpError(403, 'Requests from other websites are not allowed');
+    }
     const password = form.get('password') ?? '';
     const access = form.get('access');
     const answer = form.get('answer');
@@ -189,7 +198,7 @@ ${problem ? `<p class="problem" role="alert">${esc(problem.message)}</p>` : ''}
     for (const [key, grant] of this.grants) if (grant.expires < Date.now()) this.grants.delete(key);
     this.grants.set(hash(code), {
       clientId: asked.clientId, client: describe(asked.redirect), name: asked.name, redirect: asked.redirect, challenge: asked.challenge, access,
-      expires: Date.now() + CODE_MS,
+      expires: Date.now() + CODE_MS, passwordMark: this.options.passwordMark(),
     });
     this.sendBack(res, asked, address, { code });
   }
@@ -215,7 +224,7 @@ ${problem ? `<p class="problem" role="alert">${esc(problem.message)}</p>` : ''}
         const grant = this.grants.get(key);
         // One try only, right or wrong.
         this.grants.delete(key);
-        if (!grant || grant.expires < Date.now()) return refuse('invalid_grant', 'This code is not valid any more');
+        if (!grant || grant.expires < Date.now() || grant.passwordMark !== this.options.passwordMark()) return refuse('invalid_grant', 'This code is not valid any more');
         if (form.get('client_id') !== grant.clientId) return refuse('invalid_grant', 'This code is for another program');
         if ((form.get('redirect_uri') ?? grant.redirect) !== grant.redirect) return refuse('invalid_grant', 'redirect_uri is not the same as before');
         if (hash(form.get('code_verifier') ?? '') !== grant.challenge) return refuse('invalid_grant', 'code_verifier does not match');
@@ -258,6 +267,8 @@ const STYLE_HASH = createHash('sha256').update(STYLE).digest('base64');
 function page(res: ServerResponse, status: number, body: string, form = '') {
   res.writeHead(status, {
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY',
+    // With "no-referrer" browsers would leave out where the form comes from.
+    'Referrer-Policy': 'same-origin',
     'Content-Security-Policy': `default-src 'none'; style-src 'sha256-${STYLE_HASH}'; form-action 'self' ${form}; frame-ancestors 'none'; base-uri 'none'`,
   });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect to Swanflowy</title><style>${STYLE}</style></head><body><main>${body}</main></body></html>`);

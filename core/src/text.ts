@@ -29,16 +29,25 @@ const PATTERN = new RegExp(
     '(?<code>`[^`]+`)',
     String.raw`(?<link>\[[^\[\]]+\]\([^\s()]*(?:\([^\s()]*\)[^\s()]*)*\))`,
     String.raw`(?<url>https?://[^\s<>"]*[^\s<>".,;:!?'()\[\]*~=])`,
-    String.raw`(?<b>\*\*(?=\S)(?:.*?\S)??\*\*(?!\*))`,
+    String.raw`(?<open>\*\*(?=\S)|~~(?=\S)|==(?=[^\s=]))`,
     String.raw`(?<i>\*(?=[^\s*])(?:[^*]*[^\s*])?\*)`,
-    String.raw`(?<s>~~(?=\S)(?:.*?\S)??~~)`,
-    String.raw`(?<hl>==(?=[^\s=])(?:.*?[^\s=])??==)`,
     `(?<![\\p{L}\\p{N}_@/&])(?<date>${DATE})`,
     String.raw`(?<![\p{L}\p{N}_#/&])(?<tag>#[\p{L}\p{N}_][\p{L}\p{N}_:-]*)`,
     String.raw`(?<![\p{L}\p{N}_@/&.])(?<mention>@[\p{L}_][\p{L}\p{N}_:-]*)`,
   ].join('|'),
   'gu',
 );
+
+/**
+ * The marks that can span other marks: what ends them, or the end of the line.
+ * Looking for that separately keeps the work in proportion to the text. As one
+ * expression, a long line full of unfinished marks would take minutes.
+ */
+const MARKS: Record<string, { style: Style; end: RegExp }> = {
+  '**': { style: 'b', end: /(?<=\S)\*\*(?!\*)|[\n\r\u2028\u2029]/gu },
+  '~~': { style: 's', end: /(?<=\S)~~|[\n\r\u2028\u2029]/gu },
+  '==': { style: 'hl', end: /(?<=[^\s=])==|[\n\r\u2028\u2029]/gu },
+};
 
 /** Splits text into styled pieces whose `text` joined together is exactly the input. */
 export function parseInline(text: string, styles: Style[] = [], href?: string): Segment[] {
@@ -47,10 +56,35 @@ export function parseInline(text: string, styles: Style[] = [], href?: string): 
     if (t) out.push(href === undefined ? { text: t, styles } : { text: t, styles, href });
   };
   const syntax = (t: string) => out.push({ text: t, styles, syntax: true });
+  // Nobody writes this; it takes something like a line of thousands of asterisks.
+  if (styles.length >= 12) {
+    plain(text);
+    return out;
+  }
   let last = 0;
-  for (const m of text.matchAll(PATTERN)) {
+  let from = 0;
+  /** Up to where each mark is known to have no end. */
+  const unfinished: Record<string, number> = {};
+  for (;;) {
+    // Pieces inside this one use the same expression, so its place has to be set again.
+    PATTERN.lastIndex = from;
+    const m = PATTERN.exec(text);
+    if (!m) break;
     const g = m.groups!;
-    const all = m[0];
+    let all = m[0];
+    if (g.open) {
+      from = m.index + 1;
+      if (from <= (unfinished[g.open] ?? 0)) continue;
+      const { end } = MARKS[g.open]!;
+      end.lastIndex = m.index + 2;
+      const close = end.exec(text);
+      if (close?.[0] !== g.open) {
+        unfinished[g.open] = close?.index ?? text.length;
+        continue;
+      }
+      all = text.slice(m.index, close.index + 2);
+    }
+    from = m.index + all.length;
     plain(text.slice(last, m.index));
     last = m.index + all.length;
     const wrapped = (mark: string, style: Style) => {
@@ -67,10 +101,8 @@ export function parseInline(text: string, styles: Style[] = [], href?: string): 
       syntax('[');
       out.push(...parseInline(all.slice(1, split), styles, all.slice(split + 2, -1)));
       syntax(all.slice(split));
-    } else if (g.b) wrapped('**', 'b');
+    } else if (g.open) wrapped(g.open, MARKS[g.open]!.style);
     else if (g.i) wrapped('*', 'i');
-    else if (g.s) wrapped('~~', 's');
-    else if (g.hl) wrapped('==', 'hl');
     else if (href !== undefined) plain(all);
     else if (g.url) out.push({ text: all, styles, href: all });
     else if (g.date) {

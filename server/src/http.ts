@@ -11,13 +11,19 @@ export class HttpError extends Error {
   }
 }
 
-export async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
+export async function readBody(req: IncomingMessage, limit: number, seconds = 30): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of req as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > limit) throw new HttpError(413, 'Request is too large', { Connection: 'close' });
-    chunks.push(chunk);
+  // Strangers may send the small ones, and could otherwise leave many of them unfinished to fill the memory.
+  const timer = limit <= 50_000 ? setTimeout(() => req.destroy(new HttpError(408, 'That took too long')), seconds * 1000) : undefined;
+  try {
+    for await (const chunk of req as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (size > limit) throw new HttpError(413, 'Request is too large', { Connection: 'close' });
+      chunks.push(chunk);
+    }
+  } finally {
+    clearTimeout(timer);
   }
   return Buffer.concat(chunks);
 }

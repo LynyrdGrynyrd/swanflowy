@@ -143,6 +143,17 @@ describe('import and export', () => {
     };
     expect(strip(back)).toEqual(strip(src));
   });
+  it('is quick with long lines of unfinished marks', () => {
+    const start = performance.now();
+    for (const bad of ['**a ', '~~a ', '==a ', 'x** **a ', '*', '**a ~~a ==a ', '[a](b(', '`a ', '@2026-12-25 every mon,']) {
+      const line = bad.repeat(Math.ceil(100_000 / bad.length));
+      expect(parseInline(line).map((s) => s.text).join('')).toBe(line);
+    }
+    // It takes well under a second. When the work grew with the square of the length, it took minutes.
+    expect(performance.now() - start).toBeLessThan(5000);
+    // An unfinished mark on one line says nothing about the next.
+    expect(styled('**a\n**b** ==c').filter(([, s]) => s)).toEqual([['b', 'b']]);
+  });
   it('reads pasted lists of many styles', () => {
     const shape = (ts: Tree[]): unknown => ts.map((t) => (t.children.length ? [t.text, shape(t.children)] : t.text));
     expect(shape(fromText('one\n\ttwo\n\t\tthree\nfour'))).toEqual([['one', [['two', ['three']]]], 'four']);
