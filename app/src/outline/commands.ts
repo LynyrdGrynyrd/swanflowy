@@ -1,8 +1,8 @@
-import { datesIn, nodeLink, plainText, setCollapsedDeep, type Kind, type Row } from '@swanflowy/core';
+import { dueIn, nodeLink, plainText, setCollapsedDeep, type Kind, type Priority, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { focusLater, openBullet, reveal, TITLE, toast, ui } from '../ui.ts';
 import {
-  dateAt, duplicateRows, pickFiles, removeRows, setKind, textOf, toggleBoard, toggleDoneRows, toggleStar,
+  duplicateRows, pickFiles, removeRows, setKind, setPriority, textOf, toggleBoard, toggleDoneRows, toggleStar,
 } from './actions.ts';
 import { isMac } from './editor.ts';
 
@@ -13,12 +13,16 @@ export interface Command {
   words?: string;
   keys?: string;
   group: number;
+  /** The menu shows these next to each other, as flags. */
+  priority?: Priority | 0;
   run: (rows: Row[]) => void;
 }
 
 const M = isMac ? '⌘' : 'Ctrl+';
 const A = isMac ? '⌥' : 'Alt+';
 const S = isMac ? '⇧' : 'Shift+';
+/** These need the bullet to be in its place in the outline. */
+const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'expand', 'collapse', 'duplicate']);
 
 /** Everything that can be done to the given sibling rows; used by the menu, the / list and the phone toolbar. */
 export function commandsFor(rows: Row[]): Command[] {
@@ -36,11 +40,14 @@ export function commandsFor(rows: Row[]): Command[] {
     one && { id: 'star', group: 0, label: node.starred === null ? 'Star' : 'Unstar', words: 'favorite pin', run: () => toggleStar(row) },
 
     ...(one
-      ? ([['bullet', 'Plain bullet', 'text normal'], ['todo', 'To-do', 'todo checkbox task'], ['h1', 'Heading 1', 'title large'], ['h2', 'Heading 2', 'title'],
+      ? ([['bullet', 'Plain bullet', 'text normal'], ['todo', 'To-do', 'todo checkbox task'], ['idea', 'Idea', 'interesting someday maybe'], ['h1', 'Heading 1', 'title large'], ['h2', 'Heading 2', 'title'],
           ['h3', 'Heading 3', 'title small'], ['quote', 'Quote', ''], ['code', 'Code', 'monospace']] as [Kind, string, string][])
           .filter(([kind]) => kind !== node.kind)
           .map(([kind, label, words]): Command => ({ id: kind, group: 1, label, words, run: () => setKind(row, kind) }))
       : []),
+    ...([1, 2, 3, 0] as const).map((p) => p !== (node.priority ?? 0) && {
+      id: `p${p}`, group: 0, label: p ? `Priority ${p}` : 'No priority', words: `p${p} flag urgent important`, priority: p, run: (r: Row[]) => setPriority(r, p || null),
+    }),
     one && { id: 'board', group: 1, label: node.view === 'board' ? 'Show as list' : 'Show as board', words: 'kanban columns cards', run: () => toggleBoard(row) },
 
     one && !title && { id: 'open', group: 2, label: 'Open', words: 'zoom focus', keys: `${A}→`, run: () => openBullet(row.cid) },
@@ -55,7 +62,8 @@ export function commandsFor(rows: Row[]): Command[] {
     { id: 'copy', group: 3, label: 'Copy as text', words: 'export clipboard', run: () => copyText(title ? null : rows, row) },
     !title && { id: 'delete', group: 4, label: 'Delete', words: 'remove trash', keys: `${M}${S}⌫`, run: (r) => removeRows(r) },
   ];
-  return list.filter((c) => c !== false);
+  const inOutline = ui.get().page === 'outline';
+  return list.filter((c) => c !== false && (inOutline || !OUTLINE_ONLY.has(c.id))) as Command[];
 }
 
 export function editNote(row: Row) {
@@ -65,10 +73,13 @@ export function editNote(row: Row) {
 
 /** Choose a date for the bullet, or change the one it has. */
 export function addDate(row: Row) {
-  const { text } = outline.get(row.cid)!;
-  const at = datesIn(text)[0];
-  const found = at ? dateAt(text, text.indexOf(`@${at}`) + 1) : null;
-  ui.set({ datePicker: { key: row.key, field: 'text', ...(found ?? { start: text.length, end: text.length, value: null }) } });
+  const node = outline.get(row.cid)!;
+  const due = dueIn(node);
+  const end = node.text.length;
+  ui.set({
+    datePicker: due ? { key: row.key, field: due.field, start: due.start, end: due.end, value: due.date, repeat: due.repeat }
+      : { key: row.key, field: 'text', start: end, end, value: null, repeat: null },
+  });
 }
 
 function deep(row: Row, collapsed: boolean) {

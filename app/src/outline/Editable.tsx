@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useRef } from 'react';
-import { describeDate, formatDate, parseInline, type Kind, type TextField } from '@swanflowy/core';
+import { describeDue, formatDate, parseInline, type Kind, type TextField } from '@swanflowy/core';
 import { caretIn, setCaret } from './caret.ts';
 
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -29,7 +29,7 @@ export function toHtml(text: string, kind: Kind): string {
     if (s.date) {
       const day = s.date.slice(0, 10);
       const when = day < today ? ' past' : day === today ? ' now' : '';
-      return `<span class="${[...styles, 'date'].join(' ')}${when}" data-date="${escape(s.date)}" data-label="${escape(describeDate(s.date))}"><span class="raw">${body}</span></span>`;
+      return `<span class="${[...styles, 'date'].join(' ')}${when}" data-date="${escape(s.date)}" data-label="${escape(describeDue(s.repeat ? `${s.date} ${s.repeat}` : s.date))}"><span class="raw">${body}</span></span>`;
     }
     const tag = s.tag ?? s.mention;
     if (tag) return `<span class="${[...styles, 'tag'].join(' ')}" data-tag="${escape(tag)}" style="--hue: ${hue(tag)}">${body}</span>`;

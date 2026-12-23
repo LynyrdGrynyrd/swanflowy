@@ -1,4 +1,4 @@
-import { formatDate, parseDate, REPEAT } from './dates.ts';
+import { describeDate, describeRepeat, formatDate, parseDate, REPEAT } from './dates.ts';
 
 /**
  * Inline markup. Bullets are stored as plain text with light markdown, so the
@@ -109,18 +109,26 @@ export interface Due {
   end: number;
 }
 
-/** When something is due: its first date. One in the note counts only when the text has none. */
-export function dueIn(node: { text: string; note: string }): Due | null {
+/** All dates in the text, and then those in the note. The first one is when it is due. */
+export function duesIn(node: { text: string; note: string }): Due[] {
+  const out: Due[] = [];
   for (const field of ['text', 'note'] as const) {
     if (!node[field].includes('@')) continue;
     let start = 0;
     for (const s of parseInline(node[field])) {
       const end = start + s.text.length;
-      if (s.date && isRealDate(s.date)) return { date: s.date, repeat: s.repeat ?? null, field, start, end };
+      if (s.date && isRealDate(s.date)) out.push({ date: s.date, repeat: s.repeat ?? null, field, start, end });
       start = end;
     }
   }
-  return null;
+  return out;
+}
+export const dueIn = (node: { text: string; note: string }): Due | null => duesIn(node)[0] ?? null;
+
+/** What can stand behind an @, for people: "Tomorrow 9:00 AM, every week". */
+export function describeDue(due: string, now = new Date(), locale?: string): string {
+  const [, date, repeat] = due.match(/^([\d-]+(?: [\d:]+)?)(?: (every.*))?$/)!;
+  return describeDate(date!, now, locale) + (repeat ? `, ${describeRepeat(repeat)}` : '');
 }
 
 /** The text without its dates and markup characters, for places that show the date separately. */

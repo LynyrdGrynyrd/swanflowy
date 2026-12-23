@@ -1,15 +1,25 @@
-import { ROOT, type Draft, type Layout, type Row, type SearchResult, type TextField } from '@swanflowy/core';
+import { ROOT, type Capture, type Draft, type Layout, type Row, type SearchResult, type TextField } from '@swanflowy/core';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { isNative } from './data/api.ts';
 import { outline } from './data/engine.ts';
 import { createStore } from './store.ts';
 
-export type Page = 'outline' | 'agenda' | 'trash' | 'settings';
+export type Page = 'outline' | 'today' | 'upcoming' | 'ideas' | 'trash' | 'settings';
 export type Theme = 'auto' | 'light' | 'dark';
 
 export interface PickerRequest {
-  mode: 'jump' | 'move' | 'mirror';
+  mode: 'jump' | 'move' | 'mirror' | 'add';
   ids: string[];
+}
+
+/** The box for writing something down quickly. */
+export interface CaptureRequest {
+  as: Capture;
+  /** The bullet to put it in; the inbox or the list of ideas when absent. */
+  to?: string;
+  /** To-dos without a date of their own are for today. */
+  today?: boolean;
+  text?: string;
 }
 
 export interface UiState {
@@ -24,7 +34,8 @@ export interface UiState {
   selection: { anchor: string; head: string } | null;
   menu: { key: string; x: number; y: number } | null;
   picker: PickerRequest | null;
-  datePicker: { key: string; field: TextField; start: number; end: number; value: string | null } | null;
+  datePicker: { key: string; field: TextField; start: number; end: number; value: string | null; repeat: string | null } | null;
+  capture: CaptureRequest | null;
   help: boolean;
   /** The text being edited. */
   editing: { key: string; field: TextField } | null;
@@ -48,7 +59,7 @@ const save = (key: string, value: string) => {
 
 export const ui = createStore<UiState>({
   page: 'outline', root: ROOT, query: '', showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
-  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, selection: null, menu: null, picker: null, datePicker: null, help: false,
+  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, selection: null, menu: null, picker: null, datePicker: null, capture: null, help: false,
   editing: null, toast: null, tick: 0,
 });
 
@@ -93,10 +104,19 @@ export function toast(text: string, action?: { label: string; run: () => void },
 
 // ---- where we are, kept in the address so that Back works ---------------------------
 
-const PAGES: readonly string[] = ['agenda', 'trash', 'settings'];
+const PAGES: readonly string[] = ['today', 'upcoming', 'ideas', 'trash', 'settings'];
 
 function readAddress() {
-  const [path = '', params] = location.hash.replace(/^#\/?/, '').split('?');
+  let [path = '', params] = location.hash.replace(/^#\/?/, '').split('?');
+  if (path === 'agenda') path = 'upcoming'; // its name in version 0.1
+  if (path === 'add') {
+    // For shortcuts and other programs: "#/add?as=idea&text=…"
+    const given = new URLSearchParams(params);
+    const as = given.get('as');
+    history.replaceState(null, '', '#/');
+    [path, params] = ['', undefined];
+    openCapture({ as: as === 'note' || as === 'idea' ? as : 'todo', text: given.get('text') ?? undefined });
+  }
   const page = (PAGES.includes(path) ? path : 'outline') as Page;
   const id = page === 'outline' && path ? outline.contentId(path) : ROOT;
   const known = id === ROOT || outline.get(id) !== undefined;
@@ -110,6 +130,12 @@ export function startNavigation() {
   readAddress();
   // Back, forward, and links opened by the browser itself. The browser restores the scroll position.
   addEventListener('popstate', readAddress);
+}
+
+/** Opens the quick box, set up for the page it is opened from. */
+export function openCapture(request?: CaptureRequest) {
+  const { page, root } = ui.get();
+  ui.set({ capture: request ?? (page === 'ideas' ? { as: 'idea' } : page === 'today' ? { as: 'todo', today: true } : root === ROOT ? { as: 'todo' } : { as: 'todo', to: root }) });
 }
 
 export const addressOf = (id: string) => (id === ROOT ? '#/' : `#/${id}`);
@@ -167,6 +193,8 @@ export interface FocusTarget {
 let wanted: FocusTarget | null = null;
 
 export function focusLater(target: FocusTarget) {
+  // Only the outline has a caret to place.
+  if (ui.get().page !== 'outline') return;
   wanted = target;
   redraw();
 }
@@ -193,7 +221,11 @@ export function run(drafts: Draft[], focus?: FocusTarget): boolean {
 export const visible = (id: string) => ui.get().showDone || linger.has(id) || outline.content(id)?.done === null;
 
 export function rowOf(key: string): Row | undefined {
+  const { root, page } = ui.get();
+  if (page !== 'outline') {
+    // Lists such as Today name a bullet by its id. The actions for rows work on this.
+    return outline.get(key) && { key, id: key, cid: key, depth: 0, parent: null, hasChildren: false, open: false, loop: false, board: false };
+  }
   if (key !== TITLE) return live.layout.byKey.get(key);
-  const { root } = ui.get();
   return { key, id: root, cid: root, depth: -1, parent: null, hasChildren: false, open: true, loop: false, board: false };
 }

@@ -1,6 +1,6 @@
 import {
-  childKey, create, indent, insertTrees, moveTo, orderAfter, outdent, parseInline, remove, restore, shift, toggleDone, toText, toTree,
-  type Draft, type FileRef, type Kind, type Node, type Row, type Tree,
+  childKey, create, describeDate, dueIn, indent, insertTrees, moveTo, orderAfter, outdent, parseInline, remove, restore, shift, toggleDone, toText, toTree,
+  type Draft, type FileRef, type Kind, type Node, type Priority, type Row, type Tree,
 } from '@swanflowy/core';
 import { storeFile } from '../data/files.ts';
 import { outline } from '../data/engine.ts';
@@ -124,6 +124,7 @@ export function toggleDoneRows(rows: Row[]) {
   const real = rows.filter((r) => r.key !== TITLE || r.cid !== 'root');
   const drafts = toggleDone(outline, ids(real));
   const finishing = drafts.some((d) => d.t === 'set' && d.v !== null);
+  const next = drafts.filter((d) => d.t === 'text').map((d) => d.id);
   if (finishing && !ui.get().showDone) {
     const done = real.map((r) => r.cid);
     for (const id of done) linger.add(id);
@@ -134,6 +135,9 @@ export function toggleDoneRows(rows: Row[]) {
     }, 1400);
   }
   run(drafts);
+  const due = next.length ? dueIn(outline.get(next[0]!)!) : null;
+  if (due) toast(`Done. Next: ${describeDate(due.date)}`, { label: 'Undo', run: undo });
+  else if (finishing && ui.get().page !== 'outline') toast('Completed', { label: 'Undo', run: undo });
 }
 
 export function removeRows(rows: Row[], focus?: Row) {
@@ -164,6 +168,10 @@ export function toggleCollapsed(row: Row, open = !row.open) {
 export function setKind(row: Row, kind: Kind) {
   const now = nodeOf(row).kind;
   run([{ t: 'set', id: row.cid, f: 'kind', v: now === kind ? 'bullet' : kind }]);
+}
+
+export function setPriority(rows: Row[], priority: Priority | null) {
+  run([...new Set(rows.map((r) => r.cid))].map((id): Draft => ({ t: 'set', id, f: 'priority', v: priority })));
 }
 
 export function toggleBoard(row: Row) {
@@ -199,7 +207,7 @@ export function pasteTrees(row: Row, trees: Tree[]) {
   run(drafts, { ...newRowFocus(made.at(-1)!, inside ? (row.key === TITLE ? null : row) : row.parent), at: 'end' });
 }
 
-export async function attachFiles(row: Row, files: Iterable<File>) {
+export async function attachFiles(row: Pick<Row, 'cid'>, files: Iterable<File>) {
   for (const file of files) {
     try {
       const ref: FileRef = await storeFile(file);
@@ -264,11 +272,11 @@ export function replaceText(row: Row, field: 'text' | 'note', start: number, end
 }
 
 /** The date in the text at or nearest before the caret, to be edited in place. */
-export function dateAt(text: string, offset: number): { start: number; end: number; value: string } | null {
+export function dateAt(text: string, offset: number): { start: number; end: number; value: string; repeat: string | null } | null {
   let pos = 0;
   for (const s of parseInline(text)) {
     const end = pos + s.text.length;
-    if (s.date && offset >= pos && offset <= end) return { start: pos, end, value: s.date };
+    if (s.date && offset >= pos && offset <= end) return { start: pos, end, value: s.date, repeat: s.repeat ?? null };
     pos = end;
   }
   return null;

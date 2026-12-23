@@ -8,12 +8,13 @@ import { activeSpot, isMac } from './outline/editor.ts';
 import { OutlineView, selectedRows } from './outline/OutlineView.tsx';
 import { suggest } from './outline/suggest.ts';
 import { ConnectForm, Welcome } from './panels/Connect.tsx';
-import { Sidebar, Toolbar, TopBar, useOutlineVersion } from './panels/chrome.tsx';
+import { CaptureBox } from './panels/Capture.tsx';
+import { AddBubble, Sidebar, Toolbar, TopBar, useOutlineVersion } from './panels/chrome.tsx';
 import { ContextMenu, DatePicker, Help, Picker, SuggestList, Toast } from './panels/overlays.tsx';
-import { Agenda, Trash } from './panels/pages.tsx';
+import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
 import { SettingsPage } from './panels/Settings.tsx';
 import { useStore } from './store.ts';
-import { addressOf, go, openBullet, reveal, setPreference, setQuery, TITLE, ui } from './ui.ts';
+import { addressOf, go, openBullet, openCapture, reveal, setPreference, setQuery, TITLE, ui } from './ui.ts';
 
 type Gate = 'checking' | 'sign-in' | 'set-up' | 'welcome' | 'open';
 
@@ -97,13 +98,17 @@ function Main() {
           </div>
         )}
         {page === 'outline' && <OutlineView key={day} />}
-        {page === 'agenda' && <Agenda key={day} />}
+        {page === 'today' && <Today key={day} />}
+        {page === 'upcoming' && <Upcoming key={day} />}
+        {page === 'ideas' && <Ideas key={day} />}
         {page === 'trash' && <Trash />}
         {page === 'settings' && <SettingsPage />}
       </main>
       <Toolbar />
       <SuggestList />
+      <AddBubble />
       <ContextMenu />
+      <CaptureBox />
       <Picker />
       <DatePicker />
       <Help />
@@ -147,6 +152,7 @@ function globalKeys() {
       if (mod && !e.altKey) {
         if (key === 'z' && !typing) return e.shiftKey ? redo : undo;
         if (key === 'y' && !typing) return redo;
+        if (key === 'j' && !e.shiftKey) return () => openCapture();
         if (key === 'k' && !e.shiftKey) return () => ui.set({ picker: { mode: 'jump', ids: [] } });
         if (key === 'm' && e.shiftKey) {
           const rows = spot && spot.row.key !== TITLE ? [spot.row] : selectedRows();
@@ -186,6 +192,7 @@ function backButton() {
     const s = ui.get();
     if (suggest.get().items.length) suggest.set({ items: [] });
     else if (s.menu || s.picker || s.datePicker || s.help) ui.set({ menu: null, picker: null, datePicker: null, help: false });
+    else if (s.capture) ui.set({ capture: null });
     else if (s.sidebar) setPreference({ sidebar: false });
     else if (s.selection) ui.set({ selection: null });
     else if (s.query) setQuery('');

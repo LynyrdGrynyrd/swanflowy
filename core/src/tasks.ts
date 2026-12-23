@@ -3,7 +3,7 @@ import { formatDate, parseDate, parseDue } from './dates.ts';
 import { fromText } from './formats.ts';
 import { orderBetween } from './order.ts';
 import type { Outline } from './outline.ts';
-import { dueIn, parseInline, type Due } from './text.ts';
+import { dueIn, duesIn, parseInline, type Due } from './text.ts';
 import { IDEAS, INBOX, ROOT, type Draft, type Kind, type Node, type Priority } from './types.ts';
 
 // ---- what is due ------------------------------------------------------------------
@@ -33,24 +33,29 @@ const timeOf = (t: Task) => t.due?.date.slice(11) || '99';
 /** Things at a set time first, in order; the rest by priority. */
 const throughTheDay = (a: Task, b: Task) => (timeOf(a) < timeOf(b) ? -1 : timeOf(a) > timeOf(b) ? 1 : byUrgency(a, b));
 
-/** Everything open that has a date, and every open to-do. Only to-dos can be overdue: other dates just pass. */
+/**
+ * Everything open that has a date, and every open to-do. With several dates it
+ * is listed for each. Only to-dos can be overdue: other dates just pass.
+ */
 export function agenda(o: Outline, now = new Date()): Agenda {
   const today = formatDate(now).slice(0, 10);
   const out: Agenda = { overdue: [], today: [], later: [], undated: [] };
   const days = new Map<string, Task[]>();
   for (const node of o.walk()) {
     if (node.done !== null || node.mirrorOf) continue;
-    const due = dueIn(node);
-    const task = { node, due };
-    if (!due) {
-      if (node.kind === 'todo' && node.text) out.undated.push(task);
-      continue;
+    const dues = duesIn(node);
+    if (!dues.length && node.kind === 'todo' && node.text) out.undated.push({ node, due: null });
+    const listed = new Set<string>();
+    for (const [i, due] of dues.entries()) {
+      const day = due.date.slice(0, 10);
+      if (listed.has(day)) continue;
+      const task = { node, due };
+      if (day === today) out.today.push(task);
+      else if (day > today) days.set(day, [...(days.get(day) ?? []), task]);
+      else if (i === 0 && (node.kind === 'todo' || due.repeat)) out.overdue.push(task);
+      else continue;
+      listed.add(day);
     }
-    const day = due.date.slice(0, 10);
-    if (day < today) {
-      if (node.kind === 'todo' || due.repeat) out.overdue.push(task);
-    } else if (day === today) out.today.push(task);
-    else days.set(day, [...(days.get(day) ?? []), task]);
   }
   out.overdue.sort((a, b) => (a.due!.date < b.due!.date ? -1 : a.due!.date > b.due!.date ? 1 : byUrgency(a, b)));
   out.today.sort(throughTheDay);

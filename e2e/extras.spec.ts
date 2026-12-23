@@ -59,7 +59,7 @@ test('dates: type, pick, find', async ({ app }) => {
   await app.getByLabel('Type a date').fill('3 jan 2030');
   await app.keyboard.press('Enter');
   await expect.poll(async () => (await outlineOf(app))[0]?.trim()).toBe('Dentist @2030-01-03');
-  await app.locator('aside').getByText('Dates').click();
+  await app.locator('aside').getByText('Upcoming').click();
   await expect(app.locator('.page')).toContainText('Dentist');
   await app.locator('.what', { hasText: 'Dentist' }).click();
   await expect.poll(() => focusedText(app)).toMatch(/^Dentist @2030-01-03\s*\|$/);

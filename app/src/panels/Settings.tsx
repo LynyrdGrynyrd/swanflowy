@@ -6,6 +6,7 @@ import { saveFile } from '../data/files.ts';
 import { askPermission, permissionState, type Permission } from '../reminders.ts';
 import { useStore } from '../store.ts';
 import { openBullet, setPreference, toast, ui, type Theme } from '../ui.ts';
+import { Agents } from './Agents.tsx';
 import { ConnectForm } from './Connect.tsx';
 
 const fail = (e: unknown) => toast(e instanceof Error ? e.message : 'That didn’t work');
@@ -27,7 +28,7 @@ export function SettingsPage() {
       </section>
       <Reminders />
       <Transfer />
-      {hasServer ? <><Devices /><Password /></> : (
+      {hasServer ? <><Agents /><Devices /><Password /></> : (
         <section>
           <h2>Your server</h2>
           <p>Your outline is only on this phone. Connect it to your server to reach it from other devices; what you have here is added to it.</p>
@@ -139,7 +140,7 @@ function Password() {
       await api.send('/api/password', { json: { current: data.get('current'), password: data.get('password') } });
       form.reset();
       setError('');
-      toast('Password changed. Other devices have to sign in again.');
+      toast('Password changed. Other devices have to sign in again; agents keep their access.');
     } catch (x) {
       setError(x instanceof Error ? x.message : 'That didn’t work');
     }

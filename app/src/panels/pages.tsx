@@ -1,56 +1,154 @@
 import { useState } from 'react';
-import { datesIn, describeDate, formatDate, parseInline, plainText, purge, type Node } from '@swanflowy/core';
+import { CalendarDays, Lightbulb, Plus, Repeat } from 'lucide-react';
+import {
+  agenda, describeDate, describeRepeat, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, moveTo, openList, plainText, purge, tagsIn, titleOf, withDue,
+  type Draft, type Node, type Task,
+} from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
-import { restoreFromTrash, undo } from '../outline/actions.ts';
-import { reveal, toast } from '../ui.ts';
+import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/actions.ts';
+import { addDate } from '../outline/commands.ts';
+import { openCapture, reveal, rowOf, run, toast, ui } from '../ui.ts';
 import { useOutlineVersion } from './chrome.tsx';
 
-const withoutDates = (text: string) => parseInline(text).map((s) => (s.syntax || s.date ? '' : s.text)).join('').replace(/\s+/g, ' ').trim();
 const pathOf = (n: Node) => outline.ancestors(n.id).map((a) => plainText(a.text) || '…').join(' › ');
 
-/** Every open bullet with a date, soonest first. */
-export function Agenda() {
-  useOutlineVersion();
-  const today = formatDate(new Date());
-  const entries: { node: Node; at: string }[] = [];
-  for (const node of outline.walk()) {
-    if (node.done !== null || node.mirrorOf) continue;
-    for (const at of new Set([...datesIn(node.text), ...datesIn(node.note)])) entries.push({ node, at });
-  }
-  entries.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-  const groups = new Map<string, typeof entries>();
-  for (const e of entries) {
-    const day = e.at.slice(0, 10);
-    const name = day < today ? 'Overdue' : describeDate(day);
-    groups.set(name, [...(groups.get(name) ?? []), e]);
-  }
-  const finish = (id: string) => {
-    outline.run([{ t: 'set', id, f: 'done', v: Date.now() }]);
-    toast('Completed', { label: 'Undo', run: undo });
-  };
+/** One bullet outside the outline: check it off, change its date, or go to where it is. */
+function Entry({ node, when, repeat, detail }: { node: Node; when?: string; repeat?: string | null; detail?: string }) {
+  const title = titleOf(node.text) || 'Untitled';
+  const menu = (x: number, y: number) => ui.set({ menu: { key: node.id, x, y } });
+  const small = [detail, pathOf(node), node.by && `added by ${node.by}`].filter(Boolean).join('  ·  ');
   return (
-    <div className="page">
-      <h1>Dates</h1>
-      {!entries.length && <p className="empty">Bullets with a date show up here. Type @ in a bullet to add one, like @tomorrow 5pm.</p>}
-      {[...groups].map(([name, list]) => (
-        <section key={name} className={name === 'Overdue' ? 'overdue' : ''}>
-          <h2>{name}</h2>
-          {list.map(({ node, at }) => (
-            <div className="entry" key={node.id + at}>
-              <button className="check" role="checkbox" aria-checked={false} aria-label={`Complete ${plainText(node.text)}`} onClick={() => finish(node.id)}>
-                <svg viewBox="0 0 12 12" aria-hidden><path d="m2.5 6.5 2.5 2.5 4.5-6" /></svg>
-              </button>
-              <button className="what" onClick={() => reveal(node.id)}>
-                <span>{withoutDates(node.text) || 'Untitled'}</span>
-                <small>{[name === 'Overdue' ? describeDate(at) : at.length > 10 ? describeDate(at).replace(name, '').trim() : '', pathOf(node)].filter(Boolean).join('  ·  ')}</small>
-              </button>
-            </div>
-          ))}
-        </section>
-      ))}
+    <div className={`entry${node.priority ? ` p${node.priority}` : ''}`} data-id={node.id} onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
+      {node.kind === 'idea' ? <Lightbulb className="idea" size={17} aria-label="Idea" /> : (
+        <button className="check" role="checkbox" aria-checked={false} aria-label={`Complete ${title}`} onClick={() => toggleDoneRows([rowOf(node.id)!])}>
+          <svg viewBox="0 0 12 12" aria-hidden><path d="m2.5 6.5 2.5 2.5 4.5-6" /></svg>
+        </button>
+      )}
+      <button className="what" onClick={() => reveal(node.id)}>
+        <span>{title}</span>
+        {small && <small>{small}</small>}
+      </button>
+      {node.kind !== 'idea' && (
+        <button className="when" title={repeat ? describeRepeat(repeat) : 'Change the date'} aria-label={`Date of ${title}`} onClick={() => addDate(rowOf(node.id)!)}>
+          {repeat && <Repeat size={13} aria-label={describeRepeat(repeat)} />}{when || (!repeat && <CalendarDays size={16} />)}
+        </button>
+      )}
+      <button className="more" aria-label={`Actions for ${title}`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right, r.bottom); }}><i /><i /><i /></button>
     </div>
   );
 }
+
+const timeOf = (t: Task) => (t.due && t.due.date.length > 10 ? describeDate(t.due.date).replace(describeDate(t.due.date.slice(0, 10)), '').trim() : '');
+const entries = (tasks: Task[], when: (t: Task) => string = timeOf) =>
+  tasks.map((t) => <Entry key={t.node.id + (t.due?.date ?? '')} node={t.node} when={when(t)} repeat={t.due?.repeat} />);
+const AddButton = ({ label }: { label: string }) => <button className="start" onClick={() => openCapture()}><Plus size={16} />{label}</button>;
+
+export function Today() {
+  useOutlineVersion();
+  const { overdue, today } = agenda(outline);
+  const catchUp = () => {
+    const day = formatDate(new Date());
+    run(overdue.map(({ node, due }): Draft => {
+      const { field, v } = withDue(node, day + due!.date.slice(10) + (due!.repeat ? ` ${due!.repeat}` : ''));
+      return { t: 'text', id: node.id, f: field, base: node[field], v };
+    }));
+    toast(`Moved ${overdue.length} to today`, { label: 'Undo', run: undo });
+  };
+  return (
+    <div className="page">
+      <h1>Today</h1>
+      {overdue.length > 0 && (
+        <section className="overdue">
+          <header><h2>Overdue</h2><button onClick={catchUp}>Move all to today</button></header>
+          {entries(overdue, (t) => describeDate(t.due!.date))}
+        </section>
+      )}
+      <section>
+        <h2>{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
+        {entries(today)}
+        {!today.length && <p className="empty">{overdue.length ? 'Nothing else for today.' : 'Nothing is due today.'}</p>}
+      </section>
+      <AddButton label="Add to-do" />
+    </div>
+  );
+}
+
+export function Upcoming() {
+  useOutlineVersion();
+  const { later, undated } = agenda(outline);
+  return (
+    <div className="page">
+      <h1>Upcoming</h1>
+      {!later.length && <p className="empty">Bullets with a date show up here. Type @ in a bullet to add one, like @tomorrow 5pm or @every monday.</p>}
+      {later.map(({ day, tasks }) => (
+        <section key={day}>
+          <h2>{describeDate(day)}</h2>
+          {entries(tasks)}
+        </section>
+      ))}
+      {undated.length > 0 && (
+        <details open={!later.length}>
+          <summary>To-dos without a date ({undated.length})</summary>
+          {entries(undated)}
+        </details>
+      )}
+      <AddButton label="Add to-do" />
+    </div>
+  );
+}
+
+const age = (ms: number) => {
+  const days = Math.round((Date.now() - ms) / 86_400_000);
+  const [n, unit] = days < 60 ? [Math.round(days / 7), 'week'] : days < 700 ? [Math.round(days / 30.4), 'month'] : [Math.round(days / 365), 'year'];
+  return n === 1 ? `a ${unit}` : `${n} ${unit}s`;
+};
+
+export function Ideas() {
+  useOutlineVersion();
+  const [tag, setTag] = useState<string | null>(null);
+  const all = ideas(outline);
+  const counts = new Map<string, number>();
+  for (const n of all) for (const t of new Set(tagsIn(n.text))) counts.set(t, (counts.get(t) ?? 0) + 1);
+  const shown = tag && counts.has(tag) ? all.filter((n) => tagsIn(n.text).includes(tag)) : all;
+  const again = ideaToRevisit(outline);
+  const toTask = (n: Node) => {
+    const move = n.parent === IDEAS ? [...openList(outline, INBOX), ...moveTo(outline, [n.id], INBOX, null)] : [];
+    run([...move, { t: 'set', id: n.id, f: 'kind', v: 'todo' }]);
+    toast('It is a to-do now', { label: 'Show', run: () => reveal(n.id) });
+  };
+  return (
+    <div className="page">
+      <h1>Ideas</h1>
+      {!all.length && <p className="empty">For what you are curious about, not what you have to do: things to read, try, buy, build or look into one day.</p>}
+      {again && (
+        <section className="again">
+          <h2>Still interesting?</h2>
+          <button className="what" onClick={() => reveal(again.id)}><span>{titleOf(again.text)}</span></button>
+          <p>You left this alone for {age(again.updated)}.</p>
+          <div className="buttons">
+            <button className="primary" onClick={() => toTask(again)}>Make it a to-do</button>
+            <button onClick={() => run([{ t: 'set', id: again.id, f: 'kind', v: 'idea' }])}>Keep it</button>
+            <button onClick={() => { removeRows([rowOf(again.id)!]); toast('Let go', { label: 'Undo', run: undo }); }}>Let it go</button>
+          </div>
+        </section>
+      )}
+      {counts.size > 0 && (
+        <div className="chips" role="group" aria-label="Tags">
+          {[...counts].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([t, n]) => (
+            <button key={t} aria-pressed={tag === t} onClick={() => setTag(tag === t ? null : t)}>{t} <small>{n}</small></button>
+          ))}
+        </div>
+      )}
+      <section>{shown.map((n) => <Entry key={n.id} node={n} detail={inside(n)} />)}</section>
+      <AddButton label="Add idea" />
+    </div>
+  );
+}
+
+const inside = (n: Node) => {
+  const kids = outline.children(n.id).length;
+  return kids ? `${kids} inside` : undefined;
+};
 
 export function Trash() {
   useOutlineVersion();

@@ -257,3 +257,6 @@ function writeRule(rule: Rule): string {
   if ('dayOfMonth' in rule) return rule.dayOfMonth === 0 ? 'last day' : nthOf(rule.dayOfMonth);
   return `${rule.nth === 0 ? 'last' : nthOf(rule.nth)} ${DAYS[rule.weekday]!.slice(0, 3)}`;
 }
+
+/** "every! 2 weeks" as people would say it. */
+export const describeRepeat = (repeat: string) => (repeat.startsWith('every! ') ? `${repeat.slice(7)} after it is done`.replace(/^(?!\d)/, 'a ') : repeat);

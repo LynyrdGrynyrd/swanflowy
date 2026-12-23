@@ -1,5 +1,5 @@
 import { memo, useCallback, useSyncExternalStore } from 'react';
-import { File as FileIcon, X } from 'lucide-react';
+import { File as FileIcon, Lightbulb, X } from 'lucide-react';
 import { formatDate, ROOT, type FileRef, type Node, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { openFile, showsInline, useFileUrl } from '../data/files.ts';
@@ -32,7 +32,7 @@ export function RowParts({ row, count }: { row: Row; count?: boolean }) {
   const broken = mirrored && outline.isDeleted(row.cid);
   const state = [
     node.done !== null && 'done', `kind-${node.kind}`, mirrored && 'mirror', broken && 'broken',
-    row.hasChildren && !row.open && 'closed', node.starred !== null && 'starred',
+    row.hasChildren && !row.open && 'closed', node.starred !== null && 'starred', node.priority && `p${node.priority}`,
   ].filter(Boolean).join(' ');
   const kids = count ? outline.children(row.cid).length : 0;
   return (
@@ -50,6 +50,7 @@ export function RowParts({ row, count }: { row: Row; count?: boolean }) {
           <svg viewBox="0 0 12 12" aria-hidden><path d="m2.5 6.5 2.5 2.5 4.5-6" /></svg>
         </button>
       )}
+      {node.kind === 'idea' && <Lightbulb className="idea" size={17} aria-label="Idea" />}
       <div className="body">
         <Texts row={row} node={node} readOnly={broken} />
         {broken && <p className="hint">The original is in the trash. <button data-act="restore-original">Restore it</button></p>}

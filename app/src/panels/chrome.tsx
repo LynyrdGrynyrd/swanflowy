@@ -1,15 +1,16 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
-  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, House, IndentDecrease, IndentIncrease, Keyboard, Menu, MoreVertical,
-  Paperclip, RefreshCw, Search, Settings, Smartphone, Star, StickyNote, Trash2, Undo2, X,
+  ArrowDown, ArrowUp, CalendarDays, CalendarRange, Check, CloudAlert, CloudCheck, CloudOff, House, Inbox, IndentDecrease, IndentIncrease, Keyboard,
+  Lightbulb, Menu, MoreVertical, Paperclip, Plus, RefreshCw, Search, Settings, Smartphone, Star, StickyNote, Trash2, Undo2, X,
 } from 'lucide-react';
-import { plainText, ROOT, type Node } from '@swanflowy/core';
+import { agenda, IDEAS, INBOX, plainText, ROOT, type Node } from '@swanflowy/core';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
 import { indentRows, outdentRows, pickFiles, shiftRows, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate, editNote } from '../outline/commands.ts';
+import { isMac } from '../outline/editor.ts';
 import { useStore } from '../store.ts';
-import { addressOf, go, rowOf, setPreference, setQuery, TITLE, toast, ui, type Page } from '../ui.ts';
+import { addressOf, go, openCapture, rowOf, setPreference, setQuery, TITLE, toast, ui, type Page } from '../ui.ts';
 
 export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
 const nameOf = (n: Node) => plainText(n.text) || 'Untitled';
@@ -40,7 +41,7 @@ export function TopBar() {
     if (field.current && document.activeElement !== field.current) field.current.value = query;
   }, [query]);
   const trail = root === ROOT ? [] : outline.ancestors(root);
-  const titles: Record<Page, string> = { outline: 'Home', agenda: 'Dates', trash: 'Trash', settings: 'Settings' };
+  const titles: Record<Page, string> = { outline: 'Home', today: 'Today', upcoming: 'Upcoming', ideas: 'Ideas', trash: 'Trash', settings: 'Settings' };
   return (
     <div className="topbar">
       <button className="icon" aria-label="Menu" title="Menu" onClick={() => setPreference({ sidebar: !ui.get().sidebar })}><Menu size={19} /></button>
@@ -52,6 +53,7 @@ export function TopBar() {
           </>
         )}
       </nav>
+      <button className="icon add-top" aria-label="Quick add" title={`Quick add (${isMac ? '⌘' : 'Ctrl+'}J)`} onClick={() => openCapture()}><Plus size={20} /></button>
       <label className={`search${query ? ' active' : ''}`}>
         <Search size={16} />
         <input
@@ -79,20 +81,26 @@ export function Sidebar() {
   const { page, root, showDone, sidebar } = useStore(ui, (s) => s);
   useOutlineVersion();
   const starred = [...outline.walk()].filter((n) => n.starred !== null && !n.mirrorOf).sort((a, b) => a.starred! - b.starred!);
-  const lists = outline.children(ROOT).map((id) => outline.content(id)!).filter((n) => n && n.text && outline.children(n.id).length && (showDone || n.done === null)).slice(0, 30);
-  const link = (to: string, on: boolean, icon: React.ReactNode, text: string) => (
+  const lists = outline.children(ROOT).map((id) => outline.content(id)!).filter((n) => n && n.text && n.id !== INBOX && n.id !== IDEAS && outline.children(n.id).length && (showDone || n.done === null)).slice(0, 30);
+  // Nobody sees the numbers while the sidebar is closed.
+  const { overdue, today } = sidebar ? agenda(outline) : { overdue: [], today: [] };
+  const waiting = outline.children(INBOX).filter((id) => outline.content(id)?.done === null).length;
+  const link = (to: string, on: boolean, icon: React.ReactNode, text: string, count = 0) => (
     <a key={to} href={to} aria-current={on ? 'page' : undefined} onClick={(e) => {
       e.preventDefault();
       go(to);
       if (innerWidth <= 900) setPreference({ sidebar: false });
-    }}>{icon}<span>{text}</span></a>
+    }}>{icon}<span>{text}</span>{count > 0 && <small>{count}</small>}</a>
   );
   return (
     <>
       {sidebar && <div className="veil side" onClick={() => setPreference({ sidebar: false })} />}
       <aside className={sidebar ? 'open' : ''} inert={!sidebar}>
         {link('#/', page === 'outline' && root === ROOT, <House size={17} />, 'Home')}
-        {link('#/agenda', page === 'agenda', <CalendarDays size={17} />, 'Dates')}
+        {outline.get(INBOX) && !outline.isDeleted(INBOX) && link('#/inbox', page === 'outline' && root === INBOX, <Inbox size={17} />, 'Inbox', waiting)}
+        {link('#/today', page === 'today', <CalendarDays size={17} />, 'Today', overdue.length + today.length)}
+        {link('#/upcoming', page === 'upcoming', <CalendarRange size={17} />, 'Upcoming')}
+        {link('#/ideas', page === 'ideas', <Lightbulb size={17} />, 'Ideas')}
         {starred.length > 0 && <h2>Starred</h2>}
         {starred.map((n) => link(addressOf(n.id), root === n.id, <Star size={15} />, nameOf(n)))}
         {lists.length > 0 && <h2>Lists</h2>}
@@ -106,6 +114,12 @@ export function Sidebar() {
       </aside>
     </>
   );
+}
+
+/** On a phone, writing something down is one tap away on every page. */
+export function AddBubble() {
+  const busy = useStore(ui, (s) => s.editing !== null || s.selection !== null || s.sidebar);
+  return busy ? null : <button className="bubble" aria-label="Quick add" onClick={() => openCapture()}><Plus size={26} /></button>;
 }
 
 /** Editing buttons above a phone's keyboard, for what a hardware keyboard has shortcuts for. */

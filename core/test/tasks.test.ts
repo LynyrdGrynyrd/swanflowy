@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addTo, agenda, captured, datesIn, dueIn, fromText, ideas, ideaToRevisit, INBOX, insertTrees, nextDate, Outline, parseDue, parseInline, parseQuery,
+  addTo, agenda, captured, datesIn, describeDue, dueIn, fromText, ideas, ideaToRevisit, INBOX, insertTrees, nextDate, Outline, parseDue, parseInline, parseQuery,
   purge, readTask, remindersIn, remove, ROOT, toggleDone, toOpml, fromOpml, toText, withDue, type Tree,
 } from '../src/index.ts';
 
@@ -150,6 +150,16 @@ describe('what is due', () => {
     expect(names(a.today)).toEqual(['lunch', 'urgent', 'no time']);
     expect(a.later.map((d) => [d.day, names(d.tasks)])).toEqual([['2026-12-24', ['tomorrow']], ['2027-03-01', ['far']]]);
     expect(names(a.undated)).toEqual(['someday']);
+  });
+  it('lists something with several dates on each of them', () => {
+    const a = agenda(build(fromText('- trip @2026-12-20 to @2026-12-23, back @2026-12-26\n- [ ] report @2026-12-20 and @2026-12-21')), NOW);
+    expect([a.overdue, a.today, ...a.later.map((d) => d.tasks)].map((l) => l.map((t) => `${t.node.text.slice(0, 4)} ${t.due!.date}`)))
+      .toEqual([['repo 2026-12-20'], ['trip 2026-12-23'], ['trip 2026-12-26']]);
+  });
+  it('is described for people', () => {
+    expect(describeDue('2026-12-24 09:00 every week', NOW, 'en-US')).toMatch(/^Tomorrow 9:00\sAM, every week$/);
+    expect(describeDue('2026-12-23 every! 2 weeks', NOW)).toBe('Today, 2 weeks after it is done');
+    expect(describeDue('2026-12-23 every! month', NOW)).toBe('Today, a month after it is done');
   });
   it('is found by searching', () => {
     const hits = (q: string) => [...o.walk()].filter(parseQuery(q, NOW)!.test).map((n) => n.text.replace(/ @.*/, ''));

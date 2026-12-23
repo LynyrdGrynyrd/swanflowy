@@ -25,5 +25,5 @@ function serviceWorker(): Plugin {
 export default defineConfig({
   plugins: [react(), serviceWorker()],
   build: { target: 'es2023', chunkSizeWarningLimit: 900 },
-  server: { proxy: { '/api': 'http://localhost:8420' } },
+  server: { proxy: Object.fromEntries(['/api', '/mcp', '/oauth', '/.well-known'].map((p) => [p, 'http://localhost:8420'])) },
 });

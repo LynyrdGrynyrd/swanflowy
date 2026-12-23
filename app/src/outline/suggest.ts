@@ -1,4 +1,4 @@
-import { describeDate, findBullets, formatDate, fold, nodeLink, parseWhen, plainText, tagsIn, type Row, type TextField } from '@swanflowy/core';
+import { describeDue, findBullets, formatDate, fold, nodeLink, parseDue, plainText, tagsIn, type Row, type TextField } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { createStore } from '../store.ts';
 import { run, toast, ui } from '../ui.ts';
@@ -63,17 +63,17 @@ export function updateSuggest(spot: Spot | null) {
     const typed = m[1]!;
     complete = countTags('#').get(typed)! > 1;
     items = matchingTags(typed).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(at - typed.length, tag) }));
-  } else if ((m = before.match(/(?:^|[\s(])@([^\s@][^@]{0,24}|)$/))) {
+  } else if ((m = before.match(/(?:^|[\s(])@([^\s@][^@]{0,40}|)$/))) {
     const typed = m[1]!;
     const from = at - typed.length - 1;
     const now = new Date();
     const dates = typed ? [typed] : ['today', 'tomorrow', 'next week'];
-    if (!/^\d{4}-\d{2}-\d{2}/.test(typed) || typed.length < 10) {
+    if (!/^\d{4}-\d{2}-\d{2}/.test(typed) || typed.length < 10 || / every/.test(typed)) {
       for (const d of dates) {
-        const value = parseWhen(d, now);
-        if (value) items.push({ label: describeDate(value, now), detail: typed ? value : formatDate(new Date(`${value}T12:00`)), pick: put(from, `@${value}`) });
+        const value = parseDue(d, now);
+        if (value && value !== typed) items.push({ label: describeDue(value, now), detail: typed ? value.slice(0, 16).replace(/ e.*/, '') : formatDate(new Date(`${value}T12:00`)), pick: put(from, `@${value}`) });
       }
-      if (!typed) items.push({ label: 'Pick a date…', pick: () => ui.set({ datePicker: { key: row.key, field, start: from, end: at, value: null } }) });
+      if (!typed) items.push({ label: 'Pick a date…', pick: () => ui.set({ datePicker: { key: row.key, field, start: from, end: at, value: null, repeat: null } }) });
     }
     complete = countTags('@').get(`@${typed}`)! > 1;
     if (!typed.includes(' ')) items.push(...matchingTags(`@${typed}`).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(from, tag) })));

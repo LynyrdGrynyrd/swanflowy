@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { describeDate, findBullets, formatDate, parseDate, parseWhen, plainText, ROOT, type Node } from '@swanflowy/core';
+import { Flag } from 'lucide-react';
+import { describeDue, describeRepeat, dueIn, findBullets, formatDate, parseDate, parseDue, plainText, ROOT, type Node } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { replaceText } from '../outline/actions.ts';
 import { commandsFor, type Command } from '../outline/commands.ts';
@@ -35,7 +36,7 @@ function usePlacement(x: number, top: number, bottom: number, deps: unknown[], c
  * Covers the page behind a dialog or menu. It closes on the click, not on the press before it: otherwise the click of a
  * tap would land on whatever is underneath.
  */
-function Veil({ close, clear, children }: { close: () => void; clear?: boolean; children: React.ReactNode }) {
+export function Veil({ close, clear, children }: { close: () => void; clear?: boolean; children: React.ReactNode }) {
   const pressed = useRef(false);
   return (
     <div className={`veil${clear ? ' clear' : ''}`} onPointerDown={(e) => { pressed.current = e.target === e.currentTarget; }}
@@ -71,14 +72,16 @@ export function ContextMenu() {
   const menu = useStore(ui, (s) => s.menu);
   const ref = usePlacement(menu?.x ?? 0, menu?.y ?? 0, menu?.y ?? 0, [menu], true);
   useEffect(() => {
-    if (menu) ref.current?.querySelector('button')?.focus({ preventScroll: true });
+    if (menu) ref.current?.querySelector<HTMLElement>('button:not(.flags *)')?.focus({ preventScroll: true });
   }, [menu]);
   if (!menu) return null;
   const row = rowOf(menu.key);
   if (!row) return null;
   const selected = selectedRows();
   const rows = selected.some((r) => r.key === row.key) ? selected : [row];
+  const node = outline.get(row.cid)!;
   const commands = commandsFor(rows);
+  const plain = commands.filter((c) => c.priority === undefined);
   const close = () => ui.set({ menu: null });
   const choose = (c: Command) => {
     close();
@@ -98,12 +101,17 @@ export function ContextMenu() {
   return (
     <Veil close={close} clear>
       <div className="popup menu" ref={ref} role="menu" onKeyDown={onKeyDown}>
-        {commands.map((c, i) => (
-          <button key={c.id} role="menuitem" className={i && commands[i - 1]!.group !== c.group ? 'split' : ''} data-command={c.id} onClick={() => choose(c)}>
+        <div className="flags">
+          {commands.filter((c) => c.priority !== undefined).map((c) => (
+            <button key={c.id} role="menuitem" className={c.id} data-command={c.id} title={c.label} aria-label={c.label} onClick={() => choose(c)}><Flag size={17} /></button>
+          ))}
+        </div>
+        {plain.map((c, i) => (
+          <button key={c.id} role="menuitem" className={i && plain[i - 1]!.group !== c.group ? 'split' : ''} data-command={c.id} onClick={() => choose(c)}>
             <span>{c.label}</span>{c.keys && <kbd>{c.keys}</kbd>}
           </button>
         ))}
-        <p>Changed {new Date(outline.get(row.cid)!.updated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</p>
+        <p>{node.by && `Added by ${node.by}. `}Changed {new Date(node.updated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</p>
       </div>
     </Veil>
   );
@@ -130,12 +138,13 @@ export function Picker() {
   const choose = (node: Node | null) => {
     close();
     const id = node?.id ?? ROOT;
-    if (request.mode === 'move') moveInto(request.ids, id);
+    if (request.mode === 'add') ui.set({ capture: { ...ui.get().capture!, to: id } });
+    else if (request.mode === 'move') moveInto(request.ids, id);
     else if (request.mode === 'mirror') mirrorTo(request.ids, id);
     else if (!node || outline.children(node.id).length) openBullet(id);
     else reveal(id);
   };
-  const label = { jump: 'Go to…', move: 'Move to…', mirror: 'Mirror to…' }[request.mode];
+  const label = { add: 'Add to…', jump: 'Go to…', move: 'Move to…', mirror: 'Mirror to…' }[request.mode];
   return (
     <Veil close={close}>
       <div className="dialog picker" role="dialog" aria-label={label}>
@@ -173,6 +182,7 @@ export function DatePicker() {
 function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>['datePicker']> }) {
   const now = new Date();
   const [value, setValue] = useState(target.value ?? formatDate(now));
+  const [repeat, setRepeat] = useState(target.repeat ?? '');
   const [typed, setTyped] = useState('');
   const [month, setMonth] = useState(() => { const d = parseDate(value); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const row = rowOf(target.key);
@@ -181,12 +191,16 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
     ui.set({ datePicker: null });
     focusLater({ id: row.id, key: row.key, field: target.field, at: target.end });
   };
-  const show = (v: string) => {
-    setValue(v);
-    const d = parseDate(v);
+  const show = (due: string) => {
+    const read = dueIn({ text: `@${due}`, note: '' })!;
+    setValue(read.date);
+    setRepeat(read.repeat ?? '');
+    const d = parseDate(read.date);
     setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
   };
-  const apply = (v = value) => {
+  // Reading it once more finds the first day that fits: "every weekday" does not start on a Sunday.
+  const due = repeat ? (parseDue(`${value} ${repeat}`, now) ?? value) : value;
+  const apply = (v = due) => {
     ui.set({ datePicker: null });
     const text = outline.get(row.cid)![target.field];
     const lead = target.start > 0 && !/\s$/.test(text.slice(0, target.start)) ? ' ' : '';
@@ -203,13 +217,15 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   const firstDay = (locale.getWeekInfo?.() ?? locale.weekInfo ?? { firstDay: 7 }).firstDay % 7;
   const offset = (month.getDay() - firstDay + 7) % 7;
   const days = Array.from({ length: 42 }, (_, i) => new Date(month.getFullYear(), month.getMonth(), 1 - offset + i));
-  const guess = parseWhen(typed, now);
+  const guess = parseDue(typed, now);
+  const repeats = ['every day', 'every weekday', 'every week', 'every 2 weeks', 'every month', 'every year'];
+  if (repeat && !repeats.includes(repeat)) repeats.push(repeat);
   return (
     <Veil close={close}>
-      <form className="dialog dates" role="dialog" aria-label="Date" onSubmit={(e) => { e.preventDefault(); apply(guess ?? value); }}
+      <form className="dialog dates" role="dialog" aria-label="Date" onSubmit={(e) => { e.preventDefault(); apply(guess ?? due); }}
         onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } }}>
-        <input autoFocus={!matchMedia('(pointer: coarse)').matches} placeholder="tomorrow 5pm, next fri, 3 jan…" value={typed} aria-label="Type a date"
-          onChange={(e) => { setTyped(e.target.value); const v = parseWhen(e.target.value, now); if (v) show(v); }} />
+        <input autoFocus={!matchMedia('(pointer: coarse)').matches} placeholder="tomorrow 5pm, every fri, 3 jan…" value={typed} aria-label="Type a date"
+          onChange={(e) => { setTyped(e.target.value); const v = parseDue(e.target.value, now); if (v) show(v); }} />
         <div className="month">
           <button type="button" aria-label="Previous month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>‹</button>
           <strong>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</strong>
@@ -228,10 +244,16 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
         <label className="time">Remind me at
           <input type="time" value={time} onChange={(e) => setValue(e.target.value ? `${day} ${e.target.value}` : day)} />
         </label>
+        <label className="time">Repeat
+          <select value={repeat} onChange={(e) => setRepeat(e.target.value)}>
+            <option value="">Never</option>
+            {repeats.map((r) => <option key={r} value={r}>{describeRepeat(r).replace(/^e/, 'E')}</option>)}
+          </select>
+        </label>
         <div className="actions">
           {target.value && <button type="button" onClick={clear}>Remove</button>}
           <button type="button" onClick={close}>Cancel</button>
-          <button className="primary">{describeDate(value, now)}</button>
+          <button className="primary">{describeDue(guess ?? due, now)}</button>
         </div>
       </form>
     </Veil>
@@ -244,12 +266,12 @@ const KEYS: [string, [string, string][]][] = (() => {
   const shift = isMac ? `${M}/${A} ⇧` : 'Alt Shift';
   return [
     ['Write', [['Enter', 'New bullet'], ['Shift Enter', 'Note'], ['Tab / Shift Tab', 'Indent / outdent'], [`${shift} ↑ ↓`, 'Move bullet'],
-      [`${M} Enter`, 'Complete'], [`${M} D`, 'Duplicate'], [`${M} Shift Backspace`, 'Delete'], [`${M} Z / ${M} Shift Z`, 'Undo / redo']]],
+      [`${M} J`, 'Quick add'], [`${M} Enter`, 'Complete'], [`${M} D`, 'Duplicate'], [`${M} Shift Backspace`, 'Delete'], [`${M} Z / ${M} Shift Z`, 'Undo / redo']]],
     ['Look around', [[`${M} ↑ ↓`, 'Collapse / expand'], [`${A} → ←`, 'Open bullet / go up'], [`${M} K`, 'Go to a bullet'], [`${M} F`, 'Search'],
       ['Shift ↑ ↓', 'Select bullets'], [`${M} Shift O`, 'Show or hide completed']]],
     ['Format', [[`${M} B / I / E`, 'Bold / italic / code'], [`${M} Shift X / H`, 'Strike / highlight'], ['# @', 'Tag, person or date'],
       ['[[', 'Link to a bullet'], ['((', 'Mirror a bullet'], ['/', 'All actions']]],
-    ['Search for', [['#tag  -word  "a phrase"', 'Tags, exclusions, phrases'], ['this OR that', 'Either'], ['is:done  is:todo  is:starred', 'State'],
+    ['Search for', [['#tag  -word  "a phrase"', 'Tags, exclusions, phrases'], ['this OR that', 'Either'], ['is:done  is:todo  is:idea  is:starred', 'State'], ['priority:1  by:agent', 'Priority, author'],
       ['has:note  has:file  has:date', 'Contents'], ['date:today  date:week  date:overdue', 'Dates'], ['before:jan_5  after:fri', 'Date range'], ['changed:2d  created:1w', 'Recent work']]],
   ];
 })();
