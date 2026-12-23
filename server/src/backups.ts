@@ -1,17 +1,9 @@
 import { constants, type Dirent } from 'node:fs';
 import { access, copyFile, mkdir, readdir, rename, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { BackupStatus } from '@swanflowy/core';
 import { staleBackups, type Database } from './db.ts';
 import { Files } from './files.ts';
-
-export interface BackupStatus {
-  /** When the last one was made on the server itself. */
-  made: number | null;
-  /** The second place, and when it last had everything. */
-  second: { copied: number | null } | null;
-  /** What the owner has to look at; null when all is well. */
-  problem: string | null;
-}
 
 const HOUR = 3_600_000;
 

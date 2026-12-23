@@ -1,11 +1,6 @@
+import type { BackupStatus } from '@swanflowy/core';
 import { api, onSynced, sync } from './engine.ts';
 import { toast } from '../ui.ts';
-
-export interface BackupStatus {
-  made: number | null;
-  second: { copied: number | null } | null;
-  problem: string | null;
-}
 
 let asked = 0;
 /** Backups that fail are only noticed when it is too late, unless the app says so. Once a day is enough. */

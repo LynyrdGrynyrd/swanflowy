@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import type { ServerStatus } from '@swanflowy/core';
 
 export const isNative = Capacitor.isNativePlatform();
 
@@ -10,18 +11,6 @@ export class ApiError extends Error {
     this.status = status;
   }
 }
-
-export interface ServerStatus {
-  app: string;
-  version: string;
-  /** Which edits it knows; absent in the first version. */
-  sync?: number;
-  setUp: boolean;
-  signedIn: boolean;
-}
-
-/** What the server has to know for the edits that this app makes. */
-export const NEEDS_SYNC = 2;
 
 /** Talks to the server: with a cookie on the web, with a stored token in the Android app. */
 export class Api {

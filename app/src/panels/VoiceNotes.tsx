@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
+import type { VoiceSettings } from '@swanflowy/core';
 import { api } from '../data/engine.ts';
 import { toast } from '../ui.ts';
-import { phoneCanListen, usePhone, usesPhone, type VoiceSettings } from '../voice.ts';
+import { phoneCanListen, usePhone, usesPhone } from '../voice.ts';
 
 export function VoiceNotes() {
   const [settings, setSettings] = useState<VoiceSettings | null>(null);

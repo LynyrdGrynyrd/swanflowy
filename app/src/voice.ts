@@ -1,8 +1,7 @@
+import type { VoiceSettings } from '@swanflowy/core';
 import { ApiError, isNative } from './data/api.ts';
 import { api } from './data/engine.ts';
 import { phone } from './phone.ts';
-
-export interface VoiceSettings { url: string; model: string; hasKey: boolean; ready: boolean }
 
 /** Speech that is being turned into text. */
 export interface Listening {

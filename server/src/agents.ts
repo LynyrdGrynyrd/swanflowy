@@ -1,21 +1,10 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { Access, Agent, NewAgent } from '@swanflowy/core';
 import type { Database } from './db.ts';
 
-/** What an agent may do. Each level includes the ones before it. */
-export const LEVELS = ['read', 'add', 'write'] as const;
-export type Access = (typeof LEVELS)[number];
+const LEVELS: Access[] = ['read', 'add', 'write'];
 export const isAccess = (v: unknown): v is Access => LEVELS.includes(v as Access);
 export const allows = (has: Access, needs: Access) => LEVELS.indexOf(has) >= LEVELS.indexOf(needs);
-
-export interface Agent {
-  id: string;
-  name: string;
-  access: Access;
-  /** Where it signed in from, such as "claude.ai"; null when it was given a key. */
-  client: string | null;
-  created: number;
-  seen: number | null;
-}
 
 export interface Tokens {
   token: string;
@@ -53,7 +42,7 @@ export class Agents {
   }
 
   /** A key that stays valid until it is removed. It can be read only now: just its hash is stored. */
-  create(name: string, access: Access): { agent: Agent; token: string } {
+  create(name: string, access: Access): NewAgent {
     const token = newToken();
     const id = randomBytes(8).toString('hex');
     this.db.query('INSERT INTO agents (id, name, access, token_hash, created) VALUES (?, ?, ?, ?, ?)')

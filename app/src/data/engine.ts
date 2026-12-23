@@ -1,6 +1,6 @@
-import { Outline, type Pending, type SyncResponse } from '@swanflowy/core';
+import { Outline, SYNC_VERSION, type Pending, type SyncResponse } from '@swanflowy/core';
 import { createStore } from '../store.ts';
-import { Api, ApiError, deviceName, isNative, NEEDS_SYNC } from './api.ts';
+import { Api, ApiError, deviceName, isNative } from './api.ts';
 import { Disk } from './disk.ts';
 
 export type SyncState =
@@ -156,7 +156,7 @@ async function exchange() {
   try {
     if (checked !== api) {
       const { sync: knows = 1, version } = await api.status();
-      if (knows < NEEDS_SYNC) throw new ApiError(426, `Your server still runs version ${version}. Update it; until then your edits stay on this device`);
+      if (knows < SYNC_VERSION) throw new ApiError(426, `Your server still runs version ${version}. Update it; until then your edits stay on this device`);
       checked = api;
     }
     await adoptClosedTabs();

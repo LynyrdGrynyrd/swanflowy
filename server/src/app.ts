@@ -3,10 +3,12 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { waitsFor, type Op } from '@swanflowy/core';
+import {
+  MIN_PASSWORD, SYNC_VERSION, waitsFor, type AgentList, type BackupStatus, type Op, type ServerStatus, type Session, type SessionList,
+} from '@swanflowy/core';
 import type { Backups } from './backups.ts';
 import { Agents, isAccess } from './agents.ts';
-import { Auth, MIN_PASSWORD, type Session } from './auth.ts';
+import { Auth } from './auth.ts';
 import type { Database } from './db.ts';
 import { Desk } from './desk.ts';
 import { Files } from './files.ts';
@@ -113,7 +115,9 @@ export function createApp(options: AppOptions): Server {
     switch (`${method} ${path}`) {
       case 'GET /api/status':
         // An app sends its edits only to a server with the same or a higher "sync".
-        return json(req, res, 200, { app: 'swanflowy', version: options.version, sync: 2, setUp: auth.isSetUp, signedIn: session !== null });
+        return json(req, res, 200, {
+          app: 'swanflowy', version: options.version, sync: SYNC_VERSION, setUp: auth.isSetUp, signedIn: session !== null,
+        } satisfies ServerStatus);
       case 'POST /api/setup': {
         const body = await readJson(req, 10_000);
         if (auth.isSetUp) throw new HttpError(409, 'This server already has a password');
@@ -196,7 +200,7 @@ export function createApp(options: AppOptions): Server {
         return;
       }
       case 'GET /api/backups':
-        return json(req, res, 200, options.backups?.status() ?? null);
+        return json(req, res, 200, (options.backups?.status() ?? null) satisfies BackupStatus | null);
       case 'GET /api/reminders':
         return json(req, res, 200, db.reminders());
       case 'POST /api/logout':
@@ -221,10 +225,10 @@ export function createApp(options: AppOptions): Server {
       case 'POST /api/import/todoist':
         return json(req, res, 200, await readTodoist(String((await readJson(req, 10_000)).token ?? '').trim(), options.todoist));
       case 'GET /api/sessions':
-        return json(req, res, 200, auth.sessions().map((s) => ({ ...s, current: s.id === session.id })));
+        return json(req, res, 200, auth.sessions().map((s) => ({ ...s, current: s.id === session.id })) satisfies SessionList);
     }
     if (path === '/api/agents') {
-      if (method === 'GET') return json(req, res, 200, { agents: agents.list(), log: desk.log() });
+      if (method === 'GET') return json(req, res, 200, { agents: agents.list(), log: desk.log() } satisfies AgentList);
       if (method === 'POST') {
         const body = await readJson(req, 10_000);
         if (!isAccess(body.access)) throw new HttpError(400, 'Choose what it may do');

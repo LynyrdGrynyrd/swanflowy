@@ -1,5 +1,6 @@
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { VoiceSettings } from '@swanflowy/core';
 import { HttpError } from './http.ts';
 
 /** What OpenAI accepts, and more than an hour and a half of speech. */
@@ -34,7 +35,7 @@ export class Voice {
   }
 
   /** Never includes the key. */
-  get settings() {
+  get settings(): VoiceSettings {
     const { url, model, key } = this.#settings;
     return { url, model, hasKey: key !== '', ready: key !== '' || url !== OPENAI };
   }

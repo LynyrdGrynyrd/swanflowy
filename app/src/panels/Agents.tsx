@@ -1,11 +1,8 @@
 import { useEffect, useState } from 'react';
+import type { Access, AgentList, NewAgent } from '@swanflowy/core';
 import { outline, api } from '../data/engine.ts';
 import { reveal } from '../address.ts';
 import { toast } from '../ui.ts';
-
-type Access = 'read' | 'add' | 'write';
-interface Agent { id: string; name: string; access: Access; client: string | null; created: number; seen: number | null }
-interface LogEntry { n: number; at: number; agent: string; what: string; node: string | null; canUndo: boolean }
 
 const ACCESS: Record<Access, string> = { write: 'Read and change', add: 'Read and add', read: 'Only read' };
 const fail = (e: unknown) => toast(e instanceof Error ? e.message : 'That didn’t work');
@@ -18,12 +15,12 @@ const isPublic = (address: string) => {
 };
 
 export function Agents() {
-  const [state, setState] = useState<{ agents: Agent[]; log: LogEntry[] } | null>(null);
+  const [state, setState] = useState<AgentList | null>(null);
   const [adding, setAdding] = useState(false);
   const [made, setMade] = useState<{ name: string; token: string } | null>(null);
   const [all, setAll] = useState(false);
   const address = api.url || location.origin;
-  const load = () => void api.json<{ agents: Agent[]; log: LogEntry[] }>('/api/agents').then(setState, () => setState(null));
+  const load = () => void api.json<AgentList>('/api/agents').then(setState, () => setState(null));
   // The log grows while an agent is at work.
   useEffect(() => {
     load();
@@ -36,7 +33,7 @@ export function Agents() {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     try {
-      const { agent, token } = await api.json<{ agent: Agent; token: string }>('/api/agents', { json: { name: data.get('name'), access: data.get('access') } });
+      const { agent, token } = await api.json<NewAgent>('/api/agents', { json: { name: data.get('name'), access: data.get('access') } });
       setMade({ name: agent.name, token });
       setAdding(false);
       load();

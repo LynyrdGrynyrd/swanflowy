@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { isAccess, type Access, type Agents, type Tokens } from './agents.ts';
+import type { Access } from '@swanflowy/core';
+import { isAccess, type Agents, type Tokens } from './agents.ts';
 import { HttpError, json, readBody, readJson } from './http.ts';
 
 /**

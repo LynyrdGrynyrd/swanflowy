@@ -1,14 +1,5 @@
-import { IDEAS, INBOX, moveTo, Outline, type Draft, type Node, type TextField } from '@swanflowy/core';
+import { IDEAS, INBOX, moveTo, Outline, type Draft, type LogEntry, type Node, type TextField } from '@swanflowy/core';
 import type { Database } from './db.ts';
-
-export interface LogEntry {
-  n: number;
-  at: number;
-  agent: string;
-  what: string;
-  node: string | null;
-  canUndo: boolean;
-}
 
 /** What an agent was last shown of a bullet. */
 export type Seen = Map<string, Partial<Record<TextField, string>>>;

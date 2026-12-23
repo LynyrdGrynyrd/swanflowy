@@ -1,0 +1,78 @@
+// What the server tells the app, besides the outline itself. Both sides use these, so they cannot drift apart.
+
+/** Which edits this version knows. Goes up when an older server would not understand a new one. */
+export const SYNC_VERSION = 2;
+
+export const MIN_PASSWORD = 10;
+
+/** GET /api/status, the only answer that needs no sign-in. */
+export interface ServerStatus {
+  app: string;
+  version: string;
+  /** The SYNC_VERSION of the server; absent in the first version. */
+  sync?: number;
+  setUp: boolean;
+  signedIn: boolean;
+}
+
+/** A signed-in device. */
+export interface Session {
+  id: string;
+  name: string;
+  created: number;
+  seen: number;
+}
+/** GET /api/sessions */
+export type SessionList = (Session & { current: boolean })[];
+
+/** What an agent may do. Each level includes the ones before it. */
+export type Access = 'read' | 'add' | 'write';
+
+export interface Agent {
+  id: string;
+  name: string;
+  access: Access;
+  /** Where it signed in from, such as "claude.ai"; null when it was given a key. */
+  client: string | null;
+  created: number;
+  seen: number | null;
+}
+
+/** Something an agent did. */
+export interface LogEntry {
+  n: number;
+  at: number;
+  agent: string;
+  what: string;
+  node: string | null;
+  canUndo: boolean;
+}
+
+/** GET /api/agents */
+export interface AgentList {
+  agents: Agent[];
+  log: LogEntry[];
+}
+/** POST /api/agents. The key is shown once, and never again. */
+export interface NewAgent {
+  agent: Agent;
+  token: string;
+}
+
+/** GET and POST /api/voice. Never includes the key itself. */
+export interface VoiceSettings {
+  url: string;
+  model: string;
+  hasKey: boolean;
+  ready: boolean;
+}
+
+/** GET /api/backups */
+export interface BackupStatus {
+  /** When the last one was made on the server itself. */
+  made: number | null;
+  /** The second place, and when it last had everything. */
+  second: { copied: number | null } | null;
+  /** What the owner has to look at; null when all is well. */
+  problem: string | null;
+}

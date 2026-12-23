@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { MIN_PASSWORD } from '@swanflowy/core';
 import { Api, isNative } from '../data/api.ts';
 import { connect } from '../data/engine.ts';
 
@@ -46,8 +47,8 @@ export function ConnectForm({ setUp = true, onDone }: { setUp?: boolean; onDone?
               <label>Setup code<input name="code" autoComplete="off" autoCapitalize="characters" placeholder="ABCD-EFGH-JKLM" required autoFocus /></label>
             </>
           )}
-          <label>{found.setUp ? 'Password' : 'New password (at least 10 characters)'}
-            <input name="password" type="password" autoComplete={found.setUp ? 'current-password' : 'new-password'} minLength={found.setUp ? undefined : 10} required autoFocus={found.setUp} />
+          <label>{found.setUp ? 'Password' : `New password (at least ${MIN_PASSWORD} characters)`}
+            <input name="password" type="password" autoComplete={found.setUp ? 'current-password' : 'new-password'} minLength={found.setUp ? undefined : MIN_PASSWORD} required autoFocus={found.setUp} />
           </label>
         </>
       )}

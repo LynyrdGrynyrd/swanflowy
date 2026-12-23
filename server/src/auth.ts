@@ -1,21 +1,13 @@
 import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
+import type { Session } from '@swanflowy/core';
 import type { Database } from './db.ts';
-
-export interface Session {
-  id: string;
-  name: string;
-  created: number;
-  seen: number;
-}
 
 const COST = { N: 2 ** 16, r: 8, p: 1, maxmem: 128 * 1024 * 1024 };
 const derive = (password: string, salt: Buffer) =>
   new Promise<Buffer>((resolve, reject) =>
     scrypt(password.normalize('NFKC'), salt, 32, COST, (error, key) => (error ? reject(error) : resolve(key))));
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
-
-export const MIN_PASSWORD = 10;
 
 /**
  * Who a visitor counts as when guessing is slowed down, from the closest

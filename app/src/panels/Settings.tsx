@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { MIN_PASSWORD, type BackupStatus, type SessionList } from '@swanflowy/core';
 import { isNative } from '../data/api.ts';
 import { api, disconnect, outline, sync } from '../data/engine.ts';
-import type { BackupStatus } from '../data/backups.ts';
 import { askPermission, permissionState, type Permission } from '../reminders.ts';
 import { useStore } from '../store.ts';
 import { setPreference, toast, ui, type Theme } from '../ui.ts';
@@ -66,17 +66,15 @@ function Reminders() {
   );
 }
 
-interface Session { id: string; name: string; seen: number; current: boolean }
-
 function Devices() {
-  const [list, setList] = useState<Session[] | null>(null);
+  const [list, setList] = useState<SessionList | null>(null);
   const edits = useSyncExternalStore(outline.subscribe, () => outline.pendingCount);
   const files = useStore(sync, (s) => s.files);
   const losing = [edits && `${edits} unsynced edit${edits > 1 ? 's' : ''}`, files && `${files} attachment${files > 1 ? 's' : ''}`].filter(Boolean).join(' and ');
   const [sure, setSure] = useState(false);
-  const load = () => void api.json<Session[]>('/api/sessions').then(setList, () => setList(null));
+  const load = () => void api.json<SessionList>('/api/sessions').then(setList, () => setList(null));
   useEffect(load, []);
-  const end = (s: Session) => void api.send(`/api/sessions/${s.id}`, { method: 'DELETE' }).then(load, fail);
+  const end = (s: SessionList[number]) => void api.send(`/api/sessions/${s.id}`, { method: 'DELETE' }).then(load, fail);
   return (
     <section>
       <h2>Signed-in devices</h2>
@@ -137,7 +135,7 @@ function Password() {
       <h2>Change password</h2>
       <form onSubmit={submit} className="stack">
         <label>Current password<input name="current" type="password" autoComplete="current-password" required /></label>
-        <label>New password<input name="password" type="password" autoComplete="new-password" minLength={10} required /></label>
+        <label>New password<input name="password" type="password" autoComplete="new-password" minLength={MIN_PASSWORD} required /></label>
         <label className="tick"><input name="agents" type="checkbox" defaultChecked />Disconnect all agents too</label>
         {error && <p className="error" role="alert">{error}</p>}
         <button>Change password</button>

@@ -1,8 +1,9 @@
 import {
   agenda, blankNode, canMove, dueIn, fold, formatDate, fromText, IDEAS, INBOX, insertTrees, lineOf, moveTo, nodeLink, openList, parseDue, parseQuery,
-  plainText, remove, ROOT, setDone, titleOf, withDue, type Draft, type Kind, type Node, type Outline, type Priority, type Task, type TextField, type Tree,
+  plainText, remove, ROOT, setDone, titleOf, withDue, type Access, type Agent, type Draft, type Kind, type Node, type Outline, type Priority, type Task,
+  type TextField, type Tree,
 } from '@swanflowy/core';
-import { allows, type Access, type Agent } from './agents.ts';
+import { allows } from './agents.ts';
 import type { Desk, Seen } from './desk.ts';
 
 /** What agents can do, whichever way they connect: over MCP or with plain web requests. */
