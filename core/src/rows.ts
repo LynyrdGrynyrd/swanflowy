@@ -26,11 +26,11 @@ export interface RowOptions {
   search?: SearchResult | null;
 }
 
-export function childKey(parent: Row | null, id: string): string {
-  if (!parent) return id;
-  const cut = parent.key.lastIndexOf('>') + 1;
-  return (parent.id === parent.cid ? parent.key.slice(0, cut) : parent.key + '>') + id;
-}
+export const childKey = (parent: Row | null, id: string): string => (parent ? keysUnder(parent) : '') + id;
+
+/** What the keys of all children of a row start with. */
+export const keysUnder = ({ key, id, cid }: Pick<Row, 'key' | 'id' | 'cid'>): string =>
+  id === cid ? key.slice(0, key.lastIndexOf('>') + 1) : `${key}>`;
 
 export function isHidden(node: Node, options: RowOptions): boolean {
   return node.done !== null && !options.showDone && !options.linger?.has(node.id);

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Plus } from 'lucide-react';
-import { layout, parseQuery, ROOT, search, siblingsBetween, type Row } from '@swanflowy/core';
+import { layout, parseQuery, ROOT, searching, siblingsBetween, type Query, type Row, type SearchResult } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
+import { inPieces } from '../pieces.ts';
 import { useStore } from '../store.ts';
 import { linger, live, peekFocus, takeFocus, TITLE, ui } from '../ui.ts';
 import { addChild } from './actions.ts';
@@ -29,10 +30,14 @@ export function OutlineView() {
   const tree = useSyncExternalStore(outline.subscribe, () => outline.treeVersion);
   const container = useRef<HTMLDivElement>(null);
 
-  const found = useMemo(() => {
+  // In a very large outline the results come a moment later; until then, those of the letters before stay.
+  const [latest, setLatest] = useState<{ query: string; root: string; q: Query; result: SearchResult } | null>(null);
+  useLayoutEffect(() => {
     const q = parseQuery(query);
-    return q && { q, result: search(outline, root, q, showDone) };
+    if (!q) return setLatest(null);
+    return inPieces(searching(outline, root, q, showDone), (result) => setLatest({ query, root, q, result }));
   }, [query, root, showDone]);
+  const found = query && latest?.root === root ? latest : null;
 
   const view = useMemo(() => {
     live.search = found?.result ?? null;
@@ -89,7 +94,7 @@ export function OutlineView() {
           {drawn < view.rows.length && <div ref={sentinel} className="sentinel" />}
         </div>
       )}
-      {nothing && query && <p className="empty">Nothing matches “{query}”.{!showDone && ' Completed bullets are hidden.'}</p>}
+      {nothing && found && <p className="empty">Nothing matches “{found.query}”.{!showDone && ' Completed bullets are hidden.'}</p>}
       {!query && !boardRoot && (
         <button className={nothing ? 'start' : 'add-row'} aria-label="Add bullet" onClick={() => addChild(null, root, 'last')}>
           <Plus size={16} />{nothing && 'Start writing'}

@@ -1,5 +1,5 @@
 import type { Outline } from './outline.ts';
-import { childKey, type Row } from './rows.ts';
+import { keysUnder } from './rows.ts';
 import { formatDate, parseWhen } from './dates.ts';
 import { datesIn, dueIn, plainText, tagsIn } from './text.ts';
 import type { Node } from './types.ts';
@@ -160,23 +160,43 @@ export interface SearchResult {
   keep: Set<string>;
 }
 
-export function search(o: Outline, rootCid: string, query: Query, showDone: boolean): SearchResult {
+/**
+ * Work on every bullet that can be interrupted: it pauses often, so that a very large outline does not hold up typing.
+ * `finish` does it in one go.
+ */
+export type Steps<T> = Generator<void, T>;
+/** How many bullets are looked at between pauses. */
+const STEP = 100;
+
+export function finish<T>(steps: Steps<T>): T {
+  for (;;) {
+    const { done, value } = steps.next();
+    if (done) return value;
+  }
+}
+
+export const search = (o: Outline, rootCid: string, query: Query, showDone: boolean): SearchResult => finish(searching(o, rootCid, query, showDone));
+
+export function* searching(o: Outline, rootCid: string, query: Query, showDone: boolean): Steps<SearchResult> {
   const shown = new Set<string>();
   const matches = new Set<string>();
   // Content reached through several mirrors is listed once.
   const seen = new Set<string>([rootCid]);
-  const visit = (cid: string, parent: Row | null): boolean => {
+  let n = 0;
+  const visit = function* (cid: string, under: string): Steps<boolean> {
     let any = false;
-    for (const id of o.children(cid)) {
+    // A copy, because edits can come in during a pause.
+    for (const id of [...o.children(cid)]) {
       const own = o.contentId(id);
       const node = o.get(own);
       if (!node || seen.has(own)) continue;
       if (node.done !== null && !showDone && !query.wantsDone) continue;
       seen.add(own);
-      const key = childKey(parent, id);
+      if (++n % STEP === 0) yield;
+      const key = under + id;
       const hit = query.test(node);
       if (hit) matches.add(key);
-      const below = visit(own, { key, id, cid: own } as Row);
+      const below = o.children(own).length > 0 && (yield* visit(own, keysUnder({ key, id, cid: own })));
       if (hit || below) {
         shown.add(key);
         any = true;
@@ -184,7 +204,7 @@ export function search(o: Outline, rootCid: string, query: Query, showDone: bool
     }
     return any;
   };
-  visit(rootCid, null);
+  yield* visit(rootCid, '');
   return { shown, matches, expanded: new Set(), keep: new Set() };
 }
 
