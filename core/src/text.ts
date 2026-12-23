@@ -1,4 +1,4 @@
-import { describeDate, describeRepeat, formatDate, parseDate, REPEAT } from './dates.ts';
+import { describeDate, describeRepeat, formatDate, hasTime, parseDate, REPEAT, splitDue } from './dates.ts';
 import { ROOT } from './types.ts';
 
 /**
@@ -107,7 +107,7 @@ export function parseInline(text: string, styles: Style[] = [], href?: string): 
     else if (href !== undefined) plain(all);
     else if (g.url) out.push({ text: all, styles, href: all });
     else if (g.date) {
-      const [, date, repeat] = all.match(/^@([\d-]+(?: [\d:]+)?)(?: (every.*))?$/)!;
+      const { date, repeat } = splitDue(all.slice(1));
       out.push({ text: all, styles, date, ...(repeat ? { repeat } : {}) });
     }
     else if (g.tag) out.push({ text: all, styles, tag: all });
@@ -127,41 +127,52 @@ export function tagsIn(text: string): string[] {
   return parseInline(text).flatMap((s) => s.tag ?? s.mention ?? []);
 }
 
-export function datesIn(text: string): string[] {
-  if (!text.includes('@')) return [];
-  return parseInline(text).flatMap((s) => (s.date && isRealDate(s.date) ? s.date : []));
-}
-
-export interface Due {
+export interface DateInText {
   /** "2026-12-25" or "2026-12-25 09:00". */
   date: string;
   repeat: string | null;
   /** Where it stands. */
-  field: 'text' | 'note';
   start: number;
   end: number;
 }
+export interface Due extends DateInText {
+  field: 'text' | 'note';
+}
 
-/** All dates in the text, and then those in the note. The first one is when it is due. */
-export function duesIn(node: { text: string; note: string }): Due[] {
-  const out: Due[] = [];
-  for (const field of ['text', 'note'] as const) {
-    if (!node[field].includes('@')) continue;
-    let start = 0;
-    for (const s of parseInline(node[field])) {
-      const end = start + s.text.length;
-      if (s.date && isRealDate(s.date)) out.push({ date: s.date, repeat: s.repeat ?? null, field, start, end });
-      start = end;
-    }
+/** Everything written like a date, also when there is no such day. */
+export function datesWritten(text: string): DateInText[] {
+  if (!text.includes('@')) return [];
+  const out: DateInText[] = [];
+  let start = 0;
+  for (const s of parseInline(text)) {
+    const end = start + s.text.length;
+    if (s.date) out.push({ date: s.date, repeat: s.repeat ?? null, start, end });
+    start = end;
   }
   return out;
 }
+
+export const datesIn = (text: string): string[] => datesWritten(text).map((d) => d.date).filter(isRealDate);
+
+/** All dates in the text, and then those in the note. The first one is when it is due. */
+export function duesIn(node: { text: string; note: string }): Due[] {
+  return (['text', 'note'] as const).flatMap((field) => datesWritten(node[field]).filter((d) => isRealDate(d.date)).map((d) => ({ ...d, field })));
+}
 export const dueIn = (node: { text: string; note: string }): Due | null => duesIn(node)[0] ?? null;
+
+/** The text with its date replaced, added, or (null) removed. `due` is what goes behind the @. */
+export function withDue(node: { text: string; note: string }, due: string | null): { field: 'text' | 'note'; v: string } {
+  const now = dueIn(node);
+  const text = node[now?.field ?? 'text'];
+  if (now && due !== null) return { field: now.field, v: `${text.slice(0, now.start)}@${due}${text.slice(now.end)}` };
+  if (now) return { field: now.field, v: `${text.slice(0, now.start).trimEnd()} ${text.slice(now.end).trimStart()}`.trim() };
+  return { field: 'text', v: due === null ? text : `${text.trimEnd()} @${due}`.trimStart() };
+}
 
 /** What can stand behind an @, for people: "Tomorrow 9:00 AM, every week". */
 export function describeDue(due: string, now = new Date(), locale?: string): string {
-  const [, date, repeat] = due.match(/^([\d-]+(?: [\d:]+)?)(?: (every.*))?$/)!;
-  return describeDate(date!, now, locale) + (repeat ? `, ${describeRepeat(repeat)}` : '');
+  const { date, repeat } = splitDue(due);
+  return describeDate(date, now, locale) + (repeat ? `, ${describeRepeat(repeat)}` : '');
 }
 
 /** The text without its dates and markup characters, for places that show the date separately. */
@@ -170,7 +181,7 @@ export const titleOf = (text: string) =>
 
 export function isRealDate(value: string): boolean {
   const d = parseDate(value);
-  return !Number.isNaN(d.getTime()) && formatDate(d, value.length > 10) === value;
+  return !Number.isNaN(d.getTime()) && formatDate(d, hasTime(value)) === value;
 }
 
 // ---- links to bullets ------------------------------------------------------------
@@ -207,7 +218,7 @@ export interface Reminder {
 
 /** A date with a time of day is a reminder. */
 export function remindersIn(node: { id: string; text: string; note: string }): Reminder[] {
-  const times = new Set([...datesIn(node.text), ...datesIn(node.note)].filter((d) => d.length > 10));
+  const times = new Set([...datesIn(node.text), ...datesIn(node.note)].filter(hasTime));
   if (!times.size) return [];
   return [...times].map((at) => ({ id: node.id, at, title: titleOf(node.text) || 'Reminder' }));
 }

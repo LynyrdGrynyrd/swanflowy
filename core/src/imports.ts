@@ -1,5 +1,5 @@
 import type { Tree } from './commands.ts';
-import { formatDate, parseDue } from './dates.ts';
+import { formatDate, joinDue, parseDue, splitDue } from './dates.ts';
 import { fromText } from './formats.ts';
 import { captured } from './tasks.ts';
 import { link } from './text.ts';
@@ -63,8 +63,8 @@ export function fromTodoist(data: TodoistData): Imported {
       // Only a date with a Z is a moment; others are what the clock says, wherever you are.
       const when = date.endsWith('Z') ? formatDate(new Date(date), true) : date.length > 10 ? `${date.slice(0, 10)} ${date.slice(11, 16)}` : date;
       const said = i.due.is_recurring ? (i.due.string ?? '') : '';
-      const repeat = said && parseDue(said, new Date(+when.slice(0, 4), +when.slice(5, 7) - 1, +when.slice(8, 10)))?.match(/ (every!? .+)$/)?.[1];
-      due = ` @${when}${repeat ? ` ${repeat}` : ''}`;
+      const repeat = said && splitDue(parseDue(said, new Date(+when.slice(0, 4), +when.slice(5, 7) - 1, +when.slice(8, 10))) ?? '').repeat;
+      due = ` @${joinDue(when, repeat)}`;
       if (said && !repeat) {
         result.unread++;
         note.push(`Repeats: ${said}`);

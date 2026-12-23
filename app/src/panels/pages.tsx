@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { CalendarDays, Lightbulb, Plus, Repeat } from 'lucide-react';
 import {
-  agenda, describeDate, describeRepeat, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, moveTo, openList, plainText, purge, tagsIn, titleOf, withDue,
-  type Draft, type Node, type Task,
+  agenda, describeDate, describeRepeat, describeTime, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveTo, openList, plainText, purge, splitDue,
+  tagsIn, titleOf, withDue, type Draft, type Node, type Task,
 } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/actions.ts';
@@ -38,7 +38,7 @@ function Entry({ node, when, repeat, detail, path = pathOf(node) }: { node: Node
   );
 }
 
-const timeOf = (t: Task) => (t.due && t.due.date.length > 10 ? describeDate(t.due.date).replace(describeDate(t.due.date.slice(0, 10)), '').trim() : '');
+const timeOf = (t: Task) => (t.due ? describeTime(t.due.date) : '');
 const entries = (tasks: Task[], when: (t: Task) => string = timeOf) =>
   tasks.map((t) => <Entry key={t.node.id + (t.due?.date ?? '')} node={t.node} when={when(t)} repeat={t.due?.repeat} />);
 const AddButton = ({ label }: { label: string }) => <button className="start" onClick={() => openCapture()}><Plus size={16} />{label}</button>;
@@ -49,7 +49,7 @@ export function Today() {
   const catchUp = () => {
     const day = formatDate(new Date());
     run(overdue.map(({ node, due }): Draft => {
-      const { field, v } = withDue(node, day + due!.date.slice(10) + (due!.repeat ? ` ${due!.repeat}` : ''));
+      const { field, v } = withDue(node, joinDue(day, splitDue(due!.date).time, due!.repeat));
       return { t: 'text', id: node.id, f: field, base: node[field], v };
     }));
     toast(`Moved ${overdue.length} to today`, { label: 'Undo', run: undo });

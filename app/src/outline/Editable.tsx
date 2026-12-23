@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useRef } from 'react';
-import { describeDue, formatDate, parseInline, type Kind, type TextField } from '@swanflowy/core';
+import { dayOf, describeDue, formatDate, joinDue, parseInline, type Kind, type TextField } from '@swanflowy/core';
 import { caretIn, setCaret } from './caret.ts';
 
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -27,9 +27,9 @@ export function toHtml(text: string, kind: Kind): string {
     const styles = s.styles.map((c) => `m-${c}`);
     if (s.syntax) return `<span class="${[...styles, 'syn'].join(' ')}">${body}</span>`;
     if (s.date) {
-      const day = s.date.slice(0, 10);
+      const day = dayOf(s.date);
       const when = day < today ? ' past' : day === today ? ' now' : '';
-      return `<span class="${[...styles, 'date'].join(' ')}${when}" data-date="${escape(s.date)}" data-label="${escape(describeDue(s.repeat ? `${s.date} ${s.repeat}` : s.date))}"><span class="raw">${body}</span></span>`;
+      return `<span class="${[...styles, 'date'].join(' ')}${when}" data-date="${escape(s.date)}" data-label="${escape(describeDue(joinDue(s.date, s.repeat)))}"><span class="raw">${body}</span></span>`;
     }
     const tag = s.tag ?? s.mention;
     if (tag) return `<span class="${[...styles, 'tag'].join(' ')}" data-tag="${escape(tag)}" style="--hue: ${hue(tag)}">${body}</span>`;

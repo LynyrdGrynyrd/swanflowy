@@ -1,4 +1,4 @@
-import { describeDue, findBullets, formatDate, fold, link, nodeLink, parseDue, plainText, tagsIn, type Row, type TextField } from '@swanflowy/core';
+import { describeDue, findBullets, fold, link, nodeLink, parseDue, plainText, splitDue, tagsIn, type Row, type TextField } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { createStore } from '../store.ts';
 import { run, toast, ui } from '../ui.ts';
@@ -67,12 +67,12 @@ export function updateSuggest(spot: Spot | null) {
     const from = at - typed.length - 1;
     const now = new Date();
     const dates = typed ? [typed] : ['today', 'tomorrow', 'next week'];
-    if (!/^\d{4}-\d{2}-\d{2}/.test(typed) || typed.length < 10 || / every/.test(typed)) {
+    if (!/^\d{4}-\d{2}-\d{2}/.test(typed) || / every/.test(typed)) {
       for (const d of dates) {
         const value = parseDue(d, now);
-        if (value && value !== typed) items.push({ label: describeDue(value, now), detail: typed ? value.slice(0, 16).replace(/ e.*/, '') : formatDate(new Date(`${value}T12:00`)), pick: put(from, `@${value}`) });
+        if (value && value !== typed) items.push({ label: describeDue(value, now), detail: splitDue(value).date, pick: put(from, `@${value}`) });
       }
-      if (!typed) items.push({ label: 'Pick a date…', pick: () => ui.set({ datePicker: { key: row.key, field, seen: outline.get(row.cid)![field], start: from, end: at, value: null, repeat: null } }) });
+      if (!typed) items.push({ label: 'Pick a date…', pick: () => ui.set({ datePicker: { key: row.key, field, seen: outline.get(row.cid)![field], start: from, end: at, date: null, repeat: null } }) });
     }
     const counts = countTags('@');
     complete = counts.get(`@${typed}`)! > 1;

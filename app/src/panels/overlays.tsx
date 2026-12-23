@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Flag } from 'lucide-react';
-import { describeDue, describeRepeat, dueIn, findBullets, formatDate, parseDate, parseDue, plainText, ROOT, type Node } from '@swanflowy/core';
+import { describeDue, describeRepeat, findBullets, formatDate, joinDue, parseDate, parseDue, plainText, ROOT, splitDue, type Node } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { ALT, MOD, MOVE } from '../keys.ts';
 import { replaceText } from '../outline/actions.ts';
@@ -180,7 +180,7 @@ export function DatePicker() {
 
 function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>['datePicker']> }) {
   const now = new Date();
-  const [value, setValue] = useState(target.value ?? formatDate(now));
+  const [value, setValue] = useState(target.date ?? formatDate(now));
   const [repeat, setRepeat] = useState(target.repeat ?? '');
   const [typed, setTyped] = useState('');
   const [month, setMonth] = useState(() => { const d = parseDate(value); return new Date(d.getFullYear(), d.getMonth(), 1); });
@@ -191,14 +191,14 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
     focusLater({ id: row.id, key: row.key, field: target.field, at: target.end });
   };
   const show = (due: string) => {
-    const read = dueIn({ text: `@${due}`, note: '' })!;
+    const read = splitDue(due);
     setValue(read.date);
     setRepeat(read.repeat ?? '');
     const d = parseDate(read.date);
     setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
   };
   // Reading it once more finds the first day that fits: "every weekday" does not start on a Sunday.
-  const due = repeat ? (parseDue(`${value} ${repeat}`, now) ?? value) : value;
+  const due = repeat ? (parseDue(joinDue(value, repeat), now) ?? value) : value;
   const apply = (v = due) => {
     ui.set({ datePicker: null });
     const text = target.seen;
@@ -209,8 +209,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
     ui.set({ datePicker: null });
     replaceText(row, target.field, target.start, target.end, '', false, target.seen);
   };
-  const day = value.slice(0, 10);
-  const time = value.slice(11);
+  const { day, time } = splitDue(value);
   // The week starts on whatever day it does where the user lives.
   const locale = new Intl.Locale(navigator.language) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
   const firstDay = (locale.getWeekInfo?.() ?? locale.weekInfo ?? { firstDay: 7 }).firstDay % 7;
@@ -236,12 +235,12 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
             const v = formatDate(d);
             return (
               <button type="button" key={v} aria-pressed={v === day} className={`${d.getMonth() === month.getMonth() ? '' : 'other'}${v === formatDate(now) ? ' today' : ''}`}
-                onClick={() => setValue(time ? `${v} ${time}` : v)}>{d.getDate()}</button>
+                onClick={() => setValue(joinDue(v, time))}>{d.getDate()}</button>
             );
           })}
         </div>
         <label className="time">Remind me at
-          <input type="time" value={time} onChange={(e) => setValue(e.target.value ? `${day} ${e.target.value}` : day)} />
+          <input type="time" value={time} onChange={(e) => setValue(joinDue(day, e.target.value))} />
         </label>
         <label className="time">Repeat
           <select value={repeat} onChange={(e) => setRepeat(e.target.value)}>
@@ -250,7 +249,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
           </select>
         </label>
         <div className="actions">
-          {target.value && <button type="button" onClick={clear}>Remove</button>}
+          {target.date && <button type="button" onClick={clear}>Remove</button>}
           <button type="button" onClick={close}>Cancel</button>
           <button className="primary">{describeDue(guess ?? due, now)}</button>
         </div>

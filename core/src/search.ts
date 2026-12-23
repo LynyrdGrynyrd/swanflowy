@@ -1,6 +1,6 @@
 import type { Outline } from './outline.ts';
 import { keysUnder } from './rows.ts';
-import { formatDate, parseWhen } from './dates.ts';
+import { dayOf, formatDate, hasTime, parseWhen } from './dates.ts';
 import { datesIn, dueIn, plainText, tagsIn } from './text.ts';
 import type { Node } from './types.ts';
 
@@ -65,15 +65,15 @@ function operator(name: string, value: string, now: Date): Test | null {
       if (/^(files?|images?|attachments?)$/.test(v))
         return (n) => n.files.some((f) => !v.startsWith('image') || f.type.startsWith('image/'));
       if (/^dates?$/.test(v)) return (_, ix) => ix.dates.length > 0;
-      if (/^reminders?$/.test(v)) return (_, ix) => ix.dates.some((d) => d.length > 10);
+      if (/^reminders?$/.test(v)) return (_, ix) => ix.dates.some(hasTime);
       if (/^tags?$/.test(v)) return (_, ix) => ix.tags.length > 0;
       if (/^links?$/.test(v)) return (n) => /https?:\/\/|\]\(/.test(n.text + n.note);
       return null;
     case 'date': {
-      if (v === 'overdue') return (n, ix) => n.done === null && ix.dates.some((d) => d.slice(0, 10) < today);
+      if (v === 'overdue') return (n, ix) => n.done === null && ix.dates.some((d) => dayOf(d) < today);
       if (v === 'week') {
         const end = formatDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7));
-        return (_, ix) => ix.dates.some((d) => d >= today && d.slice(0, 10) < end);
+        return (_, ix) => ix.dates.some((d) => d >= today && dayOf(d) < end);
       }
       const day = parseWhen(value.replaceAll('_', ' '), now)?.slice(0, 10);
       return day ? (_, ix) => ix.dates.some((d) => d.startsWith(day)) : null;
@@ -82,7 +82,7 @@ function operator(name: string, value: string, now: Date): Test | null {
     case 'after': {
       const day = parseWhen(value.replaceAll('_', ' '), now)?.slice(0, 10);
       if (!day) return null;
-      return (_, ix) => ix.dates.some((d) => (name === 'before' ? d.slice(0, 10) < day : d.slice(0, 10) > day));
+      return (_, ix) => ix.dates.some((d) => (name === 'before' ? dayOf(d) < day : dayOf(d) > day));
     }
     case 'changed':
     case 'created': {

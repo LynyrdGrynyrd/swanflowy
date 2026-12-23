@@ -1,8 +1,8 @@
-import { nextDate } from './dates.ts';
+import { joinDue, nextDate } from './dates.ts';
 import { newId } from './id.ts';
 import { orderBetween, ordersBetween } from './order.ts';
 import type { Outline } from './outline.ts';
-import { dueIn, relink } from './text.ts';
+import { dueIn, relink, withDue } from './text.ts';
 import { ROOT, type Draft, type Node } from './types.ts';
 
 /** Which completed bullets to skip over: moves should follow what is on screen. */
@@ -182,10 +182,9 @@ export function setDone(o: Outline, ids: readonly string[], done: boolean, now =
     const due = done ? dueIn(node) : null;
     const next = due?.repeat ? nextDate(due.date, due.repeat, now) : null;
     if (!due || !next) return [{ t: 'set', id, f: 'done', v: done ? now.getTime() : null }];
-    const text = node[due.field];
-    const v = `${text.slice(0, due.start)}@${next} ${due.repeat}${text.slice(due.end)}`;
+    const { field, v } = withDue(node, joinDue(next, due.repeat));
     const inside = [...o.walk(id)].filter((n) => n.done !== null);
-    return [{ t: 'text', id, f: due.field, base: text, v }, ...inside.map((n): Draft => ({ t: 'set', id: n.id, f: 'done', v: null }))];
+    return [{ t: 'text', id, f: field, base: node[field], v }, ...inside.map((n): Draft => ({ t: 'set', id: n.id, f: 'done', v: null }))];
   });
 }
 

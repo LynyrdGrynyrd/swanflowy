@@ -1,5 +1,6 @@
 import { diff3Merge } from 'node-diff3';
 
+// Not the pattern for dates in a text: that wants "09:00", and a "9:00" typed by hand has to stay in one piece as well.
 const DATE = /^@\d{4}-\d{2}-\d{2}(?: \d{1,2}:\d{2})?$/;
 /** A date is one word: half of one and half of another would be a day that nobody chose. */
 const words = (s: string) => s.match(/@\d{4}-\d{2}-\d{2}(?: \d{1,2}:\d{2})?|[\p{L}\p{N}_]+|\s+|[^\p{L}\p{N}_\s]/gu) ?? [];

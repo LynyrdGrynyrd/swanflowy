@@ -1,5 +1,5 @@
 import { blankNode, insertTrees, restore, type Tree } from './commands.ts';
-import { formatDate, parseDate, parseDue } from './dates.ts';
+import { dayOf, formatDate, parseDate, parseDue, splitDue } from './dates.ts';
 import { fromText } from './formats.ts';
 import { orderBetween } from './order.ts';
 import type { Outline } from './outline.ts';
@@ -29,7 +29,7 @@ export interface Agenda {
 }
 
 const byUrgency = (a: Task, b: Task) => (a.node.priority ?? 4) - (b.node.priority ?? 4);
-const timeOf = (t: Task) => t.due?.date.slice(11) || '99';
+const timeOf = (t: Task) => (t.due && splitDue(t.due.date).time) || '99';
 /** Things at a set time first, in order; the rest by priority. */
 const throughTheDay = (a: Task, b: Task) => (timeOf(a) < timeOf(b) ? -1 : timeOf(a) > timeOf(b) ? 1 : byUrgency(a, b));
 
@@ -47,7 +47,7 @@ function duesOf(node: Node): Due[] {
  * To only count what is due, `o.walkMarked()` is enough to look at.
  */
 export function agenda(o: Outline, now = new Date(), nodes: Iterable<Node> = o.walk()): Agenda {
-  const today = formatDate(now).slice(0, 10);
+  const today = formatDate(now);
   const out: Agenda = { overdue: [], today: [], later: [], undated: [] };
   const days = new Map<string, Task[]>();
   for (const node of nodes) {
@@ -56,7 +56,7 @@ export function agenda(o: Outline, now = new Date(), nodes: Iterable<Node> = o.w
     if (!dues.length && node.kind === 'todo' && node.text) out.undated.push({ node, due: null });
     const listed = new Set<string>();
     for (const [i, due] of dues.entries()) {
-      const day = due.date.slice(0, 10);
+      const day = dayOf(due.date);
       if (listed.has(day)) continue;
       const task = { node, due };
       if (day === today) out.today.push(task);
@@ -71,15 +71,6 @@ export function agenda(o: Outline, now = new Date(), nodes: Iterable<Node> = o.w
   out.undated.sort(byUrgency);
   out.later = [...days].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, tasks]) => ({ day, tasks: tasks.sort(throughTheDay) }));
   return out;
-}
-
-/** The text with its date replaced, added, or (null) removed. `due` is what goes behind the @. */
-export function withDue(node: { text: string; note: string }, due: string | null): { field: 'text' | 'note'; v: string } {
-  const now = dueIn(node);
-  const text = node[now?.field ?? 'text'];
-  if (now && due !== null) return { field: now.field, v: `${text.slice(0, now.start)}@${due}${text.slice(now.end)}` };
-  if (now) return { field: now.field, v: `${text.slice(0, now.start).trimEnd()} ${text.slice(now.end).trimStart()}`.trim() };
-  return { field: 'text', v: due === null ? text : `${text.trimEnd()} @${due}`.trimStart() };
 }
 
 // ---- ideas -------------------------------------------------------------------------

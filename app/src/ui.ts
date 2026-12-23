@@ -40,7 +40,7 @@ export interface UiState {
   menu: { key: string; x: number; y: number } | null;
   picker: PickerRequest | null;
   /** `seen` is the text that `start` and `end` are about; it may change while the dialog is open. */
-  datePicker: { key: string; field: TextField; seen: string; start: number; end: number; value: string | null; repeat: string | null } | null;
+  datePicker: { key: string; field: TextField; seen: string; start: number; end: number; date: string | null; repeat: string | null } | null;
   capture: CaptureRequest | null;
   help: boolean;
   /** The text being edited. */

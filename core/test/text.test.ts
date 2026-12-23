@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
-  create, describeDate, flatten, fromOpml, fromText, IDEAS, insertTrees, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
-  parseQuery, parseWhen, plainText, relink, remindersIn, ROOT, search, tagsIn, toOpml, toText, findBullets, type Tree,
+  create, describeDate, flatten, fromOpml, fromText, IDEAS, insertTrees, joinDue, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
+  parseQuery, parseWhen, plainText, relink, remindersIn, ROOT, search, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
 } from '../src/index.ts';
 
 const styled = (s: string) => parseInline(s).filter((x) => !x.syntax).map((x) => [x.text, x.styles.join('+')]);
@@ -50,6 +50,15 @@ describe('dates', () => {
     ['next week', '2026-12-28'], ['noon', '2026-12-24 12:00'],
   ])('%s', (input, want) => expect(parseWhen(input, now)).toBe(want));
   it.each(['', 'someone', 'feb 30', '25:00', 'ma', '13/45', 'maybe'])('rejects %j', (input) => expect(parseWhen(input, now)).toBeNull());
+  it('takes a date apart, and puts it together again', () => {
+    expect(splitDue('2026-12-25 09:00 every! 2 weeks')).toEqual({ date: '2026-12-25 09:00', day: '2026-12-25', time: '09:00', repeat: 'every! 2 weeks' });
+    expect(splitDue('2026-12-25 every mon, fri')).toEqual({ date: '2026-12-25', day: '2026-12-25', time: '', repeat: 'every mon, fri' });
+    expect(splitDue('2026-12-25')).toEqual({ date: '2026-12-25', day: '2026-12-25', time: '', repeat: null });
+    for (const due of ['2026-12-25 09:00 every week', '2026-12-25 every week', '2026-12-25 09:00', '2026-12-25']) {
+      const { day, time, repeat } = splitDue(due);
+      expect(joinDue(day, time, repeat)).toBe(due);
+    }
+  });
   it('describes days near today by name', () => {
     expect(describeDate('2026-12-24', now, 'en-US')).toBe('Tomorrow');
     expect(describeDate('2027-01-05 09:00', now, 'en-US')).toMatch(/^Tue, Jan 5, 2027 9:00\sAM$/);

@@ -11,6 +11,22 @@ export function parseDate(value: string): Date {
   return new Date(y!, mo! - 1, d!, h, mi);
 }
 
+/** The day of "2026-12-25 09:00". */
+export const dayOf = (date: string) => date.slice(0, 10);
+export const hasTime = (date: string) => date.length > 10;
+
+/**
+ * What stands behind an @ in a text, in its parts: "2026-12-25 09:00 every week". The date is the day, and the time
+ * when there is one.
+ */
+export function splitDue(due: string): { date: string; day: string; time: string; repeat: string | null } {
+  const [, date = due, day = due, time = '', repeat = null] = due.match(/^(([\d-]+)(?: ([\d:]+))?)(?: (every.*))?$/) ?? [];
+  return { date, day, time, repeat };
+}
+
+/** Puts it together again; parts that are missing are left out. */
+export const joinDue = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(' ');
+
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const MONTHS = [
   'january', 'february', 'march', 'april', 'may', 'june', 'july',
@@ -121,8 +137,12 @@ export function describeDate(value: string, now = new Date(), locale?: string): 
       ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
     });
   }
-  return value.length > 10 ? `${label} ${d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}` : label;
+  return hasTime(value) ? `${label} ${describeTime(value, locale)}` : label;
 }
+
+/** "9:00 AM", or nothing for a day without a time. */
+export const describeTime = (value: string, locale?: string) =>
+  hasTime(value) ? parseDate(value).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' }) : '';
 
 // ---- repeating dates -----------------------------------------------------------
 
@@ -208,7 +228,7 @@ export function nextDate(value: string, repeat: string, now = new Date()): strin
       if (fits(rule, next)) left--;
     }
   }
-  return formatDate(next) + value.slice(10);
+  return joinDue(formatDate(next), splitDue(value).time);
 }
 
 const ORDINALS: Record<string, string> = { first: '1st', second: '2nd', third: '3rd', fourth: '4th', fifth: '5th' };
@@ -244,11 +264,12 @@ export function parseDue(input: string, now = new Date()): string | null {
   const rest = `${s.slice(0, m.index)} ${s.slice(m.index! + m[0].length)}`.replace(/(?:^|\s)(?:starting|from|on)(?=\s|$)/, ' ').trim().replace(/\s+/g, ' ');
   const first = rest ? parseWhen(rest, now) : formatDate(now);
   if (!first) return null;
-  let day = parseDate(first.slice(0, 10));
+  const start = splitDue(first);
+  let day = parseDate(start.day);
   while (!fits(rule, day)) day = addDays(day, 1);
   // "every month" from the 31st would slide to the 28th for good after one February.
   if ('unit' in rule && rule.unit === 'month' && rule.every === 1 && day.getDate() > 28) rule = { dayOfMonth: day.getDate() };
-  return `${formatDate(day)}${first.slice(10)} every${read.fromDone ? '!' : ''} ${writeRule(rule)}`;
+  return joinDue(formatDate(day), start.time, `every${read.fromDone ? '!' : ''}`, writeRule(rule));
 }
 
 function writeRule(rule: Rule): string {

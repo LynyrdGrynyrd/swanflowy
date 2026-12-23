@@ -1,5 +1,5 @@
 import {
-  childKey, create, describeDate, dueIn, indent, insertTrees, moveTo, orderAfter, outdent, parseInline, remove, restore, shift, toggleDone, toText, toTree,
+  childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, moveTo, orderAfter, outdent, remove, restore, shift, toggleDone, toText, toTree,
   type Draft, type FileRef, type Kind, type Node, type Priority, type Row, type Tree,
 } from '@swanflowy/core';
 import { storeFile } from '../data/files.ts';
@@ -272,12 +272,4 @@ export function replaceText(row: Row, field: 'text' | 'note', start: number, end
 }
 
 /** The date in the text at or nearest before the caret, to be edited in place. */
-export function dateAt(text: string, offset: number): { start: number; end: number; value: string; repeat: string | null } | null {
-  let pos = 0;
-  for (const s of parseInline(text)) {
-    const end = pos + s.text.length;
-    if (s.date && offset >= pos && offset <= end) return { start: pos, end, value: s.date, repeat: s.repeat ?? null };
-    pos = end;
-  }
-  return null;
-}
+export const dateAt = (text: string, offset: number) => datesWritten(text).find((d) => offset >= d.start && offset <= d.end);
