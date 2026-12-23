@@ -1,5 +1,13 @@
 import type { Row, TextField } from '@swanflowy/core';
 import { rowOf } from '../screen.ts';
+import { ui } from '../ui.ts';
+
+/** The part of the page with the outline in it, and how to listen to it for as long as it is there. */
+export interface Area {
+  root: HTMLElement;
+  signal: AbortSignal;
+  on: <K extends keyof HTMLElementEventMap>(type: K, fn: (e: HTMLElementEventMap[K]) => void) => void;
+}
 
 /** A text on the page that can be edited, and the bullet it belongs to. */
 export interface Spot {
@@ -29,4 +37,12 @@ export function rowBeside(root: ParentNode, key: string, dir: -1 | 1): Spot | nu
   const all = [...root.querySelectorAll<HTMLElement>('[data-field=text]')];
   const own = editableOf(root, key, 'text');
   return own && spotOf(all[all.indexOf(own) + dir] ?? null);
+}
+
+/** Selects whole bullets, from one to another. */
+export function selectBetween(root: HTMLElement, anchor: string, head: string) {
+  (document.activeElement as HTMLElement | null)?.blur();
+  getSelection()?.removeAllRanges();
+  ui.set({ selection: { anchor, head } });
+  root.querySelector(`[data-key="${CSS.escape(head)}"]`)?.scrollIntoView({ block: 'nearest' });
 }
