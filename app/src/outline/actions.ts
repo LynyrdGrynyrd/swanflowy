@@ -6,6 +6,7 @@ import { outline } from '../data/engine.ts';
 import { chooseFiles, storeFile } from '../data/files.ts';
 import { focusLater, isCard, isTitle, linger, live, run, visible } from '../screen.ts';
 import { fail, redraw, toast, ui } from '../ui.ts';
+import { unfolded } from './motion.ts';
 
 const nodeOf = (row: Row) => outline.get(row.cid)!;
 const newRowFocus = (id: string, near: Row | null) => ({ id, key: near ? childKey(near, id) : id, at: 0 });
@@ -132,6 +133,7 @@ export function toggleDoneRows(rows: Row[]) {
     }, 1400);
   }
   run(drafts);
+  if (finishing || next.length) navigator.vibrate?.(12);
   const due = next.length ? dueIn(outline.get(next[0]!)!) : null;
   if (due) toast(`Done. Next: ${describeDate(due.date)}`, { label: 'Undo', run: undo });
   else if (finishing && ui.get().page !== 'outline') toast('Completed', { label: 'Undo', run: undo });
@@ -162,12 +164,13 @@ export function toggleCollapsed(row: Row, open = !row.open) {
     return;
   }
   const collapsed = outline.get(row.id)!.collapsed;
-  if (row.hasChildren && collapsed === open) outline.run([{ t: 'set', id: row.id, f: 'collapsed', v: !open }], { undo: false });
+  if (!row.hasChildren || collapsed !== open) return;
+  outline.run([{ t: 'set', id: row.id, f: 'collapsed', v: !open }], { undo: false });
+  if (open) unfolded(row);
 }
 
 export function setKind(row: Row, kind: Kind) {
-  const now = nodeOf(row).kind;
-  run([{ t: 'set', id: row.cid, f: 'kind', v: now === kind ? 'bullet' : kind }]);
+  if (nodeOf(row).kind !== kind) run([{ t: 'set', id: row.cid, f: 'kind', v: kind }]);
 }
 
 export function setPriority(rows: Row[], priority: Priority | null) {

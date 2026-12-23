@@ -1,3 +1,4 @@
+import type { LucideIcon } from 'lucide-react';
 import { describeDue, findBullets, fold, link, nodeLink, parseDue, splitDue, tagsIn, type Node, type Row, type TextField } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { run } from '../screen.ts';
@@ -12,6 +13,7 @@ import type { Spot } from './spot.ts';
 
 export interface Suggestion {
   label: string;
+  icon?: LucideIcon;
   detail?: string;
   pick: () => void;
 }
@@ -88,11 +90,12 @@ export function updateSuggest(spot: Spot | null) {
     const typed = m[1]!.toLowerCase();
     const from = at - typed.length - 1;
     items = commandsFor([row])
+      .filter((c) => !c.current)
       .filter((c) => c.label.toLowerCase().includes(typed.trim()) || c.words?.includes(typed.trim()))
       .sort((a, b) => Number(b.label.toLowerCase().startsWith(typed)) - Number(a.label.toLowerCase().startsWith(typed)))
       .slice(0, typed ? 8 : 30)
       .map((c) => ({
-        label: c.label, detail: c.keys,
+        label: c.label, icon: c.icon, detail: matchMedia('(pointer: coarse)').matches ? undefined : c.keys,
         pick: () => {
           run([{ t: 'text', id: row.cid, f: 'text', base: text, v: (text.slice(0, from) + text.slice(at)).trimEnd() }], { id: row.id, key: row.key, at: from });
           c.run([row]);

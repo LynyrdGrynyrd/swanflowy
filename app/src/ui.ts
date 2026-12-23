@@ -116,5 +116,5 @@ let captures = 0;
 /** Opens the quick box, set up for the page it is opened from. */
 export function openCapture(request?: CaptureRequest) {
   const { page, root } = ui.get();
-  ui.set({ capture: { n: ++captures, ...(request ?? (page === 'ideas' ? { as: 'idea' } : page === 'today' ? { as: 'todo', today: true } : root === ROOT ? { as: 'todo' } : { as: 'todo', to: root })) } });
+  ui.set({ ...CLOSED, capture: { n: ++captures, ...(request ?? (page === 'ideas' ? { as: 'idea' } : page === 'today' ? { as: 'todo', today: true } : root === ROOT ? { as: 'todo' } : { as: 'todo', to: root })) } });
 }

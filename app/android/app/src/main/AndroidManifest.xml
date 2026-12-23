@@ -70,6 +70,8 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- A short tick when something is checked off. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- For voice notes. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />

@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { devices, type Page } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
-import { bullet, expect, expectOutline, menu, outlineOf, PASSWORD, synced, test, write } from './fixtures.ts';
+import { bullet, expect, expectOutline, inMenu, menu, outlineOf, PASSWORD, synced, test, write } from './fixtures.ts';
 
 const day = (n: number) => { const d = new Date(); return formatDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
 const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
@@ -73,6 +73,11 @@ test('notes, ideas, choosing a place, and a box closed by accident', async ({ ap
   await expect(field(app)).toHaveValue('from outside');
 });
 
+const menuOf = async (page: Page, entry: string, command: string) => {
+  await page.getByRole('button', { name: `Actions for ${entry}` }).click();
+  await inMenu(page, command).click();
+};
+
 test('today, upcoming and catching up', async ({ app }) => {
   await write(app, `
     late @${day(-3)}
@@ -95,7 +100,7 @@ test('today, upcoming and catching up', async ({ app }) => {
 
   // The menu works here too, and so does changing the date.
   await app.getByRole('button', { name: 'Actions for late' }).click();
-  await app.getByRole('menuitem', { name: 'Priority 1' }).click();
+  await inMenu(app, 'Priority 1').click();
   await expect.poll(() => entries(app)).toEqual(['meeting', 'late', 'stretch']);
   await app.getByRole('button', { name: 'Date of late' }).click();
   await app.getByLabel('Type a date').fill('tomorrow');
@@ -106,10 +111,21 @@ test('today, upcoming and catching up', async ({ app }) => {
   await app.locator('.toast button').click();
   await expect.poll(() => entries(app)).toEqual(['meeting', 'stretch']);
 
+  // A day that is finished says so, and what was done can still be found.
+  await app.getByRole('button', { name: 'Date of stretch' }).click();
+  await app.locator('.soon').getByRole('button', { name: 'Tomorrow' }).click();
+  await expect.poll(() => entries(app)).toEqual(['meeting']);
+  await menuOf(app, 'meeting', 'Complete');
+  await expect(app.getByText('All done for today')).toBeVisible();
+  await app.getByText('Done today (1)').click();
+  await app.getByRole('checkbox', { name: 'Reopen meeting' }).click();
+  await expect(app.getByText('Done today')).toHaveCount(0);
+  await expect.poll(() => entries(app)).toEqual(['meeting']);
+
   await side(app, 'Upcoming').click();
   await expect(app.locator('.page h2')).toHaveText([/Tomorrow/, /./]);
   await app.getByText('To-dos without a date (1)').click();
-  await expect.poll(() => entries(app)).toEqual(['late', 'soon', 'whenever']);
+  await expect.poll(() => entries(app)).toEqual(['late', 'stretch', 'soon', 'whenever']);
   await app.locator('.what', { hasText: 'soon' }).click();
   await expect(app.locator('.outline')).toBeVisible();
 });
@@ -208,6 +224,8 @@ test('on a phone', async ({ device }) => {
   await side(phone, 'Today').tap();
   await expect.poll(() => entries(phone)).toEqual(['buy milk']);
   await phone.getByRole('button', { name: 'Actions for buy milk' }).tap();
-  await phone.getByRole('menuitem', { name: 'Priority 2' }).tap();
+  // All of the menu fits, down to the last line.
+  await expect(inMenu(phone, 'Delete')).toBeInViewport({ ratio: 1 });
+  await inMenu(phone, 'Priority 2').tap();
   await expect(phone.locator('.entry')).toHaveClass(/p2/);
 });

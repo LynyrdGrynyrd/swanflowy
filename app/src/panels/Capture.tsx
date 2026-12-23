@@ -79,8 +79,8 @@ function Box({ request }: { request: CaptureRequest }) {
   const pick = () => chooseFiles((more) => setFiles((f) => [...f, ...more]));
 
   return (
-    <Veil close={() => voice.state === 'off' && close()}>
-      <form className="dialog capture" role="dialog" aria-label="Quick add" onSubmit={(e) => { e.preventDefault(); save(); }}>
+    <Veil close={() => voice.state === 'off' && close()} escape={() => voice.cancel() || close()}>
+      <div className="dialog capture" role="dialog" aria-label="Quick add"><form onSubmit={(e) => { e.preventDefault(); save(); }}>
         <div className="kinds" role="radiogroup" aria-label="Kind">
           {KINDS.map(([kind, label, Icon]) => (
             <button key={kind} type="button" role="radio" aria-checked={as === kind} onClick={() => setAs(kind)}><Icon size={16} />{label}</button>
@@ -98,8 +98,7 @@ function Box({ request }: { request: CaptureRequest }) {
           }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
-            if (e.key === 'Escape') { if (!voice.cancel()) close(); }
-            else if (e.key === 'Enter' && (hasMod(e) || (as !== 'note' && !e.shiftKey))) save();
+            if (e.key === 'Enter' && (hasMod(e) || (as !== 'note' && !e.shiftKey))) save();
             else return;
             e.preventDefault();
           }}
@@ -133,7 +132,7 @@ function Box({ request }: { request: CaptureRequest }) {
           <button type="button" className="place" title="Choose another place" onClick={() => ui.set({ picker: { mode: 'add', ids: [] } })}>{place}</button>
           <button className="primary" disabled={voice.state === 'working' || (voice.state === 'off' && !text.trim() && !files.length && !voice.problem?.recording)}>Add</button>
         </div>
-      </form>
+      </form></div>
     </Veil>
   );
 }

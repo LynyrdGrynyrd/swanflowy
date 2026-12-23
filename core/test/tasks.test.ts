@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addTo, agenda, captured, datesIn, describeDue, dueIn, fromText, ideas, ideaToRevisit, INBOX, insertTrees, nextDate, Outline, parseDue, parseInline, parseQuery,
+  addTo, agenda, captured, datesIn, describeDue, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, nextDate, Outline, parseDue, parseInline, parseQuery,
   purge, readTask, remindersIn, remove, ROOT, spoken, toggleDone, toOpml, fromOpml, toText, withDue, type Tree,
 } from '../src/index.ts';
 
@@ -155,6 +155,16 @@ describe('what is due', () => {
     const a = agenda(build(fromText('- trip @2026-12-20 to @2026-12-23, back @2026-12-26\n- [ ] report @2026-12-20 and @2026-12-21')), NOW);
     expect([a.overdue, a.today, ...a.later.map((d) => d.tasks)].map((l) => l.map((t) => `${t.node.text.slice(0, 4)} ${t.due!.date}`)))
       .toEqual([['repo 2026-12-20'], ['trip 2026-12-23'], ['trip 2026-12-26']]);
+  });
+  it('remembers what was finished today, the last one first', () => {
+    let now = NOW.getTime() - 24 * 3600_000;
+    const done = new Outline({ now: () => now });
+    done.run(insertTrees(done, fromText('- [ ] yesterday\n- [ ] early\n- [ ] late\n- [ ] open'), ROOT, null).drafts);
+    for (const [name, at] of [['yesterday', now], ['early', NOW.getTime()], ['late', NOW.getTime() + 1000]] as const) {
+      now = at;
+      done.run([{ t: 'set', id: find(done, name).id, f: 'done', v: at }]);
+    }
+    expect(finishedToday(done, NOW).map((n) => n.text)).toEqual(['late', 'early']);
   });
   it('is described for people', () => {
     expect(describeDue('2026-12-24 09:00 every week', NOW, 'en-US')).toMatch(/^Tomorrow 9:00\sAM, every week$/);

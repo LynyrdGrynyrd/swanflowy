@@ -287,3 +287,36 @@ test('going back returns to the same place in the page', async ({ app }) => {
   await expect(row).toBeInViewport();
   await expect.poll(() => app.evaluate((b) => Math.abs(scrollY - b), before)).toBeLessThan(40);
 });
+
+test('one box at a time, and back to where the caret was', async ({ app }) => {
+  await write(app, HOUSE);
+  await caretIn(app, 'Report', 3);
+  await app.keyboard.press('Control+k');
+  await app.keyboard.press('Control+j');
+  await expect(app.getByRole('dialog')).toHaveCount(1);
+  await expect(app.getByRole('dialog', { name: 'Quick add' })).toBeVisible();
+  // Tab goes round inside the box.
+  for (let i = 0; i < 9; i++) await app.keyboard.press('Tab');
+  expect(await app.evaluate(() => document.activeElement!.closest('[role=dialog]') !== null)).toBe(true);
+  await app.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await app.keyboard.press('Escape');
+  await expect(app.getByRole('dialog')).toHaveCount(0);
+  await expect.poll(() => focusedText(app)).toBe('Rep|ort');
+
+  await app.keyboard.press('Control+k');
+  await app.keyboard.type('upco');
+  await app.keyboard.press('Enter');
+  await expect(app.getByRole('heading', { name: 'Upcoming' })).toBeVisible();
+  await expect(app).toHaveTitle('Upcoming – Swanflowy');
+});
+
+test('words that were searched for are marked', async ({ app }) => {
+  await write(app, HOUSE);
+  const marked = () => app.evaluate(() => [...(CSS.highlights.get('found') ?? [])].map(String));
+  await app.getByLabel('Search', { exact: true }).fill('tap paint');
+  await expect(app.locator('.empty')).toBeVisible();
+  await app.getByLabel('Search', { exact: true }).fill('tap OR paint');
+  await expect.poll(marked).toEqual(['Paint', 'tap']);
+  await app.getByRole('button', { name: 'Clear search' }).click();
+  await expect.poll(marked).toEqual([]);
+});

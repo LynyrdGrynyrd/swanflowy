@@ -1,11 +1,12 @@
 import { Component, useEffect, useState } from 'react';
 import { App as NativeApp } from '@capacitor/app';
-import { formatDate, nodeLink, plainText, ROOT } from '@swanflowy/core';
+import { formatDate, nodeLink, ROOT } from '@swanflowy/core';
 import { go, openBullet, reveal, setQuery } from './address.ts';
 import { isNative } from './data/api.ts';
 import { askServer, disk, outline, sync, syncNow } from './data/engine.ts';
 import { hasMod } from './keys.ts';
 import { redo, undo } from './outline/actions.ts';
+import { nameOf } from './outline/names.ts';
 import { OutlineView } from './outline/OutlineView.tsx';
 import { activeSpot } from './outline/spot.ts';
 import { suggest } from './outline/suggest.ts';
@@ -14,10 +15,11 @@ import { AddBubble, Sidebar, Toolbar, TopBar, useOutlineVersion } from './panels
 import { ConnectForm, Welcome } from './panels/Connect.tsx';
 import { ContextMenu, DatePicker, Help, Picker, SuggestList, Toast } from './panels/overlays.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
+import { PLACES } from './panels/places.ts';
 import { SettingsPage } from './panels/Settings.tsx';
 import { isTitle, selectedRows } from './screen.ts';
 import { useStore } from './store.ts';
-import { closeBox, openBox, openCapture, setPreference, ui } from './ui.ts';
+import { CLOSED, closeBox, openBox, openCapture, setPreference, ui } from './ui.ts';
 
 type Gate = 'checking' | 'sign-in' | 'set-up' | 'welcome' | 'open';
 
@@ -90,10 +92,10 @@ function Main() {
   useEffect(backButton, []);
   return (
     <div className={`shell${sidebar ? ' with-side' : ''}`}>
-      <WindowTitle />
       <Sidebar />
       <TopBar />
       <main>
+        <WindowTitle />
         {state === 'signed-out' && (
           <div className="banner">
             <p>This device is signed out. You can keep writing; it syncs once you sign in again.</p>
@@ -123,9 +125,11 @@ function Main() {
 function WindowTitle() {
   const root = useStore(ui, (s) => s.root);
   useOutlineVersion();
-  const title = root === ROOT ? undefined : outline.get(root)?.text;
-  useEffect(() => { document.title = title ? `${plainText(title)} – Swanflowy` : 'Swanflowy'; }, [title]);
-  return null;
+  const page = useStore(ui, (s) => s.page);
+  const title = page === 'outline' && root !== ROOT ? nameOf(root) : PLACES[page].name;
+  useEffect(() => { document.title = title === PLACES.outline.name ? 'Swanflowy' : `${title} – Swanflowy`; }, [title]);
+  // The other pages have a heading that can be seen.
+  return page === 'outline' ? <h1 className="unseen">{title}</h1> : null;
 }
 
 /** Changes at midnight, so that "Today" does not stay yesterday. */
@@ -155,11 +159,11 @@ function globalKeys() {
       if (mod && !e.altKey) {
         if (key === 'z' && !typing && !openBox()) return e.shiftKey ? redo : undo;
         if (key === 'y' && !typing && !openBox()) return redo;
-        if (key === 'j' && !e.shiftKey) return () => openCapture();
-        if (key === 'k' && !e.shiftKey) return () => ui.set({ picker: { mode: 'jump', ids: [] } });
+        if (key === 'j' && !e.shiftKey) return () => { if (ui.get().capture) ui.set(CLOSED); else openCapture(); };
+        if (key === 'k' && !e.shiftKey) return () => ui.set({ ...CLOSED, picker: { mode: 'jump', ids: [] } });
         if (key === 'm' && e.shiftKey) {
           const rows = spot && !isTitle(spot.row) ? [spot.row] : selectedRows();
-          return rows.length ? () => ui.set({ picker: { mode: 'move', ids: rows.map((r) => r.id) } }) : null;
+          return rows.length && !openBox() ? () => ui.set({ picker: { mode: 'move', ids: rows.map((r) => r.id) } }) : null;
         }
         if (key === 'o' && e.shiftKey) return () => setPreference({ showDone: !ui.get().showDone });
         // A second press gives the browser's own find.
@@ -168,7 +172,7 @@ function globalKeys() {
           field?.focus();
           field?.select();
         };
-        if (key === '/') return () => ui.set({ help: !ui.get().help });
+        if (key === '/') return () => ui.set({ ...CLOSED, help: !ui.get().help });
       }
       if (e.altKey && !mod && !e.shiftKey && !typing) {
         if (key === 'arrowright' && spot && !isTitle(spot.row)) return () => openBullet(spot.row.cid, 'end');
@@ -177,7 +181,7 @@ function globalKeys() {
           return root === ROOT ? () => {} : () => reveal(root);
         }
       }
-      if (e.key === 'Escape' && !typing && ui.get().query && !ui.get().selection) return () => setQuery('');
+      if (e.key === 'Escape' && !typing && !openBox() && ui.get().query && !ui.get().selection) return () => setQuery('');
       return null;
     })();
     if (!act) return;

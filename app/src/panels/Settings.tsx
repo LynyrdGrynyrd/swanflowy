@@ -6,7 +6,7 @@ import { askPermission, permissionState, type Permission } from '../reminders.ts
 import { useStore } from '../store.ts';
 import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
 import { Agents } from './Agents.tsx';
-import { ConnectForm } from './Connect.tsx';
+import { ConnectForm, Secret } from './Connect.tsx';
 import { Transfer } from './Transfer.tsx';
 import { VoiceNotes } from './VoiceNotes.tsx';
 
@@ -132,8 +132,8 @@ function Password() {
     <section>
       <h2>Change password</h2>
       <form onSubmit={submit} className="stack">
-        <label>Current password<input name="current" type="password" autoComplete="current-password" required /></label>
-        <label>New password<input name="password" type="password" autoComplete="new-password" minLength={MIN_PASSWORD} required /></label>
+        <label>Current password<Secret name="current" autoComplete="current-password" required /></label>
+        <label>New password<Secret name="password" autoComplete="new-password" minLength={MIN_PASSWORD} required /></label>
         <label className="tick"><input name="agents" type="checkbox" defaultChecked />Disconnect all agents too</label>
         {error && <p className="error" role="alert">{error}</p>}
         <button>Change password</button>

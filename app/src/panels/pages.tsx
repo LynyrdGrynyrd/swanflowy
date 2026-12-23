@@ -1,28 +1,32 @@
 import { memo, useState } from 'react';
-import { CalendarDays, Lightbulb, Plus, Repeat } from 'lucide-react';
+import { CalendarDays, CalendarRange, Lightbulb, PartyPopper, Plus, Repeat, Sun, Trash2 } from 'lucide-react';
 import {
-  agenda, DAY, describeDate, describeMoment, describeRepeat, describeTime, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveTo, openList,
+  agenda, DAY, describeDate, describeMoment, describeRepeat, describeTime, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveTo, openList,
   purge, splitDue, tagsIn, titleOf, withDue, type Draft, type Node, type Task,
 } from '@swanflowy/core';
 import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
+import { leave } from '../outline/motion.ts';
 import { nameOf, pathOf } from '../outline/names.ts';
 import { CheckMark } from '../outline/RowView.tsx';
 import { rowOf, run } from '../screen.ts';
 import { openCapture, toast, ui } from '../ui.ts';
 import { useOutlineVersion } from './chrome.tsx';
+import { Empty } from './Empty.tsx';
 
 /** One bullet outside the outline: check it off, change its date, or go to where it is. */
 const Entry = memo(function Entry({ node, when, repeat, detail, path }: { node: Node; when?: string; repeat?: string | null; detail?: string; path: string }) {
   const title = titleOf(node.text) || 'Untitled';
   const menu = (x: number, y: number) => ui.set({ menu: { key: node.id, x, y } });
   const small = [detail, path, node.by && `added by ${node.by}`].filter(Boolean).join('  ·  ');
+  const done = node.done !== null;
   return (
-    <div className={`entry${node.priority ? ` p${node.priority}` : ''}`} data-id={node.id} onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
+    <div className={`entry${node.priority ? ` p${node.priority}` : ''}${done ? ' done' : ''}`} data-id={node.id} onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
       {node.kind === 'idea' ? <Lightbulb className="idea" size={17} aria-label="Idea" /> : (
-        <button className="check" role="checkbox" aria-checked={false} aria-label={`Complete ${title}`} onClick={() => toggleDoneRows([rowOf(node.id)!])}>
+        <button className="check" role="checkbox" aria-checked={done} aria-label={`${done ? 'Reopen' : 'Complete'} ${title}`}
+          onClick={(e) => { if (!done) leave(e.currentTarget.parentElement!); toggleDoneRows([rowOf(node.id)!]); }}>
           <CheckMark />
         </button>
       )}
@@ -30,8 +34,8 @@ const Entry = memo(function Entry({ node, when, repeat, detail, path }: { node: 
         <span>{title}</span>
         {small && <small>{small}</small>}
       </button>
-      {node.kind !== 'idea' && (
-        <button className="when" title={repeat ? describeRepeat(repeat) : 'Change the date'} aria-label={`Date of ${title}`} onClick={() => addDate(rowOf(node.id)!)}>
+      {node.kind !== 'idea' && !done && (
+        <button className="when" title={repeat ? describeRepeat(repeat) : 'Change the date'} aria-label={[`Date of ${title}`, when].filter(Boolean).join(': ')} onClick={() => addDate(rowOf(node.id)!)}>
           {repeat && <Repeat size={13} aria-label={describeRepeat(repeat)} />}{when || (!repeat && <CalendarDays size={16} />)}
         </button>
       )}
@@ -45,10 +49,22 @@ const entries = (tasks: Task[], when: (t: Task) => string = timeOf) =>
   tasks.map((t) => <Entry key={t.node.id + (t.due?.date ?? '')} node={t.node} path={pathOf(t.node.id)} when={when(t)} repeat={t.due?.repeat} />);
 const AddButton = ({ label }: { label: string }) => <button className="start" onClick={() => openCapture()}><Plus size={16} />{label}</button>;
 
+/** A list that can be very long, so it is only there while it is open. */
+function Fold({ title, unfolded = false, children }: { title: string; unfolded?: boolean; children: () => React.ReactNode }) {
+  const [open, setOpen] = useState(unfolded);
+  return (
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{title}</summary>
+      {open && children()}
+    </details>
+  );
+}
+
 export function Today() {
   useOutlineVersion();
   const marked = [...outline.walkMarked()].sort((a, b) => outline.compare(a.id, b.id));
   const { overdue, today } = agenda(outline, new Date(), marked);
+  const finished = finishedToday(outline);
   const catchUp = () => {
     const day = formatDate(new Date());
     run(overdue.map(({ node, due }): Draft => {
@@ -69,9 +85,16 @@ export function Today() {
       <section>
         <h2>{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
         {entries(today)}
-        {!today.length && <p className="empty">{overdue.length ? 'Nothing else for today.' : 'Nothing is due today.'}</p>}
+        {!today.length && (
+          overdue.length ? <p>Nothing else for today.</p>
+          : finished.length ? <Empty icon={PartyPopper} title="All done for today">{finished.length === 1 ? 'One thing finished.' : `${finished.length} things finished.`} The rest of the day is yours.</Empty>
+          : <Empty icon={Sun} title="Nothing is due today">Type @today or @tomorrow 5pm in any bullet, and it shows up here on its day.</Empty>
+        )}
       </section>
       <AddButton label="Add to-do" />
+      {finished.length > 0 && (
+        <Fold title={`Done today (${finished.length})`}>{() => finished.map((n) => <Entry key={n.id} node={n} path={pathOf(n.id)} />)}</Fold>
+      )}
     </div>
   );
 }
@@ -79,12 +102,10 @@ export function Today() {
 export function Upcoming() {
   useOutlineVersion();
   const { later, undated } = agenda(outline);
-  // The list of the rest can be very long, so it is only there while it is open.
-  const [open, setOpen] = useState(!later.length);
   return (
     <div className="page">
       <h1>Upcoming</h1>
-      {!later.length && <p className="empty">Bullets with a date show up here. Type @ in a bullet to add one, like @tomorrow 5pm or @every monday.</p>}
+      {!later.length && <Empty icon={CalendarRange} title="Nothing planned">Bullets with a date show up here. Type @ in a bullet to add one, like @tomorrow 5pm or @every monday.</Empty>}
       {later.map(({ day, tasks }) => (
         <section key={day}>
           <h2>{describeDate(day)}</h2>
@@ -92,10 +113,7 @@ export function Upcoming() {
         </section>
       ))}
       {undated.length > 0 && (
-        <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-          <summary>To-dos without a date ({undated.length})</summary>
-          {open && entries(undated)}
-        </details>
+        <Fold title={`To-dos without a date (${undated.length})`} unfolded={!later.length}>{() => entries(undated)}</Fold>
       )}
       <AddButton label="Add to-do" />
     </div>
@@ -169,7 +187,7 @@ export function Trash() {
   return (
     <div className="page">
       <h1>Trash</h1>
-      {items.length === 0 ? <p className="empty">Deleted bullets wait here until you restore them or delete them for good.</p>
+      {items.length === 0 ? <Empty icon={Trash2} title="The trash is empty">Deleted bullets wait here until you restore them or delete them for good.</Empty>
         : <div className="page-actions">{ask('all', 'Empty trash', () => forever(outline.trash(true).map((n) => n.id)))}</div>}
       {items.map((n) => {
         const shown = outline.content(n.id) ?? n;

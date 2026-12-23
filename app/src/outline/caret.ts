@@ -28,13 +28,17 @@ function locate(el: HTMLElement, offset: number): [Node, number] {
   return last ? [last, last.length] : [el, 0];
 }
 
-export function setCaret(el: HTMLElement, start: number, end = start) {
+export function rangeIn(el: HTMLElement, start: number, end: number): Range {
   const range = document.createRange();
   range.setStart(...locate(el, start));
   range.setEnd(...locate(el, end));
+  return range;
+}
+
+export function setCaret(el: HTMLElement, start: number, end = start) {
   const sel = getSelection()!;
   sel.removeAllRanges();
-  sel.addRange(range);
+  sel.addRange(rangeIn(el, start, end));
 }
 
 export function caretRect(el: HTMLElement, offset?: number): DOMRect {
@@ -47,6 +51,22 @@ export function caretRect(el: HTMLElement, offset?: number): DOMRect {
   const box = el.getBoundingClientRect();
   const line = parseFloat(getComputedStyle(el).lineHeight) || 24;
   return new DOMRect(box.left, box.top, 0, line);
+}
+
+/**
+ * Remembers where the caret is. What it returns puts it back there, unless something else has the focus by then, or does
+ * `otherwise` if that place is gone. On a phone it does nothing, because the keyboard would jump up.
+ */
+export function keepPlace(otherwise?: () => void): () => void {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLElement) || el === document.body || matchMedia('(pointer: coarse)').matches) return () => {};
+  const caret = el.isContentEditable ? caretIn(el) : null;
+  return () => requestAnimationFrame(() => {
+    if (document.activeElement !== document.body) return;
+    if (!el.isConnected) return otherwise?.();
+    el.focus({ preventScroll: true });
+    if (caret) setCaret(el, caret.start, caret.end);
+  });
 }
 
 /** Whether the caret is on the first (or last) visual line, so an arrow key should leave the bullet. */

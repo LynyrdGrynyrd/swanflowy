@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Flag } from 'lucide-react';
-import { describeDue, describeMoment, describeRepeat, findBullets, formatDate, indexing, joinDue, parseDate, parseDue, ROOT, splitDue, type Node } from '@swanflowy/core';
-import { openBullet, reveal } from '../address.ts';
+import { describeDue, describeMoment, describeRepeat, findBullets, formatDate, indexing, joinDue, parseDate, parseDue, ROOT, splitDue, titleOf, type Node } from '@swanflowy/core';
+import { go, openBullet, reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { ALT, MOD, MOVE } from '../keys.ts';
 import { replaceText } from '../outline/actions.ts';
+import { keepPlace } from '../outline/caret.ts';
 import { commandsFor, type Command } from '../outline/commands.ts';
 import { nameOf, pathOf } from '../outline/names.ts';
 import { mirrorTo, moveInto } from '../outline/place.ts';
@@ -13,6 +13,7 @@ import { inPieces } from '../pieces.ts';
 import { focusLater, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { ui } from '../ui.ts';
+import { PLACES, type Place } from './places.ts';
 
 /**
  * Keeps a floating box inside the part of the screen that the keyboard leaves free. With `cover` it may lie over the
@@ -35,14 +36,45 @@ function usePlacement(x: number, top: number, bottom: number, deps: unknown[], c
   return ref;
 }
 
+/** The boxes that are open, the top one last. */
+const veils: { box: HTMLElement; goBack: () => void }[] = [];
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select, textarea';
+
 /**
  * Covers the page behind a dialog or menu. It closes on the click, not on the press before it: otherwise the click of a
  * tap would land on whatever is underneath.
  */
-export function Veil({ close, clear, children }: { close: () => void; clear?: boolean; children: React.ReactNode }) {
+export function Veil({ close, escape = close, clear, children }: { close: () => void; escape?: () => void; clear?: boolean; children: React.ReactNode }) {
   const pressed = useRef(false);
+  const latest = useRef(escape);
+  latest.current = escape;
+  const box = useRef<HTMLDivElement>(null);
+  // Before anything inside takes the focus. When this one takes the place of another, that one knows where to go back to.
+  const [goBack] = useState(() => keepPlace(veils.at(-1)?.goBack));
+  // Wherever the focus is. What is inside may want the key first.
+  useEffect(() => {
+    const me = { box: box.current!, goBack };
+    veils.push(me);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || veils.at(-1) !== me) return;
+      if (e.key === 'Escape') latest.current();
+      else if (e.key === 'Tab') {
+        const inside = [...me.box.querySelectorAll<HTMLElement>(FOCUSABLE)];
+        const [end, start] = e.shiftKey ? [inside[0], inside.at(-1)] : [inside.at(-1), inside[0]];
+        if (me.box.contains(document.activeElement) && document.activeElement !== end) return;
+        start?.focus();
+      } else return;
+      e.preventDefault();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      veils.splice(veils.indexOf(me), 1);
+      goBack();
+      document.removeEventListener('keydown', onKey);
+    };
+  }, []);
   return (
-    <div className={`veil${clear ? ' clear' : ''}`} onPointerDown={(e) => { pressed.current = e.target === e.currentTarget; }}
+    <div className={`veil${clear ? ' clear' : ''}`} ref={box} onPointerDown={(e) => { pressed.current = e.target === e.currentTarget; }}
       onClick={(e) => { if (pressed.current && e.target === e.currentTarget) close(); }}
       onContextMenu={clear ? (e) => { e.preventDefault(); close(); } : undefined}>
       {children}
@@ -56,7 +88,7 @@ export function SuggestList() {
   useEffect(() => void ref.current?.children[index]?.scrollIntoView({ block: 'nearest' }), [index]);
   if (!items.length) return null;
   return (
-    <div className="popup suggest" ref={ref} role="listbox">
+    <div className="popup suggest" ref={ref} role="listbox" aria-label="Suggestions">
       {items.map((item, i) => (
         <button
           key={i} role="option" aria-selected={i === index}
@@ -64,7 +96,7 @@ export function SuggestList() {
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => { suggest.set({ items: [] }); item.pick(); }}
         >
-          <span>{item.label}</span>{item.detail && <small>{item.detail}</small>}
+          {item.icon && <item.icon size={16} />}<span>{item.label}</span>{item.detail && <small>{item.detail}</small>}
         </button>
       ))}
     </div>
@@ -75,7 +107,7 @@ export function ContextMenu() {
   const menu = useStore(ui, (s) => s.menu);
   const ref = usePlacement(menu?.x ?? 0, menu?.y ?? 0, menu?.y ?? 0, [menu], true);
   useEffect(() => {
-    if (menu) ref.current?.querySelector<HTMLElement>('button:not(.flags *)')?.focus({ preventScroll: true });
+    if (menu) ref.current?.querySelector<HTMLElement>('button:not(.strip *)')?.focus({ preventScroll: true });
   }, [menu]);
   if (!menu) return null;
   const row = rowOf(menu.key);
@@ -84,7 +116,7 @@ export function ContextMenu() {
   const rows = selected.some((r) => r.key === row.key) ? selected : [row];
   const node = outline.get(row.cid)!;
   const commands = commandsFor(rows);
-  const plain = commands.filter((c) => c.priority === undefined);
+  const plain = commands.filter((c) => !c.strip);
   const close = () => ui.set({ menu: null });
   const choose = (c: Command) => {
     close();
@@ -93,27 +125,40 @@ export function ContextMenu() {
   const onKeyDown = (e: React.KeyboardEvent) => {
     const buttons = [...ref.current!.querySelectorAll('button')];
     const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === 'ArrowDown') buttons[(at + 1) % buttons.length]?.focus();
-    else if (e.key === 'ArrowUp') buttons[(at - 1 + buttons.length) % buttons.length]?.focus();
-    else if (e.key === 'Escape') {
+    const step = { ArrowDown: 1, ArrowUp: -1, ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (step) {
+      // Up and down go to the next line, left and right along it.
+      const line = (b?: HTMLElement) => b?.offsetTop;
+      const along = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+      const order = buttons.map((_, i) => buttons[(at + step * (i + 1) + 2 * buttons.length) % buttons.length]!);
+      order.find((b) => (line(b) === line(buttons[at])) === along)?.focus();
+    } else if (e.key === 'Escape') {
       close();
       focusLater({ id: row.id, key: row.key });
     } else return;
     e.preventDefault();
   };
+  const strip = (name: Command['strip'], label: string) => (
+    <div className="strip" role="group" aria-label={label}>
+      {commands.filter((c) => c.strip === name).map((c) => (
+        <button key={c.id} role="menuitemradio" aria-checked={c.current} className={c.id} data-command={c.id} title={c.label} aria-label={c.label}
+          onClick={() => (c.current ? close() : choose(c))}><c.icon size={18} /></button>
+      ))}
+    </div>
+  );
   return (
     <Veil close={close} clear>
-      <div className="popup menu" ref={ref} role="menu" onKeyDown={onKeyDown}>
-        <div className="flags">
-          {commands.filter((c) => c.priority !== undefined).map((c) => (
-            <button key={c.id} role="menuitem" className={c.id} data-command={c.id} title={c.label} aria-label={c.label} onClick={() => choose(c)}><Flag size={17} /></button>
+      <div className="popup menu" ref={ref} role="menu" aria-label="Actions" onKeyDown={onKeyDown}>
+        <strong>{rows.length > 1 ? `${rows.length} bullets` : titleOf(node.text) || nameOf(row.cid)}</strong>
+        {strip('priority', 'Priority')}
+        {rows.length === 1 && strip('kind', 'Kind')}
+        <div className="list">
+          {plain.map((c, i) => (
+            <button key={c.id} role="menuitem" className={i && plain[i - 1]!.group !== c.group ? 'split' : ''} data-command={c.id} onClick={() => choose(c)}>
+              <c.icon size={16} /><span>{c.label}</span>{c.keys && <kbd>{c.keys}</kbd>}
+            </button>
           ))}
         </div>
-        {plain.map((c, i) => (
-          <button key={c.id} role="menuitem" className={i && plain[i - 1]!.group !== c.group ? 'split' : ''} data-command={c.id} onClick={() => choose(c)}>
-            <span>{c.label}</span>{c.keys && <kbd>{c.keys}</kbd>}
-          </button>
-        ))}
         <p>{node.by && `Added by ${node.by}. `}Changed {describeMoment(node.updated)}</p>
       </div>
     </Veil>
@@ -128,22 +173,27 @@ export function Picker() {
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { setText(''); setIndex(0); }, [request]);
   useEffect(() => (request ? inPieces(indexing(outline), () => {}) : undefined), [request]);
-  const found = useMemo((): (Node | null)[] => {
+  const found = useMemo((): (Node | Place)[] => {
     if (!request) return [];
+    const typed = text.trim().toLowerCase();
     const moving = new Set(request.ids.map((id) => outline.contentId(id)));
     const nodes = findBullets(outline, text, 40, (n) => ![...moving].some((id) => outline.isInside(n.id, id)));
-    return 'home'.startsWith(text.trim().toLowerCase()) ? [null, ...nodes] : nodes;
+    // The first two letters are more likely to be the start of a bullet.
+    const places = request.mode === 'jump' && typed.length > 2 ? Object.values(PLACES) : [PLACES.outline];
+    return [...places.filter((p) => p.name.toLowerCase().startsWith(typed)), ...nodes];
   }, [request, text]);
   useEffect(() => void list.current?.children[index]?.scrollIntoView({ block: 'nearest' }), [index]);
   if (!request) return null;
   const close = () => ui.set({ picker: null });
-  const choose = (node: Node | null) => {
+  const choose = (to: Node | Place) => {
     close();
+    const node = 'id' in to ? to : null;
     const id = node?.id ?? ROOT;
     if (request.mode === 'add') ui.set({ capture: { ...ui.get().capture!, to: id } });
     else if (request.mode === 'move') moveInto(request.ids, id);
     else if (request.mode === 'mirror') mirrorTo(request.ids, id);
-    else if (!node || outline.children(node.id).length) openBullet(id);
+    else if ('to' in to) go(to.to);
+    else if (outline.children(id).length) openBullet(id);
     else reveal(id);
   };
   const label = { add: 'Add to…', jump: 'Go to…', move: 'Move to…', mirror: 'Mirror to…' }[request.mode];
@@ -151,22 +201,23 @@ export function Picker() {
     <Veil close={close}>
       <div className="dialog picker" role="dialog" aria-label={label}>
         <input
-          autoFocus placeholder={label} value={text} aria-label={label}
+          autoFocus placeholder={label} value={text} aria-label={label} role="combobox" aria-expanded aria-controls="results" aria-activedescendant={`result-${index}`}
           onChange={(e) => { setText(e.target.value); setIndex(0); }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') setIndex((i) => Math.min(i + 1, found.length - 1));
             else if (e.key === 'ArrowUp') setIndex((i) => Math.max(i - 1, 0));
             else if (e.key === 'Enter' && index < found.length) choose(found[index]!);
-            else if (e.key === 'Escape') close();
             else return;
             e.preventDefault();
           }}
         />
-        <div className="results" ref={list}>
-          {found.map((n, i) => (
-            <button key={n?.id ?? ROOT} aria-selected={i === index} onClick={() => choose(n)}>
-              <span className={n?.done ? 'struck' : ''}>{nameOf(n?.id ?? ROOT)}</span>
-              {n && <small>{pathOf(n.id)}</small>}
+        <div className="results" ref={list} id="results" role="listbox" aria-label="Found">
+          {found.map((n, i) => 'to' in n ? (
+            <button key={n.to} id={`result-${i}`} role="option" tabIndex={-1} aria-selected={i === index} onClick={() => choose(n)}><span><n.icon size={16} />{n.name}</span></button>
+          ) : (
+            <button key={n.id} id={`result-${i}`} role="option" tabIndex={-1} aria-selected={i === index} onClick={() => choose(n)}>
+              <span className={n.done ? 'struck' : ''}>{nameOf(n.id)}</span>
+              <small>{pathOf(n.id)}</small>
             </button>
           ))}
           {!found.length && <p>No bullet has that name.</p>}
@@ -219,14 +270,21 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   const offset = (month.getDay() - firstDay + 7) % 7;
   const days = Array.from({ length: 42 }, (_, i) => new Date(month.getFullYear(), month.getMonth(), 1 - offset + i));
   const guess = parseDue(typed, now);
+  const soon = [['Today', 'today'], ['Tomorrow', 'tomorrow'], ['Weekend', 'saturday'], ['Next week', 'next week']].map(([name, when]) => [name!, parseDue(when!, now)!] as const);
   const repeats = ['every day', 'every weekday', 'every week', 'every 2 weeks', 'every month', 'every year'];
   if (repeat && !repeats.includes(repeat)) repeats.push(repeat);
   return (
     <Veil close={close}>
-      <form className="dialog dates" role="dialog" aria-label="Date" onSubmit={(e) => { e.preventDefault(); apply(guess ?? due); }}
-        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } }}>
+      <div className="dialog dates" role="dialog" aria-label="Date"><form onSubmit={(e) => { e.preventDefault(); apply(guess ?? due); }}>
         <input autoFocus={!matchMedia('(pointer: coarse)').matches} placeholder="tomorrow 5pm, every fri, 3 jan…" value={typed} aria-label="Type a date"
           onChange={(e) => { setTyped(e.target.value); const v = parseDue(e.target.value, now); if (v) show(v); }} />
+        <div className="soon">
+          {soon.map(([name, date]) => (
+            <button type="button" key={name} aria-pressed={!!target.date && date === day} onClick={() => apply(joinDue(date, time, repeat))}>
+              {name}<small>{parseDate(date).toLocaleDateString(undefined, { weekday: 'short' })}</small>
+            </button>
+          ))}
+        </div>
         <div className="month">
           <button type="button" aria-label="Previous month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>‹</button>
           <strong>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</strong>
@@ -256,7 +314,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
           <button type="button" onClick={close}>Cancel</button>
           <button className="primary">{describeDue(guess ?? due, now)}</button>
         </div>
-      </form>
+      </form></div>
     </Veil>
   );
 }
@@ -266,7 +324,7 @@ const KEYS: [string, [string, string][]][] = (() => {
   return [
     ['Write', [['Enter', 'New bullet'], ['Shift Enter', 'Note'], ['Tab / Shift Tab', 'Indent / outdent'], [`${MOVE} ↑ ↓`, 'Move bullet'],
       [`${M} J`, 'Quick add'], [`${M} Enter`, 'Complete'], [`${M} D`, 'Duplicate'], [`${M} Shift Backspace`, 'Delete'], [`${M} Z / ${M} Shift Z`, 'Undo / redo']]],
-    ['Look around', [[`${M} ↑ ↓`, 'Collapse / expand'], [`${A} → ←`, 'Open bullet / go up'], [`${M} K`, 'Go to a bullet'], [`${M} F`, 'Search'],
+    ['Look around', [[`${M} ↑ ↓`, 'Collapse / expand'], [`${A} → ←`, 'Open bullet / go up'], [`${M} K`, 'Go to a bullet or page'], [`${M} F`, 'Search'],
       ['Shift ↑ ↓', 'Select bullets'], [`${M} Shift O`, 'Show or hide completed']]],
     ['Format', [[`${M} B / I / E`, 'Bold / italic / code'], [`${M} Shift X / H`, 'Strike / highlight'], ['# @', 'Tag, person or date'],
       ['[[', 'Link to a bullet'], ['((', 'Mirror a bullet'], ['/', 'All actions']]],
@@ -281,11 +339,11 @@ export function Help() {
   const close = () => ui.set({ help: false });
   return (
     <Veil close={close}>
-      <div className="dialog help" role="dialog" aria-label="Keyboard and search help" tabIndex={-1} ref={(el) => el?.focus()} onKeyDown={(e) => e.key === 'Escape' && close()}>
+      <div className="dialog help" role="dialog" aria-label="Keyboard and search help" tabIndex={-1} ref={(el) => el?.focus()}>
         {KEYS.map(([name, keys]) => (
           <section key={name}>
             <h2>{name}</h2>
-            <dl>{keys.map(([k, what]) => <div key={k}><dt>{k}</dt><dd>{what}</dd></div>)}</dl>
+            <dl>{keys.map(([k, what]) => <div key={k}><dt>{what}</dt><dd>{name === 'Search for' ? <code>{k}</code> : k.split(' ').map((part, i) => (part === '/' && k !== '/' ? ' / ' : <kbd key={i}>{part}</kbd>))}</dd></div>)}</dl>
           </section>
         ))}
       </div>
@@ -297,7 +355,7 @@ export function Toast() {
   const toast = useStore(ui, (s) => s.toast);
   if (!toast) return null;
   return (
-    <div className="toast" role="status">
+    <div className="toast" role="status" key={toast.text}>
       <span>{toast.text}</span>
       {toast.action && <button onPointerDown={(e) => e.preventDefault()} onClick={() => { ui.set({ toast: null }); toast.action!.run(); }}>{toast.action.label}</button>}
     </div>

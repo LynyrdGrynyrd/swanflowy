@@ -1,7 +1,20 @@
 import { useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { MIN_PASSWORD } from '@swanflowy/core';
 import { Api, isNative, messageOf } from '../data/api.ts';
 import { connect } from '../data/engine.ts';
+
+/** A password that can be looked at, because it is only asked for once. */
+export function Secret(props: React.ComponentProps<'input'>) {
+  const [shown, setShown] = useState(false);
+  const Icon = shown ? EyeOff : Eye;
+  return (
+    <span className="secret">
+      <input {...props} type={shown ? 'text' : 'password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      <button type="button" className="icon" aria-label={shown ? 'Hide what is typed' : 'Show what is typed'} onClick={() => setShown(!shown)}><Icon size={17} /></button>
+    </span>
+  );
+}
 
 /** Sign in, or choose the first password. In the Android app it also asks where the server is. */
 export function ConnectForm({ setUp = true, onDone }: { setUp?: boolean; onDone?: () => void }) {
@@ -48,7 +61,7 @@ export function ConnectForm({ setUp = true, onDone }: { setUp?: boolean; onDone?
             </>
           )}
           <label>{found.setUp ? 'Password' : `New password (at least ${MIN_PASSWORD} characters)`}
-            <input name="password" type="password" autoComplete={found.setUp ? 'current-password' : 'new-password'} minLength={found.setUp ? undefined : MIN_PASSWORD} required autoFocus={found.setUp} />
+            <Secret name="password" autoComplete={found.setUp ? 'current-password' : 'new-password'} minLength={found.setUp ? undefined : MIN_PASSWORD} required autoFocus={found.setUp} />
           </label>
         </>
       )}

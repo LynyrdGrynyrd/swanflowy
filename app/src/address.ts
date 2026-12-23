@@ -1,5 +1,6 @@
 import { nodeLink, ROOT } from '@swanflowy/core';
 import { outline } from './data/engine.ts';
+import { depart } from './outline/motion.ts';
 import { focusLater, TITLE } from './screen.ts';
 import { CLOSED, openCapture, setPreference, ui, type Page } from './ui.ts';
 
@@ -20,9 +21,10 @@ function readAddress() {
   }
   const page = (PAGES.includes(path) ? path : 'outline') as Page;
   const id = page === 'outline' && path ? outline.contentId(path) : ROOT;
-  const known = id === ROOT || outline.get(id) !== undefined;
+  const root = id === ROOT || outline.get(id) !== undefined ? id : ROOT;
+  if (page === 'outline' && ui.get().page === 'outline') depart(ui.get().root, root);
   ui.set({
-    page, root: known ? id : ROOT, query: new URLSearchParams(params).get('q') ?? '', selection: null, ...CLOSED,
+    page, root, query: new URLSearchParams(params).get('q') ?? '', selection: null, ...CLOSED,
     ...(innerWidth <= 900 ? { sidebar: false } : {}),
   });
 }
@@ -35,11 +37,10 @@ export function startNavigation() {
 
 /** Takes effect at once, so that the caret can be placed on the new page right after. */
 export function go(where: string) {
-  if (location.hash !== where && !(where === '#/' && !location.hash)) {
-    history.pushState(null, '', where);
-    scrollTo({ top: 0 });
-  }
+  const isNew = location.hash !== where && !(where === '#/' && !location.hash);
+  if (isNew) history.pushState(null, '', where);
   readAddress();
+  if (isNew) scrollTo({ top: 0 });
 }
 
 /** Open a bullet as its own page. */

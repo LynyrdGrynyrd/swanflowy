@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import { Plus } from 'lucide-react';
 import { layout, parseQuery, ROOT, searching, type Query, type SearchResult } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
@@ -10,6 +11,8 @@ import { addChild } from './actions.ts';
 import { Board } from './Board.tsx';
 import { setCaret } from './caret.ts';
 import { attachEditor } from './editor.ts';
+import { markWords } from './highlight.ts';
+import { arrive } from './motion.ts';
 import { Files, RowView, Texts, useNode } from './RowView.tsx';
 import { editableOf } from './spot.ts';
 
@@ -55,6 +58,8 @@ export function OutlineView() {
     return () => seen.disconnect();
   }, []);
 
+  useLayoutEffect(() => arrive(root), [root]);
+
   useLayoutEffect(() => {
     const focus = takeFocus();
     if (!focus) return;
@@ -72,6 +77,14 @@ export function OutlineView() {
   });
 
   useEffect(() => attachEditor(container.current!), []);
+  useLayoutEffect(() => markWords(container.current!, found?.q.words ?? []), [view, found, drawn]);
+  useEffect(() => () => markWords(document.body, []), []);
+  // Paper has no scrolling: everything has to be there.
+  useEffect(() => {
+    const all = () => flushSync(() => setLimit(Infinity));
+    addEventListener('beforeprint', all);
+    return () => removeEventListener('beforeprint', all);
+  }, []);
 
   const selected = useMemo(() => (selection ? new Set(selectedRows().map((r) => r.key)) : NONE), [selection, view]);
   const boardRoot = view.boards.has('');
@@ -95,9 +108,22 @@ export function OutlineView() {
           <Plus size={16} />{nothing && 'Start writing'}
         </button>
       )}
+      {!query && nothing && root === ROOT && <Hints />}
     </div>
   );
 }
+
+const HINTS: [string, string, touch?: boolean][] = [
+  ['Enter', 'starts the next bullet'], ['Tab', 'puts it under the one above'], ['/', 'turns it into a to-do, a heading, a board…', true],
+  ['@', 'gives it a date, like @friday 5pm', true], ['#', 'tags it', true], ['[[', 'links to another bullet', true],
+];
+
+/** For someone who sees an empty outline for the first time. */
+const Hints = () => (
+  <dl className="hints">
+    {HINTS.map(([key, what, touch]) => <div key={key} className={touch ? '' : 'keys'}><dt><kbd>{key}</kbd></dt><dd>{what}</dd></div>)}
+  </dl>
+);
 
 function Title({ id }: { id: string }) {
   const node = useNode(id);

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
-  ArrowDown, ArrowUp, CalendarDays, CalendarRange, Check, CloudAlert, CloudCheck, CloudOff, House, Inbox, IndentDecrease, IndentIncrease, Keyboard,
-  Lightbulb, Menu, MoreVertical, Paperclip, Plus, RefreshCw, Search, Sun, Settings, Smartphone, Star, StickyNote, Trash2, Undo2, X,
+  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, House, Inbox, IndentDecrease, IndentIncrease, Keyboard, Menu, MoreVertical,
+  Paperclip, Plus, RefreshCw, Search, Smartphone, Star, StickyNote, Undo2, X,
 } from 'lucide-react';
 import { agenda, IDEAS, INBOX, nodeLink, ROOT, type Node } from '@swanflowy/core';
 import { go, setQuery } from '../address.ts';
@@ -14,6 +14,7 @@ import { nameOf } from '../outline/names.ts';
 import { isTitle, rowOf } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { openCapture, setPreference, toast, ui, type Page } from '../ui.ts';
+import { PLACES } from './places.ts';
 
 export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
 
@@ -51,12 +52,11 @@ export function TopBar() {
     if (field.current && document.activeElement !== field.current) field.current.value = query;
   }, [query]);
   const trail = root === ROOT ? [] : outline.ancestors(root);
-  const titles: Record<Page, string> = { outline: 'Home', today: 'Today', upcoming: 'Upcoming', ideas: 'Ideas', trash: 'Trash', settings: 'Settings' };
   return (
-    <div className="topbar">
+    <header className="topbar">
       <button className="icon" aria-label="Menu" title="Menu" onClick={() => setPreference({ sidebar: !ui.get().sidebar })}><Menu size={19} /></button>
       <nav className="trail" aria-label="Where you are">
-        {page !== 'outline' ? <span>{titles[page]}</span> : (
+        {page !== 'outline' ? <span>{PLACES[page].name}</span> : (
           <>
             <a href="#/" aria-label="Home" className="home">{root === ROOT ? 'Home' : <House size={16} />}</a>
             {trail.map((n) => <a key={n.id} href={nodeLink(n.id)}>{nameOf(n.id)}</a>)}
@@ -83,7 +83,7 @@ export function TopBar() {
         {query && <button aria-label="Clear search" onClick={() => { field.current!.value = ''; setQuery(''); }}><X size={15} /></button>}
       </label>
       <SyncBadge />
-    </div>
+    </header>
   );
 }
 
@@ -108,23 +108,27 @@ export function Sidebar() {
       if (innerWidth <= 900) setPreference({ sidebar: false });
     }}>{icon}<span>{text}</span>{count > 0 && <small>{count}</small>}</a>
   );
+  const place = (at: Page, count = 0) => {
+    const { name, to, icon: Icon } = PLACES[at];
+    return link(to, page === at && (at !== 'outline' || root === ROOT), <Icon size={17} />, name, count);
+  };
   return (
     <>
       {sidebar && <div className="veil side" onClick={() => setPreference({ sidebar: false })} />}
       <aside className={sidebar ? 'open' : ''} inert={!sidebar}>
-        {link('#/', page === 'outline' && root === ROOT, <House size={17} />, 'Home')}
+        {place('outline')}
         {outline.get(INBOX) && !outline.isDeleted(INBOX) && link('#/inbox', page === 'outline' && root === INBOX, <Inbox size={17} />, 'Inbox', waiting)}
-        {link('#/today', page === 'today', <Sun size={17} />, 'Today', overdue.length + today.length)}
-        {link('#/upcoming', page === 'upcoming', <CalendarRange size={17} />, 'Upcoming')}
-        {link('#/ideas', page === 'ideas', <Lightbulb size={17} />, 'Ideas')}
+        {place('today', overdue.length + today.length)}
+        {place('upcoming')}
+        {place('ideas')}
         {starred.length > 0 && <h2>Starred</h2>}
         {starred.map((n) => link(nodeLink(n.id), root === n.id, <Star size={15} />, nameOf(n.id)))}
         {lists.length > 0 && <h2>Lists</h2>}
         {lists.map((n) => link(nodeLink(n.id), page === 'outline' && root === n.id, <i className="dot" />, nameOf(n.id)))}
         <div className="foot">
           <label className="switch"><input type="checkbox" checked={showDone} onChange={(e) => setPreference({ showDone: e.target.checked })} />Show completed</label>
-          {link('#/trash', page === 'trash', <Trash2 size={17} />, 'Trash')}
-          {link('#/settings', page === 'settings', <Settings size={17} />, 'Settings')}
+          {place('trash')}
+          {place('settings')}
           {!isNative && <button onClick={() => ui.set({ help: true })}><Keyboard size={17} /><span>Keyboard and search</span></button>}
         </div>
       </aside>

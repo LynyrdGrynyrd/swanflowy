@@ -73,6 +73,14 @@ export function agenda(o: Outline, now = new Date(), nodes: Iterable<Node> = o.w
   return out;
 }
 
+/** What was checked off today, the last one first. */
+export function finishedToday(o: Outline, now = new Date()): Node[] {
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const out: Node[] = [];
+  for (const n of o.walk()) if (n.done !== null && n.done >= midnight && !n.mirrorOf && n.text) out.push(n);
+  return out.sort((a, b) => b.done! - a.done!);
+}
+
 // ---- ideas -------------------------------------------------------------------------
 
 /** Everything marked as an idea, most recently touched first. */

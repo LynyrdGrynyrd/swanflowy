@@ -1,4 +1,8 @@
-import { dueIn, link, nodeLink, setCollapsedDeep, type Kind, type Priority, type Row } from '@swanflowy/core';
+import {
+  CalendarDays, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff,
+  Heading1, Heading2, Heading3, Lightbulb, Link, List, Paperclip, Quote, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
+} from 'lucide-react';
+import { dueIn, link, nodeLink, setCollapsedDeep, type Kind, type Row } from '@swanflowy/core';
 import { openBullet, reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { ALT, MOD, SHIFT } from '../keys.ts';
@@ -12,17 +16,26 @@ import { nameOf } from './names.ts';
 export interface Command {
   id: string;
   label: string;
+  icon: LucideIcon;
   /** Other words it can be found by. */
   words?: string;
   keys?: string;
   group: number;
-  /** The menu shows these next to each other, as flags. */
-  priority?: Priority | 0;
+  /** The menu shows these next to each other, as pictures: the priorities, and what a bullet can be. */
+  strip?: 'priority' | 'kind';
+  /** It is this already. */
+  current?: boolean;
   run: (rows: Row[]) => void;
 }
 
 /** These need the bullet to be in its place in the outline. */
 const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'expand', 'collapse', 'duplicate']);
+
+const KINDS: [Kind, string, LucideIcon, string][] = [
+  ['bullet', 'Plain bullet', Dot, 'text normal'], ['todo', 'To-do', SquareCheck, 'todo checkbox task'], ['idea', 'Idea', Lightbulb, 'interesting someday maybe'],
+  ['h1', 'Heading 1', Heading1, 'title large'], ['h2', 'Heading 2', Heading2, 'title'], ['h3', 'Heading 3', Heading3, 'title small'],
+  ['quote', 'Quote', Quote, ''], ['code', 'Code', Code, 'monospace'],
+];
 
 /** Everything that can be done to the given sibling rows; used by the menu, the / list and the phone toolbar. */
 export function commandsFor(rows: Row[]): Command[] {
@@ -33,34 +46,32 @@ export function commandsFor(rows: Row[]): Command[] {
   if (!node) return [];
   const ids = rows.map((r) => r.id);
   const list: (Command | false)[] = [
-    { id: 'done', group: 0, label: node.done === null ? 'Complete' : 'Uncomplete', words: 'done finish check', keys: `${MOD}Enter`, run: toggleDoneRows },
-    one && { id: 'note', group: 0, label: node.note ? 'Edit note' : 'Add note', keys: `${SHIFT}Enter`, run: () => editNote(row) },
-    one && { id: 'date', group: 0, label: 'Date or reminder…', words: 'time due when', keys: '@', run: () => addDate(row) },
-    one && { id: 'file', group: 0, label: 'Attach file…', words: 'image picture photo upload', run: () => pickFiles(row) },
-    one && { id: 'star', group: 0, label: node.starred === null ? 'Star' : 'Unstar', words: 'favorite pin', run: () => toggleStar(row) },
+    { id: 'done', icon: node.done === null ? Check : Undo2, group: 0, label: node.done === null ? 'Complete' : 'Uncomplete', words: 'done finish check', keys: `${MOD}Enter`, run: toggleDoneRows },
+    one && { id: 'note', icon: StickyNote, group: 0, label: node.note ? 'Edit note' : 'Add note', keys: `${SHIFT}Enter`, run: () => editNote(row) },
+    one && { id: 'date', icon: CalendarDays, group: 0, label: 'Date or reminder…', words: 'time due when', keys: '@', run: () => addDate(row) },
+    one && { id: 'file', icon: Paperclip, group: 0, label: 'Attach file…', words: 'image picture photo upload', run: () => pickFiles(row) },
+    one && { id: 'star', icon: node.starred === null ? Star : StarOff, group: 0, label: node.starred === null ? 'Star' : 'Unstar', words: 'favorite pin', run: () => toggleStar(row) },
 
-    ...(one
-      ? ([['bullet', 'Plain bullet', 'text normal'], ['todo', 'To-do', 'todo checkbox task'], ['idea', 'Idea', 'interesting someday maybe'], ['h1', 'Heading 1', 'title large'], ['h2', 'Heading 2', 'title'],
-          ['h3', 'Heading 3', 'title small'], ['quote', 'Quote', ''], ['code', 'Code', 'monospace']] as [Kind, string, string][])
-          .filter(([kind]) => kind !== node.kind)
-          .map(([kind, label, words]): Command => ({ id: kind, group: 1, label, words, run: () => setKind(row, kind) }))
-      : []),
-    ...([1, 2, 3, 0] as const).map((p) => p !== (node.priority ?? 0) && {
-      id: `p${p}`, group: 0, label: p ? `Priority ${p}` : 'No priority', words: `p${p} flag urgent important`, priority: p, run: (r: Row[]) => setPriority(r, p || null),
-    }),
-    one && { id: 'board', group: 1, label: node.view === 'board' ? 'Show as list' : 'Show as board', words: 'kanban columns cards', run: () => toggleBoard(row) },
+    ...(one ? KINDS.map(([kind, label, icon, words]): Command => ({
+      id: kind, group: 1, label, icon, words, strip: 'kind', current: kind === node.kind, run: () => setKind(row, kind),
+    })) : []),
+    ...([1, 2, 3, 0] as const).map((p): Command => ({
+      id: `p${p}`, group: 0, label: p ? `Priority ${p}` : 'No priority', icon: p ? Flag : FlagOff, words: `p${p} flag urgent important`, strip: 'priority',
+      current: rows.every((r) => (outline.get(r.cid)?.priority ?? 0) === p), run: (r) => setPriority(r, p || null),
+    })),
+    one && { id: 'board', icon: node.view === 'board' ? List : Columns3, group: 1, label: node.view === 'board' ? 'Show as list' : 'Show as board', words: 'kanban columns cards', run: () => toggleBoard(row) },
 
-    one && !title && { id: 'open', group: 2, label: 'Open', words: 'zoom focus', keys: `${ALT}→`, run: () => openBullet(row.cid) },
-    one && row.id !== row.cid && { id: 'original', group: 2, label: 'Go to original', words: 'mirror source', run: () => reveal(row.cid) },
-    one && outline.children(row.cid).length > 0 && { id: 'expand', group: 2, label: 'Expand all', run: () => deep(row, false) },
-    one && outline.children(row.cid).length > 0 && { id: 'collapse', group: 2, label: 'Collapse all', run: () => deep(row, true) },
+    one && !title && { id: 'open', icon: ZoomIn, group: 2, label: 'Open', words: 'zoom focus', keys: `${ALT}→`, run: () => openBullet(row.cid) },
+    one && row.id !== row.cid && { id: 'original', icon: CornerUpLeft, group: 2, label: 'Go to original', words: 'mirror source', run: () => reveal(row.cid) },
+    one && outline.children(row.cid).length > 0 && { id: 'expand', icon: ChevronsUpDown, group: 2, label: 'Expand all', run: () => deep(row, false) },
+    one && outline.children(row.cid).length > 0 && { id: 'collapse', icon: ChevronsDownUp, group: 2, label: 'Collapse all', run: () => deep(row, true) },
 
-    !title && { id: 'move', group: 3, label: 'Move to…', keys: `${MOD}${SHIFT}M`, run: () => ui.set({ picker: { mode: 'move', ids } }) },
-    { id: 'mirror', group: 3, label: 'Mirror to…', words: 'reference copy', run: () => ui.set({ picker: { mode: 'mirror', ids } }) },
-    !title && { id: 'duplicate', group: 3, label: 'Duplicate', words: 'copy', keys: `${MOD}D`, run: duplicateRows },
-    one && { id: 'link', group: 3, label: 'Copy link', words: 'url reference', run: () => copyLink(row) },
-    { id: 'copy', group: 3, label: 'Copy as text', words: 'export clipboard', run: (r) => write(textOf(r), 'Copied') },
-    !title && { id: 'delete', group: 4, label: 'Delete', words: 'remove trash', keys: `${MOD}${SHIFT}⌫`, run: (r) => removeRows(r) },
+    !title && { id: 'move', icon: CornerDownRight, group: 3, label: 'Move to…', keys: `${MOD}${SHIFT}M`, run: () => ui.set({ picker: { mode: 'move', ids } }) },
+    { id: 'mirror', icon: Diamond, group: 3, label: 'Mirror to…', words: 'reference copy', run: () => ui.set({ picker: { mode: 'mirror', ids } }) },
+    !title && { id: 'duplicate', icon: Copy, group: 3, label: 'Duplicate', words: 'copy', keys: `${MOD}D`, run: duplicateRows },
+    one && { id: 'link', icon: Link, group: 3, label: 'Copy link', words: 'url reference', run: () => copyLink(row) },
+    { id: 'copy', icon: ClipboardCopy, group: 3, label: 'Copy as text', words: 'export clipboard', run: (r) => write(textOf(r), 'Copied') },
+    !title && { id: 'delete', icon: Trash2, group: 4, label: 'Delete', words: 'remove trash', keys: `${MOD}${SHIFT}⌫`, run: (r) => removeRows(r) },
   ];
   const inOutline = ui.get().page === 'outline';
   return list.filter((c) => c !== false && (inOutline || !OUTLINE_ONLY.has(c.id))) as Command[];

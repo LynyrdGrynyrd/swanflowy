@@ -176,5 +176,7 @@ export async function menu(page: Page, text: string, command: string) {
   const row = bullet(page, text);
   await row.locator('> .line').hover();
   await row.locator('> .line .more').click();
-  await page.getByRole('menuitem', { name: command }).click();
+  await inMenu(page, command).click();
 }
+
+export const inMenu = (page: Page, command: string) => page.getByRole('menu').getByLabel(command).or(page.getByRole('menuitem', { name: command })).first();

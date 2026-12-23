@@ -5,6 +5,9 @@ test('first visit: setup code, password, and signing in again', async ({ page, s
   await page.goto(server.url);
   await page.getByLabel('Setup code').fill('AAAA-AAAA-AAAA');
   await page.getByLabel(/password/i).fill(PASSWORD);
+  await expect(page.getByLabel(/password/i)).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'Show what is typed' }).click();
+  await expect(page.getByLabel(/password/i)).toHaveAttribute('type', 'text');
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(page.getByRole('alert')).toContainText('not right');
   await page.getByLabel('Setup code').fill(server.code.toLowerCase());
