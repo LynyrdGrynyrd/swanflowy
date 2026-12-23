@@ -23,9 +23,11 @@ const SYNC: Record<SyncState, [typeof CloudCheck, string]> = {
 function SyncBadge() {
   const { state, message, diskProblem } = useStore(sync, (s) => s);
   const waiting = useSyncExternalStore(outline.subscribe, () => outline.pendingCount);
+  // The last keystrokes are on their way for a moment.
+  const sending = state === 'synced' && waiting > 0;
   const [Icon, text] = SYNC[diskProblem ? 'error' : state];
   const detail = diskProblem ? `This device can’t save your edits: ${diskProblem}`
-    : `${text}${message && state !== 'synced' ? ` (${message})` : ''}${waiting && state !== 'local' ? ` ${waiting} edit${waiting > 1 ? 's' : ''} waiting.` : ''}`;
+    : sending ? 'Saving…' : `${text}${message && state !== 'synced' ? ` (${message})` : ''}${waiting && state !== 'local' ? ` ${waiting} edit${waiting > 1 ? 's' : ''} waiting.` : ''}`;
   return (
     <button className={`icon sync ${diskProblem ? 'error' : state}`} title={detail} aria-label={detail} onClick={() => { void syncNow(); toast(detail); }}>
       <Icon size={18} />

@@ -137,6 +137,7 @@ test('repeating: typed, chosen, completed and undone', async ({ app }) => {
 
 test('an agent with a key: its work shows up at once, signed, and can be undone', async ({ app, server }) => {
   await write(app, 'Mine');
+  await synced(app);
   await app.goto(`${server.url}/#/settings`);
   await app.getByRole('button', { name: 'New key' }).click();
   await app.getByLabel('Name').fill('Robo');

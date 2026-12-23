@@ -1,17 +1,21 @@
 # Swanflowy
 
-An endless outline of bullets that lives on your own server. It works in the browser, as an installed app on a laptop,
-and as an Android app. Every device holds the whole outline, so it opens at once and works without a connection; edits
+Notes, to-dos and ideas in one endless outline of bullets that lives on your own server. It works in the browser, as an
+installed app on a laptop, and as an Android app, and your AI agents can work with it too. Every device holds the whole outline, so it opens at once and works without a connection; edits
 are exchanged through the server when there is one.
 
 - Nest without end, zoom into any bullet, collapse, drag, undo
-- Notes under bullets, to-dos, hiding what is completed, stars
+- Quick add (`Ctrl` `J`, or the + on a phone): type "call Ana every friday 3pm p1" and it understands
+- To-dos with dates, repeats, priorities and reminders; *Today* and *Upcoming* show them from everywhere in the outline
+- *Ideas*: what you are curious about, not what you have to do. One that you left alone for long comes back with a question
+- Voice notes, turned into text by the phone itself or by a service such as OpenAI
+- Agents: an MCP server and a web API, with access per agent and undo for everything they do
+- Notes under bullets, hiding what is completed, stars
 - Search as you type, `#tags` and `@people`, `is:done`, `has:file` and more
 - Mirrors: the same bullet in several places
 - Boards: show any bullet's children as columns
-- Dates in the text, an agenda, and reminders
 - Images and files
-- Import and export of OPML and plain text
+- Import from Todoist, Google Keep and WorkFlowy; export as OPML or plain text
 
 Press `Ctrl` `/` in the app for all keys and search words.
 
@@ -80,6 +84,10 @@ Copy the APK to the phone and open it; Android asks once whether you allow insta
 Android 8 or later and an up-to-date Android System WebView. The app works on its own. To connect it, enter the HTTPS
 address at the start or later under *Settings*; what is on the phone is added to what is on the server.
 
+There are several ways to write something down without opening the outline first: hold the app's icon, add the
+*Add something…* widget to the home screen, add the tile to the quick settings, or share a text, link or picture from
+another app to Swanflowy.
+
 Reminders come from the phone itself, also when the app is closed. A reminder that you set on another device reaches a
 closed app within about 15 minutes, or later when Android is saving battery, so set last-minute ones on the phone.
 In a browser, reminders only appear while Swanflowy is open.
@@ -110,10 +118,64 @@ docker compose run --rm swanflowy swanflowy restore /data/backups/<file>.db
 docker compose start
 ```
 
-## Bring your outline from WorkFlowy
+## Agents
 
-Export it as OPML there, then use *Settings → Import OPML or text* here. Notes and completed items come along. Files,
-mirrors and sharing do not, because they are not in the OPML.
+Under *Settings → Agents* you give each agent access of its own: to only read, to read and add, or to change things too.
+What an agent adds carries its name, and *What they did* in the same place can undo each change.
+
+**Programs on your computer or network**, such as Claude Code, Codex, Gemini CLI or a script. Make a key; the page then
+shows the command for Claude Code. For others, give the address `https://<your server>/mcp` as an HTTP (streamable) MCP
+server with the header `Authorization: Bearer <key>`.
+
+**Claude and ChatGPT on the web and phone.** Add a custom connector with the address `https://<your server>/mcp`. It
+opens a page of your server that asks for your password and what it may do. These connect from the internet, so an
+address that only exists inside your network or tailnet does not work for them. To keep the rest private, a public proxy
+can pass on only what they need, here with Caddy:
+
+```
+agents.example.com {
+    @agents path /mcp /oauth/* /.well-known/oauth-*
+    reverse_proxy @agents 127.0.0.1:8420
+}
+```
+
+Set `PUBLIC_URL: "https://agents.example.com"` for this. A proxy that asks for a sign-in of its own has to leave it out
+for these paths.
+
+**Without MCP**, the same tools are a web API: `POST /api/v1/<tool>` with JSON. `/api/v1/openapi.json` describes it.
+
+```sh
+curl https://<your server>/api/v1/add -H "Authorization: Bearer <key>" -H "Content-Type: application/json" \
+  -d '{"text": "Compare heat pumps", "kind": "idea"}'
+```
+
+The tools are `search`, `fetch`, `tasks`, `add`, `update`, `complete`, `move` and `delete`. Deleted bullets go to the
+trash; agents cannot empty it. An agent that can read your outline can also be told things by it: be careful with one that
+can write here and also reads mail or web pages of strangers.
+
+## Voice notes
+
+The microphone in quick add turns speech into text, and dates in what you say are understood as if you had typed them.
+
+- **On the phone.** Android 12 and later can do it without a connection, on phones that have on-device speech
+  recognition, such as Pixels. The app uses this when it is there.
+- **With a service.** Under *Settings → Voice notes*, enter an API key. OpenAI is filled in, with `gpt-transcribe`, which
+  [costs $0.0045 a minute](https://developers.openai.com/api/docs/models/gpt-transcribe) as of December 2026. A ChatGPT
+  subscription does not include the API, but some plans come with
+  [monthly API credit that you have to claim](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions).
+- **With your own server.** Any Whisper server that has OpenAI's `/v1/audio/transcriptions` works, for example at
+  `http://192.168.1.10:8000/v1`.
+
+The key is kept in `data/voice.json`, which only the server can read and which is not part of the nightly backups.
+
+## Bring things over
+
+*Settings → Bring things over* imports into one new bullet, and changes nothing in the other app.
+
+- **Todoist**: open tasks with projects, sections, subtasks, dates, repeats, priorities, labels and comments. Not
+  completed tasks, attachments (they become links) and reminders at another time than the task itself.
+- **Google Keep**: the .zip from Google Takeout, with checklists, labels and pictures. Google leaves out reminders.
+- **WorkFlowy**: its OPML export, with notes and completed items. Files, mirrors and sharing are not in it.
 
 ## Settings of the server
 
@@ -123,7 +185,8 @@ mirrors and sharing do not, because they are not in the OPML.
 | `PORT`, `HOST` | `8420`, all | Where to listen |
 | `TRUST_PROXY` | `false` | Take the visitor's address from the reverse proxy |
 | `MAX_UPLOAD_MB` | `95` | Largest attachment. Cloudflare's free plans stop at 100 |
-| `TZ` | UTC | Time zone for the nightly backup |
+| `TZ` | UTC | Your time zone: decides what "today" is for agents, and when the nightly backup runs |
+| `PUBLIC_URL` | from the request | The address agents connect to, when it differs from the one you use yourself |
 
 ## Development
 
@@ -139,4 +202,5 @@ npm run typecheck
   own unsent edits. The server puts edits in order; the last one wins per field, except that text is merged word by word.
 - `server/` is one Node process with a SQLite file and no dependencies outside this repository.
 - `app/` is the web app (React), and the Android app around it (Capacitor). `app/android/.../Reminders.java` shows
-  reminders without the web part.
+  reminders without the web part; `PhonePlugin.java` has speech, sharing and the shortcuts.
+- `server/src/tools.ts` has the tools for agents; MCP, the web API and its description are all made from them.

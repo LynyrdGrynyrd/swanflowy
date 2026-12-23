@@ -167,7 +167,7 @@ export const focusedText = (page: Page) => page.evaluate(() => {
   return `${el.textContent!.slice(0, at)}|${el.textContent!.slice(at)}`;
 });
 
-export const synced = (page: Page) => expect(page.locator('.sync')).toHaveClass(/synced/);
+export const synced = (page: Page) => expect(page.locator('.sync')).toHaveAttribute('aria-label', 'Everything is synced');
 
 export async function menu(page: Page, text: string, command: string) {
   const row = bullet(page, text);
