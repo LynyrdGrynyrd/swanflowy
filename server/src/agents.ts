@@ -73,6 +73,11 @@ export class Agents {
     this.db.query('DELETE FROM agents').run();
   }
 
+  /** Disconnects programs that signed in but were not used for half a year. A key stays until it is removed. */
+  clearOld(): void {
+    this.db.query('DELETE FROM agents WHERE client IS NOT NULL AND COALESCE(seen, created) < ?').run(Date.now() - 180 * DAY);
+  }
+
   // ---- signing in through a browser (OAuth) --------------------------------------------
 
   /** Tokens for a program that the owner has just let in. */

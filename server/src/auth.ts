@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import type { Session } from '@swanflowy/core';
+import { Agents } from './agents.ts';
 import type { Database } from './db.ts';
 
 const COST = { N: 2 ** 16, r: 8, p: 1, maxmem: 128 * 1024 * 1024 };
@@ -92,7 +93,7 @@ export class Auth {
     this.db.setMeta('password', null);
     this.db.setMeta('setup_code', null);
     this.db.query('DELETE FROM sessions').run();
-    this.db.query('DELETE FROM agents').run();
+    new Agents(this.db).removeAll();
     return this.setupCode();
   }
 
@@ -176,5 +177,10 @@ export class Auth {
 
   endOtherSessions(id: string): void {
     this.db.query('DELETE FROM sessions WHERE id <> ?').run(id);
+  }
+
+  /** Signs out devices that were not used for half a year. */
+  clearOld(): void {
+    this.db.query('DELETE FROM sessions WHERE seen < ?').run(Date.now() - 180 * DAY);
   }
 }

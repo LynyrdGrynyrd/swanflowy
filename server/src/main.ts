@@ -3,8 +3,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.ts';
 import { Auth } from './auth.ts';
-import { Backups } from './backups.ts';
-import { Database, restoreBackup } from './db.ts';
+import { Backups, makeBackup, restoreBackup } from './backups.ts';
+import { Database } from './db.ts';
 
 declare const __VERSION__: string | undefined;
 const version = typeof __VERSION__ === 'string' ? __VERSION__ : 'dev';
@@ -30,7 +30,7 @@ switch (command) {
   case 'backup': {
     const db = new Database(dataDir);
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-    console.log(`Wrote ${db.backup(`manual-${stamp}`)}`);
+    console.log(`Wrote ${makeBackup(db, `manual-${stamp}`)}`);
     db.close();
     break;
   }

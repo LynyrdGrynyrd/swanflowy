@@ -49,6 +49,11 @@ export class Desk {
       .map(({ u, ...row }) => ({ ...(row as unknown as LogEntry), canUndo: u === 1 }));
   }
 
+  /** The log goes back three months. */
+  clearOld(): void {
+    this.db.query('DELETE FROM agent_log WHERE at < ?').run(Date.now() - 90 * 86_400_000);
+  }
+
   undo(n: number): boolean {
     const row = this.db.query('SELECT undo FROM agent_log WHERE n = ?').get(n);
     if (!row?.undo) return false;

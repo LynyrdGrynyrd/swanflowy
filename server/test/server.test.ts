@@ -9,8 +9,9 @@ import { create, formatDate, insertTrees, orderLast, Outline, remove, ROOT, type
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
 import { Agents } from '../src/agents.ts';
-import { Backups } from '../src/backups.ts';
-import { Database, restoreBackup } from '../src/db.ts';
+import { Backups, makeBackup, pruneBackups, restoreBackup } from '../src/backups.ts';
+import { Database } from '../src/db.ts';
+import { Desk } from '../src/desk.ts';
 import { Files } from '../src/files.ts';
 
 const PASSWORD = 'correct horse battery';
@@ -360,14 +361,14 @@ describe('backups', () => {
     const id = add(o, 'precious');
     await sync(o, token);
     const lost = new Agents(db).create('Lost', 'write');
-    const file = db.backup('2026-01-02')!;
-    expect(db.backup('2026-01-02')).toBeNull();
+    const file = makeBackup(db, '2026-01-02')!;
+    expect(makeBackup(db, '2026-01-02')).toBeNull();
     expect(readFileSync(file.replace('.db', '.opml'), 'utf8')).toContain('text="precious"');
     const backups = join(dir, 'data', 'backups');
     for (let m = 1; m <= 12; m++) for (let d = 1; d <= 28; d++) {
       writeFileSync(join(backups, `swanflowy-2025-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}.db`), '');
     }
-    db.pruneBackups();
+    pruneBackups(db.dir);
     expect(readdirSync(backups).filter((f) => f.endsWith('.db'))).toHaveLength(14 + 11);
 
     o.run([{ t: 'text', id, f: 'text', base: 'precious', v: 'ruined' }]);
@@ -395,6 +396,31 @@ describe('backups', () => {
     const fresh = new Outline();
     await sync(fresh, token);
     expect(fresh.get(id)!.text).toBe('precious');
+  });
+});
+
+describe('the daily clean-up', () => {
+  it('forgets devices, programs and log entries after their time, and keeps the rest', async () => {
+    const token = await setUp();
+    const agents = new Agents(db);
+    const key = agents.create('Key', 'read');
+    agents.connect('Forgotten', 'read', 'claude.ai', 'x');
+    agents.connect('In use', 'read', 'claude.ai', 'x');
+    const auth = new Auth(db);
+    auth.createSession('Old phone');
+    const days = (n: number) => Date.now() - n * 86_400_000;
+    db.query(`UPDATE sessions SET seen = ? WHERE name = 'Old phone'`).run(days(181));
+    db.query(`UPDATE agents SET created = ?`).run(days(400));
+    db.query(`UPDATE agents SET seen = ? WHERE name = 'In use'`).run(days(179));
+    for (const [what, age] of [['long ago', 91], ['lately', 89]] as const) {
+      db.query('INSERT INTO agent_log (at, agent, what) VALUES (?, ?, ?)').run(days(age), 'Key', what);
+    }
+    await new Backups(db, null).run();
+    expect(auth.sessions()).toHaveLength(1);
+    expect((await call('/api/sessions', { token })).status).toBe(200);
+    expect(agents.list().map((a) => a.name).sort()).toEqual(['In use', 'Key']);
+    expect(agents.find(key.token)).not.toBeNull();
+    expect(new Desk(db).log().map((l) => l.what)).toEqual(['lately']);
   });
 });
 
@@ -442,7 +468,7 @@ describe('a server that went back in time', () => {
     const o = new Outline();
     const id = add(o, 'Plan v1');
     await sync(o, token);
-    const file = db.backup('2026-01-02')!;
+    const file = makeBackup(db, '2026-01-02')!;
     edit(o, id, 'Plan v2');
     await sync(o, token);
     await stop();

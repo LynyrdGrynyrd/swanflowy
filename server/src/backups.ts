@@ -1,8 +1,13 @@
-import { constants, type Dirent } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync, type Dirent } from 'node:fs';
 import { access, copyFile, mkdir, readdir, rename, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { BackupStatus } from '@swanflowy/core';
-import { staleBackups, type Database } from './db.ts';
+import { DatabaseSync } from 'node:sqlite';
+import { formatDate, type BackupStatus } from '@swanflowy/core';
+import { Agents } from './agents.ts';
+import { Auth } from './auth.ts';
+import { SCHEMA, type Database } from './db.ts';
+import { Desk } from './desk.ts';
 import { Files } from './files.ts';
 
 const HOUR = 3_600_000;
@@ -28,7 +33,7 @@ export class Backups {
     this.running = true;
     this.failed = {};
     try {
-      this.db.upkeep();
+      if (makeBackup(this.db)) cleanUp(this.db);
       this.made = Date.now();
     } catch (error) {
       console.error('The nightly backup failed:', error);
@@ -75,10 +80,104 @@ export class Backups {
       }
     };
     for (const folder of new Files(this.db.dir).folders()) await copyMissing(join('files', folder), () => true);
-    await copyMissing('backups', (name) => /^swanflowy-.*\.(db|opml)$/.test(name));
+    await copyMissing('backups', (name) => nameOf(name) !== undefined);
     const there = await readdir(join(to, 'backups'));
     for (const name of staleBackups(there)) await unlink(join(to, 'backups', name));
   }
 }
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** "2026-12-25" for "swanflowy-2026-12-25.db", and nothing for other files. One made by hand has a longer name. */
+const nameOf = (file: string) => file.match(/^swanflowy-(.*)\.(?:db|opml)$/)?.[1];
+const folderOf = (dir: string) => {
+  const folder = join(dir, 'backups');
+  mkdirSync(folder, { recursive: true });
+  return folder;
+};
+
+/** Writes today's backup unless it exists. Returns its path, or null when there was nothing to do. */
+export function makeBackup(db: Database, name = formatDate(new Date())): string | null {
+  const file = join(folderOf(db.dir), `swanflowy-${name}.db`);
+  if (existsSync(file)) return null;
+  // Write under another name first, so a half-written file is never mistaken for a backup.
+  const partial = `${file}.partial`;
+  rmSync(partial, { force: true });
+  db.sql.prepare('VACUUM INTO ?').run(partial);
+  writeFileSync(file.replace(/\.db$/, '.opml'), db.toOpml());
+  renameSync(partial, file);
+  return file;
+}
+
+/** Once a day, after the backup: everything that keeps something for a time clears out what is older. */
+function cleanUp(db: Database): void {
+  pruneBackups(db.dir);
+  new Files(db.dir).prune(db.filesInUse());
+  for (const part of [db, new Auth(db), new Agents(db), new Desk(db)]) part.clearOld();
+}
+
+/** Keeps the last 14 daily backups, and the first one of each of the last 12 months. */
+export function pruneBackups(dir: string): void {
+  const folder = folderOf(dir);
+  for (const name of staleBackups(readdirSync(folder))) rmSync(join(folder, name), { force: true });
+}
+
+/** Which files in a folder of backups have had their time. */
+function staleBackups(files: string[]): string[] {
+  const dayOf = (file: string) => nameOf(file)?.match(/^\d{4}-\d{2}-\d{2}$/)?.[0];
+  const days = [...new Set(files.flatMap((f) => dayOf(f) ?? []))].sort();
+  const firsts = new Map<string, string>();
+  for (const day of days) if (!firsts.has(day.slice(0, 7))) firsts.set(day.slice(0, 7), day);
+  const keep = new Set([...days.slice(-14), ...[...firsts.values()].slice(-12)]);
+  return files.filter((f) => dayOf(f) && !keep.has(dayOf(f)!));
+}
+
+/**
+ * Puts a backup in place of the database. The server must not be running.
+ * With `keepNewer` the devices bring everything up to date again, as is right
+ * after a broken disk. Otherwise the outline stays as it was in the backup.
+ */
+export function restoreBackup(dir: string, backup: string, keepNewer = false): string | null {
+  const check = new DatabaseSync(backup, { readOnly: true });
+  try {
+    check.prepare('SELECT COUNT(*) FROM nodes').get();
+  } finally {
+    check.close();
+  }
+  const live = join(dir, 'swanflowy.db');
+  const aside = join(folderOf(dir), `before-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
+  const existed = existsSync(live);
+  let replaced = existed;
+  if (existed) {
+    const old = new DatabaseSync(live);
+    try {
+      old.exec(SCHEMA);
+      old.prepare('VACUUM INTO ?').run(aside);
+    } catch {
+      // It is damaged, which may be why somebody restores. Keep it as it is, and go on without it.
+      replaced = false;
+    }
+    old.close();
+    if (!replaced) copyFileSync(live, aside);
+  }
+  for (const suffix of ['-wal', '-shm']) rmSync(live + suffix, { force: true });
+  copyFileSync(backup, live);
+  const db = new DatabaseSync(live);
+  // A new identity tells every device to compare notes with the server from scratch.
+  db.prepare(`UPDATE meta SET value = ? WHERE key = 'epoch'`).run(randomUUID());
+  db.prepare(`DELETE FROM meta WHERE key = 'went_back'`).run();
+  if (!keepNewer) db.prepare(`INSERT INTO meta VALUES ('went_back', '1')`).run();
+  if (replaced) {
+    // The outline goes back in time, but not who may get in: a device or agent that was removed since has to stay out.
+    db.exec(SCHEMA);
+    db.prepare('ATTACH ? AS replaced').run(aside);
+    db.exec(`
+      DELETE FROM main.sessions; INSERT INTO main.sessions SELECT * FROM replaced.sessions;
+      DELETE FROM main.agents; INSERT INTO main.agents SELECT * FROM replaced.agents;
+      DELETE FROM main.meta WHERE key IN ('password', 'setup_code');
+      INSERT INTO main.meta SELECT * FROM replaced.meta WHERE key IN ('password', 'setup_code');
+    `);
+  }
+  db.close();
+  return existed ? aside : null;
+}

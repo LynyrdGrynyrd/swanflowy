@@ -1,14 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import {
   applyOp, compareSiblings, remindersIn, ROOT, toOpml,
   type Node, type Op, type Reminder, type Store, type SyncRequest, type SyncResponse,
 } from '@swanflowy/core';
-import { Files } from './files.ts';
 
-const SCHEMA = `
+export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 -- One row per bullet. 'data' is the whole bullet as JSON; the other columns are copies for lookups.
 CREATE TABLE IF NOT EXISTS nodes (
@@ -48,7 +47,7 @@ export class Database implements Store {
 
   constructor(dir: string) {
     this.dir = dir;
-    mkdirSync(join(dir, 'backups'), { recursive: true });
+    mkdirSync(dir, { recursive: true });
     this.sql = new DatabaseSync(join(dir, 'swanflowy.db'));
     // FULL: once a device is told its edit is saved, a power cut must not undo that.
     this.sql.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000;');
@@ -212,27 +211,6 @@ export class Database implements Store {
     return toOpml({ get: (id) => nodes.get(id), children }, children(ROOT));
   }
 
-  // ---- upkeep -------------------------------------------------------------
-
-  /** Writes today's backup unless it exists. Returns its path, or null when there was nothing to do. */
-  backup(name = localDay()): string | null {
-    const file = join(this.dir, 'backups', `swanflowy-${name}.db`);
-    if (existsSync(file)) return null;
-    // Write under another name first, so a half-written file is never mistaken for a backup.
-    const partial = `${file}.partial`;
-    rmSync(partial, { force: true });
-    this.sql.prepare('VACUUM INTO ?').run(partial);
-    writeFileSync(file.replace(/\.db$/, '.opml'), this.toOpml());
-    renameSync(partial, file);
-    return file;
-  }
-
-  /** Keeps the last 14 daily backups, and the first one of each of the last 12 months. */
-  pruneBackups(): void {
-    const dir = join(this.dir, 'backups');
-    for (const name of staleBackups(readdirSync(dir))) rmSync(join(dir, name), { force: true });
-  }
-
   /** The attachments that bullets refer to, those in the trash included. */
   filesInUse(): Set<string> {
     const used = new Set<string>();
@@ -242,16 +220,9 @@ export class Database implements Store {
     return used;
   }
 
-  upkeep(): void {
-    const made = this.backup();
-    if (made) {
-      this.pruneBackups();
-      new Files(this.dir).prune(this.filesInUse());
-      this.query('DELETE FROM applied_ops WHERE at < ?').run(Date.now() - 365 * DAY);
-      this.query('DELETE FROM sessions WHERE seen < ?').run(Date.now() - 180 * DAY);
-      this.query('DELETE FROM agents WHERE client IS NOT NULL AND COALESCE(seen, created) < ?').run(Date.now() - 180 * DAY);
-      this.query('DELETE FROM agent_log WHERE at < ?').run(Date.now() - 90 * DAY);
-    }
+  /** No device sends an edit again after a year. */
+  clearOld(): void {
+    this.query('DELETE FROM applied_ops WHERE at < ?').run(Date.now() - 365 * DAY);
   }
 
   close(): void {
@@ -260,69 +231,4 @@ export class Database implements Store {
   }
 }
 
-/** Which files in a folder of backups have had their time. */
-export function staleBackups(names: string[]): string[] {
-  const dayOf = (name: string) => name.match(/^swanflowy-(\d{4}-\d{2}-\d{2})\.(?:db|opml)$/)?.[1];
-  const days = [...new Set(names.flatMap((n) => dayOf(n) ?? []))].sort();
-  const firsts = new Map<string, string>();
-  for (const day of days) if (!firsts.has(day.slice(0, 7))) firsts.set(day.slice(0, 7), day);
-  const keep = new Set([...days.slice(-14), ...[...firsts.values()].slice(-12)]);
-  return names.filter((n) => dayOf(n) && !keep.has(dayOf(n)!));
-}
-
-/**
- * Puts a backup in place of the database. The server must not be running.
- * With `keepNewer` the devices bring everything up to date again, as is right
- * after a broken disk. Otherwise the outline stays as it was in the backup.
- */
-export function restoreBackup(dir: string, backup: string, keepNewer = false): string | null {
-  const check = new DatabaseSync(backup, { readOnly: true });
-  try {
-    check.prepare('SELECT COUNT(*) FROM nodes').get();
-  } finally {
-    check.close();
-  }
-  const live = join(dir, 'swanflowy.db');
-  const aside = join(dir, 'backups', `before-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
-  const existed = existsSync(live);
-  let replaced = existed;
-  if (existed) {
-    const old = new DatabaseSync(live);
-    try {
-      old.exec(SCHEMA);
-      old.prepare('VACUUM INTO ?').run(aside);
-    } catch {
-      // It is damaged, which may be why somebody restores. Keep it as it is, and go on without it.
-      replaced = false;
-    }
-    old.close();
-    if (!replaced) copyFileSync(live, aside);
-  }
-  for (const suffix of ['-wal', '-shm']) rmSync(live + suffix, { force: true });
-  copyFileSync(backup, live);
-  const db = new DatabaseSync(live);
-  // A new identity tells every device to compare notes with the server from scratch.
-  db.prepare(`UPDATE meta SET value = ? WHERE key = 'epoch'`).run(randomUUID());
-  db.prepare(`DELETE FROM meta WHERE key = 'went_back'`).run();
-  if (!keepNewer) db.prepare(`INSERT INTO meta VALUES ('went_back', '1')`).run();
-  if (replaced) {
-    // The outline goes back in time, but not who may get in: a device or agent that was removed since has to stay out.
-    db.exec(SCHEMA);
-    db.prepare('ATTACH ? AS replaced').run(aside);
-    db.exec(`
-      DELETE FROM main.sessions; INSERT INTO main.sessions SELECT * FROM replaced.sessions;
-      DELETE FROM main.agents; INSERT INTO main.agents SELECT * FROM replaced.agents;
-      DELETE FROM main.meta WHERE key IN ('password', 'setup_code');
-      INSERT INTO main.meta SELECT * FROM replaced.meta WHERE key IN ('password', 'setup_code');
-    `);
-  }
-  db.close();
-  return existed ? aside : null;
-}
-
 const readRow = (row: Record<string, unknown>): Node => ({ ...(JSON.parse(row.data as string) as Node), seq: Number(row.seq) });
-
-function localDay(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
