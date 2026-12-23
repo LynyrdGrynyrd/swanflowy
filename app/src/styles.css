@@ -407,7 +407,7 @@ summary { cursor: pointer; font-weight: 700; margin-bottom: 6px; }
 .stack input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .stack > button { justify-self: start; }
 .stack p { color: var(--soft); font-size: 15px; }
-.stack .error, .welcome .error { color: var(--danger); }
+.stack .error, .welcome .error, .settings section > .error { color: var(--danger); }
 .plain { color: var(--accent); font-weight: 550; }
 .banner { background: var(--panel); border-radius: 12px; padding: 16px 18px; margin: 8px 0 18px; }
 .banner > p { margin-bottom: 12px; max-width: 60ch; }
