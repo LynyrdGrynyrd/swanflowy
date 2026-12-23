@@ -37,6 +37,22 @@ test('open a bullet, go back, and follow the trail', async ({ app }) => {
   await expect(app.locator('.title .text')).toHaveText('House');
 });
 
+test('the title can be edited, but not moved, copied, selected or deleted from its own page', async ({ app }) => {
+  await write(app, HOUSE);
+  await caretIn(app, 'Kitchen');
+  await app.keyboard.press('Alt+ArrowRight');
+  await expect.poll(() => focusedText(app)).toBe('Kitchen #room|');
+  for (const key of ['Tab', 'Shift+Tab', 'Alt+Shift+ArrowUp', 'Alt+Shift+ArrowDown', 'Control+d', 'Control+ArrowUp', 'Control+Shift+Backspace', 'Control+Shift+m']) {
+    await app.keyboard.press(key);
+  }
+  await app.keyboard.type('!');
+  await expect.poll(() => focusedText(app)).toBe('Kitchen #room!|');
+  await app.keyboard.press('Escape');
+  await expect(app.locator('.selected')).toHaveCount(0);
+  await app.goBack();
+  await expectOutline(app, HOUSE.replace('Kitchen #room', 'Kitchen #room!'));
+});
+
 test('open with the keyboard', async ({ app }) => {
   await write(app, HOUSE);
   await caretIn(app, 'Garden');

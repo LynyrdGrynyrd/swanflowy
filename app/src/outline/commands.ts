@@ -2,7 +2,7 @@ import { dueIn, link, nodeLink, setCollapsedDeep, type Kind, type Priority, type
 import { outline } from '../data/engine.ts';
 import { ALT, MOD, SHIFT } from '../keys.ts';
 import { openBullet, reveal } from '../address.ts';
-import { focusLater, TITLE } from '../screen.ts';
+import { focusLater, isTitle } from '../screen.ts';
 import { toast, ui } from '../ui.ts';
 import {
   duplicateRows, pickFiles, removeRows, setKind, setPriority, textOf, toggleBoard, toggleDoneRows, toggleStar,
@@ -28,7 +28,7 @@ const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board'
 export function commandsFor(rows: Row[]): Command[] {
   const row = rows[0]!;
   const one = rows.length === 1;
-  const title = row.key === TITLE;
+  const title = isTitle(row);
   const node = outline.get(row.cid);
   if (!node) return [];
   const ids = rows.map((r) => r.id);
@@ -59,7 +59,7 @@ export function commandsFor(rows: Row[]): Command[] {
     { id: 'mirror', group: 3, label: 'Mirror to…', words: 'reference copy', run: () => ui.set({ picker: { mode: 'mirror', ids } }) },
     !title && { id: 'duplicate', group: 3, label: 'Duplicate', words: 'copy', keys: `${MOD}D`, run: duplicateRows },
     one && { id: 'link', group: 3, label: 'Copy link', words: 'url reference', run: () => copyLink(row) },
-    { id: 'copy', group: 3, label: 'Copy as text', words: 'export clipboard', run: () => copyText(title ? null : rows, row) },
+    { id: 'copy', group: 3, label: 'Copy as text', words: 'export clipboard', run: (r) => write(textOf(r), 'Copied') },
     !title && { id: 'delete', group: 4, label: 'Delete', words: 'remove trash', keys: `${MOD}${SHIFT}⌫`, run: (r) => removeRows(r) },
   ];
   const inOutline = ui.get().page === 'outline';
@@ -85,11 +85,7 @@ export function addDate(row: Row) {
 function deep(row: Row, collapsed: boolean) {
   const drafts = setCollapsedDeep(outline, row.id, collapsed);
   // The opened page itself has no toggle.
-  outline.run(row.key === TITLE ? drafts.filter((d) => d.id !== row.id) : drafts, { undo: false });
-}
-
-async function copyText(rows: Row[] | null, row: Row) {
-  await write(rows ? textOf(rows) : textOf([row]), 'Copied');
+  outline.run(isTitle(row) ? drafts.filter((d) => d.id !== row.id) : drafts, { undo: false });
 }
 
 async function copyLink(row: Row) {

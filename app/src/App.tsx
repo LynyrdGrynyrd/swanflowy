@@ -16,7 +16,7 @@ import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
 import { SettingsPage } from './panels/Settings.tsx';
 import { useStore } from './store.ts';
 import { go, openBullet, reveal, setQuery } from './address.ts';
-import { selectedRows, TITLE } from './screen.ts';
+import { isTitle, selectedRows } from './screen.ts';
 import { closeBox, openBox, openCapture, setPreference, ui } from './ui.ts';
 
 type Gate = 'checking' | 'sign-in' | 'set-up' | 'welcome' | 'open';
@@ -158,7 +158,7 @@ function globalKeys() {
         if (key === 'j' && !e.shiftKey) return () => openCapture();
         if (key === 'k' && !e.shiftKey) return () => ui.set({ picker: { mode: 'jump', ids: [] } });
         if (key === 'm' && e.shiftKey) {
-          const rows = spot && spot.row.key !== TITLE ? [spot.row] : selectedRows();
+          const rows = spot && !isTitle(spot.row) ? [spot.row] : selectedRows();
           return rows.length ? () => ui.set({ picker: { mode: 'move', ids: rows.map((r) => r.id) } }) : null;
         }
         if (key === 'o' && e.shiftKey) return () => setPreference({ showDone: !ui.get().showDone });
@@ -171,7 +171,7 @@ function globalKeys() {
         if (key === '/') return () => ui.set({ help: !ui.get().help });
       }
       if (e.altKey && !mod && !e.shiftKey && !typing) {
-        if (key === 'arrowright' && spot && spot.row.key !== TITLE) return () => openBullet(spot.row.cid, 'end');
+        if (key === 'arrowright' && spot && !isTitle(spot.row)) return () => openBullet(spot.row.cid, 'end');
         if (key === 'arrowleft') {
           const { root } = ui.get();
           return root === ROOT ? () => {} : () => reveal(root);

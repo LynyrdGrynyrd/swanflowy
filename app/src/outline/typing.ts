@@ -1,5 +1,5 @@
 import { outline } from '../data/engine.ts';
-import { focusLater, live, run, TITLE } from '../screen.ts';
+import { focusLater, isTitle, live, run } from '../screen.ts';
 import { ui } from '../ui.ts';
 import { enter, joinUp, redo, undo } from './actions.ts';
 import { caretIn } from './caret.ts';
@@ -48,7 +48,7 @@ export function join(root: HTMLElement, spot: Spot, forward: boolean): boolean {
     return true;
   }
   const other = rowBeside(root, spot.row.key, forward ? 1 : -1);
-  if (forward) return other !== null && spot.row.key !== TITLE && !outline.get(spot.row.cid)!.note && joinUp(other.row, spot.row);
+  if (forward) return other !== null && !isTitle(spot.row) && !outline.get(spot.row.cid)!.note && joinUp(other.row, spot.row);
   return joinUp(spot.row, other?.row);
 }
 

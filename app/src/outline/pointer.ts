@@ -1,7 +1,7 @@
 import { linkedId, type Row } from '@swanflowy/core';
 import { go, openBullet, setQuery } from '../address.ts';
 import { outline } from '../data/engine.ts';
-import { selectedRows, TITLE } from '../screen.ts';
+import { isTitle, selectedRows, TITLE } from '../screen.ts';
 import { toast, ui } from '../ui.ts';
 import { dateAt, isBroken, restoreFromTrash, toggleCollapsed, toggleDoneRows } from './actions.ts';
 import { startDrag } from './drag.ts';
@@ -16,7 +16,7 @@ export function attachPointer({ root, on }: Area) {
     const target = e.target as Element;
     const row = rowAt(target);
     if (!row) return;
-    if (target.closest('.bullet') && row.key !== TITLE) {
+    if (target.closest('.bullet') && !isTitle(row)) {
       const rows = selectedRows();
       startDrag(e, root, rows.some((r) => r.key === row.key) ? rows : [row], () => { dragged = true; });
       return;
@@ -25,14 +25,14 @@ export function attachPointer({ root, on }: Area) {
     if (spot && target.closest('.tag, .date, a.link') && document.activeElement !== spot.el) e.preventDefault(); // handled on click
     if (e.shiftKey && spot && !target.closest('.syn')) {
       const from = activeSpot()?.row.key ?? ui.get().selection?.anchor;
-      if (from && from !== row.key && from !== TITLE && row.key !== TITLE) {
+      if (from && from !== row.key && from !== TITLE && !isTitle(row)) {
         e.preventDefault();
         selectBetween(root, from, row.key);
       }
       return;
     }
     if (ui.get().selection && !target.closest('button')) ui.set({ selection: null });
-    if (e.pointerType !== 'mouse' || row.key === TITLE || !spot) return;
+    if (e.pointerType !== 'mouse' || isTitle(row) || !spot) return;
 
     // Dragging the mouse across bullets selects them.
     const over = new AbortController();

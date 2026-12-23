@@ -12,6 +12,10 @@ export const linger = new Set<string>();
 
 /** The key of the opened bullet's own row, at the top of the page. */
 export const TITLE = 'title';
+/** It can be edited like any other, but it has no place among the rows: it cannot be moved, selected or deleted there. */
+export const isTitle = (row: Row) => row.key === TITLE;
+export const titleRow = (id: string): Row =>
+  ({ key: TITLE, id, cid: id, depth: -1, parent: null, hasChildren: false, open: true, loop: false, board: false });
 
 // ---- rows -----------------------------------------------------------------------
 
@@ -24,8 +28,7 @@ export function rowOf(key: string): Row | undefined {
     // Lists such as Today name a bullet by its id. The actions for rows work on this.
     return outline.get(key) && { key, id: key, cid: key, depth: 0, parent: null, hasChildren: false, open: false, loop: false, board: false };
   }
-  if (key !== TITLE) return live.layout.byKey.get(key);
-  return { key, id: root, cid: root, depth: -1, parent: null, hasChildren: false, open: true, loop: false, board: false };
+  return key === TITLE ? titleRow(root) : live.layout.byKey.get(key);
 }
 
 /** The bullets that are selected as a whole. */

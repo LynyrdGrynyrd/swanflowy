@@ -2,14 +2,14 @@ import { insertTrees, mirror, moveTo, remove, type Draft, type Row } from '@swan
 import { outline } from '../data/engine.ts';
 import { nameOf } from './names.ts';
 import { reveal } from '../address.ts';
-import { run } from '../screen.ts';
+import { isTitle, run } from '../screen.ts';
 import { toast, ui } from '../ui.ts';
 
 /** Turn the row into a mirror of `source`, or put the mirror below it when the row has text of its own. */
 export function mirrorInto(row: Row, text: string, source: string) {
   const node = outline.get(row.cid)!;
   const parent = outline.get(row.id)?.parent;
-  if (parent === undefined || row.key === 'title') return toast('Start a new bullet for the mirror');
+  if (parent === undefined || isTitle(row)) return toast('Start a new bullet for the mirror');
   if (outline.isInside(parent, outline.contentId(source))) return toast('A bullet can’t be mirrored inside itself');
   const made = mirror(outline, source, parent, row.id);
   const empty = !text && !node.note && !node.files.length && !outline.children(row.cid).length && row.id === row.cid;

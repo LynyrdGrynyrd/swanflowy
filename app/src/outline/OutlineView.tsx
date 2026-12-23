@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Plus } from 'lucide-react';
-import { layout, parseQuery, ROOT, searching, type Query, type Row, type SearchResult } from '@swanflowy/core';
+import { layout, parseQuery, ROOT, searching, type Query, type SearchResult } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
 import { useStore } from '../store.ts';
-import { linger, live, peekFocus, selectedRows, takeFocus, TITLE } from '../screen.ts';
+import { linger, live, peekFocus, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
 import { ui } from '../ui.ts';
 import { addChild } from './actions.ts';
 import { Board } from './Board.tsx';
@@ -102,10 +102,9 @@ export function OutlineView() {
 function Title({ id }: { id: string }) {
   const node = useNode(id);
   if (!node) return null;
-  const row: Row = { key: TITLE, id, cid: id, depth: -1, parent: null, hasChildren: false, open: true, loop: false, board: false };
   return (
     <header className={`title${node.done !== null ? ' done' : ''}`} data-key={TITLE}>
-      <Texts row={row} node={node} title />
+      <Texts row={titleRow(id)} node={node} title />
       <Files node={node} />
     </header>
   );

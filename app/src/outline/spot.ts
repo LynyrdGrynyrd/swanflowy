@@ -1,5 +1,5 @@
 import type { Row, TextField } from '@swanflowy/core';
-import { rowOf } from '../screen.ts';
+import { rowOf, TITLE } from '../screen.ts';
 import { ui } from '../ui.ts';
 
 /** The part of the page with the outline in it, and how to listen to it for as long as it is there. */
@@ -39,8 +39,9 @@ export function rowBeside(root: ParentNode, key: string, dir: -1 | 1): Spot | nu
   return own && spotOf(all[all.indexOf(own) + dir] ?? null);
 }
 
-/** Selects whole bullets, from one to another. */
+/** Selects whole bullets, from one to another. The title of the page is not one of them. */
 export function selectBetween(root: HTMLElement, anchor: string, head: string) {
+  if (anchor === TITLE || head === TITLE) return;
   (document.activeElement as HTMLElement | null)?.blur();
   getSelection()?.removeAllRanges();
   ui.set({ selection: { anchor, head } });

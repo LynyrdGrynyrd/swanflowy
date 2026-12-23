@@ -12,7 +12,7 @@ import { addDate, editNote } from '../outline/commands.ts';
 import { useStore } from '../store.ts';
 import { go, setQuery } from '../address.ts';
 import { nameOf } from '../outline/names.ts';
-import { rowOf, TITLE } from '../screen.ts';
+import { isTitle, rowOf } from '../screen.ts';
 import { openCapture, setPreference, toast, ui, type Page } from '../ui.ts';
 
 export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
@@ -158,7 +158,7 @@ export function Toolbar() {
   if (!editing) return null;
   const row = rowOf(editing.key);
   if (!row) return null;
-  const title = row.key === TITLE;
+  const title = isTitle(row);
   const button = (label: string, icon: React.ReactNode, act: () => void, off = false) => (
     <button aria-label={label} title={label} disabled={off} onClick={act}>{icon}</button>
   );

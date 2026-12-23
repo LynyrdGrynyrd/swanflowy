@@ -1,6 +1,6 @@
 import type { TextField } from '@swanflowy/core';
 import { hasMod, hasMove } from '../keys.ts';
-import { focusLater, live, rowOf, selectedRows, TITLE } from '../screen.ts';
+import { focusLater, isTitle, live, rowOf, selectedRows, TITLE } from '../screen.ts';
 import { openBox, ui } from '../ui.ts';
 import { duplicateRows, indentRows, outdentRows, removeRows, shiftRows, toggleCollapsed, toggleDoneRows, toggleMark } from './actions.ts';
 import { atEdgeLine, caretIn, caretRect, offsetNear, setCaret } from './caret.ts';
@@ -40,7 +40,6 @@ export function attachTextKeys({ root, on }: Area) {
     const { el, row, field } = spot;
     const caret = caretIn(el);
     const mod = hasMod(e);
-    const isTitle = row.key === TITLE;
     const handled = (): boolean => {
       if (e.key === 'Enter') {
         if (mod) toggleDoneRows([row]);
@@ -51,16 +50,16 @@ export function attachTextKeys({ root, on }: Area) {
         return true;
       }
       if (e.key === 'Tab' && !mod && !e.altKey) {
-        if (!isTitle) (e.shiftKey ? outdentRows : indentRows)([row]);
+        (e.shiftKey ? outdentRows : indentRows)([row]);
         return true;
       }
       if (e.key === 'Escape') {
         el.blur();
-        if (!isTitle) select(row.key, row.key);
+        select(row.key, row.key);
         return true;
       }
       if (e.key === 'Backspace' && mod && e.shiftKey) {
-        if (!isTitle) removeRows([row], rowBeside(root, spot.row.key, -1)?.row ?? rowOf(TITLE));
+        removeRows([row], rowBeside(root, spot.row.key, -1)?.row ?? rowOf(TITLE));
         return true;
       }
       if (e.key === 'Backspace' && caret && !mod && !e.altKey && caret.start === 0 && caret.end === 0) return join(root, spot, false);
@@ -68,16 +67,16 @@ export function attachTextKeys({ root, on }: Area) {
 
       const dir = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
       if (dir && mod && !e.shiftKey && !e.altKey) {
-        if (!isTitle) toggleCollapsed(row, dir > 0);
+        toggleCollapsed(row, dir > 0);
         return true;
       }
       if (dir && hasMove(e)) {
-        if (!isTitle) shiftRows([row], dir);
+        shiftRows([row], dir);
         return true;
       }
       if (dir && !mod && !e.altKey && atEdgeLine(el, dir < 0 ? 'first' : 'last')) {
         if (e.shiftKey) {
-          if (isTitle || !caret) return false;
+          if (isTitle(row) || !caret) return false;
           // First reach the end of the text, then start selecting whole bullets.
           if (field === 'note' || (dir < 0 ? caret.start > 0 : caret.end < (el.textContent ?? '').length)) return false;
           select(row.key, row.key);
@@ -111,12 +110,12 @@ export function attachTextKeys({ root, on }: Area) {
           toggleMark(row, field, caret.start, caret.end, mark);
           return true;
         }
-        if (e.key.toLowerCase() === 'a' && !e.shiftKey && caret.start === 0 && caret.end === length && !isTitle) {
+        if (e.key.toLowerCase() === 'a' && !e.shiftKey && caret.start === 0 && caret.end === length && !isTitle(row)) {
           select(row.key, row.key);
           return true;
         }
         if (e.key.toLowerCase() === 'd' && !e.shiftKey) {
-          if (!isTitle) duplicateRows([row]);
+          duplicateRows([row]);
           return true;
         }
       }
@@ -146,7 +145,7 @@ export function attachSelectionKeys({ root, signal }: Area) {
       }
       if (dir && e.shiftKey) {
         const next = rowBeside(root, head.key, dir)?.row;
-        if (next && next.key !== TITLE) selectBetween(root, selection.anchor, next.key);
+        if (next) selectBetween(root, selection.anchor, next.key);
         return true;
       }
       if (dir && mod) {
