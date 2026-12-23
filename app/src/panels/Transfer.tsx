@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { formatDate, fromOpml, fromText, fromTodoist, insertTrees, ROOT, toOpml, toText, type TodoistData, type Tree } from '@swanflowy/core';
+import { openBullet } from '../address.ts';
 import { api, outline } from '../data/engine.ts';
 import { chooseFiles, saveFile } from '../data/files.ts';
 import { readKeep } from '../data/keep.ts';
 import { undo } from '../outline/actions.ts';
-import { openBullet } from '../address.ts';
 import { fail, toast } from '../ui.ts';
 
 /** Everything that is imported goes into one new bullet, to sort out from there. */

@@ -3,8 +3,8 @@ import { File as FileIcon, Lightbulb, X } from 'lucide-react';
 import { formatDate, nodeLink, type FileRef, type Node, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { openFile, showsInline, useFileUrl } from '../data/files.ts';
-import { useStore } from '../store.ts';
 import { run } from '../screen.ts';
+import { useStore } from '../store.ts';
 import { fail, toast, ui } from '../ui.ts';
 import { Editable } from './Editable.tsx';
 

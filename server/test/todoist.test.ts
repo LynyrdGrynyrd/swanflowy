@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { readTodoist } from '../src/todoist.ts';
+import { listen } from './helpers.ts';
 
 let api: Server;
 let url: string;
@@ -17,8 +17,7 @@ beforeEach(async () => {
       res.writeHead(req.headers.authorization === 'Bearer 0123456789abcdef' ? a.status : 401).end(JSON.stringify(a.body));
     });
   });
-  await new Promise<void>((r) => api.listen(0, '127.0.0.1', r));
-  url = `http://127.0.0.1:${(api.address() as AddressInfo).port}/api/v1/sync`;
+  url = `${await listen(api)}/api/v1/sync`;
 });
 afterEach(() => { api.close(); vi.restoreAllMocks(); });
 

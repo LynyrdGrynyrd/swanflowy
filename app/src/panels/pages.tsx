@@ -4,10 +4,10 @@ import {
   agenda, DAY, describeDate, describeMoment, describeRepeat, describeTime, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveTo, openList,
   purge, splitDue, tagsIn, titleOf, withDue, type Draft, type Node, type Task,
 } from '@swanflowy/core';
+import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
-import { reveal } from '../address.ts';
 import { nameOf, pathOf } from '../outline/names.ts';
 import { CheckMark } from '../outline/RowView.tsx';
 import { rowOf, run } from '../screen.ts';

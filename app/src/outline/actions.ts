@@ -2,8 +2,8 @@ import {
   childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, isBlank, moveTo, orderAfter, outdent, remove, restore, ROOT, shift,
   toggleDone, toText, toTree, unfold, type Draft, type FileRef, type Kind, type Node, type Priority, type Row, type Tree,
 } from '@swanflowy/core';
-import { chooseFiles, storeFile } from '../data/files.ts';
 import { outline } from '../data/engine.ts';
+import { chooseFiles, storeFile } from '../data/files.ts';
 import { focusLater, isCard, isTitle, linger, live, run, visible } from '../screen.ts';
 import { fail, redraw, toast, ui } from '../ui.ts';
 

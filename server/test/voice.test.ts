@@ -1,10 +1,10 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Voice } from '../src/voice.ts';
+import { listen } from './helpers.ts';
 
 let dir: string;
 let provider: Server;
@@ -24,8 +24,7 @@ beforeEach(async () => {
       res.writeHead(answer.status, { 'content-type': 'application/json' }).end(answer.body);
     });
   });
-  await new Promise<void>((r) => provider.listen(0, '127.0.0.1', r));
-  url = `http://127.0.0.1:${(provider.address() as AddressInfo).port}/v1`;
+  url = `${await listen(provider)}/v1`;
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => {

@@ -98,14 +98,13 @@ main:has(> .outline > .board) { max-width: 1500px; }
 
 .outline { padding-left: var(--gutter); }
 .row { position: relative; }
-.rows > .row {
-  padding-left: calc(var(--depth) * var(--indent)); content-visibility: auto; contain-intrinsic-size: auto 30px;
-  /* One faint line for each level above. */
-  background: repeating-linear-gradient(to right, transparent 0 8px, var(--line) 8px 9px, transparent 9px var(--indent)) no-repeat 0 0 / calc(var(--depth) * var(--indent)) 100%;
-}
-/* content-visibility clips; the toggle sits left of the row. */
+/* content-visibility clips, and the toggle sits left of the row, so rows start in the gutter. */
 .rows { margin-left: calc(-1 * var(--gutter)); }
-.rows > .row { padding-left: calc(var(--gutter) + var(--depth) * var(--indent)); background-position: var(--gutter) 0; }
+.rows > .row {
+  padding-left: calc(var(--gutter) + var(--depth) * var(--indent)); content-visibility: auto; contain-intrinsic-size: auto 30px;
+  /* One faint line for each level above. */
+  background: repeating-linear-gradient(to right, transparent 0 8px, var(--line) 8px 9px, transparent 9px var(--indent)) no-repeat var(--gutter) 0 / calc(var(--depth) * var(--indent)) 100%;
+}
 
 .line { position: relative; display: flex; align-items: flex-start; padding: 3px 30px 3px 0; --lh: calc(var(--fs, 1rem) * var(--leading)); }
 .bullet, .check { flex: none; display: grid; place-items: center; height: var(--lh); }
@@ -208,7 +207,7 @@ main:has(> .outline > .board) { max-width: 1500px; }
 
 /* ---- boards ------------------------------------------------------------------- */
 
-.board { display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; padding: 6px 4px 14px; margin-left: calc((var(--depth) + 1) * var(--indent) - var(--indent)); scrollbar-width: thin; }
+.board { display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; padding: 6px 4px 14px; margin-left: calc(var(--depth) * var(--indent)); scrollbar-width: thin; }
 .rows > .board { margin-left: calc(var(--gutter) + (var(--depth) + 1) * var(--indent)); }
 .column { flex: 0 0 264px; background: var(--panel); border-radius: 12px; padding: 8px; }
 .column-title .text { font-weight: 650; }
@@ -274,7 +273,6 @@ button.primary, .stack > button.primary, .buttons button.primary { background: v
 button.primary:hover, .stack > button.primary:hover, .buttons button.primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); }
 button:disabled { opacity: 0.4; cursor: default; }
 button.danger, .buttons button.danger, .entry > button.danger:not(.check) { background: var(--danger); color: var(--bg); }
-
 
 .capture { width: min(560px, 100%); }
 .kinds { display: flex; gap: 4px; padding: 12px 12px 0; }

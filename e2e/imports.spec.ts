@@ -1,7 +1,5 @@
 import { makeZip } from '../app/test/make-zip.ts';
-import { bullet, expect, expectOutline, test } from './fixtures.ts';
-
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FAAhKDveksOjmAAAAAElFTkSuQmCC', 'base64');
+import { bullet, expect, expectOutline, PNG, test } from './fixtures.ts';
 
 test('import a Google Keep export as it is, pictures included', async ({ app, server }) => {
   const note = (n: object) => JSON.stringify({ isTrashed: false, isArchived: false, isPinned: false, userEditedTimestampUsec: 1.7e15, createdTimestampUsec: 1.6e15, ...n });

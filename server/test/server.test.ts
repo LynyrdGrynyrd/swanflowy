@@ -1,20 +1,19 @@
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import type { AddressInfo } from 'node:net';
 import { request as rawRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { create, formatDate, insertTrees, orderAfter, Outline, remove, ROOT, type SyncResponse } from '@swanflowy/core';
+import { Agents } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
-import { Agents } from '../src/agents.ts';
 import { Backups, makeBackup, pruneBackups, restoreBackup } from '../src/backups.ts';
 import { Database } from '../src/db.ts';
 import { Desk } from '../src/desk.ts';
 import { Files } from '../src/files.ts';
+import { listen, OPTIONS, PASSWORD, shut } from './helpers.ts';
 
-const PASSWORD = 'correct horse battery';
 let dir: string;
 let db: Database;
 let base: string;
@@ -22,10 +21,9 @@ let stop: () => Promise<void>;
 
 async function start(options: { trustProxy?: boolean; backups?: Backups } = {}) {
   db = new Database(join(dir, 'data'));
-  const app = createApp({ db, staticDir: join(dir, 'web'), version: 'test', trustProxy: false, maxUpload: 1000, waitMs: 400, ...options });
-  await new Promise<void>((r) => app.listen(0, '127.0.0.1', r));
-  base = `http://127.0.0.1:${(app.address() as AddressInfo).port}`;
-  stop = () => new Promise((r) => { app.close(() => { db.close(); r(); }); app.closeAllConnections(); });
+  const app = createApp({ db, staticDir: join(dir, 'web'), ...OPTIONS, ...options });
+  base = await listen(app);
+  stop = () => shut(app).then(() => db.close());
 }
 
 beforeEach(async () => {

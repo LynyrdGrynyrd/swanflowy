@@ -1,4 +1,4 @@
-import { bullet, caretIn, expect, expectOutline, focusedText, menu, outlineOf, PASSWORD, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, menu, outlineOf, PASSWORD, PNG, test, write } from './fixtures.ts';
 
 test('boards: columns, cards, dragging', async ({ app }) => {
   await write(app, `
@@ -69,8 +69,6 @@ test('dates: type, pick, find', async ({ app }) => {
   await expect(app.locator('.empty')).toBeVisible();
 });
 
-const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FAAhKDveksOjmAAAAAElFTkSuQmCC';
-
 test('attach a picture and a file; another device sees them', async ({ app, device }) => {
   await write(app, 'Photos');
   const attach = async (name: string, mimeType: string, buffer: Buffer) => {
@@ -80,7 +78,7 @@ test('attach a picture and a file; another device sees them', async ({ app, devi
     const [chooser] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('menuitem', { name: 'Attach' }).click()]);
     await chooser.setFiles([{ name, mimeType, buffer }]);
   };
-  await attach('red.png', 'image/png', Buffer.from(PNG, 'base64'));
+  await attach('red.png', 'image/png', PNG);
   await expect(app.locator('.picture img')).toBeVisible();
   await attach('notes.txt', 'text/plain', Buffer.from('hello'));
   await expect(app.locator('.attachment')).toContainText('notes.txt');

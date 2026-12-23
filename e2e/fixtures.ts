@@ -17,6 +17,9 @@ const freePort = () => new Promise<number>((done) => {
   });
 });
 
+/** A picture of 10 by 10 pixels. */
+export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FAAhKDveksOjmAAAAAElFTkSuQmCC', 'base64');
+
 /** The built server with a data folder of its own. */
 export class TestServer {
   url = '';

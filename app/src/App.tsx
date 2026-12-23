@@ -1,22 +1,22 @@
 import { Component, useEffect, useState } from 'react';
 import { App as NativeApp } from '@capacitor/app';
 import { formatDate, nodeLink, plainText, ROOT } from '@swanflowy/core';
-import { api, disk, outline, sync, syncNow } from './data/engine.ts';
+import { go, openBullet, reveal, setQuery } from './address.ts';
 import { isNative } from './data/api.ts';
+import { api, disk, outline, sync, syncNow } from './data/engine.ts';
 import { hasMod } from './keys.ts';
 import { redo, undo } from './outline/actions.ts';
 import { OutlineView } from './outline/OutlineView.tsx';
 import { activeSpot } from './outline/spot.ts';
 import { suggest } from './outline/suggest.ts';
-import { ConnectForm, Welcome } from './panels/Connect.tsx';
 import { CaptureBox } from './panels/Capture.tsx';
 import { AddBubble, Sidebar, Toolbar, TopBar, useOutlineVersion } from './panels/chrome.tsx';
+import { ConnectForm, Welcome } from './panels/Connect.tsx';
 import { ContextMenu, DatePicker, Help, Picker, SuggestList, Toast } from './panels/overlays.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
 import { SettingsPage } from './panels/Settings.tsx';
-import { useStore } from './store.ts';
-import { go, openBullet, reveal, setQuery } from './address.ts';
 import { isTitle, selectedRows } from './screen.ts';
+import { useStore } from './store.ts';
 import { closeBox, openBox, openCapture, setPreference, ui } from './ui.ts';
 
 type Gate = 'checking' | 'sign-in' | 'set-up' | 'welcome' | 'open';

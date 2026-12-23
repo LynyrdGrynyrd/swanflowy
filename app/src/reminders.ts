@@ -1,8 +1,8 @@
 import { registerPlugin } from '@capacitor/core';
 import { DAY, parseDate, remindersIn, type Reminder } from '@swanflowy/core';
+import { reveal } from './address.ts';
 import { isNative } from './data/api.ts';
 import { api, outline, sync } from './data/engine.ts';
-import { reveal } from './address.ts';
 import { save, saved, toast } from './ui.ts';
 
 export type Permission = 'unknown' | 'granted' | 'inexact' | 'ask' | 'denied' | 'unavailable';

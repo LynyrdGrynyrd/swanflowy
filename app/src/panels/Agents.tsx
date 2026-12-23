@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { describeMoment, type Access, type AgentList, type NewAgent } from '@swanflowy/core';
-import { outline, api } from '../data/engine.ts';
 import { reveal } from '../address.ts';
+import { outline, api } from '../data/engine.ts';
 import { fail, toast } from '../ui.ts';
 
 const ACCESS: Record<Access, string> = { write: 'Read and change', add: 'Read and add', read: 'Only read' };

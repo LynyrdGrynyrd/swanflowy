@@ -4,15 +4,15 @@ import {
   Lightbulb, Menu, MoreVertical, Paperclip, Plus, RefreshCw, Search, Sun, Settings, Smartphone, Star, StickyNote, Trash2, Undo2, X,
 } from 'lucide-react';
 import { agenda, IDEAS, INBOX, nodeLink, ROOT, type Node } from '@swanflowy/core';
+import { go, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
 import { indentRows, outdentRows, pickFiles, shiftRows, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate, editNote } from '../outline/commands.ts';
-import { useStore } from '../store.ts';
-import { go, setQuery } from '../address.ts';
 import { nameOf } from '../outline/names.ts';
 import { isTitle, rowOf } from '../screen.ts';
+import { useStore } from '../store.ts';
 import { openCapture, setPreference, toast, ui, type Page } from '../ui.ts';
 
 export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);

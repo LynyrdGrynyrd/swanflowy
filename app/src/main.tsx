@@ -2,13 +2,13 @@ import '@fontsource-variable/figtree/index.css';
 import '@fontsource-variable/figtree/wght-italic.css';
 import './styles.css';
 import { createRoot } from 'react-dom/client';
+import { startNavigation } from './address.ts';
 import { App, Safety } from './App.tsx';
 import { watchBackups } from './backups.ts';
 import { isNative, messageOf } from './data/api.ts';
 import { openEngine } from './data/engine.ts';
 import { startPhone } from './phone.ts';
 import { startReminders } from './reminders.ts';
-import { startNavigation } from './address.ts';
 import { applyTheme, toast } from './ui.ts';
 
 applyTheme();

@@ -1,6 +1,6 @@
+import { addDays, DAY, dayOf, formatDate, hasTime, parseWhen, splitDue } from './dates.ts';
 import type { Outline } from './outline.ts';
 import { keysUnder } from './rows.ts';
-import { addDays, DAY, dayOf, formatDate, hasTime, parseWhen, splitDue } from './dates.ts';
 import { datesIn, dueIn, plainText, tagsIn } from './text.ts';
 import type { Node } from './types.ts';
 

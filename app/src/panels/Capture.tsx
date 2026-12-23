@@ -1,14 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FileText, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
 import { addTo, captured, describeDue, dueIn, formatDate, IDEAS, INBOX, readTask, spoken, type Capture, type Found } from '@swanflowy/core';
-import { outline } from '../data/engine.ts';
-import { hasMod } from '../keys.ts';
-import { attachFiles } from '../outline/actions.ts';
-import { useStore } from '../store.ts';
 import { go, openBullet, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
+import { outline } from '../data/engine.ts';
 import { chooseFiles } from '../data/files.ts';
+import { hasMod } from '../keys.ts';
+import { attachFiles } from '../outline/actions.ts';
 import { nameOf } from '../outline/names.ts';
+import { useStore } from '../store.ts';
 import { toast, ui, type CaptureRequest } from '../ui.ts';
 import { listen, transcribe, VoiceError, type Listening } from '../voice.ts';
 import { Veil } from './overlays.tsx';

@@ -1,16 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Flag } from 'lucide-react';
 import { describeDue, describeMoment, describeRepeat, findBullets, formatDate, joinDue, parseDate, parseDue, ROOT, splitDue, type Node } from '@swanflowy/core';
+import { openBullet, reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { ALT, MOD, MOVE } from '../keys.ts';
 import { replaceText } from '../outline/actions.ts';
 import { commandsFor, type Command } from '../outline/commands.ts';
+import { nameOf, pathOf } from '../outline/names.ts';
 import { mirrorTo, moveInto } from '../outline/place.ts';
 import { suggest } from '../outline/suggest.ts';
-import { useStore } from '../store.ts';
-import { openBullet, reveal } from '../address.ts';
-import { nameOf, pathOf } from '../outline/names.ts';
 import { focusLater, rowOf, selectedRows } from '../screen.ts';
+import { useStore } from '../store.ts';
 import { ui } from '../ui.ts';
 
 /**

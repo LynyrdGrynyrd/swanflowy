@@ -1,7 +1,7 @@
 import { dueIn, link, nodeLink, setCollapsedDeep, type Kind, type Priority, type Row } from '@swanflowy/core';
+import { openBullet, reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { ALT, MOD, SHIFT } from '../keys.ts';
-import { openBullet, reveal } from '../address.ts';
 import { focusLater, isTitle } from '../screen.ts';
 import { toast, ui } from '../ui.ts';
 import {

@@ -1,6 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { connect } from 'node:net';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +7,7 @@ import { createApp } from '../src/app.ts';
 import { Auth, networksOf } from '../src/auth.ts';
 import { Database } from '../src/db.ts';
 import { readBody } from '../src/http.ts';
+import { listen, OPTIONS, PASSWORD, shut } from './helpers.ts';
 import { createServer } from 'node:http';
 
 let dir: string;
@@ -96,8 +96,8 @@ describe('slowing down guesses', () => {
 it('gives up on small requests that are never finished', async () => {
   const seen: unknown[] = [];
   const server = createServer((req) => void readBody(req, 10_000, 0.1).catch((e: Error) => seen.push(e.message)));
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const socket = connect((server.address() as AddressInfo).port, '127.0.0.1');
+  const { port } = new URL(await listen(server));
+  const socket = connect(Number(port), '127.0.0.1');
   socket.on('error', () => {});
   const closed = new Promise((r) => socket.on('close', r));
   socket.write('POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 5000\r\n\r\n{"a":');
@@ -108,15 +108,15 @@ it('gives up on small requests that are never finished', async () => {
 
 it('says so when a proxy is in front that it was not told about', async () => {
   const said = vi.spyOn(console, 'error').mockImplementation(() => {});
-  await auth.setPassword('correct horse battery');
-  const app = createApp({ db, staticDir: dir, version: 'test', trustProxy: false, maxUpload: 1000 });
-  await new Promise<void>((r) => app.listen(0, '127.0.0.1', r));
-  const login = () => fetch(`http://127.0.0.1:${(app.address() as AddressInfo).port}/api/login`, {
+  await auth.setPassword(PASSWORD);
+  const app = createApp({ db, staticDir: dir, ...OPTIONS });
+  const base = await listen(app);
+  const login = () => fetch(`${base}/api/login`, {
     method: 'POST', headers: { 'x-swanflowy': '1', 'x-forwarded-for': '192.0.2.1' }, body: '{"password":"nope"}',
   });
   await login();
   await login();
   expect(said.mock.calls.filter(([m]) => String(m).includes('TRUST_PROXY'))).toHaveLength(1);
   said.mockRestore();
-  await new Promise<void>((r) => { app.close(() => r()); app.closeAllConnections(); });
+  await shut(app);
 });

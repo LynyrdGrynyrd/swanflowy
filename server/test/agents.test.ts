@@ -1,5 +1,4 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client, StreamableHTTPClientTransport, type OAuthClientProvider } from '@modelcontextprotocol/client';
@@ -9,8 +8,8 @@ import { Agents } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
 import { Database } from '../src/db.ts';
+import { listen, OPTIONS, PASSWORD, shut } from './helpers.ts';
 
-const PASSWORD = 'correct horse battery';
 const VERSION = '2026-07-28';
 let dir: string;
 let db: Database;
@@ -23,16 +22,15 @@ beforeEach(async () => {
   mkdirSync(join(dir, 'web'));
   writeFileSync(join(dir, 'web', 'index.html'), '<title>Swanflowy</title>');
   db = new Database(join(dir, 'data'));
-  app = createApp({ db, staticDir: join(dir, 'web'), version: 'test', trustProxy: false, maxUpload: 1000, waitMs: 400 });
-  await new Promise<void>((r) => app.listen(0, '127.0.0.1', r));
-  base = `http://127.0.0.1:${(app.address() as AddressInfo).port}`;
+  app = createApp({ db, staticDir: join(dir, 'web'), ...OPTIONS });
+  base = await listen(app);
   const auth = new Auth(db);
   await auth.setPassword(PASSWORD);
   owner = auth.createSession('laptop');
 });
 afterEach(async () => {
   vi.useRealTimers();
-  await new Promise<void>((r) => { app.close(() => r()); app.closeAllConnections(); });
+  await shut(app);
   db.close();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -51,12 +49,13 @@ const newKey = async (access: Access, name = 'Robo') => (await asOwner('POST', '
 class Device {
   o = new Outline();
   async sync() {
-    for (;;) {
+    for (let round = 0; round < 50; round++) {
       const request = this.o.nextRequest();
       const response = (await asOwner('POST', '/api/sync', request)).body as SyncResponse;
       this.o.receive(request, response);
       if (!response.more && !response.reset && !this.o.pendingCount) return this;
     }
+    throw new Error('It never finishes syncing');
   }
   async write(text: string) {
     await this.sync();
