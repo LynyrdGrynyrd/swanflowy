@@ -122,6 +122,33 @@ test('two tabs of one browser stay the same, also without a connection', async (
   `);
 });
 
+test('over plain http on the home network, two open tabs lose nothing', async ({ server, browser, problems }) => {
+  const { networkInterfaces } = await import('node:os');
+  const address = Object.values(networkInterfaces()).flat().find((i) => i!.family === 'IPv4' && !i!.internal)!.address;
+  const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+  const page = await context.newPage();
+  page.on('pageerror', (e) => problems.push(String(e.stack)));
+  await page.goto(server.url.replace('localhost', address));
+  expect(await page.evaluate(() => isSecureContext || 'locks' in navigator)).toBe(false);
+  await page.getByLabel('Setup code').fill(server.code);
+  await page.getByLabel(/password/i).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Start' }).click();
+  await write(page, 'One');
+  await synced(page);
+  const tab = await context.newPage();
+  await tab.goto(page.url());
+  await expectOutline(tab, 'One');
+  await caretIn(page, 'One');
+  await caretIn(tab, 'One', 0);
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.type(`${i} `, { delay: 30 });
+    if (i % 3 === 0) await tab.keyboard.type('x', { delay: 30 });
+  }
+  const last = 'xxxxOne0 1 2 3 4 5 6 7 8 9 10 11';
+  for (const p of [page, tab]) await expect.poll(async () => (await outlineOf(p))[0]?.trim()).toBe(last);
+  await context.close();
+});
+
 test('a phone: touch, toolbar, long texts fit', async ({ device }) => {
   const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
   const phone = await device({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });

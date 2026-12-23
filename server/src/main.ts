@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.ts';
@@ -12,6 +12,7 @@ const dataDir = resolve(process.env.DATA_DIR ?? 'data');
 const port = Number(process.env.PORT ?? 8420);
 const [command, argument] = process.argv.slice(2);
 
+checkFolder();
 switch (command) {
   case undefined:
   case 'serve':
@@ -43,6 +44,23 @@ switch (command) {
   default:
     console.error(`Unknown command "${command}". Commands: serve, backup, restore <file>, reset-password`);
     process.exit(1);
+}
+
+/** The most common problem on a NAS deserves better than a stack trace. */
+function checkFolder() {
+  try {
+    mkdirSync(dataDir, { recursive: true });
+    accessSync(dataDir, constants.R_OK | constants.W_OK | constants.X_OK);
+  } catch (error) {
+    const user = `${process.getuid?.()}:${process.getgid?.()}`;
+    console.error(`Swanflowy cannot write to its data folder, ${dataDir} (${(error as NodeJS.ErrnoException).code}).
+It runs as user ${user}. With Docker, make the folder on the host belong to that user:
+
+    chown -R ${user} <the folder that is mapped to ${dataDir}>
+
+or set "user:" in docker-compose.yml to the owner of the folder.`);
+    process.exit(1);
+  }
 }
 
 function serve() {

@@ -25,7 +25,7 @@ export const sync = createStore({
   diskProblem: '',
 });
 
-type TabMessage = { ops: Pending[]; confirmed: string[] };
+type TabMessage = { ops: Pending[]; confirmed: string[] } | { ask: 'who' } | { tab: string };
 const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('swanflowy') : null;
 
 export async function openEngine(): Promise<void> {
@@ -44,9 +44,10 @@ export async function openEngine(): Promise<void> {
     }
     if (change.putOps.length) schedule();
   };
-  await adoptClosedTabs();
   if (channel) {
     channel.onmessage = ({ data }: MessageEvent<TabMessage>) => {
+      if ('ask' in data) return channel.postMessage({ tab: outline.tab } satisfies TabMessage);
+      if ('tab' in data) return void answers.add(data.tab);
       if (data.ops.length) outline.importPending(data.ops);
       if (data.confirmed.length) {
         outline.noteConfirmedElsewhere(data.confirmed);
@@ -54,6 +55,8 @@ export async function openEngine(): Promise<void> {
       }
     };
   }
+
+  await adoptClosedTabs();
 
   if (isNative) {
     const server = await disk.getMeta<{ url: string; token: string }>('server');
@@ -65,12 +68,23 @@ export async function openEngine(): Promise<void> {
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void syncNow());
 }
 
+/** Sends what a closed tab left behind. The edits of a tab that is still open are its own to send. */
 async function adoptClosedTabs() {
-  if (![...outline.pendingTabs()].some((t) => t !== outline.tab)) return;
-  const held = (await navigator.locks?.query())?.held ?? [];
-  const alive = new Set(held.map((l) => l.name));
-  outline.adopt((tab) => !alive.has(`tab:${tab}`));
+  const others = () => [...outline.pendingTabs()].filter((t) => t !== outline.tab);
+  if (!others().length) return;
+  let alive: Set<string>;
+  if (navigator.locks) {
+    alive = new Set((await navigator.locks.query()).held?.map((l) => l.name!.replace('tab:', '')));
+  } else {
+    // Browsers only have locks on https pages; without, ask around.
+    answers.clear();
+    channel?.postMessage({ ask: 'who' } satisfies TabMessage);
+    await new Promise((done) => setTimeout(done, 300));
+    alive = new Set(answers);
+  }
+  outline.adopt((tab) => !alive.has(tab));
 }
+const answers = new Set<string>();
 
 // ---- syncing ----------------------------------------------------------------
 
@@ -79,6 +93,8 @@ let running: Promise<void> | null = null;
 let again = false;
 let failures = 0;
 let listening: AbortController | null = null;
+/** Since when edits are held back for those of another tab. */
+let waitingSince = Infinity;
 const afterSync = new Set<() => void>();
 
 /** Called after each successful sync, for work that also needs the server. */
@@ -109,7 +125,7 @@ export function syncNow(): Promise<void> {
     running = null;
     if (again) {
       again = false;
-      schedule(50);
+      schedule(waitingSince === Infinity ? 50 : 250);
     }
   });
   return running;
@@ -123,10 +139,18 @@ async function exchange() {
     await adoptClosedTabs();
     for (;;) {
       const confirmed = outline.confirmedSoFar();
-      const request = outline.nextRequest();
+      // Other tabs go first with what they typed first, but one that is asleep must not hold this one up for long.
+      const request = outline.nextRequest(500, Date.now() - waitingSince < 5000);
+      const waiting = !request.ops.length && outline.hasUnsent;
       const response = await api.json<SyncResponse>('/api/sync', { json: request, timeout: 60_000 });
       outline.receive(request, response, confirmed);
-      if (!response.more && !response.reset && !outline.hasUnsent) break;
+      if (response.more || response.reset) continue;
+      if (!outline.hasUnsent) waitingSince = Infinity;
+      else if (waiting) {
+        if (waitingSince === Infinity) waitingSince = Date.now();
+        again = true;
+      } else continue;
+      break;
     }
     failures = 0;
     clearTimeout(notice);

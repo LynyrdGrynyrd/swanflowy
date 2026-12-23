@@ -2,25 +2,26 @@ import { registerPlugin } from '@capacitor/core';
 import { parseDate, remindersIn, type Reminder } from '@swanflowy/core';
 import { isNative } from './data/api.ts';
 import { api, outline, sync } from './data/engine.ts';
-import { reveal } from './ui.ts';
+import { reveal, toast } from './ui.ts';
 
 export type Permission = 'unknown' | 'granted' | 'inexact' | 'ask' | 'denied' | 'unavailable';
 
 /** Our own Android code (see android/app/src/main/java). It keeps working while the app is closed. */
 interface RemindersPlugin {
-  schedule(options: { reminders: Reminder[] }): Promise<void>;
+  /** `unsent`: the server does not have all of these yet. */
+  schedule(options: { reminders: Reminder[]; unsent: boolean }): Promise<void>;
   /** Lets the phone ask the server for reminders added on other devices. */
   connect(options: { url: string; token: string }): Promise<void>;
   permission(): Promise<{ state: Permission }>;
   request(): Promise<{ state: Permission }>;
-  /** The bullet whose notification opened the app, once. */
-  opened(): Promise<{ id?: string }>;
+  /** A notification was tapped. Also tells about the one that started the app. */
   addListener(event: 'opened', fn: (data: { id: string }) => void): Promise<unknown>;
 }
 const plugin = registerPlugin<RemindersPlugin>('Reminders');
 
 function upcoming(): Reminder[] {
-  const now = Date.now();
+  // The phone needs the last day too: it may still have to show one, when Android delivers its alarm late.
+  const now = Date.now() - (isNative ? 86_400_000 : 0);
   const out: Reminder[] = [];
   for (const node of outline.walk()) {
     if (node.done !== null || node.mirrorOf || !(node.text + node.note).includes('@')) continue;
@@ -29,12 +30,20 @@ function upcoming(): Reminder[] {
   return out.sort((a, b) => (a.at < b.at ? -1 : 1)).slice(0, 200);
 }
 
+/** With the first reminder, ask once whether to notify. */
+async function offer() {
+  if (localStorage.getItem('swanflowy.offered') || (await permissionState()) !== 'ask') return;
+  localStorage.setItem('swanflowy.offered', 'yes');
+  toast('Get a notification when it is time?', { label: 'Allow', run: () => void askPermission() }, 0);
+}
+
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function plan() {
   const list = upcoming();
+  if (list.length) void offer();
   if (isNative) {
-    void plugin.schedule({ reminders: list }).catch(console.error);
+    void plugin.schedule({ reminders: list, unsent: outline.pendingCount > 0 }).catch(console.error);
     return;
   }
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
@@ -85,7 +94,6 @@ export function startReminders() {
     });
     tell();
     void plugin.addListener('opened', ({ id }) => reveal(id));
-    void plugin.opened().then(({ id }) => id && reveal(id), console.error);
   } else {
     navigator.serviceWorker?.addEventListener('message', (e: MessageEvent<{ reveal?: string }>) => e.data?.reveal && reveal(e.data.reveal));
   }

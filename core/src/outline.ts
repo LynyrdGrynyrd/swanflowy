@@ -391,11 +391,20 @@ export class Outline {
   /**
    * The next batch to send. From here on its ops are frozen: if no answer comes
    * we cannot know whether they arrived, so they must be resent unchanged.
+   *
+   * With `patient`, edits wait for older ones that another tab still has to
+   * send. They may build on those, and would clash if they arrived first.
    */
-  nextRequest(limit = 500): SyncRequest {
+  nextRequest(limit = 500, patient = false): SyncRequest {
+    let barrier = Infinity;
+    if (patient) {
+      for (const [id, entry] of this.pending) {
+        if (entry.tab !== this.tab && !this.confirmedElsewhere.has(id)) barrier = Math.min(barrier, entry.n);
+      }
+    }
     const ops: Op[] = [];
     for (const entry of this.pending.values()) {
-      if (entry.tab !== this.tab || this.acked.has(entry.op.op)) continue;
+      if (entry.tab !== this.tab || this.acked.has(entry.op.op) || entry.n > barrier) continue;
       if (ops.length === limit) break;
       ops.push(entry.op);
       this.inFlight.add(entry.op.op);

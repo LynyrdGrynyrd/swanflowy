@@ -366,6 +366,23 @@ describe('sync', () => {
     expect(b.server.rows.get(id)!.text).toBe('one two three');
   });
 
+  it('sends edits that build on those of another tab after them', () => {
+    const { a, b } = pair();
+    const id = add(a, 'one');
+    settle(a, b);
+    a.outline.onChange = (c) => { a.save(c); b.outline.importPending(structuredClone(c.putOps)); b.outline.noteConfirmedElsewhere(c.delOps); };
+    type(a, id, 'one1');
+    type(b, id, 'xone1');
+    expect(b.outline.nextRequest(500, true).ops).toHaveLength(0);
+    a.sync();
+    const confirmed = b.outline.confirmedSoFar();
+    const request = b.outline.nextRequest(500, true);
+    expect(request.ops).toHaveLength(1);
+    b.outline.receive(request, b.server.sync(request, 100), confirmed);
+    expect(b.outline.pendingCount).toBe(0);
+    expect(b.server.rows.get(id)!.text).toBe('xone1');
+  });
+
   it('keeps mirrors alive when their original is deleted', () => {
     const { a, b } = pair();
     const home = add(a, 'home');

@@ -40,7 +40,12 @@ export function SettingsPage() {
 
 function Reminders() {
   const [permission, setPermission] = useState<Permission>('unknown');
-  useEffect(() => void permissionState().then(setPermission), []);
+  useEffect(() => {
+    const check = () => void permissionState().then(setPermission);
+    check();
+    addEventListener('focus', check); // back from the phone's settings
+    return () => removeEventListener('focus', check);
+  }, []);
   const text: Record<Permission, string> = {
     unknown: '', granted: isNative ? 'On. This phone notifies you at the time you set, even without a connection.' : 'On, while Swanflowy is open in this browser. The Android app also notifies you when it is closed.',
     inexact: 'On, but Android may deliver them a few minutes late. Allow exact alarms to get them on time.',
@@ -51,7 +56,9 @@ function Reminders() {
     <section>
       <h2>Reminders</h2>
       <p>{text[permission]}</p>
-      {(permission === 'ask' || permission === 'inexact') && <button onClick={() => void askPermission().then(setPermission)}>{permission === 'ask' ? 'Allow notifications' : 'Allow exact alarms'}</button>}
+      {(permission === 'ask' || permission === 'inexact' || (permission === 'denied' && isNative)) && (
+        <button onClick={() => void askPermission().then(setPermission)}>{{ ask: 'Allow notifications', inexact: 'Allow exact alarms', denied: 'Open phone settings' }[permission]}</button>
+      )}
     </section>
   );
 }

@@ -1,0 +1,23 @@
+services:
+  swanflowy:
+    build: .
+    image: swanflowy
+    container_name: swanflowy
+    restart: unless-stopped
+    ports:
+      - "8420:8420"
+    volumes:
+      # Everything is in here: the outline, attachments and nightly backups. On a NAS, give the full path of a folder
+      # that belongs to the user below, for example /mnt/user/appdata/swanflowy:/data
+      - ./data:/data
+    # Owner of that folder. Unraid: "99:100". TrueNAS and most Linux systems: "1000:1000", or see `id`.
+    user: "1000:1000"
+    environment:
+      # Your time zone, for the nightly backup.
+      TZ: Etc/UTC
+      # Set to "true" when Swanflowy is only reachable through a reverse proxy or `tailscale serve`.
+      TRUST_PROXY: "false"
+    # It needs nothing of the system but its data folder.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

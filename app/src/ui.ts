@@ -1,4 +1,6 @@
 import { ROOT, type Draft, type Layout, type Row, type SearchResult, type TextField } from '@swanflowy/core';
+import { SystemBars, SystemBarsStyle } from '@capacitor/core';
+import { isNative } from './data/api.ts';
 import { outline } from './data/engine.ts';
 import { createStore } from './store.ts';
 
@@ -66,6 +68,8 @@ export function applyTheme() {
   const { theme } = ui.get();
   if (theme === 'auto') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = theme;
+  // The clock and battery at the top of a phone have to stay readable.
+  if (isNative) void SystemBars.setStyle({ style: { auto: SystemBarsStyle.Default, light: SystemBarsStyle.Light, dark: SystemBarsStyle.Dark }[theme] });
 }
 
 export function setPreference(patch: Partial<Pick<UiState, 'showDone' | 'theme' | 'sidebar'>>) {

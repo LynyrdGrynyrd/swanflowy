@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Swanflowy</string>
+    <string name="title_activity_main">Swanflowy</string>
+    <string name="package_name">app.swanflowy</string>
+    <string name="custom_url_scheme">app.swanflowy</string>
+    <string name="reminders">Reminders</string>
+</resources>
