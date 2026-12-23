@@ -1,4 +1,4 @@
-import { ROOT, type Capture, type Draft, type Layout, type Row, type SearchResult, type TextField } from '@swanflowy/core';
+import { ROOT, siblingsBetween, type Capture, type Draft, type Layout, type Row, type SearchResult, type TextField } from '@swanflowy/core';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { isNative } from './data/api.ts';
 import { outline } from './data/engine.ts';
@@ -235,4 +235,12 @@ export function rowOf(key: string): Row | undefined {
   }
   if (key !== TITLE) return live.layout.byKey.get(key);
   return { key, id: root, cid: root, depth: -1, parent: null, hasChildren: false, open: true, loop: false, board: false };
+}
+
+/** The bullets that are selected as a whole. */
+export function selectedRows(): Row[] {
+  const { selection } = ui.get();
+  const a = selection && live.layout.byKey.get(selection.anchor);
+  const b = selection && live.layout.byKey.get(selection.head);
+  return a && b ? siblingsBetween(live.layout.byKey.values(), a, b) : [];
 }

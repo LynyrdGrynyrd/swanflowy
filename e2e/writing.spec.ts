@@ -335,3 +335,27 @@ test('nothing is lost when the page closes right after typing', async ({ app }) 
   }
   expect((await outlineOf(app)).slice(0, 5)).toEqual([1, 2, 3, 4, 5].map((i) => `Line ${i}`));
 });
+
+test('on a Mac: its own keys, and its own names for them', async ({ device }) => {
+  const mac = await device();
+  await mac.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }));
+  await mac.reload();
+  await write(mac, `
+    A
+    B
+  `);
+  await caretIn(mac, 'B');
+  await mac.keyboard.press('Meta+Shift+ArrowUp');
+  await expectOutline(mac, `
+    B
+    A
+  `);
+  await mac.keyboard.press('Meta+Enter');
+  await expectOutline(mac, `
+    x B
+    A
+  `);
+  await bullet(mac, 'A').locator('.bullet').first().click({ button: 'right' });
+  await expect(mac.locator('[data-command=duplicate] kbd')).toHaveText('⌘D');
+  await expect(mac.locator('[data-command=delete] kbd')).toHaveText('⌘⇧⌫');
+});

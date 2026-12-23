@@ -1,25 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Plus } from 'lucide-react';
-import { layout, parseQuery, ROOT, searching, siblingsBetween, type Query, type Row, type SearchResult } from '@swanflowy/core';
+import { layout, parseQuery, ROOT, searching, type Query, type Row, type SearchResult } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
 import { useStore } from '../store.ts';
-import { linger, live, peekFocus, takeFocus, TITLE, ui } from '../ui.ts';
+import { linger, live, peekFocus, selectedRows, takeFocus, TITLE, ui } from '../ui.ts';
 import { addChild } from './actions.ts';
 import { Board } from './Board.tsx';
 import { setCaret } from './caret.ts';
-import { attachEditor, editableOf } from './editor.ts';
+import { attachEditor } from './editor.ts';
 import { Files, RowView, Texts, useNode } from './RowView.tsx';
+import { editableOf } from './spot.ts';
 
 const CHUNK = 150;
 const NONE: ReadonlySet<string> = new Set();
-
-export function selectedRows(): Row[] {
-  const { selection } = ui.get();
-  const a = selection && live.layout.byKey.get(selection.anchor);
-  const b = selection && live.layout.byKey.get(selection.head);
-  return a && b ? siblingsBetween(live.layout.byKey.values(), a, b) : [];
-}
 
 export function OutlineView() {
   const root = useStore(ui, (s) => s.root);

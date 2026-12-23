@@ -2,14 +2,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Flag } from 'lucide-react';
 import { describeDue, describeRepeat, dueIn, findBullets, formatDate, parseDate, parseDue, plainText, ROOT, type Node } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
+import { ALT, MOD, MOVE } from '../keys.ts';
 import { replaceText } from '../outline/actions.ts';
 import { commandsFor, type Command } from '../outline/commands.ts';
-import { isMac } from '../outline/editor.ts';
-import { selectedRows } from '../outline/OutlineView.tsx';
 import { mirrorTo, moveInto } from '../outline/place.ts';
 import { suggest } from '../outline/suggest.ts';
 import { useStore } from '../store.ts';
-import { focusLater, openBullet, reveal, rowOf, ui } from '../ui.ts';
+import { focusLater, openBullet, reveal, rowOf, selectedRows, ui } from '../ui.ts';
 
 /**
  * Keeps a floating box inside the part of the screen that the keyboard leaves free. With `cover` it may lie over the
@@ -261,11 +260,9 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
 }
 
 const KEYS: [string, [string, string][]][] = (() => {
-  const M = isMac ? '⌘' : 'Ctrl';
-  const A = isMac ? '⌥' : 'Alt';
-  const shift = isMac ? `${M}/${A} ⇧` : 'Alt Shift';
+  const [M, A] = [MOD, ALT].map((k) => k.replace('+', ''));
   return [
-    ['Write', [['Enter', 'New bullet'], ['Shift Enter', 'Note'], ['Tab / Shift Tab', 'Indent / outdent'], [`${shift} ↑ ↓`, 'Move bullet'],
+    ['Write', [['Enter', 'New bullet'], ['Shift Enter', 'Note'], ['Tab / Shift Tab', 'Indent / outdent'], [`${MOVE} ↑ ↓`, 'Move bullet'],
       [`${M} J`, 'Quick add'], [`${M} Enter`, 'Complete'], [`${M} D`, 'Duplicate'], [`${M} Shift Backspace`, 'Delete'], [`${M} Z / ${M} Shift Z`, 'Undo / redo']]],
     ['Look around', [[`${M} ↑ ↓`, 'Collapse / expand'], [`${A} → ←`, 'Open bullet / go up'], [`${M} K`, 'Go to a bullet'], [`${M} F`, 'Search'],
       ['Shift ↑ ↓', 'Select bullets'], [`${M} Shift O`, 'Show or hide completed']]],

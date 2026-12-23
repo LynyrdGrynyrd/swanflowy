@@ -3,9 +3,10 @@ import { App as NativeApp } from '@capacitor/app';
 import { formatDate, plainText, ROOT } from '@swanflowy/core';
 import { api, disk, outline, sync, syncNow } from './data/engine.ts';
 import { isNative } from './data/api.ts';
+import { hasMod } from './keys.ts';
 import { redo, undo } from './outline/actions.ts';
-import { activeSpot, isMac } from './outline/editor.ts';
-import { OutlineView, selectedRows } from './outline/OutlineView.tsx';
+import { OutlineView } from './outline/OutlineView.tsx';
+import { activeSpot } from './outline/spot.ts';
 import { suggest } from './outline/suggest.ts';
 import { ConnectForm, Welcome } from './panels/Connect.tsx';
 import { CaptureBox } from './panels/Capture.tsx';
@@ -14,7 +15,7 @@ import { ContextMenu, DatePicker, Help, Picker, SuggestList, Toast } from './pan
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
 import { SettingsPage } from './panels/Settings.tsx';
 import { useStore } from './store.ts';
-import { addressOf, go, openBullet, openCapture, reveal, setPreference, setQuery, TITLE, ui } from './ui.ts';
+import { addressOf, go, openBullet, openCapture, reveal, selectedRows, setPreference, setQuery, TITLE, ui } from './ui.ts';
 
 type Gate = 'checking' | 'sign-in' | 'set-up' | 'welcome' | 'open';
 
@@ -144,7 +145,7 @@ const goUp = () => {
 
 function globalKeys() {
   const onKey = (e: KeyboardEvent) => {
-    const mod = isMac ? e.metaKey : e.ctrlKey;
+    const mod = hasMod(e);
     const key = e.key.toLowerCase();
     const spot = activeSpot();
     const typing = e.target instanceof HTMLInputElement;

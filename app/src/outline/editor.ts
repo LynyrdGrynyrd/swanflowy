@@ -1,46 +1,19 @@
 import { fromOpml, fromText, toOpml, type Row, type TextField } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
-import { focusLater, go, live, openBullet, redraw, rowOf, run, setQuery, TITLE, toast, ui } from '../ui.ts';
+import { hasMod, hasMove } from '../keys.ts';
+import { focusLater, go, live, openBullet, redraw, rowOf, run, selectedRows, setQuery, TITLE, toast, ui } from '../ui.ts';
 import {
   attachFiles, dateAt, duplicateRows, enter, indentRows, isBroken, joinUp, outdentRows, pasteTrees, redo, removeRows, replaceText,
   restoreFromTrash, shiftRows, textOf, toggleCollapsed, toggleDoneRows, toggleMark, undo,
 } from './actions.ts';
 import { atEdgeLine, caretIn, caretRect, offsetNear, setCaret } from './caret.ts';
+import { editNote } from './commands.ts';
 import { startDrag } from './drag.ts';
 import { composition, refreshEditable, shown } from './Editable.tsx';
-import { selectedRows } from './OutlineView.tsx';
+import { activeSpot, editableOf, rowAt, rowBeside, spotOf, type Spot } from './spot.ts';
 import { suggestKey, updateSuggest } from './suggest.ts';
 
 const OPML = 'text/x-opml';
-export const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
-
-export const editableOf = (root: ParentNode, key: string, field: TextField): HTMLElement | null => {
-  const row = [...root.querySelectorAll<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)][0];
-  return row?.querySelector<HTMLElement>(`:scope > [data-field=${field}], :scope > .line > .body > [data-field=${field}]`) ?? null;
-};
-
-interface Spot {
-  el: HTMLElement;
-  row: Row;
-  field: TextField;
-}
-
-export function spotOf(target: EventTarget | null): Spot | null {
-  const el = target instanceof Element ? target.closest<HTMLElement>('[data-field]') : null;
-  const key = el?.closest<HTMLElement>('[data-key]')?.dataset.key;
-  const row = key === undefined ? undefined : rowOf(key);
-  return el && row ? { el, row, field: el.dataset.field as TextField } : null;
-}
-
-export const activeSpot = () => spotOf(document.activeElement);
-
-/** Text editables in the order they appear on the page, boards included. */
-const texts = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>('[data-field=text]')];
-const rowBeside = (root: ParentNode, spot: Spot, dir: -1 | 1): Spot | null => {
-  const all = texts(root);
-  const own = editableOf(root, spot.row.key, 'text');
-  return own ? spotOf(all[all.indexOf(own) + dir] ?? null) : null;
-};
 
 /** Connects keyboard, pointer, clipboard and input events for everything inside the outline. */
 export function attachEditor(root: HTMLElement): () => void {
@@ -107,7 +80,7 @@ export function attachEditor(root: HTMLElement): () => void {
       ui.set({ editing: { key: spot.row.key, field: 'text' } });
       return true;
     }
-    const other = rowBeside(root, spot, forward ? 1 : -1);
+    const other = rowBeside(root, spot.row.key, forward ? 1 : -1);
     if (forward) return other !== null && spot.row.key !== TITLE && !outline.get(spot.row.cid)!.note && joinUp(other.row, spot.row);
     return joinUp(spot.row, other?.row);
   };
@@ -130,15 +103,10 @@ export function attachEditor(root: HTMLElement): () => void {
 
   // ---- keys -----------------------------------------------------------------------
 
-  const editNote = ({ row }: Spot) => {
-    ui.set({ editing: { key: row.key, field: 'note' } });
-    focusLater({ id: row.id, key: row.key, field: 'note' });
-  };
-
   const moveCaret = (spot: Spot, dir: -1 | 1, x: number) => {
     const { row, field } = spot;
     const own = (f: TextField) => editableOf(root, row.key, f);
-    const beside = () => rowBeside(root, spot, dir);
+    const beside = () => rowBeside(root, spot.row.key, dir);
     let to: HTMLElement | null;
     if (dir > 0) to = (field === 'text' ? own('note') : null) ?? beside()?.el ?? null;
     else if (field === 'note') to = own('text');
@@ -168,14 +136,14 @@ export function attachEditor(root: HTMLElement): () => void {
     if (suggestKey(e.key)) return e.preventDefault();
     const { el, row, field } = spot;
     const caret = caretIn(el);
-    const mod = isMac ? e.metaKey : e.ctrlKey;
+    const mod = hasMod(e);
     const isTitle = row.key === TITLE;
     const handled = (): boolean => {
       if (e.key === 'Enter') {
         if (mod) toggleDoneRows([row]);
         else if (e.shiftKey) {
           if (field === 'note') focusLater({ id: row.id, key: row.key, at: 'end' });
-          else editNote(spot);
+          else editNote(row);
         } else doEnter(spot);
         return true;
       }
@@ -189,7 +157,7 @@ export function attachEditor(root: HTMLElement): () => void {
         return true;
       }
       if (e.key === 'Backspace' && mod && e.shiftKey) {
-        if (!isTitle) removeRows([row], rowBeside(root, spot, -1)?.row ?? rowOf(TITLE));
+        if (!isTitle) removeRows([row], rowBeside(root, spot.row.key, -1)?.row ?? rowOf(TITLE));
         return true;
       }
       if (e.key === 'Backspace' && caret && !mod && !e.altKey && caret.start === 0 && caret.end === 0) return join(spot, false);
@@ -200,7 +168,7 @@ export function attachEditor(root: HTMLElement): () => void {
         if (!isTitle) toggleCollapsed(row, dir > 0);
         return true;
       }
-      if (dir && e.shiftKey && (isMac ? e.metaKey || e.altKey : e.altKey)) {
+      if (dir && hasMove(e)) {
         if (!isTitle) shiftRows([row], dir);
         return true;
       }
@@ -218,7 +186,7 @@ export function attachEditor(root: HTMLElement): () => void {
       const length = (el.textContent ?? '').length;
       if (caret && caret.start === caret.end && !e.shiftKey && !mod && !e.altKey) {
         if (e.key === 'ArrowLeft' && caret.start === 0) {
-          const to = field === 'note' ? editableOf(root, row.key, 'text') : rowBeside(root, spot, -1)?.el;
+          const to = field === 'note' ? editableOf(root, row.key, 'text') : rowBeside(root, spot.row.key, -1)?.el;
           if (to) {
             to.focus();
             setCaret(to, (to.textContent ?? '').length);
@@ -226,7 +194,7 @@ export function attachEditor(root: HTMLElement): () => void {
           return true;
         }
         if (e.key === 'ArrowRight' && caret.start === length) {
-          const to = (field === 'text' && editableOf(root, row.key, 'note')) || rowBeside(root, spot, 1)?.el;
+          const to = (field === 'text' && editableOf(root, row.key, 'note')) || rowBeside(root, spot.row.key, 1)?.el;
           if (to) {
             to.focus();
             setCaret(to, 0);
@@ -264,18 +232,17 @@ export function attachEditor(root: HTMLElement): () => void {
     if (!selection || picker || menu || help || (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable]'))) return;
     const rows = selectedRows();
     if (!rows.length) return ui.set({ selection: null });
-    const mod = isMac ? e.metaKey : e.ctrlKey;
+    const mod = hasMod(e);
     const dir = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
     const head = live.layout.byKey.get(selection.head)!;
     const handled = (): boolean => {
-      if (dir && e.shiftKey && (isMac ? e.metaKey || e.altKey : e.altKey)) {
+      if (dir && hasMove(e)) {
         shiftRows(rows, dir);
         return true;
       }
       if (dir && e.shiftKey) {
-        const here = editableOf(root, head.key, 'text');
-        const next = here && rowBeside(root, { el: here, row: head, field: 'text' }, dir);
-        if (next && next.row.key !== TITLE) select(selection.anchor, next.row.key);
+        const next = rowBeside(root, head.key, dir)?.row;
+        if (next && next.key !== TITLE) select(selection.anchor, next.key);
         return true;
       }
       if (dir && mod) {
@@ -284,9 +251,7 @@ export function attachEditor(root: HTMLElement): () => void {
       }
       if (dir) {
         const from = dir < 0 ? rows[0]! : head;
-        const here = editableOf(root, from.key, 'text');
-        const next = here && rowBeside(root, { el: here, row: from, field: 'text' }, dir);
-        const to = next?.row ?? from;
+        const to = rowBeside(root, from.key, dir)?.row ?? from;
         ui.set({ selection: null });
         focusLater({ id: to.id, key: to.key, at: 'end' });
         return true;
@@ -382,7 +347,7 @@ export function attachEditor(root: HTMLElement): () => void {
     dragged = false;
     if (e.button !== 0) return;
     const target = e.target as Element;
-    const row = rowOf(target.closest<HTMLElement>('[data-key]')?.dataset.key ?? '');
+    const row = rowAt(target);
     if (!row) return;
     if (target.closest('.bullet') && row.key !== TITLE) {
       const rows = selectedRows();
@@ -418,7 +383,7 @@ export function attachEditor(root: HTMLElement): () => void {
   const menuAt = (row: Row, x: number, y: number) => ui.set({ menu: { key: row.key, x, y } });
   on('contextmenu', (e) => {
     const target = e.target as Element;
-    const row = rowOf(target.closest<HTMLElement>('[data-key]')?.dataset.key ?? '');
+    const row = rowAt(target);
     // On text, keep the browser's own menu (spelling, paste).
     if (!row || (!target.closest('.bullet, .toggle') && !ui.get().selection)) return;
     e.preventDefault();
@@ -431,7 +396,7 @@ export function attachEditor(root: HTMLElement): () => void {
       dragged = false;
       return e.preventDefault();
     }
-    const row = rowOf(target.closest<HTMLElement>('[data-key]')?.dataset.key ?? '');
+    const row = rowAt(target);
     if (!row) return;
     const act = target.closest<HTMLElement>('[data-act]')?.dataset.act;
     if (act) {
@@ -483,7 +448,7 @@ export function attachEditor(root: HTMLElement): () => void {
     const files = e.dataTransfer?.files;
     if (!files?.length) return;
     e.preventDefault();
-    const row = rowOf((e.target as Element).closest<HTMLElement>('[data-key]')?.dataset.key ?? '') ?? live.layout.rows.at(-1);
+    const row = rowAt(e.target) ?? live.layout.rows.at(-1);
     if (row) void attachFiles(row, files);
   });
 

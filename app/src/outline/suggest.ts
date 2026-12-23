@@ -6,6 +6,7 @@ import { replaceText } from './actions.ts';
 import { caretIn, caretRect } from './caret.ts';
 import { commandsFor } from './commands.ts';
 import { mirrorInto } from './place.ts';
+import type { Spot } from './spot.ts';
 
 export interface Suggestion {
   label: string;
@@ -15,12 +16,6 @@ export interface Suggestion {
 
 /** The little list that appears while typing # @ / [[ or ((. */
 export const suggest = createStore({ items: [] as Suggestion[], index: 0, x: 0, y: 0, top: 0 });
-
-interface Spot {
-  el: HTMLElement;
-  row: Row;
-  field: TextField;
-}
 
 const hide = () => suggest.get().items.length && suggest.set({ items: [] });
 

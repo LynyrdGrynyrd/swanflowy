@@ -4,8 +4,8 @@ import {
   addTo, captured, describeDue, dueIn, formatDate, IDEAS, INBOX, insertTrees, plainText, readTask, ROOT, spoken, type Capture, type Found,
 } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
+import { hasMod } from '../keys.ts';
 import { attachFiles } from '../outline/actions.ts';
-import { isMac } from '../outline/editor.ts';
 import { useStore } from '../store.ts';
 import { go, openBullet, reveal, toast, ui, type CaptureRequest } from '../ui.ts';
 import { listen, transcribe, VoiceError, type Listening } from '../voice.ts';
@@ -103,7 +103,7 @@ function Box({ request }: { request: CaptureRequest }) {
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
             if (e.key === 'Escape') { if (!voice.cancel()) close(); }
-            else if (e.key === 'Enter' && ((isMac ? e.metaKey : e.ctrlKey) || (as !== 'note' && !e.shiftKey))) save();
+            else if (e.key === 'Enter' && (hasMod(e) || (as !== 'note' && !e.shiftKey))) save();
             else return;
             e.preventDefault();
           }}

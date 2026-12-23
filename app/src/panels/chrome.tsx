@@ -6,9 +6,9 @@ import {
 import { agenda, IDEAS, INBOX, plainText, ROOT, type Node } from '@swanflowy/core';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
+import { MOD } from '../keys.ts';
 import { indentRows, outdentRows, pickFiles, shiftRows, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate, editNote } from '../outline/commands.ts';
-import { isMac } from '../outline/editor.ts';
 import { useStore } from '../store.ts';
 import { addressOf, go, openCapture, rowOf, setPreference, setQuery, TITLE, toast, ui, type Page } from '../ui.ts';
 
@@ -61,7 +61,7 @@ export function TopBar() {
           </>
         )}
       </nav>
-      <button className="icon add-top" aria-label="Quick add" title={`Quick add (${isMac ? '⌘' : 'Ctrl+'}J)`} onClick={() => openCapture()}><Plus size={20} /></button>
+      <button className="icon add-top" aria-label="Quick add" title={`Quick add (${MOD}J)`} onClick={() => openCapture()}><Plus size={20} /></button>
       <label className={`search${query ? ' active' : ''}`}>
         <Search size={16} />
         <input
