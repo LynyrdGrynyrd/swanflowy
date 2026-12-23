@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import {
   applyOp, compareSiblings, remindersIn, ROOT, toOpml,
   type Node, type Op, type Reminder, type Store, type SyncRequest, type SyncResponse,
 } from '@swanflowy/core';
+import { Files } from './files.ts';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
@@ -47,7 +48,6 @@ export class Database implements Store {
 
   constructor(dir: string) {
     this.dir = dir;
-    mkdirSync(join(dir, 'files'), { recursive: true });
     mkdirSync(join(dir, 'backups'), { recursive: true });
     this.sql = new DatabaseSync(join(dir, 'swanflowy.db'));
     // FULL: once a device is told its edit is saved, a power cut must not undo that.
@@ -233,33 +233,20 @@ export class Database implements Store {
     for (const name of staleBackups(readdirSync(dir))) rmSync(join(dir, name), { force: true });
   }
 
-  /** Deletes attachments that no bullet has referred to for longer than the oldest backup, which may still need them. */
-  pruneFiles(): number {
+  /** The attachments that bullets refer to, those in the trash included. */
+  filesInUse(): Set<string> {
     const used = new Set<string>();
     for (const row of this.query(`SELECT data, seq FROM nodes WHERE data LIKE '%"hash"%'`).iterate()) {
       for (const f of readRow(row).files) used.add(f.hash);
     }
-    let removed = 0;
-    const root = join(this.dir, 'files');
-    for (const sub of readdirSync(root)) {
-      for (const name of readdirSync(join(root, sub))) {
-        const path = join(root, sub, name);
-        const age = Date.now() - statSync(path).mtimeMs;
-        // The time of the file says when it was last in use.
-        if (used.has(name) && age > DAY) utimesSync(path, new Date(), new Date());
-        if (used.has(name) || age < 400 * DAY) continue;
-        rmSync(path);
-        removed++;
-      }
-    }
-    return removed;
+    return used;
   }
 
   upkeep(): void {
     const made = this.backup();
     if (made) {
       this.pruneBackups();
-      this.pruneFiles();
+      new Files(this.dir).prune(this.filesInUse());
       this.query('DELETE FROM applied_ops WHERE at < ?').run(Date.now() - 365 * DAY);
       this.query('DELETE FROM sessions WHERE seen < ?').run(Date.now() - 180 * DAY);
       this.query('DELETE FROM agents WHERE client IS NOT NULL AND COALESCE(seen, created) < ?').run(Date.now() - 180 * DAY);

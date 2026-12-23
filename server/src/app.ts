@@ -1,9 +1,7 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { dirname, extname, join, normalize, sep } from 'node:path';
-import { Transform } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { extname, join, normalize, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { waitsFor, type Op } from '@swanflowy/core';
 import type { Backups } from './backups.ts';
@@ -11,6 +9,7 @@ import { Agents, isAccess } from './agents.ts';
 import { Auth, MIN_PASSWORD, type Session } from './auth.ts';
 import type { Database } from './db.ts';
 import { Desk } from './desk.ts';
+import { Files } from './files.ts';
 import { bearerOf, HttpError, json, readBody, readJson } from './http.ts';
 import { answer } from './mcp.ts';
 import { OAuth } from './oauth.ts';
@@ -54,10 +53,11 @@ const CSP = [
 ].join('; ');
 
 export function createApp(options: AppOptions): Server {
-  const { db, maxUpload } = options;
+  const { db } = options;
   const auth = new Auth(db);
   const agents = new Agents(db);
   const desk = new Desk(db);
+  const files = new Files(db.dir);
   const voice = new Voice(db.dir);
   const oauth = new OAuth({
     agents, isSetUp: () => auth.isSetUp, passwordMark: () => auth.passwordMark,
@@ -254,8 +254,8 @@ export function createApp(options: AppOptions): Server {
     }
     const file = path.match(/^\/api\/files\/([0-9a-f]{64})$/);
     if (file) {
-      if (method === 'GET' || method === 'HEAD') return sendFile(req, res, file[1]!);
-      if (method === 'PUT') return receiveFile(req, res, file[1]!);
+      if (method === 'GET' || method === 'HEAD') return files.send(req, res, file[1]!);
+      if (method === 'PUT') return files.receive(req, res, file[1]!, options.maxUpload);
     }
     throw new HttpError(404, 'Not found');
   }
@@ -310,54 +310,6 @@ export function createApp(options: AppOptions): Server {
     // The last entry is the one our own proxy added; earlier ones can be made up by the sender.
     const forwarded = options.trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)?.trim() : '';
     return forwarded || (req.socket.remoteAddress ?? '');
-  }
-
-  // ---- attachments --------------------------------------------------------------
-
-  function filePath(hash: string): string {
-    return join(db.dir, 'files', hash.slice(0, 2), hash);
-  }
-
-  async function sendFile(req: IncomingMessage, res: ServerResponse, hash: string) {
-    const path = filePath(hash);
-    if (!existsSync(path)) throw new HttpError(404, 'This file is not on the server');
-    // Always a plain download: an uploaded web page must never run as part of this site.
-    res.writeHead(200, {
-      'Content-Type': 'application/octet-stream', 'Content-Length': statSync(path).size, 'Content-Disposition': 'attachment',
-      'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'private, max-age=31536000, immutable',
-    });
-    if (req.method === 'HEAD') return void res.end();
-    await pipeline(createReadStream(path), res).catch(() => res.destroy());
-  }
-
-  async function receiveFile(req: IncomingMessage, res: ServerResponse, hash: string) {
-    const path = filePath(hash);
-    if (existsSync(path)) {
-      utimesSync(path, new Date(), new Date());
-      req.resume();
-      return json(req, res, 200, {});
-    }
-    const tooBig = new HttpError(413, `Files can be up to ${Math.floor(maxUpload / 1024 / 1024)} MB`, { Connection: 'close' });
-    if (Number(req.headers['content-length'] ?? 0) > maxUpload) throw tooBig;
-    const partial = join(db.dir, 'files', `${randomUUID()}.partial`);
-    const digest = createHash('sha256');
-    let size = 0;
-    const measure = new Transform({
-      transform(chunk: Buffer, _encoding, done) {
-        size += chunk.length;
-        digest.update(chunk);
-        done(size > maxUpload ? tooBig : null, chunk);
-      },
-    });
-    try {
-      await pipeline(req, measure, createWriteStream(partial, { flush: true }));
-      if (digest.digest('hex') !== hash) throw new HttpError(400, 'The file was damaged on the way');
-      mkdirSync(dirname(path), { recursive: true });
-      renameSync(partial, path);
-    } finally {
-      rmSync(partial, { force: true });
-    }
-    return json(req, res, 201, {});
   }
 
   // ---- plumbing -------------------------------------------------------------------

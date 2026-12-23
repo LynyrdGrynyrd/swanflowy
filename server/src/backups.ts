@@ -2,6 +2,7 @@ import { constants, type Dirent } from 'node:fs';
 import { access, copyFile, mkdir, readdir, rename, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { staleBackups, type Database } from './db.ts';
+import { Files } from './files.ts';
 
 export interface BackupStatus {
   /** When the last one was made on the server itself. */
@@ -81,9 +82,7 @@ export class Backups {
         await rename(partial, join(target, name));
       }
     };
-    for (const sub of await readdir(join(this.db.dir, 'files'), { withFileTypes: true })) {
-      if (sub.isDirectory()) await copyMissing(join('files', sub.name), () => true);
-    }
+    for (const folder of new Files(this.db.dir).folders()) await copyMissing(join('files', folder), () => true);
     await copyMissing('backups', (name) => /^swanflowy-.*\.(db|opml)$/.test(name));
     const there = await readdir(join(to, 'backups'));
     for (const name of staleBackups(there)) await unlink(join(to, 'backups', name));

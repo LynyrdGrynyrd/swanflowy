@@ -11,6 +11,7 @@ import { Auth } from '../src/auth.ts';
 import { Agents } from '../src/agents.ts';
 import { Backups } from '../src/backups.ts';
 import { Database, restoreBackup } from '../src/db.ts';
+import { Files } from '../src/files.ts';
 
 const PASSWORD = 'correct horse battery';
 let dir: string;
@@ -231,19 +232,33 @@ describe('attachments', () => {
     const o = new Outline();
     const id = add(o, 'pic');
     const used = createHash('sha256').update('used').digest('hex');
+    const prune = () => new Files(db.dir).prune(db.filesInUse());
     o.run([{ t: 'file+', id, file: { id: 'f', hash: used, name: 'a', type: 'text/plain', size: 4 } }]);
     o.run(remove(o, [id]));
     await sync(o, token);
     await call(`/api/files/${used}`, { token, method: 'PUT', body: 'used' });
     await call(`/api/files/${hash}`, { token, method: 'PUT', body });
-    expect(db.pruneFiles()).toBe(0);
+    expect(prune()).toBe(0);
     for (const h of [used, hash]) utimesSync(join(dir, 'data', 'files', h.slice(0, 2), h), 1, 1);
-    expect(db.pruneFiles()).toBe(1);
+    expect(prune()).toBe(1);
     expect((await call(`/api/files/${used}`, { token })).status).toBe(200);
     // Taking it out by mistake leaves plenty of time to undo that.
     o.run([{ t: 'file-', id, file: o.get(id)!.files[0]! }]);
     await sync(o, token);
-    expect(db.pruneFiles()).toBe(0);
+    expect(prune()).toBe(0);
+  });
+  it('is not stopped by an upload that is under way, or that was never finished', async () => {
+    await setUp();
+    const at = join(dir, 'data', 'files');
+    writeFileSync(join(at, 'now.partial'), 'x');
+    writeFileSync(join(at, 'broken off.partial'), 'x');
+    utimesSync(join(at, 'broken off.partial'), 1, 1);
+    db.query('INSERT INTO applied_ops VALUES (?, ?)').run('long ago', 1);
+    const backups = new Backups(db, null);
+    await backups.run();
+    expect(backups.status().problem).toBeNull();
+    expect(readdirSync(at)).toEqual(['now.partial']);
+    expect(db.query('SELECT COUNT(*) AS n FROM applied_ops').get()!.n).toBe(0);
   });
 });
 
