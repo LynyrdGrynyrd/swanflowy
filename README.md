@@ -222,3 +222,4 @@ npm run typecheck
 - `app/` is the web app (React), and the Android app around it (Capacitor). `app/android/.../Reminders.java` shows
   reminders without the web part; `PhonePlugin.java` has speech, sharing and the shortcuts.
 - `server/src/tools.ts` has the tools for agents; MCP, the web API and its description are all made from them.
+- `docs/knots.md` lists the knots that were untangled in the code, and the ones left as they are.
