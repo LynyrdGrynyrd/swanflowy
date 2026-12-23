@@ -23,8 +23,8 @@ function upcoming(): Reminder[] {
   // The phone needs the last day too: it may still have to show one, when Android delivers its alarm late.
   const now = Date.now() - (isNative ? 86_400_000 : 0);
   const out: Reminder[] = [];
-  for (const node of outline.walk()) {
-    if (node.done !== null || node.mirrorOf || !(node.text + node.note).includes('@')) continue;
+  for (const node of outline.walkMarked()) {
+    if (node.done !== null || node.mirrorOf) continue;
     for (const r of remindersIn(node)) if (parseDate(r.at).getTime() > now) out.push(r);
   }
   return out.sort((a, b) => (a.at < b.at ? -1 : 1)).slice(0, 200);

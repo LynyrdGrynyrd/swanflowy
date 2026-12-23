@@ -72,6 +72,8 @@ export class Outline {
   private kids = new Map<string, string[]>();
   private mirrors = new Map<string, Set<string>>();
   private deletedIds = new Set<string>();
+  /** Bullets that are starred or have an @ in them. */
+  private marked = new Set<string>();
   private undoStack: UndoEntry[] = [];
   private redoStack: UndoEntry[] = [];
   private lastTs = 0;
@@ -113,9 +115,11 @@ export class Outline {
 
   /** Whether the node or anything above it is in the trash. */
   isDeleted(id: string): boolean {
+    let steps = 0;
     for (let p = id; p !== ROOT; ) {
       const node = this.view.get(p);
-      if (!node || node.deleted !== null) return true;
+      // Halfway through a sync, moved bullets can be inside each other for a moment: out of reach, like deleted ones.
+      if (!node || node.deleted !== null || ++steps > this.view.size) return true;
       p = node.parent;
     }
     return false;
@@ -152,6 +156,22 @@ export class Outline {
       const kids = this.children(id);
       for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]!);
     }
+  }
+
+  /**
+   * What `walk` finds that is starred, or can have a date (or a mention), in no particular order. Few bullets do, so
+   * this is quick enough for every key press.
+   */
+  *walkMarked(): Generator<Node> {
+    for (const id of this.marked) if (!this.isDeleted(id)) yield this.view.get(id)!;
+  }
+
+  /** Negative when `a` comes before `b` in the outline. */
+  compare(a: string, b: string): number {
+    const [x, y] = [a, b].map((id) => [...this.ancestors(id), this.view.get(id)!]) as [Node[], Node[]];
+    let i = 0;
+    while (x[i] && x[i] === y[i]) i++;
+    return x[i] && y[i] ? compareSiblings(x[i]!, y[i]!) : x.length - y.length;
   }
 
   /** Deleted bullets, most recent first. Empty leftovers are not worth listing. */
@@ -378,6 +398,7 @@ export class Outline {
     }
     for (const row of this.view.values()) {
       if (row.mirrorOf) this.linkMirror(row.mirrorOf, row.id);
+      if (isMarked(row)) this.marked.add(row.id);
       if (row.deleted !== null) this.deletedIds.add(row.id);
       else {
         const list = this.kids.get(row.parent);
@@ -582,6 +603,8 @@ export class Outline {
     if (prev === next) return false;
     if (next) this.view.set(id, next);
     else this.view.delete(id);
+    if (next && isMarked(next)) this.marked.add(id);
+    else this.marked.delete(id);
 
     const treeChanged = !prev || !next || TREE_FIELDS.some((f) => prev[f] !== next[f]);
     if (!treeChanged) return true;
@@ -623,6 +646,8 @@ export class Outline {
     else this.mirrors.set(source, new Set([mirror]));
   }
 }
+
+const isMarked = (node: Node) => node.starred !== null || node.text.includes('@') || node.note.includes('@');
 
 function emptyChange(): Change {
   return { putOps: [], delOps: [], putRows: [], clearRows: false };

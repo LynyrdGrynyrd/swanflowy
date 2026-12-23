@@ -33,17 +33,26 @@ const timeOf = (t: Task) => t.due?.date.slice(11) || '99';
 /** Things at a set time first, in order; the rest by priority. */
 const throughTheDay = (a: Task, b: Task) => (timeOf(a) < timeOf(b) ? -1 : timeOf(a) > timeOf(b) ? 1 : byUrgency(a, b));
 
+// Nodes are immutable, so what we work out about one stays true for that object.
+const dues = new WeakMap<Node, Due[]>();
+function duesOf(node: Node): Due[] {
+  let hit = dues.get(node);
+  if (!hit) dues.set(node, (hit = duesIn(node)));
+  return hit;
+}
+
 /**
  * Everything open that has a date, and every open to-do. With several dates it
  * is listed for each. Only to-dos can be overdue: other dates just pass.
+ * To only count what is due, `o.walkMarked()` is enough to look at.
  */
-export function agenda(o: Outline, now = new Date()): Agenda {
+export function agenda(o: Outline, now = new Date(), nodes: Iterable<Node> = o.walk()): Agenda {
   const today = formatDate(now).slice(0, 10);
   const out: Agenda = { overdue: [], today: [], later: [], undated: [] };
   const days = new Map<string, Task[]>();
-  for (const node of o.walk()) {
+  for (const node of nodes) {
     if (node.done !== null || node.mirrorOf) continue;
-    const dues = duesIn(node);
+    const dues = duesOf(node);
     if (!dues.length && node.kind === 'todo' && node.text) out.undated.push({ node, due: null });
     const listed = new Set<string>();
     for (const [i, due] of dues.entries()) {

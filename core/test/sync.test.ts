@@ -56,13 +56,15 @@ function checkTree(o: Outline) {
     const kids = o.children(n.id).map((k) => o.get(k)!);
     for (let i = 1; i < kids.length; i++) expect(kids[i - 1]!.order <= kids[i]!.order).toBe(true);
   }
+  const marked = all.filter((n) => n.starred !== null || (n.text + n.note).includes('@')).map((n) => n.id);
+  expect([...o.walkMarked()].map((n) => n.id).sort(o.compare.bind(o))).toEqual(marked);
 }
 
 const step = fc.record({
   who: fc.nat(2),
   what: fc.constantFrom(
     'add', 'add', 'add', 'type', 'type', 'type', 'move', 'move', 'indent', 'outdent', 'shift', 'done', 'delete', 'undo', 'redo',
-    'mirror', 'restore', 'purge', 'sync', 'sync', 'lost', 'reopen',
+    'mirror', 'restore', 'purge', 'sync', 'sync', 'lost', 'reopen', 'star',
   ),
   a: fc.nat(1000), b: fc.nat(1000),
 });
@@ -78,7 +80,7 @@ function act(d: Device, { what, a, b }: { what: string; a: number; b: number }, 
     case 'add': {
       const parent = b % 3 === 0 || !pick || pick.mirrorOf ? ROOT : pick.id;
       const word = `w${n++}`;
-      const made = create(parent, orderAfter(o, parent, o.children(parent)[b % 5] ?? null), { text: word });
+      const made = create(parent, orderAfter(o, parent, o.children(parent)[b % 5] ?? null), { text: b % 4 ? word : `${word} @ana` });
       o.run([made.draft]);
       typed.set(word, made.id);
       break;
@@ -99,6 +101,7 @@ function act(d: Device, { what, a, b }: { what: string; a: number; b: number }, 
     case 'outdent': if (pick && parentRow) o.run(outdent(o, [pick.id], parentRow)); break;
     case 'shift': if (pick) o.run(shift(o, [pick.id], b % 2 ? 1 : -1, parentRow)); break;
     case 'done': if (pick) o.run(toggleDone(o, [pick.id])); break;
+    case 'star': if (pick) o.run([{ t: 'set', id: pick.id, f: 'starred', v: pick.starred === null ? b + 1 : null }]); break;
     case 'delete': if (pick) o.run(remove(o, [pick.id])); break;
     case 'undo': o.undo(); break;
     case 'redo': o.redo(); break;

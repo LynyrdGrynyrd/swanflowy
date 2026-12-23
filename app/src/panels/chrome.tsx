@@ -82,10 +82,16 @@ export function TopBar() {
 export function Sidebar() {
   const { page, root, showDone, sidebar } = useStore(ui, (s) => s);
   useOutlineVersion();
-  const starred = [...outline.walk()].filter((n) => n.starred !== null && !n.mirrorOf).sort((a, b) => a.starred! - b.starred!);
-  const lists = outline.children(ROOT).map((id) => outline.content(id)!).filter((n) => n && n.text && n.id !== INBOX && n.id !== IDEAS && outline.children(n.id).length && (showDone || n.done === null)).slice(0, 30);
+  const marked = [...outline.walkMarked()];
+  const starred = marked.filter((n) => n.starred !== null && !n.mirrorOf).sort((a, b) => a.starred! - b.starred! || outline.compare(a.id, b.id));
+  const lists: Node[] = [];
+  for (const id of outline.children(ROOT)) {
+    const n = outline.content(id);
+    if (n?.text && n.id !== INBOX && n.id !== IDEAS && outline.children(n.id).length && (showDone || n.done === null)) lists.push(n);
+    if (lists.length === 30) break;
+  }
   // Nobody sees the numbers while the sidebar is closed.
-  const { overdue, today } = sidebar ? agenda(outline) : { overdue: [], today: [] };
+  const { overdue, today } = sidebar ? agenda(outline, new Date(), marked) : { overdue: [], today: [] };
   const waiting = outline.children(INBOX).filter((id) => outline.content(id)?.done === null).length;
   const link = (to: string, on: boolean, icon: React.ReactNode, text: string, count = 0) => (
     <a key={to} href={to} aria-current={on ? 'page' : undefined} onClick={(e) => {
