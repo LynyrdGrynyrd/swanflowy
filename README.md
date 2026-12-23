@@ -16,6 +16,7 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - Mirrors: the same bullet in several places
 - Boards: show any bullet's children as columns
 - Images and files
+- Paste from web pages and documents: lists stay nested, and links and headings stay. `Ctrl` `Shift` `V` pastes only the text
 - Import from Todoist, Google Keep and WorkFlowy; export as OPML or plain text
 
 Press `Ctrl` `/` in the app for all keys and search words.

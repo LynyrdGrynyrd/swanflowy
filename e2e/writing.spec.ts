@@ -301,6 +301,73 @@ test('paste into the middle of a bullet, and a link over a word', async ({ app }
   expect(await outlineOf(app)).toEqual(['Hello [big](https://example.org/a) world']);
 });
 
+test('a real copy from a web page keeps its lists and links', async ({ app }) => {
+  await write(app, 'Reading');
+  const page = await app.context().newPage();
+  await page.goto('about:blank');
+  await page.setContent(`
+    <h1>Tea</h1>
+    <p>Dried leaves,   see <a href="https://example.org/Tea_(plant)">the <b>plant</b></a><sup><a href="#n1">[1]</a></sup>.</p>
+    <h2><b>Kinds</b></h2>
+    <ul><li>Green<ul><li><i>Sencha</i></li><li>Matcha, <code>5 g</code></li></ul></li><li><p>Black</p><p>with milk</p></li></ul>
+    <script>window.x = 1</script>
+    <h2>Sources</h2><a href="https://example.org/">example.org</a><br>next line`);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+c');
+  await page.close();
+  await caretIn(app, 'Reading');
+  await app.keyboard.press('Enter');
+  await app.keyboard.press('Control+v');
+  const pasted = `
+    Reading
+    Tea
+      Dried leaves, see [the plant](https://example.org/Tea_(plant)).
+      Kinds
+        Green
+          *Sencha*
+          Matcha, \`5 g\`
+        Black
+          with milk
+      Sources
+        https://example.org/
+        next line`;
+  await expectOutline(app, pasted);
+  await expect(bullet(app, 'Kinds').locator('> .line')).toHaveClass(/kind-h2/);
+  await expect(bullet(app, 'Sencha').locator('.m-i:not(.syn)')).toHaveText('Sencha');
+  // As plain text, with Shift.
+  await app.keyboard.press('Control+z');
+  await app.keyboard.press('Control+Shift+v');
+  await expect(bullet(app, 'Dried')).toContainText('see the plant');
+  await expect(app.locator('.outline a.link')).toHaveCount(0);
+});
+
+test('what other programs put on the clipboard', async ({ app }) => {
+  await write(app, 'Start');
+  await caretIn(app, 'Start');
+  // Part of a line stays in the line.
+  await paste(app, ' the plan ', ' <a href="https://example.org/plan">the plan</a> ');
+  await app.keyboard.type('now');
+  await expectOutline(app, 'Start [the plan](https://example.org/plan) now');
+  /** Pastes in a new bullet below all others. */
+  const add = async (text: string, html: string) => {
+    await app.getByRole('button', { name: 'Add bullet' }).click();
+    await paste(app, text, html);
+  };
+  await add('https://example.org/x', '<a href="https://example.org/x">A title</a>');
+  // A code editor: the colors say nothing.
+  await add('if (a)\n  b()', '<div style="white-space: pre"><div><span style="color: red">if</span> (a)</div><div>  b()</div></div>');
+  // Google Docs.
+  await add('x\ny', `<b style="font-weight:normal;" id="docs-internal-guid-1"><p><span style="font-weight:700">To</span><span> do</span></p>
+    <ul><li role="checkbox" aria-checked="true"><p><span>one</span></p></li><ul><li><p><span style="text-decoration:line-through">deeper</span></p></li></ul><li><p><span>two</span></p></li></ul></b>`);
+  // A table, and an address that a link should not lead to.
+  await add('a\tb\nc\td', '<table><tr><td>a</td><td><a href="javascript:alert(1)">b</a></td></tr><tr><td>c</td><td><div>d</div></td></tr></table>');
+  await add('one\n  two', '<pre>one\n  two\n</pre>');
+  await expect(bullet(app, 'one\n  two').locator('> .line')).toHaveClass(/kind-code/);
+  expect(await outlineOf(app)).toEqual([
+    'Start [the plan](https://example.org/plan) now', 'https://example.org/x', 'if (a)', '  b()', '**To** do', 'x one', '  ~~deeper~~', 'two', 'a | b', 'c | d', 'one\n  two',
+  ]);
+});
+
 test('formatting keys', async ({ app }) => {
   await write(app, 'make this bold');
   await caretIn(app, 'make', 10);

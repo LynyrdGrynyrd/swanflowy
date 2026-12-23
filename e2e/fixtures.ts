@@ -128,11 +128,12 @@ export const lines = (text: string) => {
 export const expectOutline = (page: Page, text: string) => expect.poll(() => outlineOf(page)).toEqual(text ? lines(text) : []);
 
 /** Pastes as the clipboard would. */
-export const paste = (page: Page, text: string) => page.evaluate((t) => {
+export const paste = (page: Page, text: string, html = '') => page.evaluate(([text, html]) => {
   const data = new DataTransfer();
-  data.setData('text/plain', t);
+  data.setData('text/plain', text!);
+  if (html) data.setData('text/html', html);
   document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-}, text);
+}, [text, html]);
 
 /** Fills an empty page with an outline, written as indented lines. */
 export async function write(page: Page, text: string) {

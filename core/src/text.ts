@@ -209,7 +209,12 @@ export const relink = (text: string, renamed: ReadonlyMap<string, string>) =>
   text.replace(LINKS, (all, id: string) => (renamed.has(id) ? `](${nodeLink(renamed.get(id)!)})` : all));
 
 /** A link as it is written in a bullet. */
-export const link = (label: string, href: string) => `[${label.replace(/[[\]]/g, '').trim() || 'link'}](${href})`;
+export function link(label: string, href: string): string {
+  const spaceless = href.replace(/\s/g, '%20');
+  // The end of the address has to be found again.
+  const address = /^[^()]*(\([^()]*\)[^()]*)*$/.test(spaceless) ? spaceless : spaceless.replace(/\(/g, '%28').replace(/\)/g, '%29');
+  return `[${label.replace(/[[\]]/g, '').trim() || 'link'}](${address})`;
+}
 
 // ---- reminders ----------------------------------------------------------------
 

@@ -5,6 +5,7 @@ import { openBox, toast, ui } from '../ui.ts';
 import { attachFiles, pasteTrees, removeRows, replaceText, textOf } from './actions.ts';
 import { caretIn } from './caret.ts';
 import { rowAt, spotOf, type Area } from './spot.ts';
+import { fromWebPage } from './webpage.ts';
 
 const OPML = 'text/x-opml';
 
@@ -30,20 +31,29 @@ export function attachClipboard({ on, signal }: Area) {
     const data = e.clipboardData;
     if (!spot || !data) return;
     e.preventDefault();
-    if (data.files.length) return void attachFiles(spot.row, data.files);
-    const opml = data.getData(OPML);
-    if (opml && spot.field === 'text' && outline.get(spot.row.cid)!.kind !== 'code') return pasteTrees(spot.row, fromOpml(opml));
+    const html = data.getData('text/html');
     const text = data.getData('text/plain').replace(/\r\n?/g, '\n');
-    const caret = caretIn(spot.el);
-    if (!text || !caret) return;
+    // Word and Excel add a picture of the text to it.
+    if (data.files.length && !(html && text.trim())) return void attachFiles(spot.row, data.files);
     const node = outline.get(spot.row.cid)!;
-    if (spot.field === 'text' && node.kind !== 'code' && text.trim().includes('\n')) return pasteTrees(spot.row, fromText(text));
+    // Notes and code take the text as it is.
+    const isLine = spot.field === 'text' && node.kind !== 'code';
+    const opml = data.getData(OPML);
+    if (opml && isLine) return pasteTrees(spot.row, fromOpml(opml));
     const isUrl = /^https?:\/\/\S+$/.test(text.trim());
+    const copied = isLine && !isUrl ? fromWebPage(html) : null;
+    // Part of a line goes into the line.
+    const words = copied?.[0]?.text;
+    const isPart = copied ? copied.length === 1 && !copied[0]!.children.length && !words?.includes('\n') : !text.trim().includes('\n');
+    if (isLine && !isPart) return pasteTrees(spot.row, copied ?? fromText(text));
+    const caret = caretIn(spot.el);
+    if (!(text || words) || !caret) return;
     const picked = node[spot.field].slice(caret.start, caret.end);
     if (isUrl && picked && !/[[\]\n]/.test(picked)) {
       replaceText(spot.row, spot.field, caret.start, caret.end, `[${picked}](${text.trim()})`, false);
     } else {
-      const insert = spot.field === 'text' && node.kind !== 'code' ? oneLine(text.replace(/^\s*\n|\n\s*$/g, '')) : text;
+      const plain = isLine ? oneLine(text.replace(/^\s*\n|\n\s*$/g, '')) : text;
+      const insert = words ? plain.replace(/\S(.*\S)?/, () => words) || words : plain;
       replaceText(spot.row, spot.field, caret.start, caret.end, insert, false);
     }
   });

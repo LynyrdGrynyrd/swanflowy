@@ -40,6 +40,14 @@ describe('markup', () => {
   });
 });
 
+it('writes links that can be read back, whatever the address', () => {
+  for (const href of ['https://example.org/Tea_(plant)', 'https://example.org/a(b', 'https://example.org/a b)', '#/abc']) {
+    const [found] = parseInline(link('a [label]', href)).filter((s) => s.href);
+    expect(found).toMatchObject({ text: 'a label' });
+    expect(decodeURIComponent(found!.href!)).toBe(href);
+  }
+});
+
 it('marks the words that another text does not have', () => {
   const marked = (text: string, other: string) => compareTexts(text, other).map((p) => (p.gone ? `[${p.text}]` : p.text)).join('');
   expect(marked('call Ana on Monday about Rome', 'call Ben on Monday')).toBe('call [Ana] on Monday[ about Rome]');
