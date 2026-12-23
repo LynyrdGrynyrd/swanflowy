@@ -1,6 +1,6 @@
 import { memo, useCallback, useSyncExternalStore } from 'react';
 import { File as FileIcon, Lightbulb, X } from 'lucide-react';
-import { formatDate, nodeLink, ROOT, type FileRef, type Node, type Row } from '@swanflowy/core';
+import { formatDate, nodeLink, type FileRef, type Node, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { openFile, showsInline, useFileUrl } from '../data/files.ts';
 import { useStore } from '../store.ts';
@@ -26,6 +26,8 @@ export const RowView = memo(function RowView({ row, selected }: { row: Row; sele
   );
 }, same);
 
+export const CheckMark = () => <svg viewBox="0 0 12 12" aria-hidden><path d="m2.5 6.5 2.5 2.5 4.5-6" /></svg>;
+
 export function RowParts({ row, count }: { row: Row; count?: boolean }) {
   const node = useNode(row.cid);
   if (!node) return null;
@@ -48,7 +50,7 @@ export function RowParts({ row, count }: { row: Row; count?: boolean }) {
       </a>
       {node.kind === 'todo' && (
         <button className="check" data-act="done" tabIndex={-1} role="checkbox" aria-checked={node.done !== null} aria-label="Done">
-          <svg viewBox="0 0 12 12" aria-hidden><path d="m2.5 6.5 2.5 2.5 4.5-6" /></svg>
+          <CheckMark />
         </button>
       )}
       {node.kind === 'idea' && <Lightbulb className="idea" size={17} aria-label="Idea" />}
@@ -77,7 +79,7 @@ export function Texts({ row, node, readOnly, title }: { row: Row; node: Node; re
 }
 
 export function Files({ node }: { node: Node }) {
-  if (!node.files.length || node.id === ROOT) return null;
+  if (!node.files.length) return null;
   return (
     <div className="files">
       {node.files.map((f) => showsInline(f) ? <Picture key={f.id} file={f} id={node.id} /> : <Attachment key={f.id} file={f} id={node.id} />)}

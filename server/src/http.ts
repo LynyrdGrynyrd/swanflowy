@@ -11,6 +11,13 @@ export class HttpError extends Error {
   }
 }
 
+export type Json = Record<string, unknown>;
+export const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Whether the visitor's side of a reverse proxy is encrypted. The header can be made up, but only by whoever gets the answer. */
+export const isSecure = (req: IncomingMessage) => String(req.headers['x-forwarded-proto'] ?? '').startsWith('https');
+export const takesGzip = (req: IncomingMessage) => /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
+
 export async function readBody(req: IncomingMessage, limit: number, seconds = 30): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -39,7 +46,7 @@ export async function readJson(req: IncomingMessage, limit: number): Promise<Rec
 
 export function json(req: IncomingMessage, res: ServerResponse, status: number, value: unknown, headers: Record<string, string> = {}) {
   let body = Buffer.from(JSON.stringify(value));
-  const zip = body.length > 2000 && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
+  const zip = body.length > 2000 && takesGzip(req);
   if (zip) body = gzipSync(body, { level: 4 });
   res.writeHead(status, {
     'Content-Type': 'application/json', 'Content-Length': body.length, ...(zip ? { 'Content-Encoding': 'gzip' } : {}), ...headers,

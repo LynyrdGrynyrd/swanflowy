@@ -1,4 +1,5 @@
 import type { IncomingHttpHeaders } from 'node:http';
+import { isObject, type Json } from './http.ts';
 import { instructions, runTool, ToolError, toolsFor, type Context } from './tools.ts';
 
 /**
@@ -12,8 +13,6 @@ const MODERN = '2026-07-28';
 const OLDER = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const META = 'io.modelcontextprotocol';
 
-type Json = Record<string, unknown>;
-const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export interface Answer {
   status: number;

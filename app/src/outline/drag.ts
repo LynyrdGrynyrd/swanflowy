@@ -1,6 +1,6 @@
-import { canMove, moveTo, type Row } from '@swanflowy/core';
+import { canMove, moveTo, unfold, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
-import { live, run } from '../screen.ts';
+import { isColumn, live, run } from '../screen.ts';
 import { toast, ui } from '../ui.ts';
 import { nameOf } from './names.ts';
 
@@ -18,7 +18,6 @@ const THICK = 3;
 export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], onStart: () => void) {
   const off = new AbortController();
   const moving = new Set(rows.map((r) => r.key));
-  const isMoving = (row: Row | null | undefined): boolean => !!row && (moving.has(row.key) || isMoving(row.parent));
   let started = false;
   let drop: Drop | null = null;
   let last = down;
@@ -42,7 +41,7 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
 
   const place = () => {
     ghost.style.transform = `translate(${last.clientX + 14}px, ${last.clientY + 10}px)`;
-    drop = findDrop(root, last.clientX, last.clientY, isMoving);
+    drop = findDrop(root, last.clientX, last.clientY, rows);
     if (drop && !canMove(outline, rows.map((r) => r.id), drop.parent)) drop = null;
     marker.hidden = drop === null;
     if (!drop) return;
@@ -70,7 +69,7 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
     for (const el of root.querySelectorAll('.lifted')) el.classList.remove('lifted');
     if (!apply || !drop) return;
     const drafts = moveTo(outline, rows.map((r) => r.id), drop.parent, drop.after);
-    if (drop.holder && outline.get(drop.holder.id)!.collapsed) drafts.push({ t: 'set', id: drop.holder.id, f: 'collapsed', v: false });
+    if (drop.holder) drafts.push(...unfold(outline, drop.holder.id));
     if (live.search) toast('Moved');
     run(drafts);
     ui.set({ selection: null });
@@ -93,10 +92,11 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
   }, { ...options, capture: true });
 }
 
-function findDrop(root: HTMLElement, x: number, y: number, isMoving: (row: Row | null | undefined) => boolean): Drop | null {
+function findDrop(root: HTMLElement, x: number, y: number, dragged: Row[]): Drop | null {
+  const isMoving = (row: Row | null): boolean => row !== null && (dragged.some((r) => r.key === row.key) || isMoving(row.parent));
   const under = document.elementsFromPoint(x, y).find((el) => root.contains(el) && el.closest('.board'));
   const column = under?.closest<HTMLElement>('.column');
-  if (column) return dropOnBoard(column, x, y, isMoving);
+  if (column) return dropOnBoard(column, x, y, dragged[0]!, isMoving);
 
   // Lines of the list, top to bottom, leaving out what is being dragged.
   const lines = [...root.querySelectorAll<HTMLElement>('.rows > .row')]
@@ -133,13 +133,11 @@ function findDrop(root: HTMLElement, x: number, y: number, isMoving: (row: Row |
   return { parent: outline.get(beside.id)!.parent, holder: null, after: beside.id, line };
 }
 
-function dropOnBoard(column: HTMLElement, x: number, y: number, isMoving: (row: Row | null | undefined) => boolean): Drop | null {
+function dropOnBoard(column: HTMLElement, x: number, y: number, dragged: Row, isMoving: (row: Row | null) => boolean): Drop | null {
   const target = live.layout.byKey.get(column.dataset.column!);
   if (!target) return null;
-  const dragging = document.querySelector<HTMLElement>('.lifted')?.dataset.key;
-  const dragged = dragging === undefined ? undefined : live.layout.byKey.get(dragging);
   const box = column.getBoundingClientRect();
-  if (dragged && dragged.parent?.key === target.parent?.key && document.querySelector('.lifted.column-title')) {
+  if (isColumn(dragged) && dragged.parent?.key === target.parent?.key) {
     const before = x < box.left + box.width / 2;
     const siblings = outline.children(outline.get(target.id)!.parent);
     const after = before ? (siblings[siblings.indexOf(target.id) - 1] ?? null) : target.id;
@@ -151,10 +149,12 @@ function dropOnBoard(column: HTMLElement, x: number, y: number, isMoving: (row: 
   if (isMoving(target)) return null;
   let after: string | null = null;
   let at = column.querySelector('.cards')!.getBoundingClientRect().top;
-  for (const card of column.querySelectorAll<HTMLElement>('.card:not(.lifted)')) {
+  for (const card of column.querySelectorAll<HTMLElement>('.card')) {
+    const row = live.layout.byKey.get(card.dataset.key!)!;
+    if (isMoving(row)) continue;
     const c = card.getBoundingClientRect();
     if (y < c.top + c.height / 2) break;
-    after = live.layout.byKey.get(card.dataset.key!)!.id;
+    after = row.id;
     at = c.bottom + 3;
   }
   return { parent: target.cid, holder: null, after, line: { x: box.left + 8, y: at - THICK / 2, width: box.width - 16, height: THICK } };

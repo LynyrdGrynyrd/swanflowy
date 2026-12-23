@@ -3,7 +3,7 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { newId, type FileRef } from '@swanflowy/core';
 import { ApiError, isNative, messageOf } from './api.ts';
-import { api, disk, onSynced, sync } from './engine.ts';
+import { api, connected, disk, onSynced, sync } from './engine.ts';
 
 const isImage = (type: string) => /^image\/(png|jpeg|gif|webp|avif|bmp|svg\+xml)$/.test(type);
 export const showsInline = (f: FileRef) => isImage(f.type);
@@ -40,7 +40,7 @@ async function measure(file: Blob): Promise<{ w: number; h: number } | null> {
 
 let uploading = false;
 async function upload() {
-  if (uploading || sync.get().state === 'local' || sync.get().state === 'signed-out') return;
+  if (uploading || !connected()) return;
   uploading = true;
   let problem = '';
   try {

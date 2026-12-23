@@ -1,4 +1,4 @@
-import { blankNode } from './commands.ts';
+import { blankNode } from './id.ts';
 import { merge3 } from './merge.ts';
 import { IDEAS, INBOX, NEWER, ROOT, type Node, type Op, type ScalarField } from './types.ts';
 
@@ -165,7 +165,7 @@ export function waitsFor(op: Op, missing: Set<string>, refused = false): boolean
 
 const isLive = (row: Node | undefined): row is Node => row !== undefined && !row.purged;
 
-function isInTrash(store: Store, id: string): boolean {
+export function isInTrash(store: Pick<Store, 'get'>, id: string): boolean {
   for (let p = id; p !== ROOT; ) {
     const row = store.get(p);
     if (!row) return false;

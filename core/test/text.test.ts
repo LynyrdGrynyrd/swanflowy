@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
-  create, describeDate, flatten, fromOpml, fromText, IDEAS, insertTrees, joinDue, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
+  create, describeDate, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
   parseQuery, parseWhen, plainText, relink, remindersIn, ROOT, search, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
 } from '../src/index.ts';
 
@@ -87,7 +87,7 @@ const build = (trees: Tree[]) => {
 };
 const lines = (o: Outline, q?: string, root = ROOT, showDone = true) => {
   const query = q === undefined ? null : parseQuery(q);
-  return flatten(o, root, { showDone, search: query && search(o, root, query, showDone) })
+  return layout(o, root, { showDone, search: query && search(o, root, query, showDone) }).rows
     .map((r) => '  '.repeat(r.depth) + o.get(r.cid)!.text);
 };
 
@@ -119,7 +119,7 @@ describe('rows and search', () => {
     const made = mirror(m, a, b, null);
     m.run([...made.drafts, { t: 'set', id: made.id, f: 'collapsed', v: false }]);
     expect(lines(m)).toEqual(['a', '  x', 'b', '  a', '    x']);
-    expect(new Set(flatten(m, ROOT, { showDone: true }).map((r) => r.key)).size).toBe(5);
+    expect(new Set(layout(m, ROOT, { showDone: true }).rows.map((r) => r.key)).size).toBe(5);
     const x = m.children(a)[0]!;
     m.run([create(x, 'a0', { mirrorOf: a }).draft]);
     expect(lines(m)).toEqual(['a', '  x', '    a', 'b', '  a', '    x', '      a']);

@@ -1,7 +1,7 @@
 import {
-  agenda, blankNode, canMove, dueIn, fold, formatDate, fromText, IDEAS, INBOX, insertTrees, lineOf, moveTo, nodeLink, openList, parseDue, parseQuery,
-  plainText, remove, ROOT, setDone, titleOf, withDue, type Access, type Agent, type Draft, type Kind, type Node, type Outline, type Priority, type Task,
-  type TextField, type Tree,
+  addDays, addTo, agenda, blankNode, canMove, dueIn, fold, formatDate, fromText, IDEAS, INBOX, lineOf, LISTS, moveTo, nodeLink, oneLine, openList,
+  parseDate, parseDue, parseQuery, plainText, remove, ROOT, setDone, titleOf, withDue, type Access, type Agent, type Draft, type Kind, type Node,
+  type Outline, type Priority, type Task, type TextField, type Tree,
 } from '@swanflowy/core';
 import { allows } from './agents.ts';
 import type { Desk, Seen } from './desk.ts';
@@ -100,7 +100,7 @@ function bullet(o: Outline, given: string): Node {
   const node = id === null || id === ROOT ? undefined : o.get(id);
   if (id === ROOT) throw new ToolError('That is the top of the outline, not a bullet');
   if (!node || node.purged) {
-    if (id === INBOX || id === IDEAS) throw new ToolError(`There is no ${id === INBOX ? 'inbox' : 'ideas list'} yet. It appears when something is added to it.`);
+    if (id !== null && id in LISTS) throw new ToolError(`There is no ${id === INBOX ? 'inbox' : 'ideas list'} yet. It appears when something is added to it.`);
     throw new ToolError(`There is no bullet with the id ${given}`);
   }
   if (o.isDeleted(node.id)) throw new ToolError(`“${title(node)}” is in the trash. Only the owner can restore it.`);
@@ -114,11 +114,11 @@ const title = (n: Node | undefined) => {
   const text = n ? titleOf(n.text) || n.text : '';
   return text.length > 80 ? `${text.slice(0, 79)}…` : text || 'Untitled';
 };
-const placeOf = (o: Outline, id: string) => o.ancestors(id).filter((n) => n.id !== id).map(title);
+const placeOf = (o: Outline, id: string) => o.ancestors(id).map(title);
 const pathOf = (o: Outline, id: string) => ['Home', ...placeOf(o, id)].join(' > ');
 /** The inbox may not exist yet when this is needed. */
 const nameOf = (o: Outline, id: string) =>
-  id === ROOT ? 'the top level' : o.get(id) ? `“${title(o.get(id))}”` : id === INBOX ? '“Inbox”' : '“Ideas”';
+  id === ROOT ? 'the top level' : `“${o.get(id) ? title(o.get(id)) : LISTS[id]}”`;
 const quoted = (o: Outline, ids: string[]) => nameOf(o, ids[0]!) + (ids.length > 1 ? ` and ${ids.length - 1} more` : '');
 
 /** An agent that copies a line it was shown may include the id behind it. */
@@ -179,7 +179,7 @@ const clock = (now: Date) => {
 // ---- understanding what was sent -----------------------------------------------------
 
 /** Checks the arguments. Being strict about unknown ones tells an agent that it misread the description. */
-export function readArgs(schema: Schema, given: unknown): Args {
+function readArgs(schema: Schema, given: unknown): Args {
   if (given === undefined || given === null) given = {};
   if (typeof given !== 'object' || Array.isArray(given)) throw new ToolError('The arguments have to be an object');
   const out: Args = {};
@@ -222,17 +222,11 @@ function readDue(input: string, now: Date): string | null {
   return due;
 }
 
-const oneLine = (s: string) => s.replace(/\s*\n\s*/g, ' ').trim();
-
 /** Where to put something. The inbox and the ideas list are made when they are first needed. */
-function target(o: Outline, given: string): { parent: string; before: Draft[] } {
+function target(o: Outline, given: string): string {
   const id = lookUp(o, given);
-  if (id === ROOT) return { parent: ROOT, before: [] };
-  if (id === INBOX || id === IDEAS) return { parent: id, before: openList(o, id) };
-  return { parent: original(o, given).id, before: [] };
+  return id !== null && (id === ROOT || id in LISTS) ? id : original(o, given).id;
 }
-
-const lastIn = (o: Outline, parent: string) => o.children(parent).at(-1) ?? null;
 
 /** Without those that are inside another one of them. */
 const topmost = (o: Outline, ids: string[]) => [...new Set(ids)].filter((id) => !ids.some((other) => other !== id && o.isInside(id, other)));
@@ -265,25 +259,21 @@ changed:7d, created:24h, by:agent. Completed items are left out unless is:done i
       const query = parseQuery(`${text} `, now);
       if (!query) throw new ToolError('The query is empty');
       const nodes = [...o.walk()].filter((n) => !n.mirrorOf && (n.text || n.note));
-      let hits = nodes.filter((n) => (query.wantsDone || n.done === null) && query.test(n));
-      let note: string | undefined;
-      const inTitle = (n: Node) => {
-        const words = fold(plainText(n.text));
-        return query.words.filter((w) => words.includes(w)).length;
+      const best = (list: Node[], score: (n: Node) => number) =>
+        list.map((n) => ({ n, s: score(n) })).sort((a, b) => b.s - a.s || b.n.updated - a.n.updated);
+      const among = (words: string[], ...texts: string[]) => {
+        const all = fold(texts.join('\n'));
+        return words.filter((w) => all.includes(w)).length;
       };
-      if (hits.length) hits = hits.map((n) => ({ n, s: inTitle(n) })).sort((a, b) => b.s - a.s || b.n.updated - a.n.updated).map((x) => x.n);
-      else {
+      let hits = best(nodes.filter((n) => (query.wantsDone || n.done === null) && query.test(n)), (n) => among(query.words, plainText(n.text)));
+      let note: string | undefined;
+      if (!hits.length) {
         // Agents often ask in sentences. Something close is more use to them than nothing.
         const words = query.words.filter((w) => w.length > 3);
-        const score = (n: Node) => {
-          const all = fold(`${n.text}\n${n.note}`);
-          return words.filter((w) => all.includes(w)).length;
-        };
-        const close = nodes.map((n) => ({ n, s: score(n) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s || b.n.updated - a.n.updated);
-        hits = close.map((x) => x.n);
+        hits = best(nodes, (n) => among(words, n.text, n.note)).filter((x) => x.s > 0);
         if (hits.length) note = 'Nothing has all of these words. These have some of them.';
       }
-      const results = hits.slice(0, limit).map((n) => ({ title: title(n), ...details(o, n, address) }));
+      const results = hits.slice(0, limit).map(({ n }) => ({ title: title(n), ...details(o, n, address) }));
       const data = { results, total: hits.length, ...(note ? { note } : {}) };
       return { text: JSON.stringify(data), data };
     },
@@ -328,7 +318,7 @@ changed:7d, created:24h, by:agent. Completed items are left out unless is:done i
       const o = desk.read();
       const all = agenda(o, now);
       const days = (args.days as number | undefined) ?? 7;
-      const until = formatDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days));
+      const until = formatDate(addDays(now, days));
       const later = all.later.filter((d) => d.day <= until);
       const lines = [`Now: ${clock(now)}`];
       const list = (heading: string, tasks: Task[], most = 200) => {
@@ -339,8 +329,7 @@ changed:7d, created:24h, by:agent. Completed items are left out unless is:done i
       if (all.overdue.length) list('Overdue', all.overdue);
       list('Today', all.today);
       for (const { day, tasks } of later) {
-        const [y, m, d] = day.split('-').map(Number);
-        list(`${day} ${new Date(y!, m! - 1, d).toLocaleDateString('en-US', { weekday: 'long' })}`, tasks);
+        list(`${day} ${parseDate(day).toLocaleDateString('en-US', { weekday: 'long' })}`, tasks);
       }
       if (args.undated !== false) list('No date', all.undated, 50);
       const flat = (tasks: Task[]) => tasks.map((t) => details(o, t.node, address));
@@ -389,15 +378,16 @@ ideas list, where the owner sorts through them. Search first when it could alrea
       for (const t of trees) {
         if (args.kind !== undefined && t.kind === undefined) t.kind = KINDS[args.kind as string]!;
         if (args.priority !== undefined) t.priority = args.priority as Priority;
-        if (due) Object.assign(t, applyDue({ text: t.text ?? '', note: t.note ?? '' }, due));
+        if (!due) continue;
+        const { field, v } = withDue({ text: t.text ?? '', note: t.note ?? '' }, due);
+        t[field] = v;
       }
       const given = (args.to as string | undefined) ?? (trees.every((t) => t.kind === 'idea') ? 'ideas' : 'inbox');
-      const { parent, before } = target(o, given);
-      const first = (args.position ?? (parent === INBOX || parent === IDEAS ? 'first' : 'last')) === 'first';
-      const made = insertTrees(o, trees, parent, first ? null : lastIn(o, parent));
+      const parent = target(o, given);
+      const made = addTo(o, parent, trees, args.position as string | undefined);
       const what = `Added “${title(blankNode('x', ROOT, 'a', trees[0]!))}”${count > 1 ? ` and ${count - 1} more` : ''}`;
       const listName = nameOf(o, parent);
-      desk.change(agent.name, `${what} to ${listName}`, [...before, ...made.drafts], made.ids[0]!);
+      desk.change(agent.name, `${what} to ${listName}`, made.drafts, made.ids[0]!);
       return {
         text: `Added to ${listName}:\n${made.ids.map((id) => branch(o, id, { depth: 50, done: true, limit: 5000 }).text).join('\n').slice(0, 8000)}`,
         data: { added: made.ids.map((id) => details(o, o.get(id)!, address)) },
@@ -425,11 +415,14 @@ ideas list, where the owner sorts through them. Search first when it could alrea
       const kind = args.kind === undefined ? node.kind : KINDS[args.kind as string]!;
       const next = { text: node.text, note: node.note };
       if (args.text !== undefined) {
-        next.text = withoutId(o, kind === 'code' ? (args.text as string) : oneLine(args.text as string));
+        next.text = withoutId(o, kind === 'code' ? (args.text as string) : oneLine(args.text as string).trim());
         if (!next.text) throw new ToolError('The text cannot be empty. To remove a bullet use delete.');
       }
       if (args.note !== undefined) next.note = (args.note as string).trim();
-      if (args.due !== undefined) Object.assign(next, applyDue(next, readDue(args.due as string, now)));
+      if (args.due !== undefined) {
+        const { field, v } = withDue(next, readDue(args.due as string, now));
+        next[field] = v;
+      }
       const id = node.id;
       const drafts: Draft[] = [];
       for (const f of ['text', 'note'] as const) {
@@ -486,7 +479,7 @@ ideas list, where the owner sorts through them. Search first when it could alrea
     run(args, { desk, agent }) {
       const o = desk.read();
       const ids = topmost(o, (args.ids as string[]).map((id) => bullet(o, id).id));
-      const { parent, before } = target(o, args.to as string);
+      const parent = target(o, args.to as string);
       if (!canMove(o, ids, parent)) throw new ToolError('A bullet cannot be moved inside itself');
       let after = args.position === 'first' ? null : (o.children(parent).filter((k) => !ids.includes(k)).at(-1) ?? null);
       if (args.after !== undefined) {
@@ -496,7 +489,7 @@ ideas list, where the owner sorts through them. Search first when it could alrea
         if (ids.includes(after)) throw new ToolError('"after" is one of the bullets that are being moved');
       }
       desk.change(agent.name, `Moved ${quoted(o, ids.map((id) => o.contentId(id)))} to ${nameOf(o, parent)}`,
-        [...before, ...moveTo(o, ids, parent, after)], ids[0]!);
+        [...openList(o, parent), ...moveTo(o, ids, parent, after)], ids[0]!);
       return { text: `Moved ${ids.length} to ${pathOf(o, ids[0]!)}`, data: { moved: ids } };
     },
   },
@@ -512,7 +505,7 @@ ideas list, where the owner sorts through them. Search first when it could alrea
     run(args, { desk, agent }) {
       const o = desk.read();
       const ids = topmost(o, (args.ids as string[]).map((id) => bullet(o, id).id));
-      if (ids.includes(INBOX) || ids.includes(IDEAS)) throw new ToolError('The inbox and the ideas list cannot be deleted, only what is in them');
+      if (ids.some((id) => id in LISTS)) throw new ToolError('The inbox and the ideas list cannot be deleted, only what is in them');
       const inside = ids.reduce((n, id) => n + [...o.walk(id)].length, 0);
       const what = `${quoted(o, ids.map((id) => o.contentId(id)))}${inside ? `, with ${inside} inside` : ''}`;
       desk.change(agent.name, `Deleted ${what}`, remove(o, ids), ids[0]!);
@@ -520,11 +513,6 @@ ideas list, where the owner sorts through them. Search first when it could alrea
     },
   },
 ];
-
-function applyDue(node: { text: string; note: string }, due: string | null): { text: string; note: string } {
-  const { field, v } = withDue(node, due);
-  return { text: node.text, note: node.note, [field]: v };
-}
 
 export const toolsFor = (agent: Agent) => TOOLS.filter((t) => allows(agent.access, t.needs));
 

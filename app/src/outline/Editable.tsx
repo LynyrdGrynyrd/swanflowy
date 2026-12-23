@@ -16,7 +16,7 @@ function hue(tag: string): number {
  * characters are present but hidden until the bullet is edited, so a caret
  * position means the same thing in both.
  */
-export function toHtml(text: string, kind: Kind): string {
+function toHtml(text: string, kind: Kind): string {
   if (!text) return '';
   // A line break at the very end is not displayed unless something follows it.
   const tail = text.endsWith('\n') ? '<br>' : '';

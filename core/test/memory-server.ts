@@ -1,6 +1,6 @@
-import { applyOp, waitsFor, type Store } from './apply.ts';
-import { newId } from './id.ts';
-import type { Node, Op, SyncRequest, SyncResponse } from './types.ts';
+import { applyOp, waitsFor, type Store } from '../src/apply.ts';
+import { newId } from '../src/id.ts';
+import type { Node, Op, SyncRequest, SyncResponse } from '../src/types.ts';
 
 /** The server's sync rules without a database or network. Used by the tests. */
 export class MemoryServer implements Store {

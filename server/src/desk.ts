@@ -1,4 +1,4 @@
-import { IDEAS, INBOX, moveTo, Outline, type Draft, type LogEntry, type Node, type TextField } from '@swanflowy/core';
+import { DAY, IDEAS, INBOX, moveTo, Outline, type Draft, type LogEntry, type Node, type TextField } from '@swanflowy/core';
 import type { Database } from './db.ts';
 
 /** What an agent was last shown of a bullet. */
@@ -51,7 +51,7 @@ export class Desk {
 
   /** The log goes back three months. */
   clearOld(): void {
-    this.db.query('DELETE FROM agent_log WHERE at < ?').run(Date.now() - 90 * 86_400_000);
+    this.db.query('DELETE FROM agent_log WHERE at < ?').run(Date.now() - 90 * DAY);
   }
 
   undo(n: number): boolean {

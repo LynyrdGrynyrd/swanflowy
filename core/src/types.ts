@@ -8,7 +8,9 @@ export const IDEAS = 'idea-list';
 export const NEWER = 'newer-versions';
 
 /** An idea is something to come back to, not something to do. */
-export type Kind = 'bullet' | 'todo' | 'idea' | 'h1' | 'h2' | 'h3' | 'quote' | 'code';
+export const KINDS = ['bullet', 'todo', 'idea', 'h1', 'h2', 'h3', 'quote', 'code'] as const;
+export type Kind = (typeof KINDS)[number];
+export const isKind = (v: unknown): v is Kind => KINDS.includes(v as Kind);
 export type ViewMode = 'list' | 'board';
 
 export interface FileRef {

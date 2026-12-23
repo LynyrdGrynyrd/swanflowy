@@ -416,7 +416,6 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
 .welcome h1 { font-size: 1.9rem; margin: 14px 0 22px; }
 .welcome > .plain { margin-top: 22px; }
 
-::highlight(match) { background: var(--mark); color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 .transfer details { margin: 0; border-top: 1px solid var(--line); }
 .transfer details:last-of-type { border-bottom: 1px solid var(--line); }

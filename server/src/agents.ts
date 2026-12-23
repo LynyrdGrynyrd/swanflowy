@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { Access, Agent, NewAgent } from '@swanflowy/core';
+import { DAY, type Access, type Agent, type NewAgent } from '@swanflowy/core';
 import type { Database } from './db.ts';
 
 const LEVELS: Access[] = ['read', 'add', 'write'];
@@ -15,7 +15,6 @@ export interface Tokens {
 
 const COLUMNS = 'id, name, access, client, created, seen';
 const MINUTE = 60_000;
-const DAY = 86_400_000;
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 /** The prefix lets people, and tools that scan for leaked secrets, recognise it. */
 const newToken = () => `swan_${randomBytes(32).toString('base64url')}`;

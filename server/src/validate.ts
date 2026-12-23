@@ -1,19 +1,17 @@
-import { isId, type FileRef, type Kind, type Node, type Op, type Priority, type ScalarField } from '@swanflowy/core';
+import { isId, isKind, type FileRef, type Kind, type Node, type Op, type Priority, type ScalarField } from '@swanflowy/core';
+import { isObject } from './http.ts';
 
 /** Checks edits before they reach the database, so that a faulty client cannot store rows that break others. */
 
-type Json = Record<string, unknown>;
-const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const isTimeOrNull = (v: unknown): v is number | null => v === null || isTime(v);
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length <= 1_000_000;
 const isOrder = (v: unknown): v is string => typeof v === 'string' && /^[0-9A-Za-z]{1,2000}$/.test(v);
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
-const KINDS: Record<Kind, true> = { bullet: true, todo: true, idea: true, h1: true, h2: true, h3: true, quote: true, code: true };
 
 const SCALARS: Record<ScalarField, (v: unknown) => boolean> = {
   done: isTimeOrNull, starred: isTimeOrNull, deleted: isTimeOrNull, collapsed: isBool,
-  kind: (v) => typeof v === 'string' && Object.hasOwn(KINDS, v),
+  kind: isKind,
   view: (v) => v === 'list' || v === 'board',
   // Apps from before there were priorities do not send any.
   priority: (v) => v === undefined || v === null || v === 1 || v === 2 || v === 3,

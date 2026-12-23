@@ -1,6 +1,6 @@
 import type { Outline } from './outline.ts';
 import { keysUnder } from './rows.ts';
-import { dayOf, formatDate, hasTime, parseWhen } from './dates.ts';
+import { addDays, DAY, dayOf, formatDate, hasTime, parseWhen, splitDue } from './dates.ts';
 import { datesIn, dueIn, plainText, tagsIn } from './text.ts';
 import type { Node } from './types.ts';
 
@@ -38,7 +38,8 @@ export interface Query {
   wantsDone: boolean;
 }
 
-const DAY = 86_400_000;
+/** The day in "next_week" or "2026-12-25". */
+const dayIn = (value: string, now: Date) => splitDue(parseWhen(value.replaceAll('_', ' '), now) ?? '').day;
 
 function operator(name: string, value: string, now: Date): Test | null {
   const v = fold(value);
@@ -72,15 +73,15 @@ function operator(name: string, value: string, now: Date): Test | null {
     case 'date': {
       if (v === 'overdue') return (n, ix) => n.done === null && ix.dates.some((d) => dayOf(d) < today);
       if (v === 'week') {
-        const end = formatDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7));
+        const end = formatDate(addDays(now, 7));
         return (_, ix) => ix.dates.some((d) => d >= today && dayOf(d) < end);
       }
-      const day = parseWhen(value.replaceAll('_', ' '), now)?.slice(0, 10);
+      const day = dayIn(value, now);
       return day ? (_, ix) => ix.dates.some((d) => d.startsWith(day)) : null;
     }
     case 'before':
     case 'after': {
-      const day = parseWhen(value.replaceAll('_', ' '), now)?.slice(0, 10);
+      const day = dayIn(value, now);
       if (!day) return null;
       return (_, ix) => ix.dates.some((d) => (name === 'before' ? dayOf(d) < day : dayOf(d) > day));
     }
@@ -153,7 +154,6 @@ export function parseQuery(input: string, now = new Date()): Query | null {
 export interface SearchResult {
   /** Row keys to show: matches and the bullets leading to them. */
   shown: Set<string>;
-  matches: Set<string>;
   /** Rows the user opened to look inside a match. */
   expanded: Set<string>;
   /** Bullets created or edited since searching; they stay even if they no longer match. */
@@ -179,7 +179,6 @@ export const search = (o: Outline, rootCid: string, query: Query, showDone: bool
 
 export function* searching(o: Outline, rootCid: string, query: Query, showDone: boolean): Steps<SearchResult> {
   const shown = new Set<string>();
-  const matches = new Set<string>();
   // Content reached through several mirrors is listed once.
   const seen = new Set<string>([rootCid]);
   let n = 0;
@@ -195,7 +194,6 @@ export function* searching(o: Outline, rootCid: string, query: Query, showDone: 
       if (++n % STEP === 0) yield;
       const key = under + id;
       const hit = query.test(node);
-      if (hit) matches.add(key);
       const below = o.children(own).length > 0 && (yield* visit(own, keysUnder({ key, id, cid: own })));
       if (hit || below) {
         shown.add(key);
@@ -205,7 +203,7 @@ export function* searching(o: Outline, rootCid: string, query: Query, showDone: 
     return any;
   };
   yield* visit(rootCid, '');
-  return { shown, matches, expanded: new Set(), keep: new Set() };
+  return { shown, expanded: new Set(), keep: new Set() };
 }
 
 /** Best matches for a jump-to box: name starts with it, then a word does, then anywhere. */

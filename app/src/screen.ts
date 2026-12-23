@@ -31,6 +31,10 @@ export function rowOf(key: string): Row | undefined {
   return key === TITLE ? titleRow(root) : live.layout.byKey.get(key);
 }
 
+/** Whether a row is drawn as a column of a board; the rows in it are its cards. */
+export const isColumn = (row: Row) => live.layout.boards.get(row.parent?.key ?? '')?.some((c) => c.row.key === row.key) ?? false;
+export const isCard = (row: Row) => row.parent !== null && isColumn(row.parent);
+
 /** The bullets that are selected as a whole. */
 export function selectedRows(): Row[] {
   const { selection } = ui.get();

@@ -1,10 +1,10 @@
 import {
-  childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, moveTo, orderAfter, outdent, remove, restore, ROOT, shift, toggleDone,
-  toText, toTree, type Draft, type FileRef, type Kind, type Node, type Priority, type Row, type Tree,
+  childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, isBlank, moveTo, orderAfter, outdent, remove, restore, ROOT, shift,
+  toggleDone, toText, toTree, unfold, type Draft, type FileRef, type Kind, type Node, type Priority, type Row, type Tree,
 } from '@swanflowy/core';
 import { chooseFiles, storeFile } from '../data/files.ts';
 import { outline } from '../data/engine.ts';
-import { focusLater, isTitle, linger, live, run, visible } from '../screen.ts';
+import { focusLater, isCard, isTitle, linger, live, run, visible } from '../screen.ts';
 import { fail, redraw, toast, ui } from '../ui.ts';
 
 const nodeOf = (row: Row) => outline.get(row.cid)!;
@@ -21,7 +21,7 @@ export function addChild(row: Row | null, cid: string, where: 'first' | 'last', 
   const after = where === 'first' ? null : (outline.children(cid).at(-1) ?? null);
   const made = create(cid, orderAfter(outline, cid, after), init);
   const drafts: Draft[] = [made.draft];
-  if (row && !isTitle(row) && outline.get(row.id)!.collapsed) drafts.push({ t: 'set', id: row.id, f: 'collapsed', v: false });
+  if (row && !isTitle(row)) drafts.push(...unfold(outline, row.id));
   run(drafts, newRowFocus(made.id, row && isTitle(row) ? null : row));
 }
 
@@ -36,7 +36,7 @@ export function enter(row: Row, offset: number) {
     run([{ t: 'text', id: row.cid, f: 'text', base: text, v: `${text.slice(0, offset)}\n${text.slice(offset)}` }], { id: row.id, key: row.key, at: offset + 1 });
     return;
   }
-  const isEmpty = !text && !node.note && !node.files.length && row.id === row.cid && !row.hasChildren;
+  const isEmpty = isBlank(node) && row.id === row.cid && !row.hasChildren;
   if (isEmpty && node.kind !== 'bullet') {
     run([{ t: 'set', id: row.cid, f: 'kind', v: 'bullet' }]);
     return;
@@ -61,19 +61,12 @@ export function enter(row: Row, offset: number) {
   run([...drafts, made.draft], newRowFocus(made.id, inside ? row : row.parent));
 }
 
-const isCard = (row: Row) => {
-  const holder = row.parent;
-  if (!holder) return false;
-  const columns = live.layout.boards.get(holder.parent?.key ?? '');
-  return columns?.some((c) => c.row.key === holder.key) ?? false;
-};
-
 /** Backspace at the start: join with the bullet above. Returns false when that would lose something. */
 export function joinUp(row: Row, above: Row | undefined): boolean {
   const node = nodeOf(row);
   if (isTitle(row)) return false;
   if (node.kind !== 'bullet' && !isBroken(row)) return run([{ t: 'set', id: row.cid, f: 'kind', v: 'bullet' }], { id: row.id, key: row.key, at: 0 });
-  const bare = !node.text && !node.note && !node.files.length && !outline.children(row.cid).length;
+  const bare = isBlank(node) && !outline.children(row.cid).length;
   if (bare || row.id !== row.cid) {
     if (row.id !== row.cid && node.text) return false; // a mirror is removed through the menu, not by accident
     if (!above) return false;
@@ -84,7 +77,7 @@ export function joinUp(row: Row, above: Row | undefined): boolean {
   const target = nodeOf(above);
   const isSibling = parentId(above) === parentId(row);
   if (isCard(row) && !isSibling) return false; // the title of a column is not part of its cards
-  if (!target.text && !target.note && !target.files.length && isSibling && !outline.children(above.cid).length) {
+  if (isBlank(target) && isSibling && !outline.children(above.cid).length) {
     return run(remove(outline, [above.id]), { id: row.id, key: row.key, at: 0 });
   }
   const kids = outline.children(row.cid);
@@ -187,7 +180,7 @@ export function toggleBoard(row: Row) {
   if (!board && !outline.children(row.cid).length) {
     drafts.push(...insertTrees(outline, ['To do', 'Doing', 'Done'].map((text): Tree => ({ text, children: [] })), row.cid, null).drafts);
   }
-  if (!board && !isTitle(row) && outline.get(row.id)!.collapsed) drafts.push({ t: 'set', id: row.id, f: 'collapsed', v: false });
+  if (!board && !isTitle(row)) drafts.push(...unfold(outline, row.id));
   run(drafts);
 }
 
@@ -207,7 +200,7 @@ export function textOf(rows: Row[]): string {
 export function pasteTrees(row: Row, trees: Tree[]) {
   if (!trees.length) return;
   const node = nodeOf(row);
-  const replace = !isTitle(row) && !node.text && !node.note && !node.files.length && !row.hasChildren && row.id === row.cid;
+  const replace = !isTitle(row) && isBlank(node) && !row.hasChildren && row.id === row.cid;
   const inside = isTitle(row) || (row.open && !row.board);
   const { drafts, ids: made } = insertTrees(outline, trees, inside ? row.cid : parentId(row), inside ? null : row.id);
   if (replace) drafts.push(...remove(outline, [row.id]));

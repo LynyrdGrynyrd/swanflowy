@@ -175,11 +175,14 @@ export function describeDue(due: string, now = new Date(), locale?: string): str
   return describeDate(date, now, locale) + (repeat ? `, ${describeRepeat(repeat)}` : '');
 }
 
+/** The text of a bullet has no line breaks, unless it is code. */
+export const oneLine = (text: string) => text.replace(/\s*\n\s*/g, ' ');
+
 /** The text without its dates and markup characters, for places that show the date separately. */
 export const titleOf = (text: string) =>
   parseInline(text).map((s) => (s.syntax || s.date ? '' : s.text)).join('').replace(/\s+/g, ' ').trim();
 
-export function isRealDate(value: string): boolean {
+function isRealDate(value: string): boolean {
   const d = parseDate(value);
   return !Number.isNaN(d.getTime()) && formatDate(d, hasTime(value)) === value;
 }

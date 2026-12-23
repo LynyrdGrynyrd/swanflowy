@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { CalendarDays, Lightbulb, Plus, Repeat } from 'lucide-react';
 import {
-  agenda, describeDate, describeRepeat, describeTime, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveTo, openList, purge, splitDue,
-  tagsIn, titleOf, withDue, type Draft, type Node, type Task,
+  agenda, DAY, describeDate, describeMoment, describeRepeat, describeTime, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveTo, openList,
+  purge, splitDue, tagsIn, titleOf, withDue, type Draft, type Node, type Task,
 } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
 import { reveal } from '../address.ts';
 import { nameOf, pathOf } from '../outline/names.ts';
+import { CheckMark } from '../outline/RowView.tsx';
 import { rowOf, run } from '../screen.ts';
 import { openCapture, toast, ui } from '../ui.ts';
 import { useOutlineVersion } from './chrome.tsx';
@@ -22,7 +23,7 @@ function Entry({ node, when, repeat, detail, path = pathOf(node.id) }: { node: N
     <div className={`entry${node.priority ? ` p${node.priority}` : ''}`} data-id={node.id} onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
       {node.kind === 'idea' ? <Lightbulb className="idea" size={17} aria-label="Idea" /> : (
         <button className="check" role="checkbox" aria-checked={false} aria-label={`Complete ${title}`} onClick={() => toggleDoneRows([rowOf(node.id)!])}>
-          <svg viewBox="0 0 12 12" aria-hidden><path d="m2.5 6.5 2.5 2.5 4.5-6" /></svg>
+          <CheckMark />
         </button>
       )}
       <button className="what" onClick={() => reveal(node.id)}>
@@ -99,7 +100,7 @@ export function Upcoming() {
 }
 
 const age = (ms: number) => {
-  const days = Math.round((Date.now() - ms) / 86_400_000);
+  const days = Math.round((Date.now() - ms) / DAY);
   const [n, unit] = days < 60 ? [Math.round(days / 7), 'week'] : days < 700 ? [Math.round(days / 30.4), 'month'] : [Math.round(days / 365), 'year'];
   return n === 1 ? `a ${unit}` : `${n} ${unit}s`;
 };
@@ -174,7 +175,7 @@ export function Trash() {
           <div className="entry" key={n.id}>
             <div className="what">
               <span>{nameOf(shown.id)}{n.mirrorOf && ' (mirror)'}</span>
-              <small>{[inside && `${inside} inside`, new Date(n.deleted!).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join('  ·  ')}</small>
+              <small>{[inside && `${inside} inside`, describeMoment(n.deleted!)].filter(Boolean).join('  ·  ')}</small>
             </div>
             <button onClick={() => { restoreFromTrash(n.id); toast('Restored', { label: 'Show', run: () => reveal(n.id) }); }}>Restore</button>
             {ask(n.id, 'Delete forever', () => forever([n.id]))}

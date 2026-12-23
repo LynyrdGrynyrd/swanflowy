@@ -1,5 +1,5 @@
 import { joinDue, nextDate } from './dates.ts';
-import { newId } from './id.ts';
+import { blankNode, newId } from './id.ts';
 import { orderBetween, ordersBetween } from './order.ts';
 import type { Outline } from './outline.ts';
 import { dueIn, relink, withDue } from './text.ts';
@@ -8,14 +8,6 @@ import { ROOT, type Draft, type Node } from './types.ts';
 /** Which completed bullets to skip over: moves should follow what is on screen. */
 export type Visible = (id: string) => boolean;
 const everything: Visible = () => true;
-
-export function blankNode(id: string, parent: string, order: string, init: Partial<Node> = {}): Node {
-  const now = Date.now();
-  return {
-    text: '', note: '', files: [], done: null, collapsed: false, starred: null, kind: 'bullet', view: 'list',
-    deleted: null, mirrorOf: null, created: now, updated: now, st: {}, seq: 0, ...init, id, parent, order,
-  };
-}
 
 export function create(parent: string, order: string, init: Partial<Node> = {}): { id: string; draft: Draft } {
   const id = newId();
@@ -43,6 +35,16 @@ export function canMove(o: Outline, ids: readonly string[], parent: string): boo
   return ids.every((id) => !o.isInside(parent, id) && !(o.get(id)?.mirrorOf && o.isInside(parent, o.get(id)!.mirrorOf!)));
 }
 
+/** What it takes for the children of a bullet to be seen. */
+export const unfold = (o: Outline, id: string): Draft[] => (o.get(id)!.collapsed ? [{ t: 'set', id, f: 'collapsed', v: false }] : []);
+
+/** Moves bullets under one that is on screen, or under its original, and shows them there. */
+function moveUnder(o: Outline, ids: readonly string[], row: string, where: 'first' | 'last'): Draft[] {
+  const target = o.contentId(row);
+  const drafts = moveTo(o, ids, target, where === 'first' ? null : (o.children(target).at(-1) ?? null));
+  return drafts.length ? [...drafts, ...unfold(o, row)] : [];
+}
+
 export function moveTo(o: Outline, ids: readonly string[], parent: string, after: string | null): Draft[] {
   if (!canMove(o, ids, parent)) return [];
   const orders = ordersAt(o, parent, after, ids.length, new Set(ids));
@@ -55,11 +57,7 @@ export function indent(o: Outline, ids: readonly string[], visible: Visible = ev
   if (!first) return [];
   const siblings = o.children(first.parent).filter((k) => visible(k) || k === first.id);
   const above = siblings[siblings.indexOf(first.id) - 1];
-  if (above === undefined) return [];
-  const target = o.contentId(above);
-  const drafts = moveTo(o, ids, target, o.children(target).at(-1) ?? null);
-  if (drafts.length && o.get(above)!.collapsed) drafts.push({ t: 'set', id: above, f: 'collapsed', v: false });
-  return drafts;
+  return above === undefined ? [] : moveUnder(o, ids, above, 'last');
 }
 
 /** Move the bullets out one level, to just after `parentRow`, the bullet they are shown under. */
@@ -88,11 +86,7 @@ export function shift(
   if (!holder) return [];
   const uncles = o.children(holder.parent).filter((k) => visible(k) || k === holder.id);
   const uncle = uncles[uncles.indexOf(holder.id) + dir];
-  if (uncle === undefined) return [];
-  const target = o.contentId(uncle);
-  const drafts = moveTo(o, ids, target, dir > 0 ? null : (o.children(target).at(-1) ?? null));
-  if (drafts.length && o.get(uncle)!.collapsed) drafts.push({ t: 'set', id: uncle, f: 'collapsed', v: false });
-  return drafts;
+  return uncle === undefined ? [] : moveUnder(o, ids, uncle, dir > 0 ? 'first' : 'last');
 }
 
 /**

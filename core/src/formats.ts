@@ -1,7 +1,7 @@
 import type { Tree } from './commands.ts';
 import type { Outline } from './outline.ts';
-import { link } from './text.ts';
-import type { Kind, Node, Priority } from './types.ts';
+import { link, oneLine } from './text.ts';
+import { isKind, type Kind, type Node, type Priority } from './types.ts';
 
 /** What export needs; lets the server export straight from its database. */
 export type Source = Pick<Outline, 'get' | 'children'>;
@@ -13,7 +13,7 @@ const escapeXml = (s: string) =>
     .replace(/[\u0000-\u0008\u000b-\u001f]/g, '');
 
 /** OPML that other outliners can read, with extra attributes so that nothing is lost when read back here. */
-export function toOpml(o: Source, ids: readonly string[], title = 'Swanflowy'): string {
+export function toOpml(o: Source, ids: readonly string[]): string {
   const lines: string[] = [];
   const write = (id: string, depth: number) => {
     const node = o.get(id);
@@ -43,15 +43,13 @@ export function toOpml(o: Source, ids: readonly string[], title = 'Swanflowy'): 
     lines.push(`${'  '.repeat(depth)}</outline>`);
   };
   for (const id of ids) write(id, 2);
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head><title>${escapeXml(title)}</title></head>\n  <body>\n${lines.join('\n')}\n  </body>\n</opml>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head><title>Swanflowy</title></head>\n  <body>\n${lines.join('\n')}\n  </body>\n</opml>\n`;
 }
 
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 const unescapeXml = (s: string) =>
   s.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (all, dec, hex, name) =>
     dec ? String.fromCodePoint(Number(dec)) : hex ? String.fromCodePoint(parseInt(hex, 16)) : (NAMED[name] ?? all));
-
-const KINDS: readonly string[] = ['bullet', 'todo', 'idea', 'h1', 'h2', 'h3', 'quote', 'code'] satisfies Kind[];
 
 export function fromOpml(xml: string): Tree[] {
   const top: Tree[] = [];
@@ -69,14 +67,14 @@ export function fromOpml(xml: string): Tree[] {
     const text = own ? (attrs.text ?? '') : fromHtml(attrs.text ?? attrs.title ?? '');
     const tree: Tree = {
       children: [],
-      text: own && attrs._kind === 'code' ? text : text.replace(/\s*\n\s*/g, ' '),
+      text: own && attrs._kind === 'code' ? text : oneLine(text),
       note: own ? (attrs._note ?? '') : fromHtml(attrs._note ?? ''),
     };
     if (/^(true|1)$/i.test(attrs._complete ?? attrs.complete ?? '')) tree.done = now;
     if (attrs._starred) tree.starred = now;
     if (attrs._collapsed) tree.collapsed = true;
     if (attrs._view === 'board') tree.view = 'board';
-    if (KINDS.includes(attrs._kind ?? '')) tree.kind = attrs._kind as Kind;
+    if (isKind(attrs._kind)) tree.kind = attrs._kind;
     if (/^[123]$/.test(attrs._priority ?? '')) tree.priority = Number(attrs._priority) as Priority;
     if (attrs._id) tree.ref = attrs._id;
     if (attrs._mirrorOf) tree.mirrorRef = attrs._mirrorOf;
@@ -92,7 +90,7 @@ export function fromOpml(xml: string): Tree[] {
 }
 
 /** Other outliners put HTML in their text. Turn the formatting we know into markup and drop the rest. */
-export function fromHtml(html: string): string {
+function fromHtml(html: string): string {
   if (!/<\/?[a-z]|&\w+;/i.test(html)) return html;
   const pad = (s: string | undefined) => (s ?? '').padStart(2, '0');
   const wrap = (mark: string) => (_: string, _tag: string, inner: string) => {

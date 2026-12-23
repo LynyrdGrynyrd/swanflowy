@@ -3,8 +3,8 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import {
-  applyOp, compareSiblings, remindersIn, ROOT, toOpml,
-  type Node, type Op, type Reminder, type Store, type SyncRequest, type SyncResponse,
+  applyOp, compareSiblings, DAY, isInTrash, remindersIn, ROOT, toOpml, type Node, type Op, type Reminder, type Store, type SyncRequest,
+  type SyncResponse,
 } from '@swanflowy/core';
 
 export const SCHEMA = `
@@ -35,7 +35,6 @@ CREATE TABLE IF NOT EXISTS agent_log (
 `;
 
 const PAGE = 2000;
-const DAY = 86_400_000;
 
 export class Database implements Store {
   readonly dir: string;
@@ -181,18 +180,11 @@ export class Database implements Store {
     const from = new Date(Date.now() - DAY).toISOString().slice(0, 10);
     return this.query(`SELECT data, seq FROM nodes WHERE purged = 0 AND data LIKE '%@20%:%'`).all()
       .map(readRow)
-      .filter((n) => n.done === null && !this.inTrash(n))
+      .filter((n) => n.done === null && !isInTrash(this, n.id))
       .flatMap(remindersIn)
       .filter((r) => r.at >= from)
       .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : 1))
       .slice(0, limit);
-  }
-
-  private inTrash(node: Node): boolean {
-    for (let n: Node | undefined = node; n; n = n.parent === ROOT ? undefined : this.get(n.parent)) {
-      if (n.deleted !== null) return true;
-    }
-    return false;
   }
 
   toOpml(): string {

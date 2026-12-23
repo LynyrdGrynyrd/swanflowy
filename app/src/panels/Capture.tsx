@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FileText, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, describeDue, dueIn, formatDate, IDEAS, INBOX, insertTrees, readTask, spoken, type Capture, type Found } from '@swanflowy/core';
+import { addTo, captured, describeDue, dueIn, formatDate, IDEAS, INBOX, readTask, spoken, type Capture, type Found } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { hasMod } from '../keys.ts';
 import { attachFiles } from '../outline/actions.ts';
@@ -65,7 +65,7 @@ function Box({ request }: { request: CaptureRequest }) {
     if (!trees.length && attached.length) trees.push({ text: attached[0]!.name, kind: as === 'note' ? 'bullet' : as, children: [] });
     if (!trees.length) return close();
     if (usesToday) for (const t of trees) if (!dueIn({ text: t.text ?? '', note: t.note ?? '' })) t.text = `${t.text} @${formatDate(now)}`;
-    const { drafts, ids } = to === INBOX || to === IDEAS ? addTo(outline, to, trees) : insertTrees(outline, trees, to, outline.children(to).at(-1) ?? null);
+    const { drafts, ids } = addTo(outline, to, trees);
     outline.run(drafts);
     if (attached.length) void attachFiles({ cid: ids[0]! }, attached);
     unsaved = '';

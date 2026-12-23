@@ -11,6 +11,10 @@ export function parseDate(value: string): Date {
   return new Date(y!, mo! - 1, d!, h, mi);
 }
 
+/** In milliseconds. */
+export const DAY = 86_400_000;
+export const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+
 /** The day of "2026-12-25 09:00". */
 export const dayOf = (date: string) => date.slice(0, 10);
 export const hasTime = (date: string) => date.length > 10;
@@ -73,7 +77,7 @@ export function parseWhen(input: string, now = new Date()): string | null {
   s = s.replace(/^in an? /, 'in 1 ');
 
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const plus = (days: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + days);
+  const plus = (days: number) => addDays(today, days);
   const exact = (y: number, mo: number, d: number) => {
     const date = new Date(y, mo, d);
     return date.getMonth() === mo % 12 && date.getDate() === d ? date : null;
@@ -126,7 +130,7 @@ export function parseWhen(input: string, now = new Date()): string | null {
 export function describeDate(value: string, now = new Date(), locale?: string): string {
   const d = parseDate(value);
   const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const days = Math.round((startOf(d) - startOf(now)) / 86_400_000);
+  const days = Math.round((startOf(d) - startOf(now)) / DAY);
   let label: string;
   if (days === 0) label = 'Today';
   else if (days === 1) label = 'Tomorrow';
@@ -143,6 +147,10 @@ export function describeDate(value: string, now = new Date(), locale?: string): 
 /** "9:00 AM", or nothing for a day without a time. */
 export const describeTime = (value: string, locale?: string) =>
   hasTime(value) ? parseDate(value).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' }) : '';
+
+/** "Dec 25, 2026, 9:00 AM", for when something happened. */
+export const describeMoment = (at: number, withTime = true) =>
+  new Date(at).toLocaleString(undefined, { dateStyle: 'medium', ...(withTime ? { timeStyle: 'short' } : {}) });
 
 // ---- repeating dates -----------------------------------------------------------
 
@@ -186,7 +194,6 @@ function readRule(repeat: string): { fromDone: boolean; rule: Rule } | null {
   return weekdays.includes(-1) ? null : { fromDone, rule: { weekdays } };
 }
 
-const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 /** The same day some months later, or the last day of a month that is too short for it. */
 const addMonths = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth() + n, Math.min(d.getDate(), monthLength(d.getFullYear(), d.getMonth() + n)));
 const monthLength = (y: number, m: number) => new Date(y, m + 1, 0).getDate();

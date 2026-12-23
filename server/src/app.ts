@@ -12,7 +12,7 @@ import { Auth } from './auth.ts';
 import type { Database } from './db.ts';
 import { Desk } from './desk.ts';
 import { Files } from './files.ts';
-import { bearerOf, HttpError, json, readBody, readJson } from './http.ts';
+import { bearerOf, HttpError, isSecure, json, readBody, readJson, takesGzip } from './http.ts';
 import { answer } from './mcp.ts';
 import { OAuth } from './oauth.ts';
 import { openApi } from './openapi.ts';
@@ -292,7 +292,7 @@ export function createApp(options: AppOptions): Server {
 
   function cookie(req: IncomingMessage, value: string, days: number): string {
     // Read regardless of trustProxy: a forged value could only make the cookie stricter.
-    const secure = String(req.headers['x-forwarded-proto'] ?? '').startsWith('https') ? '; Secure' : '';
+    const secure = isSecure(req) ? '; Secure' : '';
     return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${days * 86400}${secure}`;
   }
 
@@ -302,8 +302,7 @@ export function createApp(options: AppOptions): Server {
    */
   function publicAddress(req: IncomingMessage): string {
     if (options.publicUrl) return options.publicUrl;
-    const proto = String(req.headers['x-forwarded-proto'] ?? '').startsWith('https') ? 'https' : 'http';
-    return URL.parse(`${proto}://${req.headers.host}`)?.origin ?? 'http://localhost';
+    return URL.parse(`${isSecure(req) ? 'https' : 'http'}://${req.headers.host}`)?.origin ?? 'http://localhost';
   }
 
   function addressOf(req: IncomingMessage): string {
@@ -343,7 +342,7 @@ export function createApp(options: AppOptions): Server {
       };
       statics.set(file, hit);
     }
-    const zip = hit.zipped !== null && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
+    const zip = hit.zipped !== null && takesGzip(req);
     const headers: Record<string, string | number> = {
       'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream',
       'Cache-Control': wanted.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',

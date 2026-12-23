@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
-import type { Change, Node, Pending, Snapshot } from '@swanflowy/core';
+import { DAY, type Change, type Node, type Pending, type Snapshot } from '@swanflowy/core';
 
 export interface StoredBlob {
   hash: string;
@@ -180,7 +180,7 @@ export class Disk {
 
   async getBlob(hash: string): Promise<Blob | undefined> {
     const hit = await (await this.connect()).get('blobs', hash);
-    if (hit && Date.now() - hit.used > 86_400_000) void (await this.connect()).put('blobs', { ...hit, used: Date.now() });
+    if (hit && Date.now() - hit.used > DAY) void (await this.connect()).put('blobs', { ...hit, used: Date.now() });
     return hit?.blob;
   }
 

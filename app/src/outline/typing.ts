@@ -1,3 +1,4 @@
+import { oneLine } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { focusLater, isTitle, live, run } from '../screen.ts';
 import { ui } from '../ui.ts';
@@ -12,7 +13,7 @@ function store({ el, row, field }: Spot) {
   const node = outline.get(row.cid);
   if (!node) return;
   let v = el.textContent ?? '';
-  if (field === 'text' && node.kind !== 'code') v = v.replace(/\s*\n\s*/g, ' ');
+  if (field === 'text' && node.kind !== 'code') v = oneLine(v);
   const base = shown.get(el) ?? node[field];
   if (v !== base) {
     live.search?.keep.add(row.id);

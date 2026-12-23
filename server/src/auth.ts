@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
-import type { Session } from '@swanflowy/core';
+import { DAY, type Session } from '@swanflowy/core';
 import { Agents } from './agents.ts';
 import type { Database } from './db.ts';
 
@@ -31,7 +31,6 @@ export function networksOf(address: string): string[] {
 }
 /** Failures that are free, and the longest wait in seconds, for each of those. The wider ones have other people in them too. */
 const PATIENCE = [{ free: 5, longest: 900 }, { free: 20, longest: 60 }, { free: 100, longest: 60 }];
-const DAY = 86_400_000;
 
 export class Auth {
   private db: Database;

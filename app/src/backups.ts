@@ -1,4 +1,4 @@
-import type { BackupStatus } from '@swanflowy/core';
+import { DAY, type BackupStatus } from '@swanflowy/core';
 import { api, onSynced, sync } from './data/engine.ts';
 import { toast } from './ui.ts';
 
@@ -6,7 +6,7 @@ import { toast } from './ui.ts';
 export function watchBackups() {
   let asked = 0;
   onSynced(() => {
-    if (Date.now() - asked < 86_400_000) return;
+    if (Date.now() - asked < DAY) return;
     asked = Date.now();
     void api.json<BackupStatus | null>('/api/backups').then((status) => {
       if (status?.problem && sync.get().state !== 'signed-out') toast(status.problem, undefined, 15_000);

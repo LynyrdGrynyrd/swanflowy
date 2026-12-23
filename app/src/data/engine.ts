@@ -20,7 +20,6 @@ export let api = new Api();
 export const sync = createStore({
   state: 'offline' as SyncState,
   message: '',
-  lastSynced: 0,
   /** Something could not be written to this device. */
   diskProblem: '',
   /** Attachments that are only on this device so far, and why, if there is a reason. */
@@ -120,7 +119,8 @@ export function onSynced(fn: () => void) {
   afterSync.add(fn);
 }
 
-const connected = () => sync.get().state !== 'local' && sync.get().state !== 'signed-out';
+/** Whether there is a server to sync with, reachable or not. */
+export const connected = () => sync.get().state !== 'local' && sync.get().state !== 'signed-out';
 
 function schedule(delay = 350) {
   if (!connected()) return;
@@ -177,7 +177,7 @@ async function exchange() {
     }
     failures = 0;
     clearTimeout(notice);
-    sync.set({ state: 'synced', message: '', lastSynced: Date.now() });
+    sync.set({ state: 'synced', message: '' });
     for (const fn of afterSync) fn();
     void listen();
   } catch (error) {
@@ -213,7 +213,7 @@ async function listen() {
 
 // ---- connecting -----------------------------------------------------------------
 
-export type Credentials = { password: string; code?: string };
+type Credentials = { password: string; code?: string };
 
 /** Signs in (or sets the first password, when a setup code is given) and starts syncing. */
 export async function connect(url: string, { password, code }: Credentials): Promise<void> {

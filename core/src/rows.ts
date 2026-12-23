@@ -32,11 +32,11 @@ export const childKey = (parent: Row | null, id: string): string => (parent ? ke
 export const keysUnder = ({ key, id, cid }: Pick<Row, 'key' | 'id' | 'cid'>): string =>
   id === cid ? key.slice(0, key.lastIndexOf('>') + 1) : `${key}>`;
 
-export function isHidden(node: Node, options: RowOptions): boolean {
+function isHidden(node: Node, options: RowOptions): boolean {
   return node.done !== null && !options.showDone && !options.linger?.has(node.id);
 }
 
-export function makeRow(o: Outline, id: string, parent: Row | null, rootCid: string, options: RowOptions): Row | null {
+function makeRow(o: Outline, id: string, parent: Row | null, rootCid: string, options: RowOptions): Row | null {
   const node = o.get(id);
   if (!node) return null;
   const cid = o.contentId(id);
@@ -97,9 +97,6 @@ export function layout(o: Outline, rootCid: string, options: RowOptions): Layout
   else add(rootCid, null);
   return out;
 }
-
-/** The lines under `rootCid`, top to bottom. */
-export const flatten = (o: Outline, rootCid: string, options: RowOptions): Row[] => layout(o, rootCid, options).rows;
 
 /**
  * Selecting from one row to another selects whole bullets: the run of siblings

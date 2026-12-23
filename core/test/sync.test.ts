@@ -4,7 +4,7 @@ import {
   create, indent, insertTrees, mirror, moveTo, newId, orderAfter, Outline, outdent, purge, remove, restore, ROOT, shift,
   toggleDone, type Change, type Node, type Pending, type Snapshot,
 } from '../src/index.ts';
-import { MemoryServer } from '../src/memory-server.ts';
+import { MemoryServer } from './memory-server.ts';
 
 /** A device with a simulated disk, so that tests can also kill and reopen the app. */
 class Device {

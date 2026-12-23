@@ -1,4 +1,4 @@
-import { fromOpml, fromText, toOpml } from '@swanflowy/core';
+import { fromOpml, fromText, oneLine, toOpml } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { live, selectedRows } from '../screen.ts';
 import { openBox, toast, ui } from '../ui.ts';
@@ -43,7 +43,7 @@ export function attachClipboard({ on, signal }: Area) {
     if (isUrl && picked && !/[[\]\n]/.test(picked)) {
       replaceText(spot.row, spot.field, caret.start, caret.end, `[${picked}](${text.trim()})`, false);
     } else {
-      const insert = spot.field === 'text' && node.kind !== 'code' ? text.replace(/^\s*\n|\n\s*$/g, '').replace(/\s*\n\s*/g, ' ') : text;
+      const insert = spot.field === 'text' && node.kind !== 'code' ? oneLine(text.replace(/^\s*\n|\n\s*$/g, '')) : text;
       replaceText(spot.row, spot.field, caret.start, caret.end, insert, false);
     }
   });

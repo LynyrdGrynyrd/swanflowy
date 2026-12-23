@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import type { Access, AgentList, NewAgent } from '@swanflowy/core';
+import { describeMoment, type Access, type AgentList, type NewAgent } from '@swanflowy/core';
 import { outline, api } from '../data/engine.ts';
 import { reveal } from '../address.ts';
 import { fail, toast } from '../ui.ts';
 
 const ACCESS: Record<Access, string> = { write: 'Read and change', add: 'Read and add', read: 'Only read' };
-const day = (t: number) => new Date(t).toLocaleDateString(undefined, { dateStyle: 'medium' });
+const day = (t: number) => describeMoment(t, false);
 
 /** Only reachable over https from outside can claude.ai or ChatGPT find the server; programs at home can always. */
 const isPublic = (address: string) => {
@@ -93,7 +93,7 @@ export function Agents() {
             <div className="entry" key={l.n}>
               <button className="what" disabled={!l.node || !outline.get(l.node) || outline.isDeleted(l.node)} onClick={() => reveal(l.node!)}>
                 <span>{l.what}</span>
-                <small>{l.agent}  ·  {new Date(l.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</small>
+                <small>{l.agent}  ·  {describeMoment(l.at)}</small>
               </button>
               {l.canUndo ? <button onClick={() => void send(`/api/agents/log/${l.n}/undo`, { method: 'POST' })}>Undo</button> : <small className="undone">Undone</small>}
             </div>

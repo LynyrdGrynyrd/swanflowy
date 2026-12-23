@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { MIN_PASSWORD, type BackupStatus, type SessionList } from '@swanflowy/core';
+import { describeMoment, MIN_PASSWORD, type BackupStatus, type SessionList } from '@swanflowy/core';
 import { isNative, messageOf } from '../data/api.ts';
 import { api, disconnect, outline, sync } from '../data/engine.ts';
 import { askPermission, permissionState, type Permission } from '../reminders.ts';
@@ -79,7 +79,7 @@ function Devices() {
       {!list && <p>The list is available when the server can be reached.</p>}
       {list?.map((s) => (
         <div className="entry" key={s.id}>
-          <div className="what"><span>{s.name}{s.current && ' (this one)'}</span><small>Last used {new Date(s.seen).toLocaleDateString(undefined, { dateStyle: 'medium' })}</small></div>
+          <div className="what"><span>{s.name}{s.current && ' (this one)'}</span><small>Last used {describeMoment(s.seen, false)}</small></div>
           {!s.current && <button onClick={() => end(s)}>Sign out</button>}
         </div>
       ))}
@@ -99,7 +99,7 @@ function Devices() {
 function Backups() {
   const [status, setStatus] = useState<BackupStatus | null>(null);
   useEffect(() => void api.json<BackupStatus | null>('/api/backups').then(setStatus, () => {}), []);
-  const when = (at: number | null) => (at === null ? 'not yet' : new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
+  const when = (at: number | null) => (at === null ? 'not yet' : describeMoment(at));
   if (!status) return null;
   return (
     <section>

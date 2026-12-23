@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Flag } from 'lucide-react';
-import { describeDue, describeRepeat, findBullets, formatDate, joinDue, parseDate, parseDue, ROOT, splitDue, type Node } from '@swanflowy/core';
+import { describeDue, describeMoment, describeRepeat, findBullets, formatDate, joinDue, parseDate, parseDue, ROOT, splitDue, type Node } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { ALT, MOD, MOVE } from '../keys.ts';
 import { replaceText } from '../outline/actions.ts';
@@ -113,7 +113,7 @@ export function ContextMenu() {
             <span>{c.label}</span>{c.keys && <kbd>{c.keys}</kbd>}
           </button>
         ))}
-        <p>{node.by && `Added by ${node.by}. `}Changed {new Date(node.updated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</p>
+        <p>{node.by && `Added by ${node.by}. `}Changed {describeMoment(node.updated)}</p>
       </div>
     </Veil>
   );

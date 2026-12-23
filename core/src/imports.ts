@@ -2,7 +2,7 @@ import type { Tree } from './commands.ts';
 import { formatDate, joinDue, parseDue, splitDue } from './dates.ts';
 import { fromText } from './formats.ts';
 import { captured } from './tasks.ts';
-import { link } from './text.ts';
+import { link, oneLine } from './text.ts';
 import type { FileRef, Priority } from './types.ts';
 
 /** A label as a tag: "to buy" becomes "#to-buy". */
@@ -75,7 +75,7 @@ export function fromTodoist(data: TodoistData): Imported {
     // "* " is how Todoist marks a task that cannot be completed.
     const plain = /^\* /.test(i.content);
     return {
-      text: tagged(i.content.replace(/^\* /, '').replace(/\s*\n\s*/g, ' ').trim(), i.labels ?? []) + due, kind: plain ? 'bullet' : 'todo',
+      text: tagged(oneLine(i.content.replace(/^\* /, '')).trim(), i.labels ?? []) + due, kind: plain ? 'bullet' : 'todo',
       note: note.filter(Boolean).join('\n'), priority: i.priority && i.priority > 1 ? ((5 - i.priority) as Priority) : null,
       ...times(time(i.added_at), time(i.updated_at)),
       children: [
@@ -135,10 +135,10 @@ export function fromKeep(notes: { note: KeepNote; files?: FileRef[] }[]): Import
   for (const { note, files = [] } of list) {
     const edited = Math.round((note.userEditedTimestampUsec ?? note.createdTimestampUsec ?? 0) / 1000);
     const text = (note.textContent ?? note.textContentHtml?.replace(/<br\s*\/?>|<\/p>/gi, '\n').replace(/<[^>]*>/g, '') ?? '').trim();
-    const title = note.title?.replace(/\s*\n\s*/g, ' ').trim();
+    const title = note.title && oneLine(note.title).trim();
     const tree: Tree = title ? { text: title, children: fromText(text) } : (captured(text, 'note')[0] ?? { text: '', children: [] });
     for (const item of note.listContent ?? []) {
-      if (item.text?.trim()) tree.children.push({ text: item.text.replace(/\s*\n\s*/g, ' ').trim(), kind: 'todo', done: item.isChecked ? edited || Date.now() : null, children: [] });
+      if (item.text?.trim()) tree.children.push({ text: oneLine(item.text).trim(), kind: 'todo', done: item.isChecked ? edited || Date.now() : null, children: [] });
     }
     for (const { url, title: name } of note.annotations ?? []) {
       if (url && !text.includes(url)) tree.children.push({ text: name ? link(name.replace(/[[\]\n]/g, ' '), url) : url, children: [] });

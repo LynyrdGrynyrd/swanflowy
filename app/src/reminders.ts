@@ -1,5 +1,5 @@
 import { registerPlugin } from '@capacitor/core';
-import { parseDate, remindersIn, type Reminder } from '@swanflowy/core';
+import { DAY, parseDate, remindersIn, type Reminder } from '@swanflowy/core';
 import { isNative } from './data/api.ts';
 import { api, outline, sync } from './data/engine.ts';
 import { reveal } from './address.ts';
@@ -22,7 +22,7 @@ const plugin = registerPlugin<RemindersPlugin>('Reminders');
 
 function upcoming(): Reminder[] {
   // The phone needs the last day too: it may still have to show one, when Android delivers its alarm late.
-  const now = Date.now() - (isNative ? 86_400_000 : 0);
+  const now = Date.now() - (isNative ? DAY : 0);
   const out: Reminder[] = [];
   for (const node of outline.walkMarked()) {
     if (node.done !== null || node.mirrorOf) continue;
@@ -57,7 +57,7 @@ function plan() {
   for (const [key, r] of wanted) {
     const wait = parseDate(r.at).getTime() - Date.now();
     // Browsers cannot time much further ahead; this runs again every hour.
-    if (timers.has(key) || wait > 86_400_000) continue;
+    if (timers.has(key) || wait > DAY) continue;
     timers.set(key, setTimeout(() => {
       timers.delete(key);
       const node = outline.get(r.id);
@@ -85,13 +85,11 @@ export function startReminders() {
   plan();
   if (isNative) {
     const tell = () => void plugin.connect({ url: api.url, token: api.token ?? '' }).catch(console.error);
-    let known = '';
+    let known = api;
     sync.subscribe(() => {
-      const now = `${api.url} ${api.token}`;
-      if (now !== known) {
-        known = now;
-        tell();
-      }
+      if (api === known) return;
+      known = api;
+      tell();
     });
     tell();
     void plugin.addListener('opened', ({ id }) => reveal(id));

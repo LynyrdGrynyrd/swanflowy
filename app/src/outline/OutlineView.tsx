@@ -74,7 +74,7 @@ export function OutlineView() {
   useEffect(() => attachEditor(container.current!), []);
 
   const selected = useMemo(() => (selection ? new Set(selectedRows().map((r) => r.key)) : NONE), [selection, view]);
-  const boardRoot = view.boards.has('') && root !== ROOT;
+  const boardRoot = view.boards.has('');
   const nothing = !view.rows.length && !boardRoot;
 
   return (

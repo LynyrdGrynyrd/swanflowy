@@ -1,3 +1,4 @@
+import { DAY } from '@swanflowy/core';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -6,7 +7,6 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { HttpError, json } from './http.ts';
 
-const DAY = 86_400_000;
 
 /** The attachments. Each is stored once under its hash, in a folder named after the first two characters. */
 export class Files {
