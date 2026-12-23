@@ -179,13 +179,19 @@ export const describeMoment = (at: number, withTime = true) =>
  * A date can be followed by how it repeats: "@2026-12-25 09:00 every 2 weeks".
  * It is part of the text, like the date itself, so it survives copying,
  * exporting and merging. "every!" counts from the day it was completed.
+ *
+ * "every 3 months from 2027-01-31" remembers the day it counts from. It is
+ * written when the date alone would lose it: in a month that is too short for
+ * the 31st, or when one time was moved to another day.
  */
 const DAY_NAME = '(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*';
-export const REPEAT = `every!? (?:(?:\\d{1,3} )?(?:day|weekday|week|month|year)s?|(?:\\d{1,2}(?:st|nd|rd|th)|last) (?:day|${DAY_NAME})|\\d{1,2}(?:st|nd|rd|th)|${DAY_NAME}(?:, ?${DAY_NAME})*)(?![\\p{L}\\p{N}])`;
+const FROM = ' from \\d{4}-\\d{2}-\\d{2}';
+export const REPEAT = `every!? (?:(?:\\d{1,3} )?(?:day|weekday|week|month|year)s?(?:${FROM})?|(?:\\d{1,2}(?:st|nd|rd|th)|last) (?:day|${DAY_NAME})|\\d{1,2}(?:st|nd|rd|th)|${DAY_NAME}(?:, ?${DAY_NAME})*)(?![\\p{L}\\p{N}])`;
 
 type Unit = 'day' | 'weekday' | 'week' | 'month' | 'year';
+type Counting = { every: number; unit: Unit; from?: string };
 type Rule =
-  | { every: number; unit: Unit }
+  | Counting
   | { weekdays: number[] }
   /** Day of the month; 0 is the last. */
   | { dayOfMonth: number }
@@ -201,9 +207,10 @@ function readRule(repeat: string): { fromDone: boolean; rule: Rule } | null {
   const fromDone = m[1] === '!';
   const s = m[2]!;
   let x: RegExpMatchArray | null;
-  if ((x = s.match(/^(?:(\d+) )?(day|weekday|week|month|year)s?$/))) {
+  if ((x = s.match(/^(?:(\d+) )?(day|weekday|week|month|year)s?(?: from ([\d-]+))?$/))) {
     const every = Number(x[1] ?? 1);
-    return every ? { fromDone, rule: { every, unit: x[2] as Unit } } : null;
+    const from = x[3] && formatDate(parseDate(x[3])) === x[3] ? { from: x[3] } : {};
+    return every ? { fromDone, rule: { every, unit: x[2] as Unit, ...from } } : null;
   }
   if ((x = s.match(/^(\d+)(?:st|nd|rd|th) day$/))) return +x[1]! ? { fromDone, rule: { every: +x[1]!, unit: 'day' } } : null;
   if ((x = s.match(/^(\d+)(?:st|nd|rd|th)$/))) return +x[1]! >= 1 && +x[1]! <= 31 ? { fromDone, rule: { dayOfMonth: +x[1]! } } : null;
@@ -233,30 +240,59 @@ function fits(rule: Rule, d: Date): boolean {
   return rule.unit !== 'weekday' || (d.getDay() !== 0 && d.getDay() !== 6);
 }
 
-/** The date after `value` when it repeats like this. Occurrences that were missed are skipped. */
-export function nextDate(value: string, repeat: string, now = new Date()): string | null {
+/** The nth day of a rule that counts, before or after the one it starts from. */
+function nthDay({ every, unit }: Counting, start: Date, n: number): Date {
+  if (unit === 'month' || unit === 'year') return addMonths(start, n * every * (unit === 'year' ? 12 : 1));
+  return addDays(start, n * every * (unit === 'week' ? 7 : 1));
+}
+
+/** The first one after a day. */
+function nextDay(rule: Counting, start: Date, after: Date): Date {
+  let n = 1;
+  while (nthDay(rule, start, n) <= after) n++;
+  while (nthDay(rule, start, n - 1) > after) n--;
+  return nthDay(rule, start, n);
+}
+
+/** Puts the rule behind a date, with the day it counts from if that would be another one without it. */
+function repeatAt(repeat: string, day: Date, start: Date): string {
+  const rule = readRule(repeat)!.rule as Counting;
+  const bare = repeat.replace(new RegExp(FROM), '');
+  const sameDay = !/month|year/.test(rule.unit) || day.getDate() === start.getDate();
+  const isOne = sameDay && nextDay(rule, start, addDays(day, -1)).getTime() === day.getTime();
+  return isOne ? bare : `${bare} from ${formatDate(start)}`;
+}
+
+/** What comes behind the @ once something that repeats is done. Occurrences that were missed are skipped. */
+export function nextDue(date: string, repeat: string, now = new Date()): string | null {
   const read = readRule(repeat);
   if (!read) return null;
   const { rule, fromDone } = read;
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const at = parseDate(value);
-  const due = new Date(at.getFullYear(), at.getMonth(), at.getDate());
-  const start = fromDone ? today : due;
-  const after = start > today ? start : today;
-  let next = start;
+  const { day, time } = splitDue(date);
+  const due = parseDate(day);
+  const after = fromDone || due < today ? today : due;
+  let next = after;
   if ('unit' in rule && rule.unit !== 'weekday') {
-    for (let i = rule.every; next <= after; i += rule.every) {
-      next = rule.unit === 'day' ? addDays(start, i) : rule.unit === 'week' ? addDays(start, i * 7) : addMonths(start, rule.unit === 'month' ? i : i * 12);
-    }
+    const start = fromDone ? today : rule.from ? parseDate(rule.from) : due;
+    next = nextDay(rule, start, after);
+    if (!fromDone) repeat = repeatAt(repeat, next, start);
   } else {
     let left = 'every' in rule ? rule.every : 1;
-    next = after;
     while (left > 0) {
       next = addDays(next, 1);
       if (fits(rule, next)) left--;
     }
   }
-  return joinDue(formatDate(next), splitDue(value).time);
+  return joinDue(formatDate(next), time, repeat);
+}
+
+/** Moves a date to another one. If it repeats, only this time moves: the rent that is paid on the 4th once is due on the 1st again. */
+export function moveDue(due: string, to: string): string {
+  const { day, repeat } = splitDue(due);
+  const read = repeat ? readRule(repeat) : null;
+  if (!repeat || !read || read.fromDone || !('unit' in read.rule) || read.rule.unit === 'weekday') return joinDue(to, repeat);
+  return joinDue(to, repeatAt(repeat, parseDate(dayOf(to)), parseDate(read.rule.from ?? day)));
 }
 
 const ORDINALS: Record<string, string> = { first: '1st', second: '2nd', third: '3rd', fourth: '4th', fifth: '5th' };
@@ -284,7 +320,9 @@ export function parseDue(input: string, now = new Date()): string | null {
   const yearly = s.match(/\bevery(!?) ((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\b/);
   if (yearly && parseWhen(yearly[2]!, now)) s = s.replace(yearly[0], `${yearly[2]} every${yearly[1]} year`);
 
-  const m = s.match(new RegExp(`(?:^|\\s)(${REPEAT})`, 'u'));
+  // Written by a person, "every 3 months from 2027-01-05" is when it starts.
+  const isStored = /^[\d-]+(?: [\d:]+)? every/.test(s);
+  const m = s.match(new RegExp(`(?:^|\\s)(${isStored ? REPEAT : REPEAT.replace(`(?:${FROM})?`, '')})`, 'u'));
   if (!m) return parseWhen(s, now);
   const read = readRule(m[1]!);
   if (!read) return null;
@@ -296,16 +334,28 @@ export function parseDue(input: string, now = new Date()): string | null {
   let day = parseDate(start.day);
   while (!fits(rule, day)) day = addDays(day, 1);
   // "every month" from the 31st would slide to the 28th for good after one February.
-  if ('unit' in rule && rule.unit === 'month' && rule.every === 1 && day.getDate() > 28) rule = { dayOfMonth: day.getDate() };
+  if ('unit' in rule && rule.unit === 'month' && rule.every === 1) {
+    const on = Number((rule.from ?? formatDate(day)).slice(8));
+    if (on > 28) rule = { dayOfMonth: on };
+  }
   return joinDue(formatDate(day), start.time, `every${read.fromDone ? '!' : ''}`, writeRule(rule));
 }
 
 function writeRule(rule: Rule): string {
-  if ('unit' in rule) return rule.every === 1 ? rule.unit : `${rule.every} ${rule.unit}s`;
+  if ('unit' in rule) return `${rule.every === 1 ? rule.unit : `${rule.every} ${rule.unit}s`}${rule.from ? ` from ${rule.from}` : ''}`;
   if ('weekdays' in rule) return [...new Set(rule.weekdays)].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => DAYS[d]!.slice(0, 3)).join(', ');
   if ('dayOfMonth' in rule) return rule.dayOfMonth === 0 ? 'last day' : nthOf(rule.dayOfMonth);
   return `${rule.nth === 0 ? 'last' : nthOf(rule.nth)} ${DAYS[rule.weekday]!.slice(0, 3)}`;
 }
 
+const capital = (word: string) => word[0]!.toUpperCase() + word.slice(1);
+
 /** "every! 2 weeks" as people would say it. */
-export const describeRepeat = (repeat: string) => (repeat.startsWith('every! ') ? `${repeat.slice(7)} after it is done`.replace(/^(?!\d)/, 'a ') : repeat);
+export function describeRepeat(repeat: string): string {
+  if (repeat.startsWith('every! ')) return `${repeat.slice(7)} after it is done`.replace(/^(?!\d)/, 'a ');
+  const rule = readRule(repeat)?.rule;
+  if (!rule || !('unit' in rule) || !rule.from) return repeat;
+  const from = parseDate(rule.from);
+  const on = { month: `the ${nthOf(from.getDate())}`, week: capital(DAYS[from.getDay()]!), year: `${capital(MONTHS[from.getMonth()]!)} ${from.getDate()}`, day: '', weekday: '' }[rule.unit];
+  return repeat.replace(/ from .*/, on && ` on ${on}`);
+}

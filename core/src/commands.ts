@@ -1,4 +1,4 @@
-import { joinDue, nextDate } from './dates.ts';
+import { formatDate, joinDue, moveDue, nextDue, splitDue } from './dates.ts';
 import { blankNode, newId } from './id.ts';
 import { orderBetween, ordersBetween } from './order.ts';
 import type { Outline } from './outline.ts';
@@ -164,18 +164,37 @@ export function toggleDone(o: Outline, ids: readonly string[], now = new Date())
   return setDone(o, targets, targets.some((id) => o.get(id)?.done === null), now);
 }
 
-/** Completing something that repeats moves it to its next date, with everything inside open again. */
+/**
+ * Completing something that repeats moves it to its next date, with everything inside open again. Reopening it on the
+ * same day puts it back on today.
+ */
 export function setDone(o: Outline, ids: readonly string[], done: boolean, now = new Date()): Draft[] {
   return ids.flatMap((id): Draft[] => {
     const node = o.get(id);
-    if (!node || (node.done !== null) === done) return [];
-    const due = done ? dueIn(node) : null;
-    const next = due?.repeat ? nextDate(due.date, due.repeat, now) : null;
-    if (!due || !next) return [{ t: 'set', id, f: 'done', v: done ? now.getTime() : null }];
-    const { field, v } = withDue(node, joinDue(next, due.repeat));
-    const inside = [...o.walk(id)].filter((n) => n.done !== null);
-    return [{ t: 'text', id, f: field, base: node[field], v }, ...inside.map((n): Draft => ({ t: 'set', id: n.id, f: 'done', v: null }))];
+    if (!node) return [];
+    const due = dueIn(node);
+    if (due?.repeat && node.done === null) {
+      const next = done ? nextDue(due.date, due.repeat, now)
+        : finishedOn(node, now) ? moveDue(joinDue(due.date, due.repeat), joinDue(formatDate(now), splitDue(due.date).time)) : null;
+      if (next) {
+        const inside = done ? [...o.walk(id)].filter((n) => n.done !== null) : [];
+        return [redate(node, next), { t: 'set', id, f: 'lastDone', v: done ? now.getTime() : null }, ...inside.map((n): Draft => ({ t: 'set', id: n.id, f: 'done', v: null }))];
+      }
+    }
+    return (node.done !== null) === done ? [] : [{ t: 'set', id, f: 'done', v: done ? now.getTime() : null }];
   });
+}
+
+/** When it was finished, if that was on the same day as `now`. Something that repeats is open again by then. */
+export function finishedOn(node: Node, now: Date): number | null {
+  const at = Math.max(node.done ?? 0, node.lastDone ?? 0);
+  return at >= new Date(now).setHours(0, 0, 0, 0) ? at : null;
+}
+
+/** Gives a bullet another date; `due` is what goes behind the @. */
+export function redate(node: Node, due: string | null): Draft {
+  const { field, v } = withDue(node, due);
+  return { t: 'text', id: node.id, f: field, base: node[field], v };
 }
 
 /** Collapse or expand a bullet and everything under it. */

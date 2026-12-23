@@ -1,7 +1,7 @@
 // What the server tells the app, besides the outline itself. Both sides use these, so they cannot drift apart.
 
 /** Which edits this version knows. Goes up when an older server would not understand a new one. */
-export const SYNC_VERSION = 2;
+export const SYNC_VERSION = 3;
 
 export const MIN_PASSWORD = 10;
 

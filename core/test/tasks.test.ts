@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addTo, agenda, captured, datesIn, describeDue, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, nextDate, Outline, parseDue, parseInline, parseQuery,
+  addTo, agenda, captured, datesIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, moveDue, nextDue, Outline, setDone, splitDue, parseDue, parseInline, parseQuery,
   purge, readTask, remindersIn, remove, ROOT, spoken, toggleDone, toOpml, fromOpml, toText, withDue, type Tree,
 } from '../src/index.ts';
 
@@ -49,12 +49,44 @@ describe('repeating dates', () => {
     ['2027-01-31', 'every 31st', '2027-02-28'],
     ['2027-02-28', 'every 31st', '2027-03-31'],
     ['2027-01-31', 'every last day', '2027-02-28'],
-    ['2028-02-29', 'every year', '2029-02-28'],
     ['2026-12-25', 'every weekday', '2026-12-28'],
     ['2026-12-23', 'every mon, wed, fri', '2026-12-25'],
     ['2026-12-18', 'every 3rd fri', '2027-01-15'],
     ['2026-12-25', 'every last fri', '2027-01-29'],
-  ])('after %s %s comes %s', (date, repeat, next) => expect(nextDate(date, repeat, NOW)).toBe(next));
+  ])('after %s %s comes %s', (date, repeat, next) => expect(nextDue(date, repeat, NOW)).toBe(`${next} ${repeat}`));
+
+  it('comes back to its own day after a month that is too short, or after it was moved once', () => {
+    const chain = (due: string, times: number) => Array.from({ length: times }, () => {
+      const { day, repeat } = splitDue(due);
+      return (due = nextDue(day, repeat!, new Date(`${day}T12:00`))!);
+    });
+    expect(chain('2027-01-31 every 3 months', 4)).toEqual([
+      '2027-04-30 every 3 months from 2027-01-31', '2027-07-31 every 3 months', '2027-10-31 every 3 months', '2028-01-31 every 3 months',
+    ]);
+    expect(chain('2027-01-31 every month', 3)).toEqual(['2027-02-28 every month from 2027-01-31', '2027-03-31 every month', '2027-04-30 every month from 2027-03-31']);
+    expect(chain('2028-02-29 every year', 4).at(-1)).toBe('2032-02-29 every year');
+    const late = moveDue('2027-02-01 every month', '2027-02-04');
+    expect(late).toBe('2027-02-04 every month from 2027-02-01');
+    expect(chain(late, 1)).toEqual(['2027-03-01 every month']);
+    expect(chain(moveDue(late, '2027-02-20'), 1)).toEqual(['2027-03-01 every month']);
+    expect(chain(moveDue('2027-01-04 09:00 every 2 weeks', '2027-01-06 09:00'), 1)).toEqual(['2027-01-18 every 2 weeks']);
+    expect(moveDue(late, '2027-02-01')).toBe('2027-02-01 every month');
+  });
+  it('moves without a word when the day does not matter', () => {
+    expect(moveDue('2027-02-01 every day', '2027-02-04')).toBe('2027-02-04 every day');
+    expect(moveDue('2027-02-01 09:00 every mon', '2027-02-04 09:00')).toBe('2027-02-04 09:00 every mon');
+    expect(moveDue('2027-02-01 every! 2 weeks', '2027-02-04')).toBe('2027-02-04 every! 2 weeks');
+    expect(moveDue('2027-02-01', '2027-02-04')).toBe('2027-02-04');
+  });
+  it('says which day it counts from, and reads that back', () => {
+    const stored = '2027-04-30 09:00 every 3 months from 2027-01-31';
+    expect(parseDue(stored, NOW)).toBe(stored);
+    expect(parseInline(`Pay @${stored}, all of it`).find((s) => s.date)).toMatchObject({ date: '2027-04-30 09:00', repeat: 'every 3 months from 2027-01-31' });
+    expect(parseDue('every 3 months from 2027-01-05 at 9am', NOW)).toBe('2027-01-05 09:00 every 3 months');
+    expect(parseDue('2027-02-28 every month from 2027-01-31', NOW)).toBe('2027-02-28 every 31st');
+    expect(['every 3 months', 'every 2 weeks', 'every year', 'every 3 days'].map((r) => describeRepeat(`${r} from 2027-02-01`)))
+      .toEqual(['every 3 months on the 1st', 'every 2 weeks on Monday', 'every year on February 1', 'every 3 days']);
+  });
 
   it('is one piece of the text, and stays a plain date for reminders and search', () => {
     const text = 'Pay rent @2027-01-01 09:00 every month, then breathe';
@@ -74,6 +106,22 @@ describe('repeating dates', () => {
     expect(toText(o, o.children(ROOT))).toBe(before);
     o.run(toggleDone(o, [find(o, 'once').id], NOW));
     expect(find(o, 'once').done).toBe(NOW.getTime());
+  });
+  it('is among what was finished today, and can be put back from there', () => {
+    const o = build(fromText('- [ ] Rent @2026-12-20 09:00 every month'));
+    const rent = () => find(o, 'Rent');
+    expect(finishedToday(o, NOW)).toEqual([]);
+    o.run(toggleDone(o, [rent().id], NOW));
+    expect(rent()).toMatchObject({ text: 'Rent @2027-01-20 09:00 every month', done: null });
+    expect(finishedToday(o, NOW)).toEqual([rent()]);
+    expect(finishedToday(o, new Date(2026, 11, 24, 0, 1))).toEqual([]);
+    o.run(setDone(o, [rent().id], false, NOW));
+    expect(rent().text).toBe('Rent @2026-12-23 09:00 every month from 2027-01-20');
+    expect(finishedToday(o, NOW)).toEqual([]);
+    o.run(toggleDone(o, [rent().id], NOW));
+    expect(rent().text).toBe('Rent @2027-01-20 09:00 every month');
+    // It was not finished today, so there is nothing to put back.
+    expect(setDone(o, [rent().id], false, new Date(2026, 11, 25))).toEqual([]);
   });
 });
 

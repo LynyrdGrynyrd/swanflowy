@@ -13,8 +13,9 @@ const SCALARS: Record<ScalarField, (v: unknown) => boolean> = {
   done: isTimeOrNull, starred: isTimeOrNull, deleted: isTimeOrNull, collapsed: isBool,
   kind: isKind,
   view: (v) => v === 'list' || v === 'board',
-  // Apps from before there were priorities do not send any.
+  // Older apps do not know these, and send none.
   priority: (v) => v === undefined || v === null || v === 1 || v === 2 || v === 3,
+  lastDone: (v) => v === undefined || isTimeOrNull(v),
 };
 
 function file(v: unknown): FileRef | null {
@@ -35,7 +36,7 @@ function node(v: unknown, id: string): Node | null {
   return {
     id, parent: v.parent, order: v.order, text: v.text, note: v.note, files: files as FileRef[], mirrorOf: v.mirrorOf,
     done: v.done as Node['done'], collapsed: v.collapsed as boolean, starred: v.starred as Node['starred'], kind: v.kind as Kind,
-    ...(v.priority ? { priority: v.priority as Priority } : {}), ...(typeof v.by === 'string' && v.by ? { by: v.by.slice(0, 100) } : {}),
+    ...(v.priority ? { priority: v.priority as Priority } : {}), ...(v.lastDone ? { lastDone: v.lastDone as number } : {}), ...(typeof v.by === 'string' && v.by ? { by: v.by.slice(0, 100) } : {}),
     view: v.view as Node['view'], deleted: v.deleted as Node['deleted'], created: v.created, updated: v.updated, st, seq: 0,
   };
 }

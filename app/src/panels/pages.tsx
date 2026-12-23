@@ -1,8 +1,8 @@
 import { memo, useState } from 'react';
 import { CalendarDays, CalendarRange, Lightbulb, PartyPopper, Plus, Repeat, Sun, Trash2 } from 'lucide-react';
 import {
-  agenda, DAY, describeDate, describeMoment, describeRepeat, describeTime, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveTo, openList,
-  purge, splitDue, tagsIn, titleOf, withDue, type Draft, type Node, type Task,
+  agenda, DAY, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
+  openList, purge, redate, setDone, splitDue, tagsIn, titleOf, type Node, type Task,
 } from '@swanflowy/core';
 import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
@@ -17,16 +17,19 @@ import { useOutlineVersion } from './chrome.tsx';
 import { Empty } from './Empty.tsx';
 
 /** One bullet outside the outline: check it off, change its date, or go to where it is. */
-const Entry = memo(function Entry({ node, when, repeat, detail, path }: { node: Node; when?: string; repeat?: string | null; detail?: string; path: string }) {
+const Entry = memo(function Entry({ node, when, repeat, detail, path, done = false }: { node: Node; when?: string; repeat?: string | null; detail?: string; path: string; done?: boolean }) {
   const title = titleOf(node.text) || 'Untitled';
   const menu = (x: number, y: number) => ui.set({ menu: { key: node.id, x, y } });
   const small = [detail, path, node.by && `added by ${node.by}`].filter(Boolean).join('  ·  ');
-  const done = node.done !== null;
   return (
     <div className={`entry${node.priority ? ` p${node.priority}` : ''}${done ? ' done' : ''}`} data-id={node.id} onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
       {node.kind === 'idea' ? <Lightbulb className="idea" size={17} aria-label="Idea" /> : (
         <button className="check" role="checkbox" aria-checked={done} aria-label={`${done ? 'Reopen' : 'Complete'} ${title}`}
-          onClick={(e) => { if (!done) leave(e.currentTarget.parentElement!); toggleDoneRows([rowOf(node.id)!]); }}>
+          onClick={(e) => {
+            if (done) return void run(setDone(outline, [node.id], false));
+            leave(e.currentTarget.parentElement!);
+            toggleDoneRows([rowOf(node.id)!]);
+          }}>
           <CheckMark />
         </button>
       )}
@@ -47,6 +50,8 @@ const Entry = memo(function Entry({ node, when, repeat, detail, path }: { node: 
 const timeOf = (t: Task) => (t.due ? describeTime(t.due.date) : '');
 const entries = (tasks: Task[], when: (t: Task) => string = timeOf) =>
   tasks.map((t) => <Entry key={t.node.id + (t.due?.date ?? '')} node={t.node} path={pathOf(t.node.id)} when={when(t)} repeat={t.due?.repeat} />);
+/** Something that repeats is done for now. */
+const again = (n: Node) => (n.done === null ? `next ${describeDate(dueIn(n)?.date ?? formatDate(new Date()))}` : undefined);
 const AddButton = ({ label }: { label: string }) => <button className="start" onClick={() => openCapture()}><Plus size={16} />{label}</button>;
 
 /** A list that can be very long, so it is only there while it is open. */
@@ -67,10 +72,7 @@ export function Today() {
   const finished = finishedToday(outline);
   const catchUp = () => {
     const day = formatDate(new Date());
-    run(overdue.map(({ node, due }): Draft => {
-      const { field, v } = withDue(node, joinDue(day, splitDue(due!.date).time, due!.repeat));
-      return { t: 'text', id: node.id, f: field, base: node[field], v };
-    }));
+    run(overdue.map(({ node, due }) => redate(node, moveDue(joinDue(due!.date, due!.repeat), joinDue(day, splitDue(due!.date).time)))));
     toast(`Moved ${overdue.length} to today`, { label: 'Undo', run: undo });
   };
   return (
@@ -93,7 +95,7 @@ export function Today() {
       </section>
       <AddButton label="Add to-do" />
       {finished.length > 0 && (
-        <Fold title={`Done today (${finished.length})`}>{() => finished.map((n) => <Entry key={n.id} node={n} path={pathOf(n.id)} />)}</Fold>
+        <Fold title={`Done today (${finished.length})`}>{() => finished.map((n) => <Entry key={n.id} node={n} done detail={again(n)} path={pathOf(n.id)} />)}</Fold>
       )}
     </div>
   );

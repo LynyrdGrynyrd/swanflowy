@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { describeDue, describeMoment, describeRepeat, findBullets, formatDate, indexing, joinDue, parseDate, parseDue, ROOT, splitDue, titleOf, type Node } from '@swanflowy/core';
+import { describeDue, describeMoment, describeRepeat, findBullets, formatDate, indexing, joinDue, moveDue, parseDate, parseDue, ROOT, splitDue, titleOf, type Node } from '@swanflowy/core';
 import { go, openBullet, reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { ALT, MOD, MOVE } from '../keys.ts';
@@ -251,8 +251,13 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
     const d = parseDate(read.date);
     setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
   };
-  // Reading it once more finds the first day that fits: "every weekday" does not start on a Sunday.
-  const due = repeat ? (parseDue(joinDue(value, repeat), now) ?? value) : value;
+  const dueOn = (date: string) => {
+    if (!repeat) return date;
+    if (target.date && repeat === target.repeat) return moveDue(joinDue(target.date, repeat), date);
+    // Reading it once more finds the first day that fits: "every weekday" does not start on a Sunday.
+    return parseDue(joinDue(date, repeat), now) ?? date;
+  };
+  const due = dueOn(value);
   const apply = (v = due) => {
     ui.set({ datePicker: null });
     const text = target.seen;
@@ -280,7 +285,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
           onChange={(e) => { setTyped(e.target.value); const v = parseDue(e.target.value, now); if (v) show(v); }} />
         <div className="soon">
           {soon.map(([name, date]) => (
-            <button type="button" key={name} aria-pressed={!!target.date && date === day} onClick={() => apply(joinDue(date, time, repeat))}>
+            <button type="button" key={name} aria-pressed={!!target.date && date === day} onClick={() => apply(dueOn(joinDue(date, time)))}>
               {name}<small>{parseDate(date).toLocaleDateString(undefined, { weekday: 'short' })}</small>
             </button>
           ))}

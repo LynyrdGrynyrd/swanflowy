@@ -122,7 +122,7 @@ export function shiftRows(rows: Row[], dir: -1 | 1) {
 export function toggleDoneRows(rows: Row[]) {
   const real = rows.filter((r) => r.cid !== ROOT);
   const drafts = toggleDone(outline, ids(real));
-  const finishing = drafts.some((d) => d.t === 'set' && d.v !== null);
+  const finishing = drafts.some((d) => d.t === 'set' && d.f === 'done' && d.v !== null);
   const next = drafts.filter((d) => d.t === 'text').map((d) => d.id);
   if (finishing && !ui.get().showDone) {
     const done = real.map((r) => r.cid);

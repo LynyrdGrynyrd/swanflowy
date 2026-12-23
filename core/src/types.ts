@@ -34,6 +34,8 @@ export interface ScalarFields {
   deleted: number | null;
   /** 1 is the most urgent. Rows from before there were priorities do not have it. */
   priority?: Priority | null;
+  /** When something that repeats was last completed: it is open again right away, so `done` does not tell. */
+  lastDone?: number | null;
 }
 export type Priority = 1 | 2 | 3;
 export type ScalarField = keyof ScalarFields;

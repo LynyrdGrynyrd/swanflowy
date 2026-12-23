@@ -1,4 +1,4 @@
-import { insertTrees, orderAfter, restore, type Tree } from './commands.ts';
+import { finishedOn, insertTrees, orderAfter, restore, type Tree } from './commands.ts';
 import { DAY, dayOf, formatDate, parseDate, parseDue, splitDue } from './dates.ts';
 import { fromText } from './formats.ts';
 import { blankNode } from './id.ts';
@@ -75,10 +75,9 @@ export function agenda(o: Outline, now = new Date(), nodes: Iterable<Node> = o.w
 
 /** What was checked off today, the last one first. */
 export function finishedToday(o: Outline, now = new Date()): Node[] {
-  const midnight = new Date(now).setHours(0, 0, 0, 0);
   const out: Node[] = [];
-  for (const n of o.walk()) if (n.done !== null && n.done >= midnight && !n.mirrorOf && n.text) out.push(n);
-  return out.sort((a, b) => b.done! - a.done!);
+  for (const n of o.walk()) if (finishedOn(n, now) && !n.mirrorOf && n.text) out.push(n);
+  return out.sort((a, b) => finishedOn(b, now)! - finishedOn(a, now)!);
 }
 
 // ---- ideas -------------------------------------------------------------------------
