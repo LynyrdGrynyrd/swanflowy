@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { request as rawRequest } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -199,6 +199,7 @@ describe('syncing over http', () => {
     ];
     const r = (await (await call('/api/sync', { json: { ...request, ops: [...bad, ...request.ops] }, token })).json()) as SyncResponse;
     expect(r.acked).toEqual(expect.arrayContaining(['b1', 'b2', 'b3', 'b4', request.ops[0]!.op]));
+    expect(r.refused).toEqual(['b1', 'b2', 'b3', 'b4']);
     expect(r.rows.map((n) => n.text)).toEqual(['good']);
     expect(log).toHaveBeenCalledTimes(6);
     log.mockRestore();
@@ -238,6 +239,10 @@ describe('attachments', () => {
     for (const h of [used, hash]) utimesSync(join(dir, 'data', 'files', h.slice(0, 2), h), 1, 1);
     expect(db.pruneFiles()).toBe(1);
     expect((await call(`/api/files/${used}`, { token })).status).toBe(200);
+    // Taking it out by mistake leaves plenty of time to undo that.
+    o.run([{ t: 'file-', id, file: o.get(id)!.files[0]! }]);
+    await sync(o, token);
+    expect(db.pruneFiles()).toBe(0);
   });
 });
 
@@ -300,6 +305,67 @@ describe('backups', () => {
     const fresh = new Outline();
     await sync(fresh, token);
     expect(fresh.get(id)!.text).toBe('precious');
+  });
+});
+
+describe('a server that went back in time', () => {
+  const edit = (o: Outline, id: string, v: string) => o.run([{ t: 'text', id, f: 'text', base: o.get(id)!.text, v }]);
+
+  it('has the newest state again when an earlier copy of the data folder was put back', async () => {
+    const token = await setUp();
+    const phone = new Outline();
+    const laptop = new Outline();
+    const plan = add(phone, 'Plan v1');
+    const done = add(phone, 'to check');
+    await sync(phone, token);
+    await sync(laptop, token);
+    await stop();
+    cpSync(join(dir, 'data'), join(dir, 'copy'), { recursive: true });
+    await start();
+    // An ordinary restart is nothing special.
+    const request = laptop.nextRequest();
+    expect(await (await call('/api/sync', { json: request, token })).json()).not.toHaveProperty('reset');
+    for (const v of ['Plan v2', 'Plan v3']) {
+      edit(phone, plan, v);
+      phone.run([{ t: 'set', id: done, f: 'done', v: 5 }]);
+      await sync(phone, token);
+    }
+    await stop();
+    rmSync(join(dir, 'data'), { recursive: true });
+    cpSync(join(dir, 'copy'), join(dir, 'data'), { recursive: true });
+    await start();
+    // New edits come in before the phone connects, so the count alone does not show that something is missing.
+    for (let i = 0; i < 20; i++) add(laptop, `new ${i}`);
+    await sync(laptop, token);
+    expect(laptop.get(plan)!.text).toBe('Plan v1');
+    await sync(phone, token);
+    await sync(laptop, token);
+    for (const o of [phone, laptop]) {
+      expect(o.get(plan)!.text).toBe('Plan v3');
+      expect(o.get(done)!.done).toBe(5);
+      expect(o.children(ROOT)).toHaveLength(22);
+    }
+  });
+
+  it('keeps what devices have that is newer than a backup: in a list, or in its place after a broken disk', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    const id = add(o, 'Plan v1');
+    await sync(o, token);
+    const file = db.backup('2026-01-02')!;
+    edit(o, id, 'Plan v2');
+    await sync(o, token);
+    await stop();
+    restoreBackup(join(dir, 'data'), file);
+    await start();
+    await sync(o, token);
+    expect(texts(o)).toEqual(['Newer versions', 'Plan v2', 'Plan v1']);
+    await stop();
+    restoreBackup(join(dir, 'data'), file, true);
+    await start();
+    edit(o, id, 'Plan v3');
+    await sync(o, token);
+    expect(o.get(id)!.text).toBe('Plan v3');
   });
 });
 

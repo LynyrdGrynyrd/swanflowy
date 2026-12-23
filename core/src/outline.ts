@@ -1,4 +1,4 @@
-import { applyToRow } from './apply.ts';
+import { applyToRow, waitsFor } from './apply.ts';
 import { newId } from './id.ts';
 import { compareSiblings } from './order.ts';
 import { ROOT, type Draft, type Node, type Op, type SyncRequest, type SyncResponse } from './types.ts';
@@ -36,6 +36,8 @@ interface UndoEntry {
 }
 
 const NO_CHILDREN: readonly string[] = [];
+/** Characters in one request. The server takes 32 MB, and a character can be several bytes. */
+const MAX_BATCH = 4_000_000;
 const TREE_FIELDS = ['parent', 'order', 'deleted', 'collapsed', 'view', 'mirrorOf', 'done'] as const;
 
 /**
@@ -67,6 +69,8 @@ export class Outline {
   private inFlight = new Set<string>();
   /** Confirmed, but the resulting rows are still on their way. */
   private acked = new Set<string>();
+  /** Edits this server cannot store. They stay here until it can, or until they are changed. */
+  private refused = new Set<string>();
   /** Ops of other tabs that those tabs report as confirmed; dropped after our next pull. */
   private confirmedElsewhere = new Set<string>();
   private kids = new Map<string, string[]>();
@@ -176,10 +180,29 @@ export class Outline {
     return this.pending.size;
   }
 
-  /** Whether this tab still has edits the server has not confirmed. */
+  /** Whether this tab still has edits to send. */
   get hasUnsent(): boolean {
-    for (const entry of this.pending.values()) if (entry.tab === this.tab) return true;
+    const held = this.heldBack();
+    for (const [id, entry] of this.pending) if (entry.tab === this.tab && !held.has(id)) return true;
     return false;
+  }
+
+  /** Edits the server did not accept, with those that build on them. */
+  get refusedCount(): number {
+    return this.heldBack().size;
+  }
+
+  private heldBack(): Set<string> {
+    const held = new Set<string>();
+    if (!this.refused.size) return held;
+    const missing = new Set<string>();
+    for (const [id, entry] of this.pending) if (waitsFor(entry.op, missing, this.refused.has(id))) held.add(id);
+    return held;
+  }
+
+  /** Offer them once more: the server may have been updated. */
+  retryRefused(): void {
+    this.refused.clear();
   }
 
   // ---- change notification ----------------------------------------------
@@ -318,6 +341,7 @@ export class Outline {
       }
       if (folded) {
         entry.op = folded;
+        if (this.refused.has(opId)) this.retryRefused();
         change.putOps.push(entry);
         return;
       }
@@ -407,10 +431,13 @@ export class Outline {
         if (entry.tab !== this.tab && !this.confirmedElsewhere.has(id)) barrier = Math.min(barrier, entry.n);
       }
     }
+    const held = this.heldBack();
     const ops: Op[] = [];
+    let size = 0;
     for (const entry of this.pending.values()) {
-      if (entry.tab !== this.tab || this.acked.has(entry.op.op) || entry.n > barrier) continue;
-      if (ops.length === limit) break;
+      if (entry.tab !== this.tab || this.acked.has(entry.op.op) || entry.n > barrier || held.has(entry.op.op)) continue;
+      size += weight(entry.op);
+      if (ops.length === limit || (ops.length && size > MAX_BATCH)) break;
       ops.push(entry.op);
       this.inFlight.add(entry.op.op);
     }
@@ -426,7 +453,9 @@ export class Outline {
     const touched = new Set<string>();
     // Our own edits come back on the last page. Until then keep showing them from
     // the queue, or the text being typed would briefly jump back.
-    for (const op of response.acked) this.acked.add(op);
+    const refused = new Set(response.refused);
+    for (const op of response.acked) if (!refused.has(op)) this.acked.add(op);
+    this.keepRefused(refused, change);
     const done = response.more ? [] : [...this.acked, ...confirmedBefore];
     if (!response.more) this.acked.clear();
     for (const opId of done) {
@@ -456,16 +485,37 @@ export class Outline {
     else for (const fn of [...this.listeners]) fn();
   }
 
+  private keepRefused(ids: Set<string>, change: Change) {
+    for (const id of ids) if (this.pending.has(id)) this.refused.add(id);
+    for (const id of ids) {
+      this.inFlight.delete(id);
+      const entry = this.pending.get(id);
+      if (entry?.op.t !== 'text') continue;
+      // Typing that went on meanwhile becomes one edit with it, so that shortening a text that is too long helps.
+      for (const next of [...this.pendingById.get(entry.op.id)!].map((x) => this.pending.get(x)!)) {
+        const { op } = next;
+        if (next === entry || op.t !== 'text' || op.f !== entry.op.f || op.base !== entry.op.v) continue;
+        if (next.tab !== this.tab || (this.inFlight.has(op.op) && !ids.has(op.op))) continue;
+        entry.op = { ...entry.op, v: op.v, ts: op.ts };
+        this.dropPending(op.op);
+        this.refused.delete(op.op);
+        change.putOps.push(entry);
+        change.delOps.push(op.op);
+      }
+    }
+  }
+
   /**
-   * The server's database is new, or was restored from a backup. Offer it
-   * everything this device has: bullets the server already knows are left
-   * alone, missing ones are added back. A dead NAS can be refilled this way.
+   * The server lost data: its database is new, or an earlier copy of it was
+   * put back. Offer it everything this device has. Bullets that are missing
+   * there are added, and of the others the newest state stays.
    */
   private startOver(epoch: string) {
     const change = emptyChange();
     change.clearRows = true;
     this.inFlight.clear();
     this.acked.clear();
+    this.refused.clear();
     const older = [...this.pending.values()];
     this.pending.clear();
     this.pendingById.clear();
@@ -480,7 +530,7 @@ export class Outline {
     const ordered = rows.map((r) => ({ r, d: depth(r) })).sort((a, b) => a.d - b.d);
     let n = Math.min(...older.map((e) => e.n), this.now()) - ordered.length - 1;
     for (const { r } of ordered) {
-      const op: Op = { op: newId(), t: 'create', id: r.id, ts: r.created, node: { ...r, seq: 0 } };
+      const op: Op = { op: newId(), t: 'create', id: r.id, ts: r.created, node: { ...r, seq: 0 }, again: true };
       const entry: Pending = { n: n++, op, tab: this.tab };
       this.addPending(entry);
       change.putOps.push(entry);
@@ -568,7 +618,8 @@ export class Outline {
       if (p === ROOT) continue;
       for (const id of seen) {
         const row = this.view.get(id)!;
-        if (![...(this.pendingById.get(id) ?? [])].some((o) => this.pending.get(o)!.op.t === 'move')) continue;
+        const moves = (op: Op) => op.t === 'move' || (op.t === 'create' && op.again);
+        if (![...(this.pendingById.get(id) ?? [])].some((o) => moves(this.pending.get(o)!.op))) continue;
         const confirmed = this.base.get(id);
         const parent = confirmed?.parent ?? ROOT;
         this.setView(id, { ...row, parent, order: confirmed?.order ?? row.order });
@@ -623,6 +674,9 @@ export class Outline {
     else this.mirrors.set(source, new Set([mirror]));
   }
 }
+
+const weight = (op: Op) =>
+  op.t === 'text' ? op.base.length + op.v.length : op.t === 'create' ? op.node.text.length + op.node.note.length + op.node.files.length * 300 : 0;
 
 function emptyChange(): Change {
   return { putOps: [], delOps: [], putRows: [], clearRows: false };

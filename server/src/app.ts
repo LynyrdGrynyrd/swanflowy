@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { dirname, extname, join, normalize, sep } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { gzipSync } from 'node:zlib';
-import type { Op } from '@swanflowy/core';
+import { waitsFor, type Op } from '@swanflowy/core';
 import { Agents, isAccess } from './agents.ts';
 import { Auth, MIN_PASSWORD, type Session } from './auth.ts';
 import type { Database } from './db.ts';
@@ -110,7 +110,8 @@ export function createApp(options: AppOptions): Server {
 
     switch (`${method} ${path}`) {
       case 'GET /api/status':
-        return json(req, res, 200, { app: 'swanflowy', version: options.version, setUp: auth.isSetUp, signedIn: session !== null });
+        // An app sends its edits only to a server with the same or a higher "sync".
+        return json(req, res, 200, { app: 'swanflowy', version: options.version, sync: 2, setUp: auth.isSetUp, signedIn: session !== null });
       case 'POST /api/setup': {
         const body = await readJson(req, 10_000);
         if (auth.isSetUp) throw new HttpError(409, 'This server already has a password');
@@ -173,19 +174,17 @@ export function createApp(options: AppOptions): Server {
         const body = await readJson(req, MAX_JSON);
         const list = Array.isArray(body.ops) ? body.ops : [];
         const ops: Op[] = [];
-        const ignored: string[] = [];
-        for (const raw of list as { op?: unknown }[]) {
+        const refused: string[] = [];
+        const missing = new Set<string>();
+        for (const raw of list as (Op | null)[]) {
           const op = readOp(raw);
-          if (op) ops.push(op);
-          else {
-            // Confirm it anyway, or it would block that device's queue for ever. The log keeps the content.
-            console.error(`Ignored an invalid edit from "${session.name}":`, JSON.stringify(raw)?.slice(0, 2000));
-            if (typeof raw?.op === 'string') ignored.push(raw.op);
-          }
+          if (!op) console.error(`Did not accept an edit from "${session.name}":`, JSON.stringify(raw)?.slice(0, 2000));
+          if (typeof raw?.op === 'string' && waitsFor(op ?? raw, missing, !op)) refused.push(raw.op);
+          else if (op) ops.push(op);
         }
         const cursor = Number.isSafeInteger(body.cursor) ? (body.cursor as number) : 0;
         const epoch = typeof body.epoch === 'string' ? body.epoch : null;
-        return json(req, res, 200, db.sync({ epoch, cursor }, ops, ignored));
+        return json(req, res, 200, db.sync({ epoch, cursor }, ops, refused));
       }
       case 'GET /api/wait': {
         const abort = new AbortController();
@@ -330,6 +329,7 @@ export function createApp(options: AppOptions): Server {
   async function receiveFile(req: IncomingMessage, res: ServerResponse, hash: string) {
     const path = filePath(hash);
     if (existsSync(path)) {
+      utimesSync(path, new Date(), new Date());
       req.resume();
       return json(req, res, 200, {});
     }
@@ -346,7 +346,7 @@ export function createApp(options: AppOptions): Server {
       },
     });
     try {
-      await pipeline(req, measure, createWriteStream(partial));
+      await pipeline(req, measure, createWriteStream(partial, { flush: true }));
       if (digest.digest('hex') !== hash) throw new HttpError(400, 'The file was damaged on the way');
       mkdirSync(dirname(path), { recursive: true });
       renameSync(partial, path);

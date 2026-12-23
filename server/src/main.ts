@@ -10,7 +10,8 @@ const version = typeof __VERSION__ === 'string' ? __VERSION__ : 'dev';
 const here = dirname(fileURLToPath(import.meta.url));
 const dataDir = resolve(process.env.DATA_DIR ?? 'data');
 const port = Number(process.env.PORT ?? 8420);
-const [command, argument] = process.argv.slice(2);
+const [command, ...rest] = process.argv.slice(2);
+const argument = rest.find((a) => !a.startsWith('--'));
 
 checkFolder();
 switch (command) {
@@ -33,11 +34,16 @@ switch (command) {
     break;
   }
   case 'restore': {
-    if (!argument || !existsSync(argument)) {
-      console.error('Usage: restore <backup.db>   (stop the server first)');
+    const unknown = rest.find((a) => a.startsWith('--') && a !== '--keep-newer');
+    if (unknown || !argument || !existsSync(argument)) {
+      console.error(`Stop the server first. Then either:
+
+    restore <backup.db>                 go back to how it was. Bullets that your devices have in a newer version
+                                        are put in a list called "Newer versions".
+    restore --keep-newer <backup.db>    after a broken disk: your devices bring everything up to date again.`);
       process.exit(1);
     }
-    const aside = restoreBackup(dataDir, argument);
+    const aside = restoreBackup(dataDir, argument, rest.includes('--keep-newer'));
     console.log(`Restored ${argument}.\nThe outline as it was before is kept in ${aside}`);
     break;
   }

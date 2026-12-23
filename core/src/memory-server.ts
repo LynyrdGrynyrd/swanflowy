@@ -1,11 +1,14 @@
-import { applyOp, type Store } from './apply.ts';
+import { applyOp, waitsFor, type Store } from './apply.ts';
 import { newId } from './id.ts';
-import type { Node, SyncRequest, SyncResponse } from './types.ts';
+import type { Node, Op, SyncRequest, SyncResponse } from './types.ts';
 
 /** The server's sync rules without a database or network. Used by the tests. */
 export class MemoryServer implements Store {
   epoch = newId();
   seq = 0;
+  wentBack = false;
+  /** Set by tests to play a server that does not know some kind of edit. */
+  accepts: (op: Op) => boolean = () => true;
   rows = new Map<string, Node>();
   private applied = new Set<string>();
 
@@ -18,13 +21,22 @@ export class MemoryServer implements Store {
   hasLiveChildren(id: string) {
     return [...this.rows.values()].some((r) => r.parent === id && !r.purged);
   }
+  mirrorsOf(id: string) {
+    return [...this.rows.values()].filter((r) => r.mirrorOf === id && !r.purged);
+  }
 
   sync(request: SyncRequest, pageSize = 7): SyncResponse {
     const base = { epoch: this.epoch, rows: [], acked: [], more: false };
     if (request.epoch !== null && (request.epoch !== this.epoch || request.cursor > this.seq)) {
       return { ...base, cursor: 0, reset: true };
     }
+    const refused: string[] = [];
+    const missing = new Set<string>();
     for (const op of request.ops) {
+      if (waitsFor(op, missing, !this.accepts(op))) {
+        refused.push(op.op);
+        continue;
+      }
       if (this.applied.has(op.op)) continue;
       applyOp(this, op);
       this.applied.add(op.op);
@@ -33,7 +45,7 @@ export class MemoryServer implements Store {
     const rows = newer.slice(0, pageSize);
     const more = newer.length > rows.length;
     return structuredClone({
-      ...base, rows, more, acked: request.ops.map((o) => o.op), cursor: more ? rows.at(-1)!.seq : this.seq,
+      ...base, rows, more, refused, acked: request.ops.map((o) => o.op), cursor: more ? rows.at(-1)!.seq : this.seq,
     });
   }
 }

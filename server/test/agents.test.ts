@@ -149,6 +149,39 @@ describe('tools', () => {
     expect((await asOwner('POST', `/api/agents/log/${log[0].n}/undo`)).status).toBe(409);
   });
 
+  it('merge a change with what the owner typed after it was read', async () => {
+    const d = new Device();
+    const { ids: [id], drafts } = insertTrees(d.o, [{ text: 'Trip to Oslo', note: 'Book a hotel', children: [] }], ROOT, null);
+    d.o.run(drafts);
+    await d.sync();
+    const act = use(await newKey('write'));
+    await act('fetch', { id });
+    d.o.run([{ t: 'text', id: id!, f: 'note', base: 'Book a hotel', v: 'Book a hotel\nBooking ref XK42PQ' }]);
+    d.o.run([{ t: 'text', id: id!, f: 'text', base: 'Trip to Oslo', v: 'Trip to Oslo and Bergen' }]);
+    await d.sync();
+    await act('update', { id, text: 'Trip to Oslo @2027-03-01', note: 'Book a quiet hotel' });
+    await d.sync();
+    expect(d.o.get(id!)!.note).toBe('Book a quiet hotel\nBooking ref XK42PQ');
+    expect(d.o.get(id!)!.text).toContain('and Bergen');
+    expect(d.o.get(id!)!.text).toContain('@2027-03-01');
+  });
+
+  it('leave the owner’s own bullets alone when something is undone', async () => {
+    const d = new Device();
+    const act = use(await newKey('write'));
+    await act('add', { text: '- [ ] plan the party\n  - [ ] cake' });
+    await d.sync();
+    const [task] = d.o.children(INBOX);
+    const mine = insertTrees(d.o, [{ text: 'invite Kim', children: [{ text: 'and Lee', children: [] }] }], task!, null);
+    d.o.run(mine.drafts);
+    d.o.run(insertTrees(d.o, [{ text: 'my own', children: [] }], INBOX, null).drafts);
+    await d.sync();
+    const [entry] = (await asOwner('GET', '/api/agents')).body.log;
+    expect((await asOwner('POST', `/api/agents/log/${entry.n}/undo`)).status).toBe(200);
+    await d.sync();
+    expect([...d.o.walk()].map((n) => n.text)).toEqual(['Inbox', 'my own', 'invite Kim', 'and Lee']);
+  });
+
   it('say what is wrong with a request, and refuse nonsense', async () => {
     const act = use(await newKey('write'));
     const me = await new Device().write('- a\n  - b');

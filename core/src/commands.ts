@@ -114,14 +114,23 @@ export function remove(o: Outline, ids: readonly string[]): Draft[] {
       if ([...rescued].some((r) => o.isInside(node.id, r))) continue;
       const heir = o.mirrorsOf(node.id).find((m) => !going(m));
       if (heir === undefined) continue;
-      const place = o.get(heir)!;
-      drafts.push({ t: 'set', id: heir, f: 'deleted', v: now });
-      drafts.push({ t: 'move', id: node.id, parent: place.parent, order: place.order });
-      if (node.collapsed !== place.collapsed) drafts.push({ t: 'set', id: node.id, f: 'collapsed', v: place.collapsed });
+      drafts.push(...takePlaceOf(o, node, heir, now));
       rescued.add(node.id);
     }
     if (!rescued.has(id)) drafts.push({ t: 'set', id, f: 'deleted', v: now });
   }
+  return drafts;
+}
+
+/** Puts a bullet where one of its mirrors is, so that it lives on there. */
+function takePlaceOf(o: Outline, node: Node, mirror: string, now: number): Draft[] {
+  const place = o.get(mirror)!;
+  const drafts: Draft[] = [
+    { t: 'set', id: mirror, f: 'deleted', v: now },
+    { t: 'move', id: node.id, parent: place.parent, order: place.order },
+  ];
+  if (node.deleted !== null) drafts.push({ t: 'set', id: node.id, f: 'deleted', v: null });
+  if (node.collapsed !== place.collapsed) drafts.push({ t: 'set', id: node.id, f: 'collapsed', v: place.collapsed });
   return drafts;
 }
 
@@ -140,12 +149,23 @@ export function restore(o: Outline, id: string): Draft[] {
 
 /**
  * Remove a deleted subtree for good. Bullets that had been deleted from it
- * earlier are separate entries in the trash, and stay there. Children go first;
- * the server refuses to orphan anything.
+ * earlier are separate entries in the trash, and stay there; those that still
+ * show elsewhere through a mirror move there. Children go first; the server
+ * refuses to orphan anything.
  */
 export function purge(o: Outline, id: string): Draft[] {
   const drafts: Draft[] = o.deletedInside(id).map((x) => ({ t: 'move', id: x, parent: ROOT, order: o.get(x)!.order }));
-  const all = [id, ...[...o.walk(id)].map((n) => n.id)];
+  const all: string[] = [];
+  const rescued: string[] = [];
+  for (const node of [o.get(id)!, ...o.walk(id)]) {
+    if (rescued.some((r) => o.isInside(node.id, r))) continue;
+    const heir = o.mirrorsOf(node.id)[0];
+    if (heir === undefined) all.push(node.id);
+    else {
+      drafts.push(...takePlaceOf(o, node, heir, Date.now()));
+      rescued.push(node.id);
+    }
+  }
   return drafts.concat(all.reverse().map((x) => ({ t: 'purge', id: x })));
 }
 
