@@ -7,6 +7,7 @@ import { askPermission, permissionState, type Permission } from '../reminders.ts
 import { useStore } from '../store.ts';
 import { openBullet, setPreference, toast, ui, type Theme } from '../ui.ts';
 import { Agents } from './Agents.tsx';
+import { VoiceNotes } from './VoiceNotes.tsx';
 import { ConnectForm } from './Connect.tsx';
 
 const fail = (e: unknown) => toast(e instanceof Error ? e.message : 'That didn’t work');
@@ -28,7 +29,7 @@ export function SettingsPage() {
       </section>
       <Reminders />
       <Transfer />
-      {hasServer ? <><Agents /><Devices /><Password /></> : (
+      {hasServer ? <><Agents /><VoiceNotes /><Devices /><Password /></> : (
         <section>
           <h2>Your server</h2>
           <p>Your outline is only on this phone. Connect it to your server to reach it from other devices; what you have here is added to it.</p>

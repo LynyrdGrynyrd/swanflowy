@@ -20,6 +20,11 @@ export interface CaptureRequest {
   /** To-dos without a date of their own are for today. */
   today?: boolean;
   text?: string;
+  files?: File[];
+  /** Start listening right away. */
+  voice?: boolean;
+  /** Tells a new request from a changed one. */
+  n?: number;
 }
 
 export interface UiState {
@@ -115,7 +120,7 @@ function readAddress() {
     const as = given.get('as');
     history.replaceState(null, '', '#/');
     [path, params] = ['', undefined];
-    openCapture({ as: as === 'note' || as === 'idea' ? as : 'todo', text: given.get('text') ?? undefined });
+    openCapture({ as: as === 'note' || as === 'idea' ? as : 'todo', text: given.get('text') ?? undefined, voice: given.has('voice') });
   }
   const page = (PAGES.includes(path) ? path : 'outline') as Page;
   const id = page === 'outline' && path ? outline.contentId(path) : ROOT;
@@ -132,10 +137,11 @@ export function startNavigation() {
   addEventListener('popstate', readAddress);
 }
 
+let captures = 0;
 /** Opens the quick box, set up for the page it is opened from. */
 export function openCapture(request?: CaptureRequest) {
   const { page, root } = ui.get();
-  ui.set({ capture: request ?? (page === 'ideas' ? { as: 'idea' } : page === 'today' ? { as: 'todo', today: true } : root === ROOT ? { as: 'todo' } : { as: 'todo', to: root }) });
+  ui.set({ capture: { n: ++captures, ...(request ?? (page === 'ideas' ? { as: 'idea' } : page === 'today' ? { as: 'todo', today: true } : root === ROOT ? { as: 'todo' } : { as: 'todo', to: root })) } });
 }
 
 export const addressOf = (id: string) => (id === ROOT ? '#/' : `#/${id}`);

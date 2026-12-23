@@ -125,7 +125,9 @@ export function readTask(input: string, now = new Date(), keep: readonly string[
     if (hit) {
       found.push({ phrase: hit.phrase, due: hit.due });
       const [from, to] = [start + hit.from, start + hit.to];
-      text = `${text.slice(0, from)}@${hit.due}${text.slice(to)}`;
+      const rest = text.slice(to).replace(/^[,:;]?\s+/, '');
+      // "Tomorrow, call Bob" starts with what matters: "Call Bob @…".
+      text = !text.slice(0, from).trim() && /^\p{L}/u.test(rest) ? `${rest[0]!.toUpperCase()}${rest.slice(1)} @${hit.due}` : `${text.slice(0, from)}@${hit.due}${text.slice(to)}`;
       break;
     }
     start += s.text.length;

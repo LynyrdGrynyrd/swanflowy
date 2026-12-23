@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { App, Safety } from './App.tsx';
 import { isNative } from './data/api.ts';
 import { openEngine } from './data/engine.ts';
+import { startPhone } from './phone.ts';
 import { startReminders } from './reminders.ts';
 import { applyTheme, startNavigation, toast } from './ui.ts';
 
@@ -14,6 +15,7 @@ try {
   await openEngine();
   startNavigation();
   startReminders();
+  startPhone();
   root.render(<Safety><App /></Safety>);
   if (!isNative && import.meta.env.PROD) void startWorker();
 } catch (error) {

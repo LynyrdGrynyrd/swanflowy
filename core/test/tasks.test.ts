@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addTo, agenda, captured, datesIn, describeDue, dueIn, fromText, ideas, ideaToRevisit, INBOX, insertTrees, nextDate, Outline, parseDue, parseInline, parseQuery,
-  purge, readTask, remindersIn, remove, ROOT, toggleDone, toOpml, fromOpml, toText, withDue, type Tree,
+  purge, readTask, remindersIn, remove, ROOT, spoken, toggleDone, toOpml, fromOpml, toText, withDue, type Tree,
 } from '../src/index.ts';
 
 const NOW = new Date(2026, 11, 23, 10, 0); // a Wednesday
@@ -173,6 +173,23 @@ describe('what is due', () => {
     expect(withDue({ text: 'a @2026-12-20 b', note: '' }, null).v).toBe('a b');
     expect(withDue({ text: 'a', note: '' }, '2027-01-01').v).toBe('a @2027-01-01');
     expect(withDue({ text: 'a', note: 'by @2027-01-01' }, '2027-02-01')).toEqual({ field: 'note', v: 'by @2027-02-01' });
+  });
+});
+
+describe('dictated to-dos', () => {
+  it.each([
+    ['Buy milk.', 'Buy milk'],
+    ['Remind me to call the plumber on Friday at 3 p.m.', 'Call the plumber @2026-12-25 15:00'],
+    ['Tomorrow at nine, call Bob.', 'Call Bob @2026-12-24 09:00'],
+    ['Water the plants every three days.', 'Water the plants @2026-12-23 every 3 days'],
+    ['Pick up the kids at 3:30 this afternoon.', 'Pick up the kids @2026-12-23 15:30'],
+    ['In two weeks, check the filter.', 'Check the filter @2027-01-06'],
+    ['Call the bank. The number is 555.', 'Call the bank. The number is 555.'],
+    ['Look at one of the bikes', 'Look at one of the bikes'],
+  ])('%s', (said, text) => expect(readTask(spoken(said, 'todo'), NOW).text).toBe(text));
+  it('hears priorities, and leaves notes alone', () => {
+    expect(readTask(spoken('Take out the trash every Monday, high priority.', 'todo'), NOW)).toMatchObject({ text: 'Take out the trash @2026-12-28 every mon', priority: 1 });
+    expect(spoken('Remind me to look at three boats.', 'note')).toBe('Remind me to look at three boats');
   });
 });
 

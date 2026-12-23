@@ -4,5 +4,11 @@
     <string name="title_activity_main">Swanflowy</string>
     <string name="package_name">app.swanflowy</string>
     <string name="custom_url_scheme">app.swanflowy</string>
+    <string name="add_something">Add something…</string>
+    <string name="add_todo">Add a to-do</string>
+    <string name="add_note">Add a note</string>
+    <string name="speak">Speak</string>
+    <string name="widget_description">Write or say something</string>
+    <string name="tile">Add to Swanflowy</string>
     <string name="reminders">Reminders</string>
 </resources>

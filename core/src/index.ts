@@ -11,3 +11,4 @@ export * from './dates.ts';
 export * from './text.ts';
 export * from './tasks.ts';
 export * from './formats.ts';
+export * from './speech.ts';

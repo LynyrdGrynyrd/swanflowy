@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
   ArrowDown, ArrowUp, CalendarDays, CalendarRange, Check, CloudAlert, CloudCheck, CloudOff, House, Inbox, IndentDecrease, IndentIncrease, Keyboard,
-  Lightbulb, Menu, MoreVertical, Paperclip, Plus, RefreshCw, Search, Settings, Smartphone, Star, StickyNote, Trash2, Undo2, X,
+  Lightbulb, Menu, MoreVertical, Paperclip, Plus, RefreshCw, Search, Sun, Settings, Smartphone, Star, StickyNote, Trash2, Undo2, X,
 } from 'lucide-react';
 import { agenda, IDEAS, INBOX, plainText, ROOT, type Node } from '@swanflowy/core';
 import { isNative } from '../data/api.ts';
@@ -98,7 +98,7 @@ export function Sidebar() {
       <aside className={sidebar ? 'open' : ''} inert={!sidebar}>
         {link('#/', page === 'outline' && root === ROOT, <House size={17} />, 'Home')}
         {outline.get(INBOX) && !outline.isDeleted(INBOX) && link('#/inbox', page === 'outline' && root === INBOX, <Inbox size={17} />, 'Inbox', waiting)}
-        {link('#/today', page === 'today', <CalendarDays size={17} />, 'Today', overdue.length + today.length)}
+        {link('#/today', page === 'today', <Sun size={17} />, 'Today', overdue.length + today.length)}
         {link('#/upcoming', page === 'upcoming', <CalendarRange size={17} />, 'Upcoming')}
         {link('#/ideas', page === 'ideas', <Lightbulb size={17} />, 'Ideas')}
         {starred.length > 0 && <h2>Starred</h2>}

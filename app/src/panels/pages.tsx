@@ -13,10 +13,10 @@ import { useOutlineVersion } from './chrome.tsx';
 const pathOf = (n: Node) => outline.ancestors(n.id).map((a) => plainText(a.text) || '…').join(' › ');
 
 /** One bullet outside the outline: check it off, change its date, or go to where it is. */
-function Entry({ node, when, repeat, detail }: { node: Node; when?: string; repeat?: string | null; detail?: string }) {
+function Entry({ node, when, repeat, detail, path = pathOf(node) }: { node: Node; when?: string; repeat?: string | null; detail?: string; path?: string }) {
   const title = titleOf(node.text) || 'Untitled';
   const menu = (x: number, y: number) => ui.set({ menu: { key: node.id, x, y } });
-  const small = [detail, pathOf(node), node.by && `added by ${node.by}`].filter(Boolean).join('  ·  ');
+  const small = [detail, path, node.by && `added by ${node.by}`].filter(Boolean).join('  ·  ');
   return (
     <div className={`entry${node.priority ? ` p${node.priority}` : ''}`} data-id={node.id} onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
       {node.kind === 'idea' ? <Lightbulb className="idea" size={17} aria-label="Idea" /> : (
@@ -139,7 +139,7 @@ export function Ideas() {
           ))}
         </div>
       )}
-      <section>{shown.map((n) => <Entry key={n.id} node={n} detail={inside(n)} />)}</section>
+      <section>{shown.map((n) => <Entry key={n.id} node={n} detail={inside(n)} path={n.parent === IDEAS ? '' : undefined} />)}</section>
       <AddButton label="Add idea" />
     </div>
   );

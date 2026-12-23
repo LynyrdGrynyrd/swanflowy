@@ -244,8 +244,8 @@ function formTarget(redirect: string): string {
   return /^https?:$/.test(url.protocol) ? url.origin : url.protocol;
 }
 
-const STYLE = `:root{color-scheme:light dark;--bg:#f4f4f2;--card:#fff;--ink:#23262b;--soft:#6b7078;--line:#dcdcd8;--accent:#2f6f62;--on:#fff;--bad:#b3261e}
-@media(prefers-color-scheme:dark){:root{--bg:#16181b;--card:#1f2226;--ink:#e6e7e9;--soft:#9aa0a8;--line:#363a40;--accent:#7cc4b2;--on:#10201c;--bad:#ff8a80}}
+const STYLE = `:root{color-scheme:light dark;--bg:#f3f6f7;--card:#fff;--ink:#1b272d;--soft:#566870;--line:#dfe6e9;--accent:#0d6b7e;--on:#fff;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#11181c;--card:#182126;--ink:#dbe4e8;--soft:#93a5ad;--line:#2a373e;--accent:#5cc0d3;--on:#0c171b;--bad:#ff8a80}}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
 main{width:100%;max-width:440px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:28px}h1{font-size:22px;margin:0 0 8px;line-height:1.25}p{margin:0 0 16px;overflow-wrap:anywhere}
 fieldset{border:0;padding:0;margin:0 0 16px}legend{padding:0;margin-bottom:4px;color:var(--soft)}fieldset label{display:flex;gap:10px;padding:8px 0;cursor:pointer}
