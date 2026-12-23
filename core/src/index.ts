@@ -12,6 +12,7 @@ export * from './text.ts';
 export * from './tasks.ts';
 export * from './lists.ts';
 export * from './journal.ts';
+export * from './journal-import.ts';
 export * from './formats.ts';
 export * from './speech.ts';
 export * from './imports.ts';

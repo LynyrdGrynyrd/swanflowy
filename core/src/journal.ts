@@ -103,10 +103,14 @@ export const checkedOn = (o: Outline, day: string, c: CheckIn): number | null =>
   return node && !o.isDeleted(day) ? (valuesOf(node).get(c.key) ?? null) : null;
 };
 
+/** How a check-in stands in the note of a day. Nothing for a "no": that is a day without the tag. */
+export const tagOf = ({ key, kind }: Pick<CheckIn, 'key' | 'kind'>, value: number): string =>
+  kind === 'yes' ? (value ? `#${key}` : '') : `#${key}:${Math.round(Math.max(0, value) * 100) / 100}`;
+
 /** Checks something in, or takes it back with null. */
 export function checkIn(o: Outline, day: string, { key, kind }: Pick<CheckIn, 'key' | 'kind'>, value: number | null): Draft[] {
   const note = o.get(day)?.note ?? '';
-  const tag = value === null || (kind === 'yes' && !value) ? '' : `#${key}${kind === 'yes' ? '' : `:${Math.round(Math.max(0, value) * 100) / 100}`}`;
+  const tag = value === null ? '' : tagOf({ key, kind }, value);
   let isThere = false;
   const rest = note.replace(VALUES, (all, k: string) => {
     if (fold(k) !== key) return all;

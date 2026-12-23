@@ -1,4 +1,4 @@
-import { insertTrees, orderAfter, restore, type Tree } from './commands.ts';
+import { insertTrees, orderAfter, ordersAt, restore, type Tree } from './commands.ts';
 import { isDay, parseDate } from './dates.ts';
 import { blankNode } from './id.ts';
 import type { Outline } from './outline.ts';
@@ -17,17 +17,38 @@ export function addTo(o: Outline, parent: string, trees: Tree[], where = parent 
 
 /** What it takes for a list, or a day of the journal, to exist; nothing for other bullets. */
 export function openList(o: Outline, id: string): Draft[] {
-  const text = nameOfList(id);
-  if (!text || (o.get(id) && !o.isDeleted(id))) return [];
-  const old = o.get(id);
-  if (old && old.parent !== JOURNAL) return restore(o, id);
-  const parent = isDay(id) || id === CHECK_INS ? JOURNAL : ROOT;
-  // It comes back with the journal around it, where `restore` would take it out of one that is in the trash.
-  const around = parent === JOURNAL ? openList(o, JOURNAL) : [];
-  if (old) return old.deleted === null ? around : [...around, { t: 'set', id, f: 'deleted', v: null }];
-  const order = orderAfter(o, parent, isDay(id) ? beforeDay(o, id) : id === JOURNAL ? (o.children(ROOT).at(-1) ?? null) : null);
-  return [...around, { t: 'create', id, node: blankNode(id, parent, order, { text, collapsed: id === JOURNAL }) }];
+  if (!nameOfList(id) || (o.get(id) && !o.isDeleted(id))) return [];
+  if (isDay(id) || id === CHECK_INS) return openDays(o, [id]);
+  if (o.get(id)) return restore(o, id);
+  return [make(id, ROOT, orderAfter(o, ROOT, id === JOURNAL ? (o.children(ROOT).at(-1) ?? null) : null))];
 }
+
+/** What it takes for days of the journal, or its list of check-ins, to exist: that first, then the newest day. */
+export function openDays(o: Outline, ids: string[]): Draft[] {
+  const drafts = openList(o, JOURNAL);
+  const places = new Map<string | null, string[]>(); // by the bullet that they come after
+  for (const id of [...ids].sort().reverse()) {
+    const old = o.get(id);
+    if (old && old.parent !== JOURNAL) {
+      if (o.isDeleted(id)) drafts.push(...restore(o, id));
+    } else if (!old || old.deleted !== null) {
+      const after = isDay(id) ? beforeDay(o, id) : null;
+      places.set(after, [...(places.get(after) ?? []), id]);
+    }
+  }
+  for (const [after, list] of places) {
+    ordersAt(o, JOURNAL, after, list.length).forEach((order, i) => {
+      const id = list[i]!;
+      // It comes back with the journal around it, where `restore` would take it out of one that is in the trash.
+      if (o.get(id)) drafts.push({ t: 'move', id, parent: JOURNAL, order }, { t: 'set', id, f: 'deleted', v: null });
+      else drafts.push(make(id, JOURNAL, order));
+    });
+  }
+  return drafts;
+}
+
+const make = (id: string, parent: string, order: string): Draft =>
+  ({ t: 'create', id, node: blankNode(id, parent, order, { text: nameOfList(id), collapsed: id === JOURNAL }) });
 
 const nameOfDay = (day: string) =>
   parseDate(day).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
@@ -35,6 +56,6 @@ const nameOfDay = (day: string) =>
 /** The bullet that a day comes after, with the newest day first. */
 function beforeDay(o: Outline, day: string): string | null {
   const kids = o.children(JOURNAL);
-  const older = kids.findIndex((k) => isDay(k) && k < day);
+  const older = kids.findIndex((k) => k < day && isDay(k));
   return kids[(older < 0 ? kids.length : older) - 1] ?? null;
 }

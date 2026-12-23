@@ -24,7 +24,7 @@ export function orderAfter(o: Outline, parent: string, after: string | null): st
 }
 
 /** Consecutive keys for `n` nodes placed after `after`, ignoring the nodes that are being moved. */
-function ordersAt(o: Outline, parent: string, after: string | null, n: number, moving: ReadonlySet<string>): string[] {
+export function ordersAt(o: Outline, parent: string, after: string | null, n: number, moving: ReadonlySet<string> = new Set()): string[] {
   const kids = o.children(parent).filter((k) => !moving.has(k));
   const i = after === null ? -1 : kids.indexOf(after);
   return ordersBetween(orderOf(o, kids[i]), orderOf(o, kids[i + 1]), n);
@@ -245,7 +245,7 @@ export function insertTrees(
       if (children.length) add(children, id, ordersBetween(null, null, children.length));
       return id;
     });
-  const ids = add(trees, parent, ordersAt(o, parent, after, trees.length, new Set()));
+  const ids = add(trees, parent, ordersAt(o, parent, after, trees.length));
   return { drafts, ids };
 }
 

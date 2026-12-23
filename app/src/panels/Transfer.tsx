@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { formatDate, fromOpml, fromText, fromTodoist, insertTrees, ROOT, toOpml, toText, type TodoistData, type Tree } from '@swanflowy/core';
-import { openBullet } from '../address.ts';
+import { formatDate, fromJournalTable, fromOpml, fromText, fromTodoist, insertTrees, ROOT, toOpml, toText, type TodoistData, type Tree } from '@swanflowy/core';
+import { go, openBullet } from '../address.ts';
 import { api, outline } from '../data/engine.ts';
 import { chooseFiles, saveFile } from '../data/files.ts';
 import { readKeep } from '../data/keep.ts';
 import { undo } from '../outline/actions.ts';
 import { fail, toast } from '../ui.ts';
+import { PLACES } from './places.ts';
 
 /** Everything that is imported goes into one new bullet, to sort out from there. */
 function put(name: string, trees: Tree[], message: (bullets: number) => string) {
@@ -35,6 +36,14 @@ export function Transfer({ hasServer }: { hasServer: boolean }) {
       setBusy('');
     }
   };
+  const journal = async (file: File) => {
+    const { drafts, days, skipped } = fromJournalTable(outline, await file.text());
+    const left = skipped ? `. ${skipped} ${skipped === 1 ? 'line has' : 'lines have'} no date like 2026-12-31` : '';
+    if (!drafts.length) return toast(`There is nothing new in that file${left}`);
+    outline.run(drafts);
+    go(PLACES.journal.to);
+    toast(`Imported ${days} ${days === 1 ? 'day' : 'days'}${left}`, { label: 'Undo', run: undo }, 12_000);
+  };
   const todoist = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setBusy('Asking Todoist…');
@@ -52,7 +61,7 @@ export function Transfer({ hasServer }: { hasServer: boolean }) {
     <>
       <section className="transfer">
         <h2>Bring things over</h2>
-        <p>What you import goes into one new bullet. You can undo it, and nothing changes in the other app.</p>
+        <p>What you import goes into one new bullet, or into the days of your journal. You can undo it, and nothing changes in the other app.</p>
         <details name="import">
           <summary>From Todoist</summary>
           {!hasServer ? <p>Connect this phone to your server first.</p> : (
@@ -73,6 +82,11 @@ export function Transfer({ hasServer }: { hasServer: boolean }) {
           <summary>From WorkFlowy, or a file</summary>
           <p>In WorkFlowy, export as OPML, then import that file here. Text with one bullet per line works too.</p>
           <button className="primary" onClick={() => chooseFiles(([file]) => void load(file!).catch(fail), { accept: '.opml,.xml,.txt,.md,text/plain,text/xml', multiple: false })}>Import OPML or text</button>
+        </details>
+        <details name="import">
+          <summary>A journal, from a spreadsheet</summary>
+          <p>A .csv file with a line for each day. The first line names the columns: “date” (like 2026-12-31), “text” for what you wrote, and one for each check-in, such as “Walk” or “Coffee (count, at most 3 a day)”. Days you already have only get what they miss.</p>
+          <button className="primary" onClick={() => chooseFiles(([file]) => void journal(file!).catch(fail), { accept: '.csv,text/csv,text/plain', multiple: false })}>Import a journal</button>
         </details>
       </section>
       <section>

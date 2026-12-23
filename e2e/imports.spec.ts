@@ -47,3 +47,31 @@ test('import from Todoist, and take it back', async ({ app, server }) => {
   await app.goto(`${server.url}/#/`);
   await expect(app.locator('.rows .row')).toHaveCount(0);
 });
+
+test('import a journal from a spreadsheet, into the days that are there', async ({ app, server }) => {
+  await app.goto(`${server.url}/#/today`);
+  await app.getByRole('button', { name: 'Write about today…' }).click();
+  await app.keyboard.type('Already here');
+  await app.keyboard.press('Control+Enter');
+  const load = async (csv: string) => {
+    await app.goto(`${server.url}/#/settings`);
+    const part = app.locator('details', { hasText: 'A journal, from a spreadsheet' });
+    if ((await part.getAttribute('open')) === null) await part.locator('summary').click();
+    const [chooser] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('button', { name: 'Import a journal' }).click()]);
+    await chooser.setFiles({ name: 'journal.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  };
+  await load('name,text\nx,y');
+  await expect(app.locator('.toast')).toContainText('one has to be “date”');
+  const csv = 'date,Mood,"Coffee (count, at most 3 a day)",text\n2026-03-01,4,2,"Snow\nSoup"\n2026-03-02,3,0,\nsomeday,1,1,';
+  await load(csv);
+  await expect(app.locator('.toast')).toContainText('Imported 2 days. 1 line has no date like 2026-12-31');
+  await expect(app.locator('.page h1')).toHaveText('Journal');
+  await expect(app.locator('.day h2')).toHaveText([/^Today/, /Mar 2.*0 coffee/, /Mar 1.*2 coffee/]);
+  await expect(app.locator('.day p')).toHaveText(['Already here', 'Snow', 'Soup']);
+  await app.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await expect(app.locator('.day')).toHaveCount(1);
+  await expect(app.locator('.chips')).toHaveCount(0);
+  await load(csv);
+  await load(csv);
+  await expect(app.locator('.toast')).toContainText('There is nothing new in that file');
+});
