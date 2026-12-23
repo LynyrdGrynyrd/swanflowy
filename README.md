@@ -17,7 +17,7 @@ Press `Ctrl` `/` in the app for all keys and search words.
 
 ## Install the server
 
-You need Docker with Compose.
+You need Docker with Compose. On Unraid, install *Compose Manager Plus* from the Apps tab first.
 
 ```sh
 git clone https://github.com/lynyrdgrynyrd/swanflowy.git
