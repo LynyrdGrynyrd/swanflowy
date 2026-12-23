@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
-  create, describeDate, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
+  compareTexts, create, describeDate, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
   parseQuery, parseWhen, plainText, relink, remindersIn, ROOT, search, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
 } from '../src/index.ts';
 
@@ -38,6 +38,14 @@ describe('markup', () => {
       .toEqual([{ id: 'x', at: '2026-12-25 09:00', title: 'Call Bo or' }]);
     expect(remindersIn({ id: 'x', text: '@2026-02-31 09:00', note: '' })).toEqual([]);
   });
+});
+
+it('marks the words that another text does not have', () => {
+  const marked = (text: string, other: string) => compareTexts(text, other).map((p) => (p.gone ? `[${p.text}]` : p.text)).join('');
+  expect(marked('call Ana on Monday about Rome', 'call Ben on Monday')).toBe('call [Ana] on Monday[ about Rome]');
+  expect(marked('same', 'same and more')).toBe('same');
+  expect(marked('gone', '')).toBe('[gone]');
+  expect(marked('', 'new')).toBe('');
 });
 
 describe('dates', () => {

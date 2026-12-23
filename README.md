@@ -11,6 +11,7 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - Voice notes, turned into text by the phone itself or by a service such as OpenAI
 - Agents: an MCP server and a web API, with access per agent and undo for everything they do
 - Notes under bullets, hiding what is completed, stars
+- *History…* in a bullet's menu: what it said before, for a year, to put back
 - Search as you type, `#tags` and `@people`, `is:done`, `has:file` and more
 - Mirrors: the same bullet in several places
 - Boards: show any bullet's children as columns

@@ -4,7 +4,7 @@ import { request as rawRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { create, formatDate, insertTrees, orderAfter, Outline, remove, ROOT, type SyncResponse } from '@swanflowy/core';
+import { create, formatDate, insertTrees, orderAfter, Outline, purge, remove, ROOT, type SyncResponse, type Version } from '@swanflowy/core';
 import { Agents } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
@@ -294,6 +294,78 @@ describe('reminders', () => {
     expect(o.get(once)!.done).toBe(time);
     expect(o.get(other)!.done).toBeNull();
     expect(new Desk(db).log()).toEqual([]);
+  });
+});
+
+describe('what bullets have said', () => {
+  const MINUTE = 60_000;
+  let token: string;
+  let o: Outline;
+  const pass = (minutes: number) => vi.setSystemTime(Date.now() + minutes * MINUTE);
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    token = await setUp();
+    o = new Outline();
+  });
+  afterEach(() => void vi.useRealTimers());
+  const write = async (id: string, v: string, minutes: number, f: 'text' | 'note' = 'text') => {
+    pass(minutes);
+    o.run([{ t: 'text', id, f, base: o.get(id)![f], v }]);
+    await sync(o, token);
+  };
+  const versions = async (id: string) => {
+    const r = await call(`/api/versions/${id}`, { token });
+    expect(r.status).toBe(200);
+    return (await r.json()) as Version[];
+  };
+  const said = async (id: string) => (await versions(id)).map((v) => v.text + (v.note && ` | ${v.note}`));
+
+  it('has one version for each time that somebody worked on it', async () => {
+    const id = add(o, '');
+    for (const v of ['Call', 'Call Ana', 'Call Ana about the trip to Rome']) await write(id, v, 1);
+    expect(await said(id)).toEqual(['Call Ana about the trip to Rome']);
+    // All of it gone by accident, a moment later.
+    await write(id, '', 1);
+    await write(id, 'x', 1);
+    expect(await said(id)).toEqual(['x', 'Call Ana about the trip to Rome']);
+    await write(id, 'x and y', 60);
+    await write(id, 'ask for a window', 1, 'note');
+    o.run([{ t: 'set', id, f: 'priority', v: 1 }]);
+    await sync(o, token);
+    const all = await versions(id);
+    expect(all.map((v) => v.text)).toEqual(['x and y', 'x', 'Call Ana about the trip to Rome']);
+    expect(all[0]).toEqual({ at: Date.now(), text: 'x and y', note: 'ask for a window' });
+    // The text and the note, put back together.
+    pass(1);
+    const now = o.get(id)!;
+    o.run([{ t: 'text', id, f: 'text', base: now.text, v: 'Call Ana about the trip to Rome' }, { t: 'text', id, f: 'note', base: now.note, v: '' }]);
+    await sync(o, token);
+    expect(await said(id)).toEqual(['Call Ana about the trip to Rome', 'x and y | ask for a window', 'x', 'Call Ana about the trip to Rome']);
+  });
+
+  it('starts with what a bullet said before there was a history', async () => {
+    const id = add(o, 'from long ago');
+    await sync(o, token);
+    const written = Date.now();
+    await write(id, 'from today', 200);
+    expect(await versions(id)).toEqual([{ at: Date.now(), text: 'from today', note: '' }, { at: written, text: 'from long ago', note: '' }]);
+  });
+
+  it('is only for the owner, is not endless, and goes with the bullet', async () => {
+    const id = add(o, 'v');
+    for (let i = 0; i < 110; i++) await write(id, `v${i}`, 11);
+    expect(await said(id)).toHaveLength(100);
+    expect((await said(id))[0]).toBe('v109');
+    const agent = new Agents(db).create('Agent', 'write').token;
+    for (const token of [undefined, agent]) expect((await call(`/api/versions/${id}`, { token })).status).toBe(401);
+    expect(await versions('nothing')).toEqual([]);
+    db.query('UPDATE versions SET at = 1 WHERE text = ?').run('v50');
+    db.clearOld();
+    expect(await said(id)).toHaveLength(99);
+    o.run(remove(o, [id]));
+    o.run(purge(o, id));
+    await sync(o, token);
+    expect(await versions(id)).toEqual([]);
   });
 });
 

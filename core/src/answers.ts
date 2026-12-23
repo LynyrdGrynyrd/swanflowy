@@ -77,6 +77,14 @@ export interface Answered {
   now: string;
 }
 
+/** GET /api/versions/<bullet>: what it has said, the newest first. */
+export interface Version {
+  /** When it was written. */
+  at: number;
+  text: string;
+  note: string;
+}
+
 /** GET /api/backups */
 export interface BackupStatus {
   /** When the last one was made on the server itself. */

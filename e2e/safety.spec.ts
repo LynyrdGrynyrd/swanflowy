@@ -208,3 +208,27 @@ test('choosing a date keeps what another device types meanwhile', async ({ app, 
   await app.keyboard.press('Enter');
   await expect.poll(async () => (await outlineOf(other))[0]?.trim()).toBe('Call the Dentist @2030-01-05');
 });
+
+test('an earlier version of a bullet can be put back', async ({ app }) => {
+  await write(app, 'Call Ana about the trip to Rome');
+  await synced(app);
+  await caretIn(app, 'Call Ana');
+  await app.keyboard.press('Control+a');
+  await app.keyboard.type('Call Ben');
+  await menu(app, 'Call Ben', 'History…');
+  const history = app.getByRole('dialog', { name: 'History' });
+  await expect(history.locator('section p')).toHaveText(['Call Ana about the trip to Rome']);
+  await expect(history.locator('mark')).toHaveText(['Ana about the trip to Rome']);
+  await history.getByRole('button', { name: 'Restore' }).click();
+  await expect(history).toHaveCount(0);
+  await expectOutline(app, 'Call Ana about the trip to Rome');
+  await app.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+  await expectOutline(app, 'Call Ben');
+  await menu(app, 'Call Ben', 'History…');
+  await expect(history.locator('section')).toHaveCount(1);
+  await app.keyboard.press('Escape');
+  await synced(app);
+  await app.context().setOffline(true);
+  await menu(app, 'Call Ben', 'History…');
+  await expect(history).toContainText('Can’t reach the server');
+});

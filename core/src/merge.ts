@@ -1,9 +1,16 @@
-import { diff3Merge } from 'node-diff3';
+import { diff3Merge, diffComm } from 'node-diff3';
 
 // Not the pattern for dates in a text: that wants "09:00", and a "9:00" typed by hand has to stay in one piece as well.
 const DATE = /^@\d{4}-\d{2}-\d{2}(?: \d{1,2}:\d{2})?$/;
 /** A date is one word: half of one and half of another would be a day that nobody chose. */
 const words = (s: string) => s.match(/@\d{4}-\d{2}-\d{2}(?: \d{1,2}:\d{2})?|[\p{L}\p{N}_]+|\s+|[^\p{L}\p{N}_\s]/gu) ?? [];
+
+/** A text in pieces, with `gone` for the words that the other text does not have. */
+export function compareTexts(text: string, other: string): { text: string; gone: boolean }[] {
+  return diffComm(words(text), words(other))
+    .map((part) => ({ text: (part.common ?? part.buffer1).join(''), gone: !part.common }))
+    .filter((part) => part.text);
+}
 
 /**
  * Three-way text merge, word by word. Both sides' changes are kept; where they

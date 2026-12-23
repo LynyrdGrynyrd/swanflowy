@@ -40,6 +40,8 @@ export interface UiState {
   picker: PickerRequest | null;
   /** `seen` is the text that `start` and `end` are about; it may change while the dialog is open. */
   datePicker: { key: string; field: TextField; seen: string; start: number; end: number; date: string | null; repeat: string | null } | null;
+  /** The bullet whose earlier versions are shown. */
+  history: string | null;
   capture: CaptureRequest | null;
   help: boolean;
   /** The text being edited. */
@@ -64,7 +66,7 @@ export const save = (key: string, value: string) => {
 };
 
 /** The boxes that lie over the page, all closed. The quick box is not one of them: it stays open below the others. */
-export const CLOSED = { menu: null, picker: null, datePicker: null, help: false } satisfies Partial<UiState>;
+export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, help: false } satisfies Partial<UiState>;
 
 export const ui = createStore<UiState>({
   ...CLOSED, page: 'outline', root: ROOT, query: '', showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import {
   compareSiblings, DAY, isInTrash, receiveOp, remindersIn, ROOT, toOpml, type Node, type Op, type Reminder, type Store, type SyncRequest,
-  type SyncResponse,
+  type SyncResponse, type Version,
 } from '@swanflowy/core';
 
 export const SCHEMA = `
@@ -20,6 +20,9 @@ CREATE INDEX IF NOT EXISTS nodes_mirror ON nodes (json_extract(data, '$.mirrorOf
 CREATE TABLE IF NOT EXISTS starts (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, seq INTEGER NOT NULL);
 -- Ids of edits already applied, so that a resent edit is recognised.
 CREATE TABLE IF NOT EXISTS applied_ops (op TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
+-- What bullets have said, the last one being what they say now.
+CREATE TABLE IF NOT EXISTS versions (n INTEGER PRIMARY KEY, node TEXT NOT NULL, at INTEGER NOT NULL, text TEXT NOT NULL, note TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS versions_node ON versions (node);
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL
 );
@@ -35,6 +38,11 @@ CREATE TABLE IF NOT EXISTS agent_log (
 `;
 
 const PAGE = 2000;
+/** Typing goes on in the same version until there was a pause this long, or until much of it is taken out. */
+const PAUSE = 10 * 60_000;
+/** Edits this close together are one, such as those to the text and the note when a version is put back. */
+const AT_ONCE = 100;
+const VERSIONS = 100;
 
 export class Database implements Store {
   readonly dir: string;
@@ -97,6 +105,26 @@ export class Database implements Store {
       `INSERT INTO nodes (id, parent, seq, purged, data) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET parent = excluded.parent, seq = excluded.seq, purged = excluded.purged, data = excluded.data`,
     ).run(row.id, row.parent, ++this.seq, row.purged ? 1 : 0, JSON.stringify(row));
+    if (row.purged) this.query('DELETE FROM versions WHERE node = ?').run(row.id);
+  }
+
+  private keepVersion(before: Node, after: Node): void {
+    const { id } = after;
+    if (after.text === before.text && after.note === before.note) return;
+    const add = (v: Node) => this.query('INSERT INTO versions (node, at, text, note) VALUES (?, ?, ?, ?)').run(id, v.updated, v.text, v.note);
+    const last = this.query('SELECT n, at, text, note FROM versions WHERE node = ? ORDER BY n DESC LIMIT 1').get(id);
+    const isKnown = last?.text === before.text && last.note === before.note;
+    const since = after.updated - (isKnown ? Number(last.at) : before.created);
+    const goesOn = since < AT_ONCE || (since < PAUSE && !isMuchGone(before.text, after.text) && !isMuchGone(before.note, after.note));
+    if (!isKnown && !goesOn && (before.text || before.note)) add(before);
+    if (isKnown && goesOn) {
+      this.query('UPDATE versions SET at = ?, text = ?, note = ? WHERE n = ?').run(after.updated, after.text, after.note, last.n!);
+    } else add(after);
+    this.query('DELETE FROM versions WHERE node = ?1 AND n <= (SELECT n FROM versions WHERE node = ?1 ORDER BY n DESC LIMIT 1 OFFSET ?2)').run(id, VERSIONS);
+  }
+
+  versions(id: string): Version[] {
+    return this.query('SELECT at, text, note FROM versions WHERE node = ? ORDER BY n DESC').all(id) as unknown as Version[];
   }
 
   hasLiveChildren(id: string): boolean {
@@ -139,7 +167,9 @@ export class Database implements Store {
         const now = Date.now();
         for (const op of ops) {
           if (this.query('SELECT 1 FROM applied_ops WHERE op = ?').get(op.op)) continue;
+          const before = op.t === 'text' && this.get(op.id);
           receiveOp(this, op, now);
+          if (before) this.keepVersion(before, this.get(op.id)!);
           this.query('INSERT INTO applied_ops VALUES (?, ?)').run(op.op, now);
         }
       });
@@ -213,15 +243,27 @@ export class Database implements Store {
     return used;
   }
 
-  /** No device sends an edit again after a year. */
+  /** No device sends an edit again after a year, and nobody misses what a bullet said before that. */
   clearOld(): void {
-    this.query('DELETE FROM applied_ops WHERE at < ?').run(Date.now() - 365 * DAY);
+    const lastYear = Date.now() - 365 * DAY;
+    this.query('DELETE FROM applied_ops WHERE at < ?').run(lastYear);
+    this.query('DELETE FROM versions WHERE at < ?').run(lastYear);
   }
 
   close(): void {
     this.wake();
     this.sql.close();
   }
+}
+
+/** Whether more than a few words of a text were taken out, or most of a short one. */
+function isMuchGone(old: string, now: string): boolean {
+  let start = 0;
+  while (start < old.length && old[start] === now[start]) start++;
+  let end = 0;
+  while (end < Math.min(old.length, now.length) - start && old.at(-1 - end) === now.at(-1 - end)) end++;
+  const gone = old.length - start - end;
+  return gone > 20 || (gone > 5 && gone >= old.length / 2);
 }
 
 const readRow = (row: Record<string, unknown>): Node => ({ ...(JSON.parse(row.data as string) as Node), seq: Number(row.seq) });

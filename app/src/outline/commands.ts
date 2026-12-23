@@ -1,10 +1,10 @@
 import {
   CalendarDays, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff,
-  Heading1, Heading2, Heading3, Lightbulb, Link, List, Paperclip, Quote, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
+  Heading1, Heading2, Heading3, History, Lightbulb, Link, List, Paperclip, Quote, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
 } from 'lucide-react';
 import { dueIn, link, nodeLink, setCollapsedDeep, type Kind, type Row } from '@swanflowy/core';
 import { openBullet, reveal } from '../address.ts';
-import { outline } from '../data/engine.ts';
+import { connected, outline } from '../data/engine.ts';
 import { ALT, MOD, SHIFT } from '../keys.ts';
 import { focusLater, isTitle } from '../screen.ts';
 import { toast, ui } from '../ui.ts';
@@ -71,6 +71,7 @@ export function commandsFor(rows: Row[]): Command[] {
     !title && { id: 'duplicate', icon: Copy, group: 3, label: 'Duplicate', words: 'copy', keys: `${MOD}D`, run: duplicateRows },
     one && { id: 'link', icon: Link, group: 3, label: 'Copy link', words: 'url reference', run: () => copyLink(row) },
     { id: 'copy', icon: ClipboardCopy, group: 3, label: 'Copy as text', words: 'export clipboard', run: (r) => write(textOf(r), 'Copied') },
+    one && connected() && { id: 'history', icon: History, group: 3, label: 'History…', words: 'versions earlier restore', run: () => ui.set({ history: row.cid }) },
     !title && { id: 'delete', icon: Trash2, group: 4, label: 'Delete', words: 'remove trash', keys: `${MOD}${SHIFT}⌫`, run: (r) => removeRows(r) },
   ];
   const inOutline = ui.get().page === 'outline';

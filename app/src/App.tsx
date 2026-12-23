@@ -13,7 +13,7 @@ import { suggest } from './outline/suggest.ts';
 import { CaptureBox } from './panels/Capture.tsx';
 import { AddBubble, Sidebar, Toolbar, TopBar, useOutlineVersion } from './panels/chrome.tsx';
 import { ConnectForm, Welcome } from './panels/Connect.tsx';
-import { ContextMenu, DatePicker, Help, Picker, SuggestList, Toast } from './panels/overlays.tsx';
+import { ContextMenu, DatePicker, Help, History, Picker, SuggestList, Toast } from './panels/overlays.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
 import { PLACES } from './panels/places.ts';
 import { SettingsPage } from './panels/Settings.tsx';
@@ -116,6 +116,7 @@ function Main() {
       <CaptureBox />
       <Picker />
       <DatePicker />
+      <History />
       <Help />
       <Toast />
     </div>

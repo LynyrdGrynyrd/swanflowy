@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { describeDue, describeMoment, describeRepeat, findBullets, formatDate, indexing, joinDue, moveDue, parseDate, parseDue, ROOT, splitDue, titleOf, type Node } from '@swanflowy/core';
+import { compareTexts, describeDue, describeMoment, describeRepeat, findBullets, formatDate, indexing, joinDue, moveDue, parseDate, parseDue, ROOT, splitDue, titleOf, type Node, type Version } from '@swanflowy/core';
 import { go, openBullet, reveal } from '../address.ts';
-import { outline } from '../data/engine.ts';
+import { messageOf } from '../data/api.ts';
+import { api, outline, syncNow } from '../data/engine.ts';
 import { ALT, MOD, MOVE } from '../keys.ts';
-import { replaceText } from '../outline/actions.ts';
+import { replaceText, undo } from '../outline/actions.ts';
 import { keepPlace } from '../outline/caret.ts';
 import { commandsFor, type Command } from '../outline/commands.ts';
 import { nameOf, pathOf } from '../outline/names.ts';
@@ -12,7 +13,7 @@ import { suggest } from '../outline/suggest.ts';
 import { inPieces } from '../pieces.ts';
 import { focusLater, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
-import { ui } from '../ui.ts';
+import { toast, ui } from '../ui.ts';
 import { PLACES, type Place } from './places.ts';
 
 /**
@@ -320,6 +321,46 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
           <button className="primary">{describeDue(guess ?? due, now)}</button>
         </div>
       </form></div>
+    </Veil>
+  );
+}
+
+export function History() {
+  const id = useStore(ui, (s) => s.history);
+  return id ? <HistoryDialog key={id} id={id} /> : null;
+}
+
+/** What the bullet said before, with the words marked that it does not have any more. */
+function HistoryDialog({ id }: { id: string }) {
+  const [versions, setVersions] = useState<Version[] | null>(null);
+  const [problem, setProblem] = useState('');
+  useEffect(() => {
+    // What was typed just now is not on the server yet.
+    void syncNow().then(() => api.json<Version[]>(`/api/versions/${id}`)).then(setVersions, (error) => setProblem(messageOf(error)));
+  }, []);
+  const node = outline.get(id);
+  if (!node) return null;
+  const close = () => ui.set({ history: null });
+  const restore = (v: Version) => {
+    close();
+    outline.run((['text', 'note'] as const).map((f) => ({ t: 'text', id, f, base: node[f], v: v[f] })));
+    toast('Restored', { label: 'Undo', run: undo });
+  };
+  const earlier = versions?.filter((v) => v.text !== node.text || v.note !== node.note);
+  const marked = (text: string, now: string) => compareTexts(text, now).map((part, i) => (part.gone ? <mark key={i}>{part.text}</mark> : part.text));
+  return (
+    <Veil close={close}>
+      <div className="dialog history" role="dialog" aria-label="History" tabIndex={-1} ref={(el) => el?.focus()}>
+        <h2>History</h2>
+        {earlier?.map((v, i) => (
+          <section key={i}>
+            <header><small>{describeMoment(v.at)}</small><button onClick={() => restore(v)}>Restore</button></header>
+            {v.text && <p>{marked(v.text, node.text)}</p>}
+            {v.note && <p className="note">{marked(v.note, node.note)}</p>}
+          </section>
+        ))}
+        {(problem || !earlier?.length) && <p className="none">{problem || (earlier ? 'No earlier versions yet.' : 'Looking…')}</p>}
+      </div>
     </Veil>
   );
 }

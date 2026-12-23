@@ -291,6 +291,16 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .grid .other { color: var(--soft); }
 .grid .today { color: var(--accent); font-weight: 700; }
 .grid button[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
+.history { max-height: min(80vh, 640px); padding: 16px 20px; }
+.history h2 { font-size: 1.05rem; }
+.history section { padding: 10px 0; border-top: 1px solid var(--line); }
+.history h2 + section { border: 0; }
+.history header { display: flex; align-items: baseline; justify-content: space-between; color: var(--soft); }
+.history header button { color: var(--accent); font-weight: 550; font-size: 15px; }
+.history p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.history .note { font-size: 0.93em; }
+.history mark { border-radius: 3px; background: var(--mark); color: var(--ink); }
+.history :is(.note, .none) { color: var(--soft); }
 .time { display: flex; align-items: center; justify-content: space-between; padding: 8px 18px; }
 .time input, .time select { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 5px 8px; }
 .actions { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 14px 14px; }

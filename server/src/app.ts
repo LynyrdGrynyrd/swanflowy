@@ -261,6 +261,8 @@ export function createApp(options: AppOptions): Server {
       auth.endSession(ended[1]!);
       return json(req, res, 200, {});
     }
+    const bullet = path.match(/^\/api\/versions\/([^/]+)$/)?.[1];
+    if (bullet && method === 'GET') return json(req, res, 200, db.versions(bullet));
     const file = path.match(/^\/api\/files\/([0-9a-f]{64})$/);
     if (file) {
       if (method === 'GET' || method === 'HEAD') return files.send(req, res, file[1]!);
