@@ -19,6 +19,7 @@ export async function storeFile(file: File): Promise<FileRef> {
     if (size) Object.assign(ref, size);
   }
   await disk.putBlob(hash, new Blob([file], { type: ref.type }), true);
+  untidy = true;
   sync.set({ files: (await disk.waitingUploads()).length });
   void upload();
   return ref;
@@ -39,6 +40,8 @@ async function measure(file: Blob): Promise<{ w: number; h: number } | null> {
 }
 
 let uploading = false;
+/** Whether something was stored, or can be dropped, since the last look at what takes up space. */
+let untidy = true;
 async function upload() {
   if (uploading || !connected()) return;
   uploading = true;
@@ -56,8 +59,12 @@ async function upload() {
         return;
       }
       await disk.markUploaded(hash);
+      untidy = true;
     }
-    await disk.trimBlobs();
+    if (untidy) {
+      untidy = false;
+      await disk.trimBlobs();
+    }
   } finally {
     uploading = false;
     sync.set({ files: (await disk.waitingUploads()).length, fileProblem: problem });
@@ -73,6 +80,7 @@ async function loadFile(ref: FileRef): Promise<Blob> {
   // The type comes from the bullet; the server sends everything as an anonymous download.
   const blob = new Blob([await response.blob()], { type: isImage(ref.type) || ref.type === 'application/pdf' ? ref.type : 'application/octet-stream' });
   await disk.putBlob(ref.hash, blob, false);
+  untidy = true;
   return blob;
 }
 

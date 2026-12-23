@@ -149,15 +149,21 @@ export function syncNow(): Promise<void> {
   return running;
 }
 
+/** What the server says about itself. If it is new enough to sync with, it is not asked again. */
+export async function askServer() {
+  const status = await api.status();
+  if ((status.sync ?? 1) >= SYNC_VERSION) checked = api;
+  return status;
+}
+
 async function exchange() {
   listening?.abort();
   // Only say "syncing" when it takes long enough to notice.
   const notice = setTimeout(() => sync.set({ state: 'syncing' }), 700);
   try {
     if (checked !== api) {
-      const { sync: knows = 1, version } = await api.status();
-      if (knows < SYNC_VERSION) throw new ApiError(426, `Your server still runs version ${version}. Update it; until then your edits stay on this device`);
-      checked = api;
+      const { version } = await askServer();
+      if (checked !== api) throw new ApiError(426, `Your server still runs version ${version}. Update it; until then your edits stay on this device`);
     }
     await adoptClosedTabs();
     for (;;) {

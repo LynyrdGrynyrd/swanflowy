@@ -356,7 +356,7 @@ button.danger, .buttons button.danger, .entry > button.danger:not(.check) { back
 .page h2 { font-size: 1.05rem; margin-bottom: 6px; }
 .page section > p { color: var(--soft); max-width: 62ch; margin-bottom: 10px; }
 .overdue h2 { color: var(--danger); }
-.entry { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.entry { content-visibility: auto; contain-intrinsic-size: auto 47px; display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
 .entry .check { margin: 0 2px 0 0; }
 .entry .what { flex: 1; min-width: 0; text-align: left; }
 .entry .what span { display: block; overflow-wrap: anywhere; }

@@ -119,6 +119,7 @@ export function parseInline(text: string, styles: Style[] = [], href?: string): 
 
 /** The text as it reads, without markup characters. */
 export function plainText(text: string): string {
+  if (!/[`[*~=]/.test(text)) return text;
   return parseInline(text).map((s) => (s.syntax ? '' : s.text)).join('');
 }
 

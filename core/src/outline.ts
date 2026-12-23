@@ -78,6 +78,8 @@ export class Outline {
   private deletedIds = new Set<string>();
   /** Bullets that are starred or have an @ in them. */
   private marked = new Set<string>();
+  /** Bullets that have a # in them. */
+  private tagged = new Set<string>();
   private undoStack: UndoEntry[] = [];
   private redoStack: UndoEntry[] = [];
   private lastTs = 0;
@@ -168,6 +170,11 @@ export class Outline {
    */
   *walkMarked(): Generator<Node> {
     for (const id of this.marked) if (!this.isDeleted(id)) yield this.view.get(id)!;
+  }
+
+  /** The same for what can have a #tag. */
+  *walkTagged(): Generator<Node> {
+    for (const id of this.tagged) if (!this.isDeleted(id)) yield this.view.get(id)!;
   }
 
   /** Negative when `a` comes before `b` in the outline. */
@@ -321,7 +328,7 @@ export class Outline {
       const after = applyToRow(before, op);
       if (after === before) continue;
       const undo = invert(op, before, after!);
-      if (undo) inverse.unshift(undo);
+      if (undo) inverse.push(undo);
       this.setView(op.id, after);
       this.enqueue(op, change);
       touched.add(op.id);
@@ -330,7 +337,7 @@ export class Outline {
       this.onChange(change);
       this.notify(touched);
     }
-    return inverse;
+    return inverse.reverse();
   }
 
   /** Strictly increasing, and later than any edit seen so far, whatever this device's clock says. */
@@ -421,6 +428,7 @@ export class Outline {
     for (const row of this.view.values()) {
       if (row.mirrorOf) this.linkMirror(row.mirrorOf, row.id);
       if (isMarked(row)) this.marked.add(row.id);
+      if (isTagged(row)) this.tagged.add(row.id);
       if (row.deleted !== null) this.deletedIds.add(row.id);
       else {
         const list = this.kids.get(row.parent);
@@ -654,6 +662,8 @@ export class Outline {
     else this.view.delete(id);
     if (next && isMarked(next)) this.marked.add(id);
     else this.marked.delete(id);
+    if (next && isTagged(next)) this.tagged.add(id);
+    else this.tagged.delete(id);
 
     const treeChanged = !prev || !next || TREE_FIELDS.some((f) => prev[f] !== next[f]);
     if (!treeChanged) return true;
@@ -697,6 +707,7 @@ export class Outline {
 }
 
 const isMarked = (node: Node) => node.starred !== null || node.text.includes('@') || node.note.includes('@');
+const isTagged = (node: Node) => node.text.includes('#') || node.note.includes('#');
 const weight = (op: Op) =>
   op.t === 'text' ? op.base.length + op.v.length : op.t === 'create' ? op.node.text.length + op.node.note.length + op.node.files.length * 300 : 0;
 

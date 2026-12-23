@@ -79,6 +79,23 @@ function shown(node: Node, ...fields: TextField[]) {
 
 const NAMES: Record<string, string> = { root: ROOT, top: ROOT, home: ROOT, inbox: INBOX, ideas: IDEAS };
 
+/** The ids by how they begin, for as long as no bullet comes, goes or moves. */
+const byStart = new WeakMap<Outline, { tree: number; ids: Map<string, string[]> }>();
+function startingWith(o: Outline, id: string): string[] {
+  let known = byStart.get(o);
+  if (known?.tree !== o.treeVersion) {
+    known = { tree: o.treeVersion, ids: new Map() };
+    for (const node of o.walk()) {
+      const start = node.id.slice(0, SHORT);
+      const same = known.ids.get(start);
+      if (same) same.push(node.id);
+      else known.ids.set(start, [node.id]);
+    }
+    byStart.set(o, known);
+  }
+  return known.ids.get(id.slice(0, SHORT))?.filter((x) => x.startsWith(id)) ?? [];
+}
+
 /** Finds the bullet an agent means: a full or shortened id, a link to it, or "inbox", "ideas" or "top". */
 function lookUp(o: Outline, given: string): string | null {
   const id = given.trim().replace(/^.*#\//, '').replace(/^\{(.*)\}$/, '$1');
@@ -86,13 +103,9 @@ function lookUp(o: Outline, given: string): string | null {
   if (named) return named;
   if (o.get(id)) return id;
   if (id.length < SHORT) return null;
-  let found: string | null = null;
-  for (const node of o.walk()) {
-    if (!node.id.startsWith(id)) continue;
-    if (found) throw new ToolError(`Several bullets start with ${id}. Use one of the full ids: ${found}, ${node.id}`);
-    found = node.id;
-  }
-  return found;
+  const [found, other] = startingWith(o, id);
+  if (other) throw new ToolError(`Several bullets start with ${id}. Use one of the full ids: ${found}, ${other}`);
+  return found ?? null;
 }
 
 function bullet(o: Outline, given: string): Node {

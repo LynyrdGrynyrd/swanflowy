@@ -1,4 +1,4 @@
-import { describeDue, findBullets, fold, link, nodeLink, parseDue, splitDue, tagsIn, type Row, type TextField } from '@swanflowy/core';
+import { describeDue, findBullets, fold, link, nodeLink, parseDue, splitDue, tagsIn, type Node, type Row, type TextField } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { run } from '../screen.ts';
 import { createStore } from '../store.ts';
@@ -21,13 +21,18 @@ export const suggest = createStore({ items: [] as Suggestion[], index: 0, x: 0, 
 
 const hide = () => suggest.get().items.length && suggest.set({ items: [] });
 
+/** This runs for every letter; bullets are replaced when they change, so what was read stays true. */
+const read = new WeakMap<Node, string[]>();
+function tagsOf(node: Node): string[] {
+  let tags = read.get(node);
+  if (!tags) read.set(node, (tags = [...tagsIn(node.text), ...tagsIn(node.note)]));
+  return tags;
+}
+
 function countTags(sign: string): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const node of sign === '@' ? outline.walkMarked() : outline.walk()) {
-    for (const text of [node.text, node.note]) {
-      if (!text.includes(sign)) continue;
-      for (const tag of tagsIn(text)) if (tag.startsWith(sign)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
-    }
+  for (const node of sign === '@' ? outline.walkMarked() : outline.walkTagged()) {
+    for (const tag of tagsOf(node)) if (tag.startsWith(sign)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
   }
   return counts;
 }

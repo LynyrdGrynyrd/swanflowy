@@ -3,7 +3,7 @@ import { App as NativeApp } from '@capacitor/app';
 import { formatDate, nodeLink, plainText, ROOT } from '@swanflowy/core';
 import { go, openBullet, reveal, setQuery } from './address.ts';
 import { isNative } from './data/api.ts';
-import { api, disk, outline, sync, syncNow } from './data/engine.ts';
+import { askServer, disk, outline, sync, syncNow } from './data/engine.ts';
 import { hasMod } from './keys.ts';
 import { redo, undo } from './outline/actions.ts';
 import { OutlineView } from './outline/OutlineView.tsx';
@@ -57,7 +57,7 @@ export function App() {
       // With a copy on this device there is no need to wait for the server.
       if (hasData) setGate('open');
       try {
-        const status = await api.status();
+        const status = await askServer();
         if (status.signedIn) {
           setGate('open');
           void syncNow();

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Flag } from 'lucide-react';
-import { describeDue, describeMoment, describeRepeat, findBullets, formatDate, joinDue, parseDate, parseDue, ROOT, splitDue, type Node } from '@swanflowy/core';
+import { describeDue, describeMoment, describeRepeat, findBullets, formatDate, indexing, joinDue, parseDate, parseDue, ROOT, splitDue, type Node } from '@swanflowy/core';
 import { openBullet, reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { ALT, MOD, MOVE } from '../keys.ts';
@@ -9,6 +9,7 @@ import { commandsFor, type Command } from '../outline/commands.ts';
 import { nameOf, pathOf } from '../outline/names.ts';
 import { mirrorTo, moveInto } from '../outline/place.ts';
 import { suggest } from '../outline/suggest.ts';
+import { inPieces } from '../pieces.ts';
 import { focusLater, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { ui } from '../ui.ts';
@@ -126,6 +127,7 @@ export function Picker() {
   const [index, setIndex] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { setText(''); setIndex(0); }, [request]);
+  useEffect(() => (request ? inPieces(indexing(outline), () => {}) : undefined), [request]);
   const found = useMemo((): (Node | null)[] => {
     if (!request) return [];
     const moving = new Set(request.ids.map((id) => outline.contentId(id)));

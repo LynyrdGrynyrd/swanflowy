@@ -1,5 +1,4 @@
 import { outline } from '../data/engine.ts';
-import { redraw } from '../ui.ts';
 import { caretIn } from './caret.ts';
 import { attachClipboard } from './clipboard.ts';
 import { attachPointer } from './pointer.ts';
@@ -22,6 +21,5 @@ export function attachEditor(root: HTMLElement): () => void {
   attachSelectionKeys(area);
   attachClipboard(area);
   attachPointer(area);
-  redraw();
   return () => off.abort();
 }

@@ -58,6 +58,8 @@ function checkTree(o: Outline) {
   }
   const marked = all.filter((n) => n.starred !== null || (n.text + n.note).includes('@')).map((n) => n.id);
   expect([...o.walkMarked()].map((n) => n.id).sort(o.compare.bind(o))).toEqual(marked);
+  const tagged = all.filter((n) => (n.text + n.note).includes('#')).map((n) => n.id);
+  expect([...o.walkTagged()].map((n) => n.id).sort(o.compare.bind(o))).toEqual(tagged);
 }
 
 const step = fc.record({

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { CalendarDays, Lightbulb, Plus, Repeat } from 'lucide-react';
 import {
   agenda, DAY, describeDate, describeMoment, describeRepeat, describeTime, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveTo, openList,
@@ -15,7 +15,7 @@ import { openCapture, toast, ui } from '../ui.ts';
 import { useOutlineVersion } from './chrome.tsx';
 
 /** One bullet outside the outline: check it off, change its date, or go to where it is. */
-function Entry({ node, when, repeat, detail, path = pathOf(node.id) }: { node: Node; when?: string; repeat?: string | null; detail?: string; path?: string }) {
+const Entry = memo(function Entry({ node, when, repeat, detail, path }: { node: Node; when?: string; repeat?: string | null; detail?: string; path: string }) {
   const title = titleOf(node.text) || 'Untitled';
   const menu = (x: number, y: number) => ui.set({ menu: { key: node.id, x, y } });
   const small = [detail, path, node.by && `added by ${node.by}`].filter(Boolean).join('  ·  ');
@@ -38,16 +38,17 @@ function Entry({ node, when, repeat, detail, path = pathOf(node.id) }: { node: N
       <button className="more" aria-label={`Actions for ${title}`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right, r.bottom); }}><i /><i /><i /></button>
     </div>
   );
-}
+});
 
 const timeOf = (t: Task) => (t.due ? describeTime(t.due.date) : '');
 const entries = (tasks: Task[], when: (t: Task) => string = timeOf) =>
-  tasks.map((t) => <Entry key={t.node.id + (t.due?.date ?? '')} node={t.node} when={when(t)} repeat={t.due?.repeat} />);
+  tasks.map((t) => <Entry key={t.node.id + (t.due?.date ?? '')} node={t.node} path={pathOf(t.node.id)} when={when(t)} repeat={t.due?.repeat} />);
 const AddButton = ({ label }: { label: string }) => <button className="start" onClick={() => openCapture()}><Plus size={16} />{label}</button>;
 
 export function Today() {
   useOutlineVersion();
-  const { overdue, today } = agenda(outline);
+  const marked = [...outline.walkMarked()].sort((a, b) => outline.compare(a.id, b.id));
+  const { overdue, today } = agenda(outline, new Date(), marked);
   const catchUp = () => {
     const day = formatDate(new Date());
     run(overdue.map(({ node, due }): Draft => {
@@ -78,6 +79,8 @@ export function Today() {
 export function Upcoming() {
   useOutlineVersion();
   const { later, undated } = agenda(outline);
+  // The list of the rest can be very long, so it is only there while it is open.
+  const [open, setOpen] = useState(!later.length);
   return (
     <div className="page">
       <h1>Upcoming</h1>
@@ -89,9 +92,9 @@ export function Upcoming() {
         </section>
       ))}
       {undated.length > 0 && (
-        <details open={!later.length}>
+        <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
           <summary>To-dos without a date ({undated.length})</summary>
-          {entries(undated)}
+          {open && entries(undated)}
         </details>
       )}
       <AddButton label="Add to-do" />
@@ -141,7 +144,7 @@ export function Ideas() {
           ))}
         </div>
       )}
-      <section>{shown.map((n) => <Entry key={n.id} node={n} detail={inside(n)} path={n.parent === IDEAS ? '' : undefined} />)}</section>
+      <section>{shown.map((n) => <Entry key={n.id} node={n} detail={inside(n)} path={n.parent === IDEAS ? '' : pathOf(n.id)} />)}</section>
       <AddButton label="Add idea" />
     </div>
   );
