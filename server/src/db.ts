@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import {
-  applyOp, compareSiblings, DAY, isInTrash, remindersIn, ROOT, toOpml, type Node, type Op, type Reminder, type Store, type SyncRequest,
+  compareSiblings, DAY, isInTrash, receiveOp, remindersIn, ROOT, toOpml, type Node, type Op, type Reminder, type Store, type SyncRequest,
   type SyncResponse,
 } from '@swanflowy/core';
 
@@ -40,6 +40,7 @@ export class Database implements Store {
   readonly dir: string;
   readonly sql: DatabaseSync;
   private seq: number;
+  lastAhead = 0;
   private start: string | null = null;
   private statements = new Map<string, StatementSync>();
   private waiters = new Set<() => void>();
@@ -138,7 +139,7 @@ export class Database implements Store {
         const now = Date.now();
         for (const op of ops) {
           if (this.query('SELECT 1 FROM applied_ops WHERE op = ?').get(op.op)) continue;
-          applyOp(this, op);
+          receiveOp(this, op, now);
           this.query('INSERT INTO applied_ops VALUES (?, ?)').run(op.op, now);
         }
       });

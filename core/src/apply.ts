@@ -82,8 +82,30 @@ export interface Store {
   hasLiveChildren(id: string): boolean;
   /** Mirrors of this row that are not purged. */
   mirrorsOf(id: string): Node[];
+  /** The last time that was given to an edit of a device whose clock runs ahead. */
+  lastAhead?: number;
   /** The owner put an old backup back: what devices have that is newer must not replace it, but is kept in a list. */
   wentBack?: boolean;
+}
+
+/** How far the clock of a device may be ahead of the server's. */
+const AHEAD = 60_000;
+
+/**
+ * Applies an edit that a device sent. One whose clock runs ahead would win from all others until that time has come,
+ * so it gets the time of the server instead: each edit a little later than the one before, which keeps them in order.
+ */
+export function receiveOp(store: Store, op: Op, now = Date.now()): void {
+  const limit = now + AHEAD;
+  const at = op.ts > limit ? (store.lastAhead = Math.max(limit, (store.lastAhead ?? 0) + 1)) : limit;
+  const cap = <T>(v: T) => (typeof v === 'number' && v > at ? at : v) as T;
+  const capAll = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, cap(v)])) as T;
+  // Such an edit may be from before the server looked at this. It is no reason to refuse new ones.
+  const row = store.get(op.id);
+  if (row && Object.values(row.st).some((t) => t > at)) {
+    store.put({ ...capAll(row), st: Object.fromEntries(Object.entries(row.st).filter(([, t]) => t <= at)) });
+  }
+  applyOp(store, op.t === 'create' ? { ...op, ts: cap(op.ts), node: { ...capAll(op.node), st: capAll(op.node.st) } } : capAll(op));
 }
 
 /**

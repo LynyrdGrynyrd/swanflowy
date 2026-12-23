@@ -1,4 +1,4 @@
-import { applyOp, waitsFor, type Store } from '../src/apply.ts';
+import { receiveOp, waitsFor, type Store } from '../src/apply.ts';
 import { newId } from '../src/id.ts';
 import type { Node, Op, SyncRequest, SyncResponse } from '../src/types.ts';
 
@@ -10,7 +10,13 @@ export class MemoryServer implements Store {
   /** Set by tests to play a server that does not know some kind of edit. */
   accepts: (op: Op) => boolean = () => true;
   rows = new Map<string, Node>();
+  lastAhead = 0;
   private applied = new Set<string>();
+  private now: () => number;
+
+  constructor(now: () => number = Date.now) {
+    this.now = now;
+  }
 
   get(id: string) {
     return this.rows.get(id);
@@ -38,7 +44,7 @@ export class MemoryServer implements Store {
         continue;
       }
       if (this.applied.has(op.op)) continue;
-      applyOp(this, op);
+      receiveOp(this, op, this.now());
       this.applied.add(op.op);
     }
     const newer = [...this.rows.values()].filter((r) => r.seq > request.cursor).sort((a, b) => a.seq - b.seq);

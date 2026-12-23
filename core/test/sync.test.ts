@@ -144,11 +144,11 @@ describe('sync', () => {
 
   it('brings any mix of offline edits to the same valid outline on every device', async () => {
     await fc.assert(
-      fc.property(fc.array(step, { minLength: 5, maxLength: 120 }), fc.boolean(), (steps, skewed) => {
+      fc.property(fc.array(step, { minLength: 5, maxLength: 120 }), fc.constantFrom(0, -500_000, 500_000), (steps, skew) => {
         let clock = 1_000_000;
-        const server = new MemoryServer();
-        // One device's clock may be far behind; nothing may depend on clocks being right.
-        const devices = [0, 1, 2].map((i) => new Device(server, () => clock + (skewed && i === 2 ? -500_000 : 0)));
+        const server = new MemoryServer(() => clock);
+        // One device's clock may be far behind or ahead; nothing may depend on clocks being right.
+        const devices = [0, 1, 2].map((i) => new Device(server, () => clock + (i === 2 ? skew : 0)));
         const typed = new Map<string, string>();
         let destructive = false;
         for (const s of steps) {
@@ -194,6 +194,37 @@ describe('sync', () => {
   const type = (d: Device, id: string, v: string) =>
     d.outline.run([{ t: 'text', id, f: 'text', base: d.outline.get(id)!.text, v }]);
   const settle = (...ds: Device[]) => { for (const d of [...ds, ...ds]) d.sync(); };
+
+  it('does not let a clock that runs ahead win from later edits', () => {
+    let clock = Date.UTC(2026, 11, 23);
+    const year = 365 * 86_400_000;
+    const server = new MemoryServer(() => clock);
+    const [fast, right] = [year, 0].map((ahead) => new Device(server, () => clock + ahead)) as [Device, Device];
+    const id = add(right, 'x');
+    settle(right, fast);
+    const set = (d: Device, v: 1 | 2 | 3) => d.outline.run([{ t: 'set', id, f: 'priority', v }]);
+    const both = () => [fast, right].map((d) => d.outline.get(id)!.priority);
+    set(fast, 3);
+    fast.sync();
+    // Offline, so this device has not seen that time and cannot simply take a later one.
+    clock += 120_000;
+    set(right, 1);
+    settle(right, fast);
+    expect(both()).toEqual([1, 1]);
+    // One right after the other, from the same device: the last one counts.
+    for (const v of [1, 2, 3, 2] as const) {
+      set(fast, v);
+      fast.sync();
+    }
+    settle(right);
+    expect(both()).toEqual([2, 2]);
+    expect(server.get(id)!.updated).toBeLessThan(clock + 61_000);
+    // A server that has believed such a clock before.
+    server.put({ ...server.get(id)!, priority: 3, updated: clock + year, st: { priority: clock + year } });
+    set(right, 1);
+    settle(right, fast);
+    expect(both()).toEqual([1, 1]);
+  });
 
   it('merges edits to different parts of the same bullet', () => {
     const { a, b } = pair();
