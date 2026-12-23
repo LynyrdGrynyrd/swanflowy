@@ -16,10 +16,11 @@
     "build": "npm run build -w app && npm run build -w server",
     "start": "node server/dist/server.js",
     "test": "vitest run",
-    "typecheck": "tsc -p core && tsc -p server && tsc -p app",
+    "typecheck": "tsc -p core && tsc -p server && tsc -p app && tsc -p e2e",
     "e2e": "playwright test --config e2e/playwright.config.ts"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@types/node": "^26.6.12",
     "concurrently": "^10.1.0",
     "esbuild": "^0.28.2",

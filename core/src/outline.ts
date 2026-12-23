@@ -176,6 +176,12 @@ export class Outline {
     return this.pending.size;
   }
 
+  /** Whether this tab still has edits the server has not confirmed. */
+  get hasUnsent(): boolean {
+    for (const entry of this.pending.values()) if (entry.tab === this.tab) return true;
+    return false;
+  }
+
   // ---- change notification ----------------------------------------------
 
   subscribe = (fn: () => void): (() => void) => {

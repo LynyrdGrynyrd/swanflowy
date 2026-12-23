@@ -1,0 +1,135 @@
+import { useEffect, useState } from 'react';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+import { newId, type FileRef } from '@swanflowy/core';
+import { ApiError, isNative } from './api.ts';
+import { api, disk, onSynced, sync } from './engine.ts';
+
+const isImage = (type: string) => /^image\/(png|jpeg|gif|webp|avif|bmp|svg\+xml)$/.test(type);
+export const showsInline = (f: FileRef) => isImage(f.type);
+
+/** Stores a file on this device and queues it for the server. */
+export async function storeFile(file: File): Promise<FileRef> {
+  if (!crypto.subtle) throw new Error('Attachments need a secure (https) connection to your server');
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
+  const hash = [...digest].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const ref: FileRef = { id: newId(), hash, name: file.name || 'image', type: file.type || 'application/octet-stream', size: file.size };
+  if (isImage(file.type)) {
+    const size = await measure(file);
+    if (size) Object.assign(ref, size);
+  }
+  await disk.putBlob(hash, new Blob([file], { type: ref.type }), true);
+  void upload();
+  return ref;
+}
+
+async function measure(file: Blob): Promise<{ w: number; h: number } | null> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img.naturalWidth ? { w: img.naturalWidth, h: img.naturalHeight } : null;
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+let uploading = false;
+async function upload() {
+  if (uploading || sync.get().state === 'local' || sync.get().state === 'signed-out') return;
+  uploading = true;
+  try {
+    for (const { hash, blob } of await disk.waitingUploads()) {
+      try {
+        await api.send(`/api/files/${hash}`, { method: 'PUT', body: blob, timeout: 30 * 60_000 });
+      } catch (error) {
+        // Too big for the server or the proxy: it stays on this device, but do not hold up the others.
+        if (error instanceof ApiError && error.status === 413) {
+          sync.set({ message: `An attachment is too large for the server and stays on this device only. ${error.message}` });
+          continue;
+        }
+        return;
+      }
+      await disk.markUploaded(hash);
+    }
+    await disk.trimBlobs();
+  } finally {
+    uploading = false;
+  }
+}
+onSynced(() => void upload());
+
+async function loadFile(ref: FileRef): Promise<Blob> {
+  const local = await disk.getBlob(ref.hash);
+  if (local) return local;
+  if (sync.get().state === 'local') throw new Error('This file is not on this device');
+  const response = await api.send(`/api/files/${ref.hash}`, { timeout: 30 * 60_000 });
+  // The type comes from the bullet; the server sends everything as an anonymous download.
+  const blob = new Blob([await response.blob()], { type: isImage(ref.type) || ref.type === 'application/pdf' ? ref.type : 'application/octet-stream' });
+  await disk.putBlob(ref.hash, blob, false);
+  return blob;
+}
+
+const urls = new Map<string, Promise<string>>();
+function fileUrl(ref: FileRef): Promise<string> {
+  let url = urls.get(ref.hash);
+  if (!url) {
+    url = loadFile(ref).then((b) => URL.createObjectURL(b));
+    url.catch(() => urls.delete(ref.hash));
+    urls.set(ref.hash, url);
+  }
+  return url;
+}
+
+export function useFileUrl(ref: FileRef): { url?: string; error?: string } {
+  const [result, setResult] = useState<{ url?: string; error?: string }>({});
+  useEffect(() => {
+    let live = true;
+    let retry: ReturnType<typeof setTimeout>;
+    const load = (attempt: number) => {
+      fileUrl(ref).then(
+        (url) => live && setResult({ url }),
+        (error: unknown) => {
+          if (!live) return;
+          const missing = error instanceof ApiError && error.status === 404;
+          setResult({ error: missing ? 'Still uploading from another device' : error instanceof Error ? error.message : 'Not available' });
+          retry = setTimeout(() => load(attempt + 1), Math.min(60_000, 3000 * 2 ** attempt));
+        },
+      );
+    };
+    load(0);
+    return () => {
+      live = false;
+      clearTimeout(retry);
+    };
+  }, [ref.hash]);
+  return result;
+}
+
+/** Hands a file to the user: a download in the browser, the share sheet on Android. */
+export async function saveFile(name: string, blob: Blob): Promise<void> {
+  if (isNative) {
+    const data = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve((reader.result as string).split(',')[1] ?? '');
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+    const path = name.replace(/[/\\:*?"<>|]/g, '_');
+    const { uri } = await Filesystem.writeFile({ path, data, directory: Directory.Cache });
+    await Share.share({ title: name, files: [uri] }).catch(() => {}); // rejects when dismissed
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+}
+
+export async function openFile(ref: FileRef): Promise<void> {
+  await saveFile(ref.name, await loadFile(ref));
+}

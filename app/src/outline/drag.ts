@@ -1,0 +1,159 @@
+import { canMove, moveTo, type Row } from '@swanflowy/core';
+import { outline } from '../data/engine.ts';
+import { live, run, toast, ui } from '../ui.ts';
+
+interface Drop {
+  parent: string;
+  /** Row the target is shown under; opened when something is dropped into it. */
+  holder: Row | null;
+  after: string | null;
+  line: { x: number; y: number; width: number; height: number };
+}
+
+const THICK = 3;
+
+/** Drag bullets by their dot, within lists, within boards and between them. */
+export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], onStart: () => void) {
+  const off = new AbortController();
+  const moving = new Set(rows.map((r) => r.key));
+  const isMoving = (row: Row | null | undefined): boolean => !!row && (moving.has(row.key) || isMoving(row.parent));
+  let started = false;
+  let drop: Drop | null = null;
+  let last = down;
+  let frame = 0;
+  const marker = document.createElement('div');
+  marker.className = 'drop-line';
+  const ghost = document.createElement('div');
+  ghost.className = 'drag-ghost';
+  ghost.textContent = rows.length > 1 ? `${rows.length} bullets` : outline.get(rows[0]!.cid)!.text || 'Empty bullet';
+
+  const begin = () => {
+    started = true;
+    onStart();
+    document.body.append(marker, ghost);
+    document.body.classList.add('dragging');
+    (document.activeElement as HTMLElement | null)?.blur();
+    for (const key of moving) root.querySelector(`[data-key="${CSS.escape(key)}"]`)?.classList.add('lifted');
+    navigator.vibrate?.(10);
+    scroll();
+  };
+
+  const place = () => {
+    ghost.style.transform = `translate(${last.clientX + 14}px, ${last.clientY + 10}px)`;
+    drop = findDrop(root, last.clientX, last.clientY, isMoving);
+    if (drop && !canMove(outline, rows.map((r) => r.id), drop.parent)) drop = null;
+    marker.hidden = drop === null;
+    if (!drop) return;
+    const { x, y, width, height } = drop.line;
+    Object.assign(marker.style, { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });
+  };
+
+  const scroll = () => {
+    const edge = 70;
+    const by = last.clientY < edge ? last.clientY - edge : last.clientY > innerHeight - edge ? last.clientY - innerHeight + edge : 0;
+    if (by) {
+      scrollBy(0, by / 5);
+      place();
+    }
+    frame = requestAnimationFrame(scroll);
+  };
+
+  const finish = (apply: boolean) => {
+    off.abort();
+    if (!started) return;
+    cancelAnimationFrame(frame);
+    marker.remove();
+    ghost.remove();
+    document.body.classList.remove('dragging');
+    for (const el of root.querySelectorAll('.lifted')) el.classList.remove('lifted');
+    if (!apply || !drop) return;
+    const drafts = moveTo(outline, rows.map((r) => r.id), drop.parent, drop.after);
+    if (drop.holder && outline.get(drop.holder.id)!.collapsed) drafts.push({ t: 'set', id: drop.holder.id, f: 'collapsed', v: false });
+    if (live.search) toast('Moved');
+    run(drafts);
+    ui.set({ selection: null });
+  };
+
+  const options = { signal: off.signal };
+  addEventListener('pointermove', (e) => {
+    if (e.pointerId !== down.pointerId) return;
+    last = e;
+    if (!started && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > 5) begin();
+    if (started) place();
+  }, options);
+  addEventListener('pointerup', (e) => e.pointerId === down.pointerId && finish(true), options);
+  addEventListener('pointercancel', () => finish(false), options);
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !started) return;
+    e.preventDefault();
+    e.stopPropagation();
+    finish(false);
+  }, { ...options, capture: true });
+}
+
+function findDrop(root: HTMLElement, x: number, y: number, isMoving: (row: Row | null | undefined) => boolean): Drop | null {
+  const under = document.elementsFromPoint(x, y).find((el) => root.contains(el) && el.closest('.board'));
+  const column = under?.closest<HTMLElement>('.column');
+  if (column) return dropOnBoard(column, x, y, isMoving);
+
+  // Lines of the list, top to bottom, leaving out what is being dragged.
+  const lines = [...root.querySelectorAll<HTMLElement>('.rows > .row')]
+    .map((el) => ({ el, row: live.layout.byKey.get(el.dataset.key!)! }))
+    .filter((l) => l.row && !isMoving(l.row));
+  const first = lines[0];
+  if (!first) return null;
+  let lo = 0;
+  let hi = lines.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const box = lines[mid]!.el.getBoundingClientRect();
+    if (y > box.top + box.height / 2) lo = mid + 1;
+    else hi = mid;
+  }
+  const above = lines[lo - 1];
+  const below = lines[lo];
+  const indent = parseFloat(getComputedStyle(root).getPropertyValue('--indent')) || 28;
+  const dot = first.el.querySelector('.bullet')!.getBoundingClientRect();
+  const left = dot.left - first.row.depth * indent;
+  // How far right the pointer is decides how deep the bullet goes, within what the neighbours allow.
+  const deepest = above ? above.row.depth + (above.row.loop || above.row.board ? 0 : 1) : 0;
+  const shallowest = below ? Math.min(below.row.depth, deepest) : 0;
+  const depth = Math.max(shallowest, Math.min(deepest, Math.floor((x - left) / indent)));
+  const width = root.getBoundingClientRect().right - left - depth * indent - 8;
+  const edge = above ? above.el.getBoundingClientRect().bottom : first.el.getBoundingClientRect().top;
+  const line = { x: left + depth * indent, y: edge - THICK / 2, width, height: THICK };
+  if (!above || depth > above.row.depth) {
+    const holder = above?.row ?? null;
+    return { parent: holder?.cid ?? ui.get().root, holder, after: null, line };
+  }
+  let beside = above.row;
+  while (beside.depth > depth) beside = beside.parent!;
+  return { parent: outline.get(beside.id)!.parent, holder: null, after: beside.id, line };
+}
+
+function dropOnBoard(column: HTMLElement, x: number, y: number, isMoving: (row: Row | null | undefined) => boolean): Drop | null {
+  const target = live.layout.byKey.get(column.dataset.column!);
+  if (!target) return null;
+  const dragging = document.querySelector<HTMLElement>('.lifted')?.dataset.key;
+  const dragged = dragging === undefined ? undefined : live.layout.byKey.get(dragging);
+  const box = column.getBoundingClientRect();
+  if (dragged && dragged.parent?.key === target.parent?.key && document.querySelector('.lifted.column-title')) {
+    const before = x < box.left + box.width / 2;
+    const siblings = outline.children(outline.get(target.id)!.parent);
+    const after = before ? (siblings[siblings.indexOf(target.id) - 1] ?? null) : target.id;
+    return {
+      parent: outline.get(target.id)!.parent, holder: null, after: after === dragged.id ? (siblings[siblings.indexOf(after) - 1] ?? null) : after,
+      line: { x: (before ? box.left - 7 : box.right + 5), y: box.top, width: THICK, height: box.height },
+    };
+  }
+  if (isMoving(target)) return null;
+  let after: string | null = null;
+  let at = column.querySelector('.cards')!.getBoundingClientRect().top;
+  for (const card of column.querySelectorAll<HTMLElement>('.card:not(.lifted)')) {
+    const c = card.getBoundingClientRect();
+    if (y < c.top + c.height / 2) break;
+    after = live.layout.byKey.get(card.dataset.key!)!.id;
+    at = c.bottom + 3;
+  }
+  return { parent: target.cid, holder: null, after, line: { x: box.left + 8, y: at - THICK / 2, width: box.width - 16, height: THICK } };
+}

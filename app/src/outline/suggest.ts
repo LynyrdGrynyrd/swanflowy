@@ -1,0 +1,117 @@
+import { describeDate, findBullets, formatDate, fold, nodeLink, parseWhen, plainText, tagsIn, type Row, type TextField } from '@swanflowy/core';
+import { outline } from '../data/engine.ts';
+import { createStore } from '../store.ts';
+import { run, toast, ui } from '../ui.ts';
+import { replaceText } from './actions.ts';
+import { caretIn, caretRect } from './caret.ts';
+import { commandsFor, runCommand } from './commands.ts';
+
+export interface Suggestion {
+  label: string;
+  detail?: string;
+  icon?: string;
+  pick: () => void;
+}
+
+/** The little list that appears while typing # @ / [[ or ((. */
+export const suggest = createStore({ items: [] as Suggestion[], index: 0, x: 0, y: 0, top: 0 });
+
+interface Spot {
+  el: HTMLElement;
+  row: Row;
+  field: TextField;
+}
+
+const hide = () => suggest.get().items.length && suggest.set({ items: [] });
+
+function countTags(sign: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const node of outline.walk()) {
+    for (const tag of [...tagsIn(node.text), ...tagsIn(node.note)]) if (tag.startsWith(sign)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  }
+  return counts;
+}
+
+const matchingTags = (typed: string) => {
+  const want = fold(typed);
+  return [...countTags(typed[0]!)].filter(([t]) => fold(t).startsWith(want) && t !== typed).sort((a, b) => b[1] - a[1]).slice(0, 7);
+};
+
+export function updateSuggest(spot: Spot | null) {
+  if (!spot) return hide();
+  const { el, row, field } = spot;
+  const caret = caretIn(el);
+  if (!caret || caret.start !== caret.end) return hide();
+  const text = outline.get(row.cid)?.[field] ?? '';
+  const before = text.slice(0, caret.start);
+  const at = caret.start;
+  const put = (from: number, insert: string) => () => replaceText(row, field, from, at, insert);
+  let items: Suggestion[] = [];
+  let m: RegExpMatchArray | null;
+
+  if ((m = before.match(/\[\[([^[\]]*)$/)) || (m = before.match(/\(\(([^()]*)$/))) {
+    const from = m.index!;
+    const mirror = m[0].startsWith('((');
+    items = findBullets(outline, m[1]!, 8, (n) => n.id !== row.cid && (!mirror || !outline.isInside(row.id, n.id))).map((n) => ({
+      label: plainText(n.text), detail: outline.ancestors(n.id).map((a) => plainText(a.text)).join(' › '),
+      pick: mirror ? () => mirrorHere(row, field, from, at, n.id)
+        : put(from, `[${plainText(n.text).replace(/[[\]]/g, '')}](${nodeLink(n.id)})`),
+    }));
+  } else if ((m = before.match(/(?:^|[\s(])(#[\p{L}\p{N}_:-]*)$/u))) {
+    const typed = m[1]!;
+    items = matchingTags(typed).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(at - typed.length, tag) }));
+  } else if ((m = before.match(/(?:^|[\s(])@([^\s@][^@]{0,24}|)$/))) {
+    const typed = m[1]!;
+    const from = at - typed.length - 1;
+    const now = new Date();
+    const dates = typed ? [typed] : ['today', 'tomorrow', 'next week'];
+    if (!/^\d{4}-\d{2}-\d{2}/.test(typed) || typed.length < 10) {
+      for (const d of dates) {
+        const value = parseWhen(d, now);
+        if (value) items.push({ label: describeDate(value, now), detail: typed ? value : formatDate(new Date(`${value}T12:00`)), pick: put(from, `@${value}`) });
+      }
+      if (!typed) items.push({ label: 'Pick a date…', pick: () => ui.set({ datePicker: { key: row.key, field, start: from, end: at, value: null } }) });
+    }
+    if (!typed.includes(' ')) items.push(...matchingTags(`@${typed}`).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(from, tag) })));
+  } else if (field === 'text' && (m = before.match(/(?:^|\s)\/([a-z0-9 ]{0,16})$/i))) {
+    const typed = m[1]!.toLowerCase();
+    const from = at - typed.length - 1;
+    items = commandsFor([row])
+      .filter((c) => c.label.toLowerCase().includes(typed.trim()) || c.words?.includes(typed.trim()))
+      .sort((a, b) => Number(b.label.toLowerCase().startsWith(typed)) - Number(a.label.toLowerCase().startsWith(typed)))
+      .slice(0, typed ? 8 : 30)
+      .map((c) => ({
+        label: c.label, detail: c.keys,
+        pick: () => {
+          run([{ t: 'text', id: row.cid, f: 'text', base: text, v: (text.slice(0, from) + text.slice(at)).trimEnd() }], { id: row.id, key: row.key, at: from });
+          runCommand(c, [row]);
+        },
+      }));
+  }
+  if (!items.length) return hide();
+  const rect = caretRect(el);
+  suggest.set({ items, index: 0, x: rect.left, y: rect.bottom, top: rect.top });
+}
+
+function mirrorHere(row: Row, field: TextField, from: number, to: number, source: string) {
+  if (field !== 'text') return toast('Mirrors go in a bullet of their own, not in a note');
+  const text = outline.get(row.cid)!.text;
+  const rest = (text.slice(0, from) + text.slice(to)).trim();
+  void import('./place.ts').then((p) => p.mirrorInto(row, rest, source));
+}
+
+/** Lets the list react to a key first. Returns whether it did. */
+export function suggestKey(key: string): boolean {
+  const { items, index } = suggest.get();
+  if (!items.length) return false;
+  if (key === 'ArrowDown' || key === 'ArrowUp') suggest.set({ index: (index + (key === 'ArrowDown' ? 1 : -1) + items.length) % items.length });
+  else if (key === 'Enter' || key === 'Tab') {
+    hide();
+    items[index]!.pick();
+  } else if (key === 'Escape') hide();
+  else {
+    if (key === 'ArrowLeft' || key === 'ArrowRight') hide();
+    return false;
+  }
+  return true;
+}

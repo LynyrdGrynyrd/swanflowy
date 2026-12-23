@@ -1,0 +1,275 @@
+import {
+  childKey, create, indent, insertTrees, moveTo, orderAfter, outdent, parseInline, remove, restore, shift, toggleDone, toText, toTree,
+  type Draft, type FileRef, type Kind, type Node, type Row, type Tree,
+} from '@swanflowy/core';
+import { storeFile } from '../data/files.ts';
+import { outline } from '../data/engine.ts';
+import { focusLater, linger, live, redraw, run, TITLE, toast, ui, visible } from '../ui.ts';
+
+const nodeOf = (row: Row) => outline.get(row.cid)!;
+const newRowFocus = (id: string, near: Row | null) => ({ id, key: near ? childKey(near, id) : id, at: 0 });
+/** A mirror whose original is in the trash shows it, but must not be edited. */
+export const isBroken = (row: Row) => row.id !== row.cid && outline.isDeleted(row.cid);
+
+/** The real parent and position of a row; for the page title, the inside of the opened bullet. */
+const parentId = (row: Row) => outline.get(row.id)!.parent;
+
+const lastVisible = (cid: string) => outline.children(cid).filter(visible).at(-1);
+
+export function addChild(row: Row | null, cid: string, where: 'first' | 'last', init: Partial<Node> = {}) {
+  const after = where === 'first' ? null : (outline.children(cid).at(-1) ?? null);
+  const made = create(cid, orderAfter(outline, cid, after), init);
+  const drafts: Draft[] = [made.draft];
+  if (row && row.key !== TITLE && outline.get(row.id)!.collapsed) drafts.push({ t: 'set', id: row.id, f: 'collapsed', v: false });
+  run(drafts, newRowFocus(made.id, row?.key === TITLE ? null : row));
+}
+
+/** Enter: split the bullet at the caret, or start a new one. */
+export function enter(row: Row, offset: number) {
+  const node = nodeOf(row);
+  if (row.key === TITLE) return addChild(row, row.cid, 'first');
+  const text = node.text;
+
+  if (node.kind === 'code' && !(offset === text.length && text.endsWith('\n'))) {
+    // Code can have several lines; an empty last line ends it.
+    run([{ t: 'text', id: row.cid, f: 'text', base: text, v: `${text.slice(0, offset)}\n${text.slice(offset)}` }], { id: row.id, key: row.key, at: offset + 1 });
+    return;
+  }
+  const isEmpty = !text && !node.note && !node.files.length && row.id === row.cid && !row.hasChildren;
+  if (isEmpty && node.kind !== 'bullet') {
+    run([{ t: 'set', id: row.cid, f: 'kind', v: 'bullet' }]);
+    return;
+  }
+  if (isEmpty && row.parent && !row.parent.board && !isCard(row) && lastVisible(parentId(row)) === row.id) return void outdentRows([row]);
+
+  const kind: Kind = node.kind === 'todo' ? 'todo' : 'bullet';
+  const parent = parentId(row);
+  if (offset === 0 && text) {
+    const siblings = outline.children(parent);
+    const made = create(parent, orderAfter(outline, parent, siblings[siblings.indexOf(row.id) - 1] ?? null), { kind });
+    run([made.draft], { id: row.id, key: row.key, at: 0 });
+    return;
+  }
+  const rest = node.kind === 'code' ? '' : text.slice(offset);
+  const drafts: Draft[] = [];
+  if (rest || node.kind === 'code') drafts.push({ t: 'text', id: row.cid, f: 'text', base: text, v: text.slice(0, offset).replace(/\n$/, '') });
+  const inside = row.open && !row.board && !isCard(row);
+  const made = inside
+    ? create(row.cid, orderAfter(outline, row.cid, null), { text: rest, kind })
+    : create(parent, orderAfter(outline, parent, row.id), { text: rest, kind });
+  run([...drafts, made.draft], newRowFocus(made.id, inside ? row : row.parent));
+}
+
+const isCard = (row: Row) => {
+  const holder = row.parent;
+  if (!holder) return false;
+  const columns = live.layout.boards.get(holder.parent?.key ?? '');
+  return columns?.some((c) => c.row.key === holder.key) ?? false;
+};
+
+/** Backspace at the start: join with the bullet above. Returns false when that would lose something. */
+export function joinUp(row: Row, above: Row | undefined): boolean {
+  const node = nodeOf(row);
+  if (row.key === TITLE) return false;
+  if (node.kind !== 'bullet' && !isBroken(row)) return run([{ t: 'set', id: row.cid, f: 'kind', v: 'bullet' }], { id: row.id, key: row.key, at: 0 });
+  const bare = !node.text && !node.note && !node.files.length && !outline.children(row.cid).length;
+  if (bare || row.id !== row.cid) {
+    if (row.id !== row.cid && node.text) return false; // a mirror is removed through the menu, not by accident
+    if (!above) return false;
+    return run(remove(outline, [row.id]), { id: above.id, key: above.key, at: 'end' });
+  }
+  if (!above || above.key === TITLE || above.id !== above.cid) return false;
+  const target = nodeOf(above);
+  const isSibling = parentId(above) === parentId(row);
+  if (isCard(row) && !isSibling) return false; // the title of a column is not part of its cards
+  if (!target.text && !target.note && !target.files.length && isSibling && !outline.children(above.cid).length) {
+    return run(remove(outline, [above.id]), { id: row.id, key: row.key, at: 0 });
+  }
+  const kids = outline.children(row.cid);
+  if (kids.length && !(isSibling && !outline.children(above.cid).length)) return false;
+  const drafts: Draft[] = [{ t: 'text', id: above.cid, f: 'text', base: target.text, v: target.text + node.text }];
+  if (node.note) drafts.push({ t: 'text', id: above.cid, f: 'note', base: target.note, v: [target.note, node.note].filter(Boolean).join('\n') });
+  for (const file of node.files) drafts.push({ t: 'file+', id: above.cid, file });
+  drafts.push(...moveTo(outline, kids, above.cid, null));
+  if (kids.length && node.collapsed !== target.collapsed) drafts.push({ t: 'set', id: above.id, f: 'collapsed', v: node.collapsed });
+  drafts.push({ t: 'text', id: row.cid, f: 'text', base: node.text, v: '' }, ...remove(outline, [row.id]));
+  return run(drafts, { id: above.id, key: above.key, at: target.text.length });
+}
+
+// ---- actions on one or more sibling rows ------------------------------------------------
+
+const ids = (rows: Row[]) => rows.map((r) => r.id);
+const keepFocus = (rows: Row[]) => {
+  const { editing, selection } = ui.get();
+  if (selection) return;
+  const row = rows[0]!;
+  if (editing) focusLater({ id: row.id, key: row.key, field: editing.field });
+};
+
+export function indentRows(rows: Row[]) {
+  if (run(indent(outline, ids(rows), visible))) keepFocus(rows);
+}
+
+export function outdentRows(rows: Row[]) {
+  const parent = rows[0]!.parent;
+  if (!parent) return;
+  if (run(outdent(outline, ids(rows), parent.id))) keepFocus(rows);
+}
+
+export function shiftRows(rows: Row[], dir: -1 | 1) {
+  if (run(shift(outline, ids(rows), dir, rows[0]!.parent?.id ?? null, visible))) keepFocus(rows);
+}
+
+export function toggleDoneRows(rows: Row[]) {
+  const real = rows.filter((r) => r.key !== TITLE || r.cid !== 'root');
+  const drafts = toggleDone(outline, ids(real));
+  const finishing = drafts.some((d) => d.t === 'set' && d.v !== null);
+  if (finishing && !ui.get().showDone) {
+    const done = real.map((r) => r.cid);
+    for (const id of done) linger.add(id);
+    setTimeout(() => {
+      for (const id of done) linger.delete(id);
+      outline.treeVersion++;
+      redraw();
+    }, 1400);
+  }
+  run(drafts);
+}
+
+export function removeRows(rows: Row[], focus?: Row) {
+  const count = rows.reduce((n, r) => n + 1 + (r.id === r.cid ? [...outline.walk(r.id)].length : 0), 0);
+  run(remove(outline, ids(rows)), focus && { id: focus.id, key: focus.key, at: 'end' });
+  if (!focus) ui.set({ selection: null });
+  if (count > 1) toast(`Deleted ${count} bullets`, { label: 'Undo', run: undo });
+}
+
+export function duplicateRows(rows: Row[]) {
+  const last = rows.at(-1)!;
+  const { drafts, ids: made } = insertTrees(outline, rows.map((r) => toTree(outline, r.id)), parentId(last), last.id);
+  run(drafts, newRowFocus(made[0]!, last.parent));
+  ui.set({ selection: null });
+}
+
+export function toggleCollapsed(row: Row, open = !row.open) {
+  if (live.search) {
+    if (open) live.search.expanded.add(row.key);
+    else live.search.expanded.delete(row.key);
+    redraw();
+    return;
+  }
+  const collapsed = outline.get(row.id)!.collapsed;
+  if (row.hasChildren && collapsed === open) outline.run([{ t: 'set', id: row.id, f: 'collapsed', v: !open }], { undo: false });
+}
+
+export function setKind(row: Row, kind: Kind) {
+  const now = nodeOf(row).kind;
+  run([{ t: 'set', id: row.cid, f: 'kind', v: now === kind ? 'bullet' : kind }]);
+}
+
+export function toggleBoard(row: Row) {
+  const board = nodeOf(row).view === 'board';
+  const drafts: Draft[] = [{ t: 'set', id: row.cid, f: 'view', v: board ? 'list' : 'board' }];
+  if (!board && !outline.children(row.cid).length) {
+    drafts.push(...insertTrees(outline, ['To do', 'Doing', 'Done'].map((text): Tree => ({ text, children: [] })), row.cid, null).drafts);
+  }
+  if (!board && row.key !== TITLE && outline.get(row.id)!.collapsed) drafts.push({ t: 'set', id: row.id, f: 'collapsed', v: false });
+  run(drafts);
+}
+
+export function toggleStar(row: Row) {
+  run([{ t: 'set', id: row.cid, f: 'starred', v: nodeOf(row).starred === null ? Date.now() : null }]);
+}
+
+export function restoreFromTrash(id: string) {
+  run(restore(outline, id));
+}
+
+export function textOf(rows: Row[]): string {
+  return toText(outline, ids(rows));
+}
+
+/** Put a parsed tree where the caret is. An empty bullet is replaced. */
+export function pasteTrees(row: Row, trees: Tree[]) {
+  if (!trees.length) return;
+  const node = nodeOf(row);
+  const replace = row.key !== TITLE && !node.text && !node.note && !node.files.length && !row.hasChildren && row.id === row.cid;
+  const inside = row.key === TITLE || (row.open && !row.board);
+  const { drafts, ids: made } = insertTrees(outline, trees, inside ? row.cid : parentId(row), inside ? null : row.id);
+  if (replace) drafts.push(...remove(outline, [row.id]));
+  run(drafts, { ...newRowFocus(made.at(-1)!, inside ? (row.key === TITLE ? null : row) : row.parent), at: 'end' });
+}
+
+export async function attachFiles(row: Row, files: Iterable<File>) {
+  for (const file of files) {
+    try {
+      const ref: FileRef = await storeFile(file);
+      run([{ t: 'file+', id: row.cid, file: ref }]);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Could not attach the file');
+    }
+  }
+}
+
+export function pickFiles(row: Row) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.multiple = true;
+  input.onchange = () => void attachFiles(row, input.files ?? []);
+  input.click();
+}
+
+export function undo() {
+  restoreFocus(outline.undo());
+}
+export function redo() {
+  restoreFocus(outline.redo());
+}
+function restoreFocus(result: { focus: unknown } | undefined) {
+  if (!result) return;
+  const focus = result.focus as { id: string; key: string; field: 'text' | 'note'; at: number } | null;
+  // On a phone, undo from the toolbar should not make the keyboard jump up.
+  if (focus && (ui.get().editing || !matchMedia('(pointer: coarse)').matches)) focusLater(focus);
+}
+
+/** Wrap or unwrap the selected text in a formatting mark. */
+export function toggleMark(row: Row, field: 'text' | 'note', start: number, end: number, mark: string) {
+  const node = nodeOf(row);
+  const text = node[field];
+  const n = mark.length;
+  let v: string;
+  let at: number;
+  if (start !== end && text.slice(start - n, start) === mark && text.slice(end, end + n) === mark) {
+    v = text.slice(0, start - n) + text.slice(start, end) + text.slice(end + n);
+    at = end - n;
+  } else {
+    // Marks right next to a space are not read as formatting.
+    const inner = text.slice(start, end);
+    start += inner.length - inner.trimStart().length;
+    end -= inner.length - inner.trimEnd().length;
+    if (end < start) end = start;
+    v = text.slice(0, start) + mark + text.slice(start, end) + mark + text.slice(end);
+    at = start === end ? start + n : end + 2 * n;
+  }
+  run([{ t: 'text', id: row.cid, f: field, base: text, v }], { id: row.id, key: row.key, field, at });
+}
+
+/** Replace part of the text, for example with a chosen date or tag. */
+export function replaceText(row: Row, field: 'text' | 'note', start: number, end: number, insert: string, spaced = true) {
+  const text = nodeOf(row)[field];
+  const after = text.slice(end);
+  const gap = spaced && !/^\s/.test(after) ? ' ' : '';
+  run([{ t: 'text', id: row.cid, f: field, base: text, v: text.slice(0, start) + insert + gap + after }], {
+    id: row.id, key: row.key, field, at: start + insert.length + (spaced ? 1 : 0),
+  });
+}
+
+/** The date in the text at or nearest before the caret, to be edited in place. */
+export function dateAt(text: string, offset: number): { start: number; end: number; value: string } | null {
+  let pos = 0;
+  for (const s of parseInline(text)) {
+    const end = pos + s.text.length;
+    if (s.date && offset >= pos && offset <= end) return { start: pos, end, value: s.date };
+    pos = end;
+  }
+  return null;
+}

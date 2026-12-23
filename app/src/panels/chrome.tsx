@@ -1,0 +1,149 @@
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import {
+  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, House, IndentDecrease, IndentIncrease, Keyboard, Menu, MoreVertical,
+  Paperclip, RefreshCw, Search, Settings, Smartphone, Star, StickyNote, Trash2, Undo2, X,
+} from 'lucide-react';
+import { plainText, ROOT, type Node } from '@swanflowy/core';
+import { isNative } from '../data/api.ts';
+import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
+import { indentRows, outdentRows, pickFiles, shiftRows, toggleDoneRows, undo } from '../outline/actions.ts';
+import { addDate, editNote } from '../outline/commands.ts';
+import { useStore } from '../store.ts';
+import { addressOf, go, rowOf, setPreference, setQuery, TITLE, toast, ui, type Page } from '../ui.ts';
+
+export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
+const nameOf = (n: Node) => plainText(n.text) || 'Untitled';
+
+const SYNC: Record<SyncState, [typeof CloudCheck, string]> = {
+  local: [Smartphone, 'Kept on this phone only'], syncing: [RefreshCw, 'Syncing…'], synced: [CloudCheck, 'Everything is synced'],
+  offline: [CloudOff, 'Offline. Your edits are kept here and will sync later.'], 'signed-out': [CloudAlert, 'Not signed in'], error: [CloudAlert, 'Syncing failed'],
+};
+
+function SyncBadge() {
+  const { state, message, diskProblem } = useStore(sync, (s) => s);
+  const waiting = useSyncExternalStore(outline.subscribe, () => outline.pendingCount);
+  const [Icon, text] = SYNC[diskProblem ? 'error' : state];
+  const detail = diskProblem ? `This device can’t save your edits: ${diskProblem}`
+    : `${text}${message && state !== 'synced' ? ` (${message})` : ''}${waiting && state !== 'local' ? ` ${waiting} edit${waiting > 1 ? 's' : ''} waiting.` : ''}`;
+  return (
+    <button className={`icon sync ${diskProblem ? 'error' : state}`} title={detail} aria-label={detail} onClick={() => { void syncNow(); toast(detail); }}>
+      <Icon size={18} />
+    </button>
+  );
+}
+
+export function TopBar() {
+  const { page, root, query } = useStore(ui, (s) => s);
+  useOutlineVersion();
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (field.current && document.activeElement !== field.current) field.current.value = query;
+  }, [query]);
+  const trail = root === ROOT ? [] : outline.ancestors(root);
+  const titles: Record<Page, string> = { outline: 'Home', agenda: 'Dates', trash: 'Trash', settings: 'Settings' };
+  return (
+    <div className="topbar">
+      <button className="icon" aria-label="Menu" title="Menu" onClick={() => setPreference({ sidebar: !ui.get().sidebar })}><Menu size={19} /></button>
+      <nav className="trail" aria-label="Where you are">
+        {page !== 'outline' ? <span>{titles[page]}</span> : (
+          <>
+            <a href="#/" aria-label="Home" className="home">{root === ROOT ? 'Home' : <House size={16} />}</a>
+            {trail.map((n) => <a key={n.id} href={addressOf(n.id)}>{nameOf(n)}</a>)}
+          </>
+        )}
+      </nav>
+      <label className={`search${query ? ' active' : ''}`}>
+        <Search size={16} />
+        <input
+          ref={field} type="search" placeholder="Search" aria-label="Search" defaultValue={query} enterKeyHint="search" autoCapitalize="none"
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.currentTarget.value = '';
+              setQuery('');
+              e.currentTarget.blur();
+            } else if (e.key === 'Enter' || e.key === 'ArrowDown') {
+              e.preventDefault();
+              document.querySelector<HTMLElement>('.rows [data-field=text]')?.focus();
+            }
+          }}
+        />
+        {query && <button aria-label="Clear search" onClick={() => { field.current!.value = ''; setQuery(''); }}><X size={15} /></button>}
+      </label>
+      <SyncBadge />
+    </div>
+  );
+}
+
+export function Sidebar() {
+  const { page, root, showDone, sidebar } = useStore(ui, (s) => s);
+  useOutlineVersion();
+  const starred = [...outline.walk()].filter((n) => n.starred !== null && !n.mirrorOf).sort((a, b) => a.starred! - b.starred!);
+  const lists = outline.children(ROOT).map((id) => outline.content(id)!).filter((n) => n && n.text && outline.children(n.id).length && (showDone || n.done === null)).slice(0, 30);
+  const link = (to: string, on: boolean, icon: React.ReactNode, text: string) => (
+    <a key={to} href={to} aria-current={on ? 'page' : undefined} onClick={(e) => {
+      e.preventDefault();
+      go(to);
+      if (innerWidth <= 900) setPreference({ sidebar: false });
+    }}>{icon}<span>{text}</span></a>
+  );
+  return (
+    <>
+      {sidebar && <div className="veil side" onClick={() => setPreference({ sidebar: false })} />}
+      <aside className={sidebar ? 'open' : ''} inert={!sidebar}>
+        {link('#/', page === 'outline' && root === ROOT, <House size={17} />, 'Home')}
+        {link('#/agenda', page === 'agenda', <CalendarDays size={17} />, 'Dates')}
+        {starred.length > 0 && <h2>Starred</h2>}
+        {starred.map((n) => link(addressOf(n.id), root === n.id, <Star size={15} />, nameOf(n)))}
+        {lists.length > 0 && <h2>Lists</h2>}
+        {lists.map((n) => link(addressOf(n.id), page === 'outline' && root === n.id, <i className="dot" />, nameOf(n)))}
+        <div className="foot">
+          <label className="switch"><input type="checkbox" checked={showDone} onChange={(e) => setPreference({ showDone: e.target.checked })} />Show completed</label>
+          {link('#/trash', page === 'trash', <Trash2 size={17} />, 'Trash')}
+          {link('#/settings', page === 'settings', <Settings size={17} />, 'Settings')}
+          {!isNative && <button onClick={() => ui.set({ help: true })}><Keyboard size={17} /><span>Keyboard and search</span></button>}
+        </div>
+      </aside>
+    </>
+  );
+}
+
+/** Editing buttons above a phone's keyboard, for what a hardware keyboard has shortcuts for. */
+export function Toolbar() {
+  const editing = useStore(ui, (s) => s.editing);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!editing || !vv) return;
+    // Where the page does not shrink for the keyboard, lift the bar by what the keyboard covers.
+    const lift = () => ref.current?.style.setProperty('--lift', `${Math.max(0, innerHeight - vv.height - vv.offsetTop)}px`);
+    lift();
+    vv.addEventListener('resize', lift);
+    vv.addEventListener('scroll', lift);
+    return () => {
+      vv.removeEventListener('resize', lift);
+      vv.removeEventListener('scroll', lift);
+    };
+  }, [editing !== null]);
+  if (!editing) return null;
+  const row = rowOf(editing.key);
+  if (!row) return null;
+  const title = row.key === TITLE;
+  const button = (label: string, icon: React.ReactNode, act: () => void, off = false) => (
+    <button aria-label={label} title={label} disabled={off} onClick={act}>{icon}</button>
+  );
+  return (
+    <div className="toolbar" ref={ref} role="toolbar" aria-label="Edit bullet" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
+      {button('Outdent', <IndentDecrease size={20} />, () => outdentRows([row]), title || !row.parent)}
+      {button('Indent', <IndentIncrease size={20} />, () => indentRows([row]), title)}
+      {button('Move up', <ArrowUp size={20} />, () => shiftRows([row], -1), title)}
+      {button('Move down', <ArrowDown size={20} />, () => shiftRows([row], 1), title)}
+      {button('Complete', <Check size={20} />, () => toggleDoneRows([row]))}
+      {button('Note', <StickyNote size={19} />, () => editNote(row))}
+      {button('Date', <CalendarDays size={19} />, () => addDate(row))}
+      {button('Attach', <Paperclip size={19} />, () => pickFiles(row))}
+      {button('Undo', <Undo2 size={20} />, undo)}
+      {button('More', <MoreVertical size={20} />, () => ui.set({ menu: { key: row.key, x: innerWidth, y: (visualViewport?.height ?? innerHeight) - 60 } }))}
+    </div>
+  );
+}

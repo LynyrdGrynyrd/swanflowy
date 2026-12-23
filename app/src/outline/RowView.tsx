@@ -1,0 +1,112 @@
+import { memo, useCallback, useSyncExternalStore } from 'react';
+import { File as FileIcon, X } from 'lucide-react';
+import { formatDate, ROOT, type FileRef, type Node, type Row } from '@swanflowy/core';
+import { outline } from '../data/engine.ts';
+import { openFile, showsInline, useFileUrl } from '../data/files.ts';
+import { useStore } from '../store.ts';
+import { addressOf, run, toast, ui } from '../ui.ts';
+import { Editable } from './Editable.tsx';
+
+export function useNode(id: string): Node | undefined {
+  const subscribe = useCallback((fn: () => void) => outline.subscribeNode(id, fn), [id]);
+  return useSyncExternalStore(subscribe, () => outline.get(id));
+}
+
+const same = (a: { row: Row; selected?: boolean }, b: { row: Row; selected?: boolean }) =>
+  a.selected === b.selected && a.row.key === b.row.key && a.row.cid === b.row.cid && a.row.depth === b.row.depth &&
+  a.row.hasChildren === b.row.hasChildren && a.row.open === b.row.open && a.row.loop === b.row.loop && a.row.board === b.row.board;
+
+/** Bullet dot, toggle, text, note and files of one row. Events are handled by the outline as a whole. */
+export const RowView = memo(function RowView({ row, selected }: { row: Row; selected?: boolean }) {
+  return (
+    <div className={`row${selected ? ' selected' : ''}`} data-key={row.key} style={{ '--depth': row.depth } as React.CSSProperties}>
+      <RowParts row={row} />
+    </div>
+  );
+}, same);
+
+export function RowParts({ row, count }: { row: Row; count?: boolean }) {
+  const node = useNode(row.cid);
+  if (!node) return null;
+  const mirrored = row.id !== row.cid;
+  const broken = mirrored && outline.isDeleted(row.cid);
+  const state = [
+    node.done !== null && 'done', `kind-${node.kind}`, mirrored && 'mirror', broken && 'broken',
+    row.hasChildren && !row.open && 'closed', node.starred !== null && 'starred',
+  ].filter(Boolean).join(' ');
+  const kids = count ? outline.children(row.cid).length : 0;
+  return (
+    <div className={`line ${state}`}>
+      {row.hasChildren && !count && (
+        <button className="toggle" data-act="toggle" tabIndex={-1} aria-label={row.open ? 'Collapse' : 'Expand'} aria-expanded={row.open}>
+          <svg viewBox="0 0 10 10" aria-hidden><path d="M3 1.5 7 5 3 8.5" /></svg>
+        </button>
+      )}
+      <a className="bullet" href={addressOf(row.cid)} data-act="open" tabIndex={-1} draggable={false} aria-label="Open this bullet">
+        <i />
+      </a>
+      {node.kind === 'todo' && (
+        <button className="check" data-act="done" tabIndex={-1} role="checkbox" aria-checked={node.done !== null} aria-label="Done">
+          <svg viewBox="0 0 12 12" aria-hidden><path d="m2.5 6.5 2.5 2.5 4.5-6" /></svg>
+        </button>
+      )}
+      <div className="body">
+        <Texts row={row} node={node} readOnly={broken} />
+        {broken && <p className="hint">The original is in the trash. <button data-act="restore-original">Restore it</button></p>}
+        <Files node={node} />
+      </div>
+      {kids > 0 && <span className="count">{kids}</span>}
+      <button className="more" data-act="menu" tabIndex={-1} aria-label="More actions"><i /><i /><i /></button>
+    </div>
+  );
+}
+
+export function Texts({ row, node, readOnly, title }: { row: Row; node: Node; readOnly?: boolean; title?: boolean }) {
+  const editingNote = useStore(ui, (s) => s.editing?.key === row.key && s.editing.field === 'note');
+  const day = formatDate(new Date());
+  return (
+    <>
+      <Editable field="text" value={node.text} kind={node.kind} className="text" readOnly={readOnly} day={day} placeholder={title ? 'Untitled' : undefined} />
+      {(node.note || editingNote) && (
+        <Editable field="note" value={node.note} kind="bullet" className="note" readOnly={readOnly} day={day} placeholder="Note" />
+      )}
+    </>
+  );
+}
+
+export function Files({ node }: { node: Node }) {
+  if (!node.files.length || node.id === ROOT) return null;
+  return (
+    <div className="files">
+      {node.files.map((f) => showsInline(f) ? <Picture key={f.id} file={f} id={node.id} /> : <Attachment key={f.id} file={f} id={node.id} />)}
+    </div>
+  );
+}
+
+const removeFile = (id: string, file: FileRef) => {
+  run([{ t: 'file-', id, file }]);
+  toast(`Removed ${file.name}`, { label: 'Undo', run: () => run([{ t: 'file+', id, file }]) });
+};
+const open = (file: FileRef) => void openFile(file).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Could not open the file'));
+
+function Picture({ file, id }: { file: FileRef; id: string }) {
+  const { url, error } = useFileUrl(file);
+  const ratio = file.w && file.h ? { aspectRatio: `${file.w} / ${file.h}`, width: Math.min(file.w, (320 * file.w) / file.h) } : { width: 240 };
+  return (
+    <figure className="picture" style={ratio}>
+      {url ? <img src={url} alt={file.name} onClick={(e) => e.currentTarget.closest('figure')!.classList.toggle('large')} /> : <span>{error ?? 'Loading…'}</span>}
+      <button onClick={() => removeFile(id, file)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
+    </figure>
+  );
+}
+
+const sizeOf = (n: number) => (n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1000)} KB` : `${(n / 1e6).toFixed(1)} MB`);
+
+function Attachment({ file, id }: { file: FileRef; id: string }) {
+  return (
+    <span className="attachment">
+      <button onClick={() => open(file)}><FileIcon size={15} />{file.name}<small>{sizeOf(file.size)}</small></button>
+      <button onClick={() => removeFile(id, file)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
+    </span>
+  );
+}

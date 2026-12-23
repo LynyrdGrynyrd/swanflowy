@@ -1,0 +1,176 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test as base, expect, type BrowserContextOptions, type Page } from '@playwright/test';
+
+export { expect };
+export const PASSWORD = 'correct horse battery';
+const serverFile = fileURLToPath(new URL('../server/dist/server.js', import.meta.url));
+
+const freePort = () => new Promise<number>((done) => {
+  const probe = createServer().listen(0, () => {
+    const { port } = probe.address() as { port: number };
+    probe.close(() => done(port));
+  });
+});
+
+/** The built server with a data folder of its own. */
+export class TestServer {
+  url = '';
+  code = '';
+  readonly dir = mkdtempSync(join(tmpdir(), 'swanflowy-e2e-'));
+  private child?: ChildProcess;
+  private port = 0;
+
+  async start() {
+    this.port ||= await freePort();
+    this.url = `http://localhost:${this.port}`;
+    this.child = spawn(process.execPath, [serverFile], { env: { ...process.env, DATA_DIR: this.dir, PORT: String(this.port) } });
+    await new Promise<void>((done, fail) => {
+      let out = '';
+      this.child!.stdout!.on('data', (d) => {
+        out += d;
+        this.code = out.match(/\w{4}-\w{4}-\w{4}/)?.[0] ?? this.code;
+        if (/running on port/.test(out)) done();
+      });
+      this.child!.stderr!.on('data', (d) => process.stderr.write(`[server] ${d}`));
+      this.child!.on('exit', (c) => fail(new Error(`The server stopped (${c}): ${out}`)));
+    });
+  }
+
+  async stop() {
+    const child = this.child;
+    if (!child || child.exitCode !== null) return;
+    await new Promise((done) => {
+      child.on('exit', done);
+      child.kill();
+    });
+  }
+
+  async dispose() {
+    await this.stop();
+    rmSync(this.dir, { recursive: true, force: true });
+  }
+}
+
+interface Fixtures {
+  server: TestServer;
+  /** Opens another signed-in device. */
+  device: (options?: BrowserContextOptions) => Promise<Page>;
+  /** One signed-in device with an empty outline. */
+  app: Page;
+  /** Problems the page reports; every test fails when there are any. */
+  problems: string[];
+}
+
+export const test = base.extend<Fixtures>({
+  problems: async ({}, use) => {
+    const problems: string[] = [];
+    await use(problems);
+    expect(problems, 'errors in the page').toEqual([]);
+  },
+  server: async ({}, use) => {
+    const server = new TestServer();
+    await server.start();
+    await use(server);
+    await server.dispose();
+  },
+  device: async ({ browser, server, problems }, use, info) => {
+    const contexts: { close: () => Promise<void> }[] = [];
+    let ready = false;
+    await use(async (options = {}) => {
+      const { viewport, locale, timezoneId } = info.project.use;
+      const context = await browser.newContext({ viewport, locale, timezoneId, permissions: ['clipboard-read', 'clipboard-write'], ...options });
+      contexts.push(context);
+      const headers = { 'x-swanflowy': '1' };
+      const answer = await context.request.post(`${server.url}/api/${ready ? 'login' : 'setup'}`, {
+        data: { password: PASSWORD, code: server.code, device: 'Test' }, headers,
+      });
+      expect(answer.ok(), await answer.text()).toBe(true);
+      ready = true;
+      const page = await context.newPage();
+      page.on('pageerror', (e) => problems.push(String(e.stack)));
+      page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) problems.push(m.text()); });
+      await page.goto(server.url);
+      await page.waitForSelector('.outline');
+      return page;
+    });
+    for (const c of contexts) await c.close();
+  },
+  app: async ({ device }, use) => use(await device()),
+});
+
+/**
+ * What is on the page, as indented lines. Marks: x done, + collapsed, ~ mirror, > selected; `| note` behind the text.
+ */
+export const outlineOf = (page: Page) => page.evaluate(() => [...document.querySelectorAll('.rows > .row')].map((row) => {
+  const line = row.querySelector('.line')!;
+  const has = (c: string) => line.classList.contains(c);
+  const marks = (row.classList.contains('selected') ? '>' : '') + (has('done') ? 'x' : '') + (has('closed') ? '+' : '') + (has('mirror') ? '~' : '');
+  const note = line.querySelector('.note')?.textContent;
+  return '  '.repeat(Number((row as HTMLElement).style.getPropertyValue('--depth'))) + (marks ? `${marks} ` : '') +
+    line.querySelector('.text')!.textContent + (note ? ` | ${note}` : '');
+}));
+
+export const lines = (text: string) => {
+  const all = text.replace(/^\n|\n\s*$/g, '').split('\n');
+  const margin = Math.min(...all.filter((l) => l.trim()).map((l) => l.search(/\S/)));
+  return all.map((l) => l.slice(margin));
+};
+
+export const expectOutline = (page: Page, text: string) => expect.poll(() => outlineOf(page)).toEqual(text ? lines(text) : []);
+
+/** Pastes as the clipboard would. */
+export const paste = (page: Page, text: string) => page.evaluate((t) => {
+  const data = new DataTransfer();
+  data.setData('text/plain', t);
+  document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+}, text);
+
+/** Fills an empty page with an outline, written as indented lines. */
+export async function write(page: Page, text: string) {
+  await page.getByRole('button', { name: 'Add bullet' }).click();
+  const all = lines(text);
+  if (all.length === 1) await page.keyboard.type(all[0]!);
+  else await paste(page, all.join('\n'));
+  await expect.poll(() => outlineOf(page)).toEqual(all);
+}
+
+export const bullet = (page: Page, text: string) => page.locator('.outline .row').filter({ has: page.locator('> .line .text').filter({ hasText: text }) }).first();
+
+/** Puts the caret in a bullet, at the end or at a position. */
+export async function caretIn(page: Page, text: string, at?: number, field: 'text' | 'note' = 'text') {
+  await bullet(page, text).locator(`.${field}`).evaluate((el, at) => {
+    (el as HTMLElement).focus();
+    const selection = getSelection()!;
+    selection.selectAllChildren(el);
+    selection.collapseToEnd();
+    if (at !== undefined) {
+      selection.collapse(el, 0);
+      for (let i = 0; i < at; i++) selection.modify('move', 'forward', 'character');
+    }
+  }, at);
+}
+
+export const focusedText = (page: Page) => page.evaluate(() => {
+  const el = document.activeElement as HTMLElement;
+  if (!el?.dataset.field) return null;
+  const range = document.createRange();
+  range.setStart(el, 0);
+  const s = getSelection()!;
+  range.setEnd(s.focusNode!, s.focusOffset);
+  const at = range.toString().length;
+  return `${el.textContent!.slice(0, at)}|${el.textContent!.slice(at)}`;
+});
+
+export const synced = (page: Page) => expect(page.locator('.sync')).toHaveClass(/synced/);
+
+export async function menu(page: Page, text: string, command: string) {
+  const row = bullet(page, text);
+  await row.locator('> .line').hover();
+  await row.locator('> .line .more').click();
+  await page.getByRole('menuitem', { name: command }).click();
+}

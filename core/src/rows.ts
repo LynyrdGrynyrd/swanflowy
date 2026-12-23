@@ -1,6 +1,6 @@
 import type { Outline } from './outline.ts';
 import type { SearchResult } from './search.ts';
-import type { Node } from './types.ts';
+import { ROOT, type Node } from './types.ts';
 
 /** One visible line. The same bullet can be on several lines through mirrors, so lines have their own key. */
 export interface Row {
@@ -58,17 +58,64 @@ export function makeRow(o: Outline, id: string, parent: Row | null, rootCid: str
   return { key, id, cid, depth: parent ? parent.depth + 1 : 0, parent, hasChildren, open, loop, board };
 }
 
-/** The visible lines under `rootCid`, top to bottom. */
-export function flatten(o: Outline, rootCid: string, options: RowOptions): Row[] {
-  const out: Row[] = [];
-  const add = (cid: string, parent: Row | null) => {
+export interface BoardColumn {
+  row: Row;
+  cards: Row[];
+}
+
+/** Everything the current view shows: its lines, and the boards among them. */
+export interface Layout {
+  rows: Row[];
+  /** Columns by the key of the row the board belongs to; '' when the opened bullet is a board itself. */
+  boards: Map<string, BoardColumn[]>;
+  byKey: Map<string, Row>;
+}
+
+export function layout(o: Outline, rootCid: string, options: RowOptions): Layout {
+  const out: Layout = { rows: [], boards: new Map(), byKey: new Map() };
+  const list = (cid: string, parent: Row | null): Row[] => {
+    const rows: Row[] = [];
     for (const id of o.children(cid)) {
       const row = makeRow(o, id, parent, rootCid, options);
       if (!row) continue;
-      out.push(row);
-      if (row.open && !row.board) add(row.cid, row);
+      out.byKey.set(row.key, row);
+      rows.push(row);
+    }
+    return rows;
+  };
+  const board = (cid: string, parent: Row | null) => {
+    out.boards.set(parent?.key ?? '', list(cid, parent).map((row) => ({ row, cards: row.loop ? [] : list(row.cid, row) })));
+  };
+  const add = (cid: string, parent: Row | null) => {
+    for (const row of list(cid, parent)) {
+      out.rows.push(row);
+      if (row.board) board(row.cid, row);
+      else if (row.open) add(row.cid, row);
     }
   };
-  add(rootCid, null);
+  if (rootCid !== ROOT && !options.search && o.get(rootCid)?.view === 'board') board(rootCid, null);
+  else add(rootCid, null);
   return out;
+}
+
+/** The lines under `rootCid`, top to bottom. */
+export const flatten = (o: Outline, rootCid: string, options: RowOptions): Row[] => layout(o, rootCid, options).rows;
+
+/**
+ * Selecting from one row to another selects whole bullets: the run of siblings
+ * that covers both ends.
+ */
+export function siblingsBetween(all: Iterable<Row>, a: Row, b: Row): Row[] {
+  const chain = (r: Row) => {
+    const out = [r];
+    for (let p = r.parent; p; p = p.parent) out.unshift(p);
+    return out;
+  };
+  const [ca, cb] = [chain(a), chain(b)];
+  let i = 0;
+  while (i < ca.length - 1 && i < cb.length - 1 && ca[i]!.key === cb[i]!.key) i++;
+  const [from, to] = [ca[i]!, cb[i]!];
+  const siblings = [...all].filter((r) => r.parent?.key === from.parent?.key);
+  const [x, y] = [siblings.findIndex((r) => r.key === from.key), siblings.findIndex((r) => r.key === to.key)];
+  return siblings.slice(Math.min(x, y), Math.max(x, y) + 1);
 }
