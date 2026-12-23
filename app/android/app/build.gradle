@@ -28,6 +28,9 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    testOptions {
+        unitTests.includeAndroidResources = true
+    }
     signingConfigs {
         if (signingFile.exists()) {
             release {
@@ -55,6 +58,8 @@ dependencies {
     implementation "androidx.work:work-runtime:2.12.0"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
+    testImplementation "org.robolectric:robolectric:4.18.1"
+    testImplementation "androidx.work:work-testing:2.12.0"
 }
 
 apply from: 'capacitor.build.gradle'
