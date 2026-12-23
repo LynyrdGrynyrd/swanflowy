@@ -343,6 +343,19 @@ describe('what bullets have said', () => {
     expect(await said(id)).toEqual(['Call Ana about the trip to Rome', 'x and y | ask for a window', 'x', 'Call Ana about the trip to Rome']);
   });
 
+  it('keeps what was written while another device was offline', async () => {
+    const first = 'Pack the big tent and the stove, then leave early';
+    const id = add(o, first);
+    const other = new Outline();
+    await sync(o, token);
+    await sync(other, token);
+    pass(60);
+    other.run([{ t: 'text', id, f: 'text', base: first, v: 'Pack, then leave early' }]);
+    await write(id, `${first} on Monday`, 60);
+    await sync(other, token);
+    expect(await said(id)).toEqual(['Pack, then leave early on Monday', `${first} on Monday`, first]);
+  });
+
   it('starts with what a bullet said before there was a history', async () => {
     const id = add(o, 'from long ago');
     await sync(o, token);

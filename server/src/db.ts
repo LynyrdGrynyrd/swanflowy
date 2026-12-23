@@ -108,14 +108,15 @@ export class Database implements Store {
     if (row.purged) this.query('DELETE FROM versions WHERE node = ?').run(row.id);
   }
 
-  private keepVersion(before: Node, after: Node): void {
+  private keepVersion(before: Node, after: Node, ts: number): void {
     const { id } = after;
     if (after.text === before.text && after.note === before.note) return;
     const add = (v: Node) => this.query('INSERT INTO versions (node, at, text, note) VALUES (?, ?, ?, ?)').run(id, v.updated, v.text, v.note);
     const last = this.query('SELECT n, at, text, note FROM versions WHERE node = ? ORDER BY n DESC LIMIT 1').get(id);
     const isKnown = last?.text === before.text && last.note === before.note;
     const since = after.updated - (isKnown ? Number(last.at) : before.created);
-    const goesOn = since < AT_ONCE || (since < PAUSE && !isMuchGone(before.text, after.text) && !isMuchGone(before.note, after.note));
+    const isAtOnce = isKnown && Math.abs(ts - Number(last.at)) < AT_ONCE;
+    const goesOn = isAtOnce || (since < PAUSE && !isMuchGone(before.text, after.text) && !isMuchGone(before.note, after.note));
     if (!isKnown && !goesOn && (before.text || before.note)) add(before);
     if (isKnown && goesOn) {
       this.query('UPDATE versions SET at = ?, text = ?, note = ? WHERE n = ?').run(after.updated, after.text, after.note, last.n!);
@@ -169,7 +170,7 @@ export class Database implements Store {
           if (this.query('SELECT 1 FROM applied_ops WHERE op = ?').get(op.op)) continue;
           const before = op.t === 'text' && this.get(op.id);
           receiveOp(this, op, now);
-          if (before) this.keepVersion(before, this.get(op.id)!);
+          if (before) this.keepVersion(before, this.get(op.id)!, op.ts);
           this.query('INSERT INTO applied_ops VALUES (?, ?)').run(op.op, now);
         }
       });

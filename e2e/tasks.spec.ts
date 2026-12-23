@@ -18,7 +18,8 @@ test('quick add reads dates and priorities, and files in the inbox', async ({ ap
   await expect(box(app).locator('.chips button')).toHaveText(['Priority 1', /^Tomorrow 9:00/]);
   await app.keyboard.press('Shift+Enter');
   await app.keyboard.type('watch Friday Night Lights');
-  await box(app).locator('.chips button', { hasText: /^(Fri|Today|Tomorrow$)/ }).last().click();
+  await expect(box(app).locator('.chips button')).toHaveCount(3);
+  await box(app).locator('.chips button').last().click();
   await app.keyboard.press('Control+Enter');
   await expect(box(app)).toHaveCount(0);
   await expectOutline(app, `

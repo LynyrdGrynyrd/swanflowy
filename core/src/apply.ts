@@ -93,7 +93,8 @@ const AHEAD = 60_000;
 
 /**
  * Applies an edit that a device sent. One whose clock runs ahead would win from all others until that time has come,
- * so it gets the time of the server instead: each edit a little later than the one before, which keeps them in order.
+ * so it gets the latest time that is allowed instead: each edit a little later than the one before, which keeps them in
+ * order.
  */
 export function receiveOp(store: Store, op: Op, now = Date.now()): void {
   const limit = now + AHEAD;
