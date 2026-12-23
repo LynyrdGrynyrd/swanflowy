@@ -10,7 +10,7 @@ services:
       # Everything is in here: the outline, attachments and nightly backups. On a NAS, give the full path of a folder
       # that belongs to the user below, for example /mnt/user/appdata/swanflowy:/data
       - ./data:/data
-    # Owner of that folder. Unraid: "99:100". TrueNAS and most Linux systems: "1000:1000", or see `id`.
+    # Owner of that folder. Unraid: "99:100". TrueNAS: "568:568". Most Linux systems: "1000:1000", or see `id`.
     user: "1000:1000"
     environment:
       # Your time zone, for the nightly backup.

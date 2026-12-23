@@ -15,6 +15,7 @@
     "dev": "concurrently -k -n server,app \"npm run dev -w server\" \"npm run dev -w app\"",
     "build": "npm run build -w app && npm run build -w server",
     "start": "node server/dist/server.js",
+    "apk": "./scripts/build-apk.sh",
     "test": "vitest run",
     "typecheck": "tsc -p core && tsc -p server && tsc -p app && tsc -p e2e",
     "e2e": "playwright test --config e2e/playwright.config.ts"

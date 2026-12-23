@@ -34,7 +34,8 @@ export class TestServer {
       this.child!.stdout!.on('data', (d) => {
         out += d;
         this.code = out.match(/\w{4}-\w{4}-\w{4}/)?.[0] ?? this.code;
-        if (/running on port/.test(out)) done();
+        // The code is printed after the port, and only the first time.
+        if (/running on port/.test(out) && this.code) done();
       });
       this.child!.stderr!.on('data', (d) => process.stderr.write(`[server] ${d}`));
       this.child!.on('exit', (c) => fail(new Error(`The server stopped (${c}): ${out}`)));
