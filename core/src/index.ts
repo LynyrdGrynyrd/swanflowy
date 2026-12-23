@@ -7,5 +7,7 @@ export * from './outline.ts';
 export * from './commands.ts';
 export * from './rows.ts';
 export * from './search.ts';
+export * from './dates.ts';
 export * from './text.ts';
+export * from './tasks.ts';
 export * from './formats.ts';

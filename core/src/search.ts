@@ -1,6 +1,7 @@
 import type { Outline } from './outline.ts';
 import { childKey, type Row } from './rows.ts';
-import { datesIn, formatDate, parseWhen, plainText, tagsIn } from './text.ts';
+import { formatDate, parseWhen } from './dates.ts';
+import { datesIn, dueIn, plainText, tagsIn } from './text.ts';
 import type { Node } from './types.ts';
 
 interface Indexed {
@@ -46,10 +47,19 @@ function operator(name: string, value: string, now: Date): Test | null {
     case 'is':
       if (/^(done|complete|completed)$/.test(v)) return (n) => n.done !== null;
       if (/^(open|incomplete|active)$/.test(v)) return (n) => n.done === null;
-      if (v === 'todo') return (n) => n.kind === 'todo';
+      if (/^(todo|task)s?$/.test(v)) return (n) => n.kind === 'todo';
+      if (/^ideas?$/.test(v)) return (n) => n.kind === 'idea';
+      if (/^(repeating|recurring)$/.test(v)) return (n) => dueIn(n)?.repeat != null;
       if (/^(starred|star)$/.test(v)) return (n) => n.starred !== null;
       if (v === 'board') return (n) => n.view === 'board';
       return null;
+    case 'priority':
+    case 'p': {
+      if (/^[123]$/.test(v)) return (n) => n.priority === Number(v);
+      return v === 'any' ? (n) => !!n.priority : v === 'none' ? (n) => !n.priority : null;
+    }
+    case 'by':
+      return (n) => n.by !== undefined && (v === 'agent' || v === 'agents' || fold(n.by).includes(v));
     case 'has':
       if (v === 'note') return (n) => n.note !== '';
       if (/^(files?|images?|attachments?)$/.test(v))
@@ -90,7 +100,7 @@ function operator(name: string, value: string, now: Date): Test | null {
 /**
  * Words are combined with AND; `OR` (or `|`) joins the terms on either side;
  * `-` excludes; quotes keep a phrase together. Operators: is: has: date:
- * before: after: changed: created:. Returns null for a blank query.
+ * before: after: changed: created: priority: by:. Returns null for a blank query.
  */
 export function parseQuery(input: string, now = new Date()): Query | null {
   const words: string[] = [];

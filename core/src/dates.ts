@@ -1,0 +1,259 @@
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** "2026-12-25" or "2026-12-25 09:00", in local time. */
+export function formatDate(d: Date, withTime = false): string {
+  const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return withTime ? `${day} ${pad(d.getHours())}:${pad(d.getMinutes())}` : day;
+}
+
+export function parseDate(value: string): Date {
+  const [y, mo, d, h = 0, mi = 0] = value.split(/[- :]/).map(Number);
+  return new Date(y!, mo! - 1, d!, h, mi);
+}
+
+const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const MONTHS = [
+  'january', 'february', 'march', 'april', 'may', 'june', 'july',
+  'august', 'september', 'october', 'november', 'december',
+];
+const lookup = (names: string[], word: string) =>
+  word.length >= 3 ? names.findIndex((n) => n === word || (word.length <= 4 && n.startsWith(word))) : -1;
+
+/**
+ * Understands "today", "tomorrow 5pm", "fri", "next tue 9:30", "in 3 days",
+ * "2w", "dec 25", "25 dec 2027", "12/25", "2026-12-25 14:00" and "tonight".
+ */
+export function parseWhen(input: string, now = new Date()): string | null {
+  let s = input.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!s) return null;
+  let time: [number, number] | null = null;
+  const takeTime = (re: RegExp, read: (m: RegExpMatchArray) => [number, number] | null) => {
+    if (time) return;
+    const m = s.match(re);
+    const t = m && read(m);
+    if (!m || !t || t[0] > 23 || t[1] > 59) return;
+    time = t;
+    s = (s.slice(0, m.index) + ' ' + s.slice(m.index! + m[0].length)).trim().replace(/\s+/g, ' ');
+  };
+  takeTime(/(?:^| )(?:at )?(\d{1,2})(?::(\d{2}))? ?([ap]\.m\.|am|pm|a|p)(?![a-z])/, (m) => {
+    const h = Number(m[1]);
+    return h < 1 || h > 12 ? null : [(h % 12) + (m[3]!.startsWith('p') ? 12 : 0), Number(m[2] ?? 0)];
+  });
+  takeTime(/(?:^| )(?:at )?(\d{1,2}):(\d{2})\b/, (m) => [Number(m[1]), Number(m[2])]);
+  takeTime(/(?:^| )(?:at )?(noon|midnight)\b/, (m) => (m[1] === 'noon' ? [12, 0] : [0, 0]));
+  takeTime(/(?:^| )at (\d{1,2})(?: o'?clock)?(?![\d:/.-])/, (m) => {
+    // "at 5" is in the afternoon, "at 9" in the morning.
+    const h = Number(m[1]);
+    return [h >= 1 && h <= 6 ? h + 12 : h, 0];
+  });
+  s = s.replace(/\btonight\b/, 'today evening').replace(/\bthis (?=morning|afternoon|evening)/, 'today ');
+  takeTime(/(?:^| )(?:in the |at )?(morning|afternoon|evening|night)\b/, (m) => [{ morning: 9, afternoon: 15, evening: 19, night: 21 }[m[1]!]!, 0]);
+
+  const wait = s.match(/^in (\d{1,3}|an?|half an) (hours?|hrs?|minutes?|mins?)$/);
+  if (wait) {
+    const n = wait[1] === 'half an' ? 0.5 : Number(wait[1]) || 1;
+    return formatDate(new Date(now.getTime() + n * (wait[2]!.startsWith('h') ? 3_600_000 : 60_000)), true);
+  }
+  s = s.replace(/^in an? /, 'in 1 ');
+
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const plus = (days: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + days);
+  const exact = (y: number, mo: number, d: number) => {
+    const date = new Date(y, mo, d);
+    return date.getMonth() === mo % 12 && date.getDate() === d ? date : null;
+  };
+  /** A date without a year means the next time it comes around. */
+  const coming = (mo: number, d: number, y?: number) => {
+    if (y !== undefined) return exact(y < 100 ? 2000 + y : y, mo, d);
+    const date = exact(today.getFullYear(), mo, d);
+    return date && date < today ? exact(today.getFullYear() + 1, mo, d) : date;
+  };
+
+  let day: Date | null = null;
+  let m: RegExpMatchArray | null;
+  if (!s) {
+    if (!time) return null;
+    // A bare time that has already passed means tomorrow.
+    day = time[0] * 60 + time[1] <= now.getHours() * 60 + now.getMinutes() ? plus(1) : today;
+  } else if (/^(today|tod)$/.test(s)) day = today;
+  else if (/^(tomorrow|tom|tmr|tmrw)$/.test(s)) day = plus(1);
+  else if (s === 'yesterday') day = plus(-1);
+  else if (s === 'next week') day = plus(7 - ((today.getDay() + 6) % 7));
+  else if (s === 'next month') day = new Date(today.getFullYear(), today.getMonth() + 1, 1);
+  else if ((m = s.match(/^(?:in )?(\d{1,3}) ?(d|days?|w|weeks?|mo|months?)$/))) {
+    const n = Number(m[1]);
+    if (m[2]!.startsWith('d')) day = plus(n);
+    else if (m[2]!.startsWith('w')) day = plus(n * 7);
+    else day = new Date(today.getFullYear(), today.getMonth() + n, today.getDate());
+  } else if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) day = exact(+m[1]!, +m[2]! - 1, +m[3]!);
+  else if ((m = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/)))
+    day = coming(+m[1]! - 1, +m[2]!, m[3] ? +m[3] : undefined);
+  else if ((m = s.match(/^([a-z]+)\.? (\d{1,2})(?:st|nd|rd|th)?(?:,? (\d{4}))?$/)) && lookup(MONTHS, m[1]!) >= 0)
+    day = coming(lookup(MONTHS, m[1]!), +m[2]!, m[3] ? +m[3] : undefined);
+  else if ((m = s.match(/^(\d{1,2})(?:st|nd|rd|th)? ([a-z]+)\.?(?:,? (\d{4}))?$/)) && lookup(MONTHS, m[2]!) >= 0)
+    day = coming(lookup(MONTHS, m[2]!), +m[1]!, m[3] ? +m[3] : undefined);
+  else if ((m = s.match(/^(?:the )?(\d{1,2})(?:st|nd|rd|th)$/)))
+    day = +m[1]! < today.getDate() ? exact(today.getFullYear(), today.getMonth() + 1, +m[1]!) : exact(today.getFullYear(), today.getMonth(), +m[1]!);
+  else if ((m = s.match(/^(next |this )?([a-z]+)$/)) && lookup(DAYS, m[2]!) >= 0) {
+    const ahead = (lookup(DAYS, m[2]!) - today.getDay() + 7) % 7 || 7;
+    // "next fri" is the one in next week, counting weeks from Monday.
+    const daysLeftThisWeek = 7 - (today.getDay() || 7);
+    day = plus(m[1] === 'next ' && ahead <= daysLeftThisWeek ? ahead + 7 : ahead);
+  }
+  if (!day) return null;
+  if (!time) return formatDate(day);
+  const [h, mi] = time as [number, number];
+  return formatDate(new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, mi), true);
+}
+
+/** "Today", "Tomorrow 9:00 AM", "Fri, Dec 25", with the year only when it is not this one. */
+export function describeDate(value: string, now = new Date(), locale?: string): string {
+  const d = parseDate(value);
+  const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((startOf(d) - startOf(now)) / 86_400_000);
+  let label: string;
+  if (days === 0) label = 'Today';
+  else if (days === 1) label = 'Tomorrow';
+  else if (days === -1) label = 'Yesterday';
+  else {
+    label = d.toLocaleDateString(locale, {
+      weekday: 'short', month: 'short', day: 'numeric',
+      ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+    });
+  }
+  return value.length > 10 ? `${label} ${d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}` : label;
+}
+
+// ---- repeating dates -----------------------------------------------------------
+
+/**
+ * A date can be followed by how it repeats: "@2026-12-25 09:00 every 2 weeks".
+ * It is part of the text, like the date itself, so it survives copying,
+ * exporting and merging. "every!" counts from the day it was completed.
+ */
+const DAY_NAME = '(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*';
+export const REPEAT = `every!? (?:(?:\\d{1,3} )?(?:day|weekday|week|month|year)s?|(?:\\d{1,2}(?:st|nd|rd|th)|last) (?:day|${DAY_NAME})|\\d{1,2}(?:st|nd|rd|th)|${DAY_NAME}(?:, ?${DAY_NAME})*)(?![\\p{L}\\p{N}])`;
+
+type Unit = 'day' | 'weekday' | 'week' | 'month' | 'year';
+type Rule =
+  | { every: number; unit: Unit }
+  | { weekdays: number[] }
+  /** Day of the month; 0 is the last. */
+  | { dayOfMonth: number }
+  /** For example the third Friday; 0 is the last. */
+  | { nth: number; weekday: number };
+
+const weekdayOf = (word: string) => DAYS.findIndex((d) => d.startsWith(word.slice(0, 3)));
+const nthOf = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
+
+function readRule(repeat: string): { fromDone: boolean; rule: Rule } | null {
+  const m = repeat.match(/^every(!?) (.+)$/);
+  if (!m) return null;
+  const fromDone = m[1] === '!';
+  const s = m[2]!;
+  let x: RegExpMatchArray | null;
+  if ((x = s.match(/^(?:(\d+) )?(day|weekday|week|month|year)s?$/))) {
+    const every = Number(x[1] ?? 1);
+    return every ? { fromDone, rule: { every, unit: x[2] as Unit } } : null;
+  }
+  if ((x = s.match(/^(\d+)(?:st|nd|rd|th) day$/))) return +x[1]! ? { fromDone, rule: { every: +x[1]!, unit: 'day' } } : null;
+  if ((x = s.match(/^(\d+)(?:st|nd|rd|th)$/))) return +x[1]! >= 1 && +x[1]! <= 31 ? { fromDone, rule: { dayOfMonth: +x[1]! } } : null;
+  if (s === 'last day') return { fromDone, rule: { dayOfMonth: 0 } };
+  if ((x = s.match(/^(?:(\d)(?:st|nd|rd|th)|last) ([a-z]+)$/)) && Number(x[1] ?? 1) >= 1 && Number(x[1] ?? 1) <= 5) {
+    return { fromDone, rule: { nth: Number(x[1] ?? 0), weekday: weekdayOf(x[2]!) } };
+  }
+  const weekdays = s.split(/, ?/).map(weekdayOf);
+  return weekdays.includes(-1) ? null : { fromDone, rule: { weekdays } };
+}
+
+const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+/** The same day some months later, or the last day of a month that is too short for it. */
+const addMonths = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth() + n, Math.min(d.getDate(), monthLength(d.getFullYear(), d.getMonth() + n)));
+const monthLength = (y: number, m: number) => new Date(y, m + 1, 0).getDate();
+
+/** Whether a rule that names its days includes this one. Rules that only count, like "every 3 days", fit any day. */
+function fits(rule: Rule, d: Date): boolean {
+  if ('weekdays' in rule) return rule.weekdays.includes(d.getDay());
+  const last = monthLength(d.getFullYear(), d.getMonth());
+  if ('dayOfMonth' in rule) return d.getDate() === (rule.dayOfMonth === 0 ? last : Math.min(rule.dayOfMonth, last));
+  if ('nth' in rule) {
+    if (d.getDay() !== rule.weekday) return false;
+    // Not every month has a fifth Friday; then it is the last one.
+    const inLastWeek = d.getDate() + 7 > last;
+    return rule.nth === 0 || rule.nth === 5 ? inLastWeek : Math.ceil(d.getDate() / 7) === rule.nth;
+  }
+  return rule.unit !== 'weekday' || (d.getDay() !== 0 && d.getDay() !== 6);
+}
+
+/** The date after `value` when it repeats like this. Occurrences that were missed are skipped. */
+export function nextDate(value: string, repeat: string, now = new Date()): string | null {
+  const read = readRule(repeat);
+  if (!read) return null;
+  const { rule, fromDone } = read;
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const at = parseDate(value);
+  const due = new Date(at.getFullYear(), at.getMonth(), at.getDate());
+  const start = fromDone ? today : due;
+  const after = start > today ? start : today;
+  let next = start;
+  if ('unit' in rule && rule.unit !== 'weekday') {
+    for (let i = rule.every; next <= after; i += rule.every) {
+      next = rule.unit === 'day' ? addDays(start, i) : rule.unit === 'week' ? addDays(start, i * 7) : addMonths(start, rule.unit === 'month' ? i : i * 12);
+    }
+  } else {
+    let left = 'every' in rule ? rule.every : 1;
+    next = after;
+    while (left > 0) {
+      next = addDays(next, 1);
+      if (fits(rule, next)) left--;
+    }
+  }
+  return formatDate(next) + value.slice(10);
+}
+
+const ORDINALS: Record<string, string> = { first: '1st', second: '2nd', third: '3rd', fourth: '4th', fifth: '5th' };
+
+/**
+ * Like parseWhen, but also understands repeating dates: "every day 9am",
+ * "every other fri", "every 3 months from jan 5", "weekly", "every last day".
+ * Returns what goes behind the @ in a text.
+ */
+export function parseDue(input: string, now = new Date()): string | null {
+  let s = input.trim().toLowerCase().replace(/^@/, '').replace(/\s+/g, ' ');
+  s = s.replace(/\beach\b/g, 'every');
+  if (!/\b(every|daily|weekly|monthly|yearly|annually)\b/.test(s)) return parseWhen(s, now);
+  s = s.replace(/\b(first|second|third|fourth|fifth)\b/g, (w) => ORDINALS[w]!);
+  s = s.replace(/\b(?:every |on )?(?:the )?(\d{1,2}(?:st|nd|rd|th)|last day|(?:\d(?:st|nd|rd|th)|last) [a-z]+day) of every month\b/, 'every $1')
+    .replace(/\bevery(!?) month on (?:the )?(\d{1,2}(?:st|nd|rd|th)|last day)\b/, 'every$1 $2');
+  s = s.replace(/\b(daily|weekly|monthly|yearly|annually)\b/, (w) => `every ${{ daily: 'day', weekly: 'week', monthly: 'month' }[w] ?? 'year'}`)
+    .replace(/\bevery(!?) quarter\b/, 'every$1 3 months').replace(/\bevery(!?) weekend\b/, 'every$1 sat')
+    .replace(/\bevery(!?) (morning|afternoon|evening|night)\b/, 'every$1 day $2').replace(/\bevery(!?) other (day|week|month|year)\b/, 'every$1 2 $2s')
+    .replace(/,? and /g, ', ').replace(/\bworkday/, 'weekday');
+  // "every other friday" is a Friday, and then every second week.
+  const other = s.match(new RegExp(`\\bevery(!?) other (${DAY_NAME})\\b`));
+  if (other) s = s.replace(other[0], `${other[2]!.slice(0, 3)} every${other[1]} 2 weeks`);
+  // "every jan 15" is that date, and then every year.
+  const yearly = s.match(/\bevery(!?) ((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\b/);
+  if (yearly && parseWhen(yearly[2]!, now)) s = s.replace(yearly[0], `${yearly[2]} every${yearly[1]} year`);
+
+  const m = s.match(new RegExp(`(?:^|\\s)(${REPEAT})`, 'u'));
+  if (!m) return parseWhen(s, now);
+  const read = readRule(m[1]!);
+  if (!read) return null;
+  let { rule } = read;
+  const rest = `${s.slice(0, m.index)} ${s.slice(m.index! + m[0].length)}`.replace(/(?:^|\s)(?:starting|from|on)(?=\s|$)/, ' ').trim().replace(/\s+/g, ' ');
+  const first = rest ? parseWhen(rest, now) : formatDate(now);
+  if (!first) return null;
+  let day = parseDate(first.slice(0, 10));
+  while (!fits(rule, day)) day = addDays(day, 1);
+  // "every month" from the 31st would slide to the 28th for good after one February.
+  if ('unit' in rule && rule.unit === 'month' && rule.every === 1 && day.getDate() > 28) rule = { dayOfMonth: day.getDate() };
+  return `${formatDate(day)}${first.slice(10)} every${read.fromDone ? '!' : ''} ${writeRule(rule)}`;
+}
+
+function writeRule(rule: Rule): string {
+  if ('unit' in rule) return rule.every === 1 ? rule.unit : `${rule.every} ${rule.unit}s`;
+  if ('weekdays' in rule) return [...new Set(rule.weekdays)].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => DAYS[d]!.slice(0, 3)).join(', ');
+  if ('dayOfMonth' in rule) return rule.dayOfMonth === 0 ? 'last day' : nthOf(rule.dayOfMonth);
+  return `${rule.nth === 0 ? 'last' : nthOf(rule.nth)} ${DAYS[rule.weekday]!.slice(0, 3)}`;
+}

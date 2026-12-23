@@ -1,7 +1,12 @@
 /** Id of the invisible top of the outline. It is never stored as a row. */
 export const ROOT = 'root';
 
-export type Kind = 'bullet' | 'todo' | 'h1' | 'h2' | 'h3' | 'quote' | 'code';
+/** Where things go that are written down in a hurry. Fixed ids, so that every device makes the same list. */
+export const INBOX = 'inbox';
+export const IDEAS = 'idea-list';
+
+/** An idea is something to come back to, not something to do. */
+export type Kind = 'bullet' | 'todo' | 'idea' | 'h1' | 'h2' | 'h3' | 'quote' | 'code';
 export type ViewMode = 'list' | 'board';
 
 export interface FileRef {
@@ -23,7 +28,10 @@ export interface ScalarFields {
   kind: Kind;
   view: ViewMode;
   deleted: number | null;
+  /** 1 is the most urgent. Rows from before there were priorities do not have it. */
+  priority?: Priority | null;
 }
+export type Priority = 1 | 2 | 3;
 export type ScalarField = keyof ScalarFields;
 export type TextField = 'text' | 'note';
 
@@ -37,6 +45,8 @@ export interface Node extends ScalarFields {
   files: FileRef[];
   /** When set, this node is a mirror: it has its own place but shows another node's content. */
   mirrorOf: string | null;
+  /** The agent that added it; absent when it was the owner. */
+  by?: string;
   created: number;
   updated: number;
   /** When each scalar field, and the position, was last changed. */

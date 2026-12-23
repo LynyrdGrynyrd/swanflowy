@@ -1,4 +1,4 @@
-import type { FileRef, Kind, Node, Op, ScalarField } from '@swanflowy/core';
+import type { FileRef, Kind, Node, Op, Priority, ScalarField } from '@swanflowy/core';
 
 /** Checks edits before they reach the database, so that a faulty client cannot store rows that break others. */
 
@@ -10,12 +10,14 @@ const isTimeOrNull = (v: unknown): v is number | null => v === null || isTime(v)
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length <= 1_000_000;
 const isOrder = (v: unknown): v is string => typeof v === 'string' && /^[0-9A-Za-z]{1,2000}$/.test(v);
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
-const KINDS: Record<Kind, true> = { bullet: true, todo: true, h1: true, h2: true, h3: true, quote: true, code: true };
+const KINDS: Record<Kind, true> = { bullet: true, todo: true, idea: true, h1: true, h2: true, h3: true, quote: true, code: true };
 
 const SCALARS: Record<ScalarField, (v: unknown) => boolean> = {
   done: isTimeOrNull, starred: isTimeOrNull, deleted: isTimeOrNull, collapsed: isBool,
   kind: (v) => typeof v === 'string' && Object.hasOwn(KINDS, v),
   view: (v) => v === 'list' || v === 'board',
+  // Apps from before there were priorities do not send any.
+  priority: (v) => v === undefined || v === null || v === 1 || v === 2 || v === 3,
 };
 
 function file(v: unknown): FileRef | null {
@@ -36,6 +38,7 @@ function node(v: unknown, id: string): Node | null {
   return {
     id, parent: v.parent, order: v.order, text: v.text, note: v.note, files: files as FileRef[], mirrorOf: v.mirrorOf,
     done: v.done as Node['done'], collapsed: v.collapsed as boolean, starred: v.starred as Node['starred'], kind: v.kind as Kind,
+    ...(v.priority ? { priority: v.priority as Priority } : {}), ...(typeof v.by === 'string' && v.by ? { by: v.by.slice(0, 100) } : {}),
     view: v.view as Node['view'], deleted: v.deleted as Node['deleted'], created: v.created, updated: v.updated, st, seq: 0,
   };
 }

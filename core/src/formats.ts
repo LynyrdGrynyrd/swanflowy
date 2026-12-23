@@ -1,6 +1,6 @@
 import type { Tree } from './commands.ts';
 import type { Outline } from './outline.ts';
-import type { Kind, Node } from './types.ts';
+import type { Kind, Node, Priority } from './types.ts';
 
 /** What export needs; lets the server export straight from its database. */
 export type Source = Pick<Outline, 'get' | 'children'>;
@@ -25,6 +25,7 @@ export function toOpml(o: Source, ids: readonly string[], title = 'Swanflowy'): 
     if (node.mirrorOf) attrs.push(['_mirrorOf', node.mirrorOf]);
     else {
       if (node.kind !== 'bullet') attrs.push(['_kind', node.kind]);
+      if (node.priority) attrs.push(['_priority', String(node.priority)]);
       if (node.view !== 'list') attrs.push(['_view', node.view]);
       if (node.files.length) attrs.push(['_files', JSON.stringify(node.files)]);
     }
@@ -49,7 +50,7 @@ const unescapeXml = (s: string) =>
   s.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (all, dec, hex, name) =>
     dec ? String.fromCodePoint(Number(dec)) : hex ? String.fromCodePoint(parseInt(hex, 16)) : (NAMED[name] ?? all));
 
-const KINDS: readonly string[] = ['bullet', 'todo', 'h1', 'h2', 'h3', 'quote', 'code'] satisfies Kind[];
+const KINDS: readonly string[] = ['bullet', 'todo', 'idea', 'h1', 'h2', 'h3', 'quote', 'code'] satisfies Kind[];
 
 export function fromOpml(xml: string): Tree[] {
   const top: Tree[] = [];
@@ -74,6 +75,7 @@ export function fromOpml(xml: string): Tree[] {
     if (attrs._collapsed) tree.collapsed = true;
     if (attrs._view === 'board') tree.view = 'board';
     if (KINDS.includes(attrs._kind ?? '')) tree.kind = attrs._kind as Kind;
+    if (/^[123]$/.test(attrs._priority ?? '')) tree.priority = Number(attrs._priority) as Priority;
     if (attrs._id) tree.ref = attrs._id;
     if (attrs._mirrorOf) tree.mirrorRef = attrs._mirrorOf;
     if (attrs._files) {
@@ -115,6 +117,18 @@ export function fromHtml(html: string): string {
   );
 }
 
+/**
+ * One bullet as text: "- [ ] to-do", "- [x] done", "- [?] idea",
+ * "- !1 most urgent", "- # heading".
+ */
+export function lineOf(node: Node): string {
+  const box = node.done !== null ? '[x] ' : node.kind === 'todo' ? '[ ] ' : node.kind === 'idea' ? '[?] ' : '';
+  const urgent = node.priority ? `!${node.priority} ` : '';
+  const head = /^h[123]$/.test(node.kind) ? `${'#'.repeat(Number(node.kind[1]))} ` : '';
+  return `- ${box}${urgent}${head}${node.text}`;
+}
+
+/** Bullets with everything inside them as indented text. The lines of a note start with "> ". */
 export function toText(o: Source, ids: readonly string[]): string {
   const lines: string[] = [];
   const write = (id: string, depth: number, seen: readonly string[]) => {
@@ -122,9 +136,7 @@ export function toText(o: Source, ids: readonly string[]): string {
     const shown = node?.mirrorOf ? o.get(node.mirrorOf) : node;
     if (!shown) return;
     const pad = '  '.repeat(depth);
-    const box = shown.done !== null ? '[x] ' : shown.kind === 'todo' ? '[ ] ' : '';
-    const head = /^h[123]$/.test(shown.kind) ? `${'#'.repeat(Number(shown.kind[1]))} ` : '';
-    lines.push(`${pad}- ${box}${head}${shown.text}`);
+    lines.push(pad + lineOf(shown));
     if (shown.note) for (const line of shown.note.split('\n')) lines.push(`${pad}  > ${line}`);
     if (!seen.includes(shown.id)) for (const kid of o.children(shown.id)) write(kid, depth + 1, [...seen, shown.id]);
   };
@@ -155,11 +167,16 @@ export function fromText(text: string): Tree[] {
       rest = quote[1]!;
     } else {
       rest = rest.replace(/^[-*+•◦▪‣–][ \t\u00a0]+/, '').replace(/^[-•]$/, '');
-      const box = rest.match(/^\[( |x|X|COMPLETE)\] ?/);
+      const box = rest.match(/^\[( |x|X|\?|COMPLETE)\] ?/);
       if (box) {
         rest = rest.slice(box[0].length);
-        if (box[1] !== ' ') tree.done = now;
-        if (box[1] !== 'COMPLETE') tree.kind = 'todo';
+        if (/[xXE]/.test(box[1]!)) tree.done = now;
+        if (box[1] !== 'COMPLETE') tree.kind = box[1] === '?' ? 'idea' : 'todo';
+      }
+      const urgent = rest.match(/^!([123]) +(?=\S)/);
+      if (urgent) {
+        rest = rest.slice(urgent[0].length);
+        tree.priority = Number(urgent[1]) as Priority;
       }
       const head = rest.match(/^(#{1,3}) +(?=\S)/);
       if (head) {

@@ -210,16 +210,21 @@ export class Outline {
   /**
    * Apply edits. They show at once, are queued for the server, and form a
    * single undo step. `typing` joins consecutive keystrokes into one step.
+   * Returns the edits that would undo them.
    */
-  run(drafts: Draft[], options: { undo?: boolean; typing?: boolean } = {}): void {
-    if (!drafts.length) return;
+  run(drafts: Draft[], options: { undo?: boolean; typing?: boolean } = {}): Draft[] {
+    if (!drafts.length) return [];
     const inverse = this.perform(drafts);
-    if (options.undo === false || !inverse.length) return;
+    if (options.undo !== false && inverse.length) this.remember(drafts, inverse, options.typing);
+    return inverse;
+  }
+
+  private remember(drafts: Draft[], inverse: Draft[], isTyping = false) {
     this.redoStack = [];
     const now = this.now();
     const first = drafts[0]!;
     const typing =
-      options.typing && drafts.length === 1 && first.t === 'text'
+      isTyping && drafts.length === 1 && first.t === 'text'
         ? { id: first.id, field: first.f, since: now, last: now }
         : undefined;
     const top = this.undoStack.at(-1);
@@ -629,7 +634,7 @@ function invert(op: Op, before: Node | undefined, after: Node): Draft | null {
     case 'create':
       return { t: 'set', id: op.id, f: 'deleted', v: op.ts };
     case 'set':
-      return { t: 'set', id: op.id, f: op.f, v: before![op.f] } as Draft;
+      return { t: 'set', id: op.id, f: op.f, v: before![op.f] ?? null } as Draft;
     case 'text':
       return { t: 'text', id: op.id, f: op.f, base: after[op.f], v: before![op.f] };
     case 'move':

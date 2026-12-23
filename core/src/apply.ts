@@ -1,5 +1,5 @@
 import { merge3 } from './merge.ts';
-import { ROOT, type Node, type Op } from './types.ts';
+import { INBOX, ROOT, type Node, type Op } from './types.ts';
 
 /**
  * Effect of an op on the single row it targets. Pure, and shared by the server
@@ -7,7 +7,7 @@ import { ROOT, type Node, type Op } from './types.ts';
  * Returns the same object when nothing changes.
  */
 export function applyToRow(row: Node | undefined, op: Op): Node | undefined {
-  if (op.t === 'create') return row ?? { ...op.node, id: op.id, seq: 0 };
+  if (op.t === 'create') return (row?.purged && op.id === INBOX ? undefined : row) ?? { ...op.node, id: op.id, seq: 0 };
   if (!row || row.purged) return row;
   switch (op.t) {
     case 'set': {
@@ -53,7 +53,8 @@ export function applyOp(store: Store, op: Op): void {
   const row = store.get(op.id);
 
   if (op.t === 'create') {
-    if (row || op.id === ROOT) return;
+    // The inbox comes back when something is put in it, even after it was deleted for good.
+    if ((row && !(row.purged && op.id === INBOX)) || op.id === ROOT) return;
     const parentOk = op.node.parent === ROOT || isLive(store.get(op.node.parent));
     store.put({ ...op.node, id: op.id, seq: 0, parent: parentOk ? op.node.parent : ROOT });
     if (op.node.deleted === null) revive(store, op.node.parent, op.ts);

@@ -1,6 +1,8 @@
+import { nextDate } from './dates.ts';
 import { newId } from './id.ts';
 import { orderBetween, ordersBetween } from './order.ts';
 import type { Outline } from './outline.ts';
+import { dueIn } from './text.ts';
 import { ROOT, type Draft, type Node } from './types.ts';
 
 /** Which completed bullets to skip over: moves should follow what is on screen. */
@@ -147,11 +149,24 @@ export function purge(o: Outline, id: string): Draft[] {
   return drafts.concat(all.reverse().map((x) => ({ t: 'purge', id: x })));
 }
 
-export function toggleDone(o: Outline, ids: readonly string[]): Draft[] {
+export function toggleDone(o: Outline, ids: readonly string[], now = new Date()): Draft[] {
   const targets = [...new Set(ids.map((id) => o.contentId(id)))];
-  const finish = targets.some((id) => o.get(id)?.done === null);
-  const now = Date.now();
-  return targets.map((id) => ({ t: 'set', id, f: 'done', v: finish ? now : null }));
+  return setDone(o, targets, targets.some((id) => o.get(id)?.done === null), now);
+}
+
+/** Completing something that repeats moves it to its next date, with everything inside open again. */
+export function setDone(o: Outline, ids: readonly string[], done: boolean, now = new Date()): Draft[] {
+  return ids.flatMap((id): Draft[] => {
+    const node = o.get(id);
+    if (!node || (node.done !== null) === done) return [];
+    const due = done ? dueIn(node) : null;
+    const next = due?.repeat ? nextDate(due.date, due.repeat, now) : null;
+    if (!due || !next) return [{ t: 'set', id, f: 'done', v: done ? now.getTime() : null }];
+    const text = node[due.field];
+    const v = `${text.slice(0, due.start)}@${next} ${due.repeat}${text.slice(due.end)}`;
+    const inside = [...o.walk(id)].filter((n) => n.done !== null);
+    return [{ t: 'text', id, f: due.field, base: text, v }, ...inside.map((n): Draft => ({ t: 'set', id: n.id, f: 'done', v: null }))];
+  });
 }
 
 /** Collapse or expand a bullet and everything under it. */
@@ -162,7 +177,7 @@ export function setCollapsedDeep(o: Outline, id: string, collapsed: boolean): Dr
     .map((n) => ({ t: 'set', id: n.id, f: 'collapsed', v: collapsed }));
 }
 
-export interface Tree extends Partial<Omit<Node, 'id' | 'parent' | 'order' | 'seq' | 'st'>> {
+export interface Tree extends Partial<Omit<Node, 'id' | 'parent' | 'order' | 'seq' | 'st' | 'purged'>> {
   children: Tree[];
   /** Id in the file this came from, so that mirrors and links between imported bullets keep working. */
   ref?: string;
