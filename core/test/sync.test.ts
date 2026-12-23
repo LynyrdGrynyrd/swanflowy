@@ -307,6 +307,43 @@ describe('sync', () => {
     expect(a.server.rows.get(id)!.text).toBe('x'.repeat(50));
   });
 
+  it('does not repeat words that arrived from another device in the middle of typing', () => {
+    const { a, b } = pair();
+    const id = add(a, 'One');
+    settle(a, b);
+    const early = a.outline.nextRequest();
+    a.outline.run([{ t: 'text', id, f: 'text', base: 'One', v: 'Left One' }], { typing: true });
+    b.outline.run([{ t: 'text', id, f: 'text', base: 'One', v: 'One right' }]);
+    b.sync();
+    a.outline.receive(early, a.server.sync(early));
+    expect(a.outline.get(id)!.text).toBe('Left One right');
+    a.outline.run([{ t: 'text', id, f: 'text', base: 'Left One right', v: 'Left One righty' }], { typing: true });
+    a.sync();
+    b.sync();
+    expect(a.outline.get(id)!.text).toBe('Left One righty');
+    expect(b.outline.get(id)!.text).toBe('Left One righty');
+    a.outline.undo();
+    expect(a.outline.get(id)!.text).toBe('Left One right');
+    a.outline.undo();
+    expect(a.outline.get(id)!.text).toBe('One right');
+  });
+
+  it('keeps another device’s edit when undoing one that was typed before it was shown', () => {
+    const { a, b } = pair();
+    const id = add(a, 'One');
+    settle(a, b);
+    b.outline.run([{ t: 'text', id, f: 'text', base: 'One', v: 'Go One' }]);
+    b.sync();
+    a.sync();
+    // The screen still showed "One", as it does while a phone keyboard builds a word.
+    a.outline.run([{ t: 'text', id, f: 'text', base: 'One', v: 'One two' }], { typing: true });
+    expect(a.outline.get(id)!.text).toBe('Go One two');
+    a.outline.undo();
+    expect(a.outline.get(id)!.text).toBe('Go One');
+    a.outline.redo();
+    expect(a.outline.get(id)!.text).toBe('Go One two');
+  });
+
   it('shows and hands over edits between two tabs of one browser', () => {
     const { a, b } = pair();
     const id = add(a, 'one');

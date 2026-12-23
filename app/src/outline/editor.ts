@@ -7,7 +7,7 @@ import {
 } from './actions.ts';
 import { atEdgeLine, caretIn, caretRect, offsetNear, setCaret } from './caret.ts';
 import { startDrag } from './drag.ts';
-import { composition, refreshEditable } from './Editable.tsx';
+import { composition, refreshEditable, shown } from './Editable.tsx';
 import { selectedRows } from './OutlineView.tsx';
 import { suggestKey, updateSuggest } from './suggest.ts';
 
@@ -60,9 +60,11 @@ export function attachEditor(root: HTMLElement): () => void {
     if (!node) return;
     let v = el.textContent ?? '';
     if (field === 'text' && node.kind !== 'code') v = v.replace(/\s*\n\s*/g, ' ');
-    if (v !== node[field]) {
+    const base = shown.get(el) ?? node[field];
+    if (v !== base) {
       live.search?.keep.add(row.id);
-      outline.run([{ t: 'text', id: row.cid, f: field, base: node[field], v }], { typing: true });
+      outline.run([{ t: 'text', id: row.cid, f: field, base, v }], { typing: true });
+      shown.set(el, v);
     }
     refreshEditable(el, outline.get(row.cid)![field], node.kind === 'code' && field === 'text' ? 'code' : 'bullet');
   };

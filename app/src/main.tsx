@@ -2,7 +2,7 @@ import '@fontsource-variable/figtree/index.css';
 import '@fontsource-variable/figtree/wght-italic.css';
 import './styles.css';
 import { createRoot } from 'react-dom/client';
-import { App } from './App.tsx';
+import { App, Safety } from './App.tsx';
 import { isNative } from './data/api.ts';
 import { openEngine } from './data/engine.ts';
 import { startReminders } from './reminders.ts';
@@ -14,7 +14,7 @@ try {
   await openEngine();
   startNavigation();
   startReminders();
-  root.render(<App />);
+  root.render(<Safety><App /></Safety>);
   if (!isNative && import.meta.env.PROD) void startWorker();
 } catch (error) {
   console.error(error);

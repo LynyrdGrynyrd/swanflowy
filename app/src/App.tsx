@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Component, useEffect, useState } from 'react';
 import { App as NativeApp } from '@capacitor/app';
 import { formatDate, plainText, ROOT } from '@swanflowy/core';
 import { api, disk, outline, sync, syncNow } from './data/engine.ts';
@@ -16,6 +16,29 @@ import { useStore } from './store.ts';
 import { addressOf, go, openBullet, reveal, setPreference, setQuery, TITLE, ui } from './ui.ts';
 
 type Gate = 'checking' | 'sign-in' | 'set-up' | 'welcome' | 'open';
+
+/** If drawing the page ever fails, say so instead of showing nothing. Edits are already stored by then. */
+export class Safety extends Component<{ children: React.ReactNode }, { error: Error | null }> {
+  override state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  override render() {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    return (
+      <main className="welcome">
+        <h1>Something went wrong</h1>
+        <p>Your outline is safe on this device. Reloading usually helps; if this page returns, go to the start of the outline.</p>
+        <p className="error">{error.message}</p>
+        <div className="buttons">
+          <button className="primary" onClick={() => location.reload()}>Reload</button>
+          <button onClick={() => { location.hash = '#/'; location.reload(); }}>Go to the start</button>
+        </div>
+      </main>
+    );
+  }
+}
 
 export function App() {
   const [gate, setGate] = useState<Gate>('checking');

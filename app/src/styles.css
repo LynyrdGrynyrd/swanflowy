@@ -5,7 +5,7 @@
   --raised: light-dark(#ffffff, #1f2a30);
   --ink: light-dark(#1b272d, #dbe4e8);
   --soft: light-dark(#5d6d75, #93a3ab);
-  --faint: light-dark(#a5b2b8, #5a6a72);
+  --faint: light-dark(#84949c, #6d7e87);
   --line: light-dark(#dfe6e9, #2a373e);
   --hover: light-dark(#e9eff1, #26333a);
   --accent: light-dark(#0d6b7e, #5cc0d3);
@@ -76,12 +76,14 @@ aside a:hover, aside button:hover { background: var(--hover); color: var(--ink);
 aside a[aria-current] { color: var(--ink); background: var(--hover); font-weight: 600; }
 aside a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 aside svg { flex: none; }
-aside h2 { margin: 16px 10px 4px; font-size: 13px; font-weight: 600; color: var(--faint); }
+aside h2 { margin: 16px 10px 4px; font-size: 13px; font-weight: 600; color: var(--soft); }
 aside .dot { width: 6px; height: 6px; margin: 0 5px; border-radius: 50%; background: var(--faint); flex: none; }
 aside .foot { margin-top: auto; padding-top: 18px; display: grid; gap: 1px; }
 .switch input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
 
 main { max-width: 860px; margin: 0 auto; padding: 8px max(20px, env(safe-area-inset-right)) 45vh max(20px, env(safe-area-inset-left)); }
+/* A board gets the width it can use. */
+main:has(> .outline > .board) { max-width: 1500px; }
 @media (min-width: 901px) {
   .shell { transition: padding-left 0.18s ease; }
   .shell.with-side { padding-left: var(--side); }
@@ -114,7 +116,7 @@ main { max-width: 860px; margin: 0 auto; padding: 8px max(20px, env(safe-area-in
 .toggle svg { width: 10px; fill: none; stroke: var(--soft); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: rotate 0.12s; }
 .toggle[aria-expanded='true'] svg { rotate: 90deg; }
 .row:hover > .line > .toggle, .toggle:focus-visible, .closed > .toggle { opacity: 1; }
-.check { width: 17px; height: 17px; margin: calc((var(--lh) - 17px) / 2) 8px 0 0; border: 1.5px solid var(--faint); border-radius: 5px; }
+.check { width: 17px; height: 17px; margin: calc((var(--lh) - 17px) / 2) 8px 0 0; border: 1.5px solid light-dark(#a5b2b8, #5a6a72); border-radius: 5px; }
 .check:hover { border-color: var(--accent); }
 .check svg { width: 12px; fill: none; stroke: transparent; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .check[aria-checked='true'] { background: var(--accent); border-color: var(--accent); }
@@ -254,8 +256,8 @@ main { max-width: 860px; margin: 0 auto; padding: 8px max(20px, env(safe-area-in
   padding: 7px 13px; border-radius: 9px; background: var(--panel); font-weight: 550; white-space: nowrap; flex: none;
 }
 .actions button:hover, .buttons button:hover, .stack > button:hover, .choices button:hover, .settings section > button:hover, .page-actions button:hover, .entry > button:not(.check, .what):hover { background: var(--hover); }
-button.primary, .stack > button.primary { background: var(--accent); color: var(--accent-ink); }
-button.primary:hover, .stack > button.primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); }
+button.primary, .stack > button.primary, .buttons button.primary { background: var(--accent); color: var(--accent-ink); }
+button.primary:hover, .stack > button.primary:hover, .buttons button.primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); }
 button:disabled { opacity: 0.4; cursor: default; }
 button.danger, .buttons button.danger, .entry > button.danger:not(.check) { background: var(--danger); color: var(--bg); }
 
@@ -278,7 +280,8 @@ button.danger, .buttons button.danger, .entry > button.danger:not(.check) { back
     position: fixed; z-index: 15; inset: auto 0 var(--lift, 0px); display: flex; overflow-x: auto; scrollbar-width: none;
     padding: 0 max(4px, env(safe-area-inset-left)) env(safe-area-inset-bottom); background: var(--panel); border-top: 1px solid var(--line);
   }
-  .toolbar button { flex: 1 0 44px; height: 46px; display: grid; place-items: center; color: var(--soft); }
+  .popup kbd { display: none; }
+  .toolbar button { flex: 1 0 35px; height: 46px; display: grid; place-items: center; color: var(--soft); }
   .toolbar button:active { background: var(--hover); color: var(--ink); }
   .toast { bottom: calc(64px + env(safe-area-inset-bottom)); }
   /* Nothing hovers on a phone: what is needed is always there, the rest is in the toolbar and long-press menu. */

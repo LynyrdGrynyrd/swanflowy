@@ -1,8 +1,8 @@
-import { nodeLink, plainText, setCollapsedDeep, type Kind, type Row } from '@swanflowy/core';
+import { datesIn, nodeLink, plainText, setCollapsedDeep, type Kind, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
-import { focusLater, openBullet, reveal, run, TITLE, toast, ui } from '../ui.ts';
+import { focusLater, openBullet, reveal, TITLE, toast, ui } from '../ui.ts';
 import {
-  duplicateRows, indentRows, outdentRows, pickFiles, removeRows, setKind, shiftRows, textOf, toggleBoard, toggleDoneRows, toggleStar,
+  dateAt, duplicateRows, pickFiles, removeRows, setKind, textOf, toggleBoard, toggleDoneRows, toggleStar,
 } from './actions.ts';
 import { isMac } from './editor.ts';
 
@@ -58,21 +58,17 @@ export function commandsFor(rows: Row[]): Command[] {
   return list.filter((c) => c !== false);
 }
 
-export function runCommand(command: Command, rows: Row[]) {
-  command.run(rows);
-}
-
-/** The buttons above the keyboard on a phone. */
-export const toolbar = { indentRows, outdentRows, shiftRows };
-
 export function editNote(row: Row) {
   ui.set({ editing: { key: row.key, field: 'note' } });
   focusLater({ id: row.id, key: row.key, field: 'note' });
 }
 
+/** Choose a date for the bullet, or change the one it has. */
 export function addDate(row: Row) {
   const { text } = outline.get(row.cid)!;
-  ui.set({ datePicker: { key: row.key, field: 'text', start: text.length, end: text.length, value: null } });
+  const at = datesIn(text)[0];
+  const found = at ? dateAt(text, text.indexOf(`@${at}`) + 1) : null;
+  ui.set({ datePicker: { key: row.key, field: 'text', ...(found ?? { start: text.length, end: text.length, value: null }) } });
 }
 
 function deep(row: Row, collapsed: boolean) {
@@ -98,5 +94,3 @@ async function write(text: string, message: string) {
     toast('The browser did not allow copying');
   }
 }
-
-export { run };

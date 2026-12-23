@@ -4,12 +4,12 @@ import { createStore } from '../store.ts';
 import { run, toast, ui } from '../ui.ts';
 import { replaceText } from './actions.ts';
 import { caretIn, caretRect } from './caret.ts';
-import { commandsFor, runCommand } from './commands.ts';
+import { commandsFor } from './commands.ts';
+import { mirrorInto } from './place.ts';
 
 export interface Suggestion {
   label: string;
   detail?: string;
-  icon?: string;
   pick: () => void;
 }
 
@@ -48,6 +48,8 @@ export function updateSuggest(spot: Spot | null) {
   const put = (from: number, insert: string) => () => replaceText(row, field, from, at, insert);
   let items: Suggestion[] = [];
   let m: RegExpMatchArray | null;
+  // After a tag that is already complete, Enter starts a new bullet; it must not pick a longer tag.
+  let complete = false;
 
   if ((m = before.match(/\[\[([^[\]]*)$/)) || (m = before.match(/\(\(([^()]*)$/))) {
     const from = m.index!;
@@ -59,6 +61,7 @@ export function updateSuggest(spot: Spot | null) {
     }));
   } else if ((m = before.match(/(?:^|[\s(])(#[\p{L}\p{N}_:-]*)$/u))) {
     const typed = m[1]!;
+    complete = countTags('#').get(typed)! > 1;
     items = matchingTags(typed).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(at - typed.length, tag) }));
   } else if ((m = before.match(/(?:^|[\s(])@([^\s@][^@]{0,24}|)$/))) {
     const typed = m[1]!;
@@ -72,6 +75,7 @@ export function updateSuggest(spot: Spot | null) {
       }
       if (!typed) items.push({ label: 'Pick a date…', pick: () => ui.set({ datePicker: { key: row.key, field, start: from, end: at, value: null } }) });
     }
+    complete = countTags('@').get(`@${typed}`)! > 1;
     if (!typed.includes(' ')) items.push(...matchingTags(`@${typed}`).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(from, tag) })));
   } else if (field === 'text' && (m = before.match(/(?:^|\s)\/([a-z0-9 ]{0,16})$/i))) {
     const typed = m[1]!.toLowerCase();
@@ -84,30 +88,34 @@ export function updateSuggest(spot: Spot | null) {
         label: c.label, detail: c.keys,
         pick: () => {
           run([{ t: 'text', id: row.cid, f: 'text', base: text, v: (text.slice(0, from) + text.slice(at)).trimEnd() }], { id: row.id, key: row.key, at: from });
-          runCommand(c, [row]);
+          c.run([row]);
         },
       }));
   }
   if (!items.length) return hide();
   const rect = caretRect(el);
-  suggest.set({ items, index: 0, x: rect.left, y: rect.bottom, top: rect.top });
+  suggest.set({ items, index: complete ? -1 : 0, x: rect.left, y: rect.bottom, top: rect.top });
 }
 
 function mirrorHere(row: Row, field: TextField, from: number, to: number, source: string) {
   if (field !== 'text') return toast('Mirrors go in a bullet of their own, not in a note');
   const text = outline.get(row.cid)!.text;
   const rest = (text.slice(0, from) + text.slice(to)).trim();
-  void import('./place.ts').then((p) => p.mirrorInto(row, rest, source));
+  mirrorInto(row, rest, source);
 }
 
 /** Lets the list react to a key first. Returns whether it did. */
 export function suggestKey(key: string): boolean {
   const { items, index } = suggest.get();
   if (!items.length) return false;
-  if (key === 'ArrowDown' || key === 'ArrowUp') suggest.set({ index: (index + (key === 'ArrowDown' ? 1 : -1) + items.length) % items.length });
-  else if (key === 'Enter' || key === 'Tab') {
+  if (key === 'ArrowDown') suggest.set({ index: (index + 1) % items.length });
+  else if (key === 'ArrowUp') suggest.set({ index: index <= 0 ? items.length - 1 : index - 1 });
+  else if (key === 'Enter' && index < 0) {
     hide();
-    items[index]!.pick();
+    return false;
+  } else if (key === 'Enter' || key === 'Tab') {
+    hide();
+    items[Math.max(index, 0)]!.pick();
   } else if (key === 'Escape') hide();
   else {
     if (key === 'ArrowLeft' || key === 'ArrowRight') hide();

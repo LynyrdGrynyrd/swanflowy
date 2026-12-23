@@ -41,14 +41,21 @@ export function toHtml(text: string, kind: Kind): string {
 /** True while an input method (or Android's keyboard) is building a word; the DOM is off limits then. */
 export const composition = { active: false };
 
+/**
+ * The stored text that each element's content comes from. What the user changed is the difference with this, not with
+ * the newest stored text: an edit from another device may not be on screen yet.
+ */
+export const shown = new WeakMap<HTMLElement, string>();
+
 export function refreshEditable(el: HTMLElement, value: string, kind: Kind) {
   const html = toHtml(value, kind);
-  if (el.innerHTML === html) return;
+  if (el.innerHTML === html) return void shown.set(el, value);
   const focused = document.activeElement === el;
   if (focused && composition.active) return;
   const caret = focused ? caretIn(el) : null;
   const before = el.textContent ?? '';
   el.innerHTML = html;
+  shown.set(el, value);
   if (!caret) return;
   if (before !== value) {
     // Text arrived from another device while the caret is here: keep it next to the same letters.

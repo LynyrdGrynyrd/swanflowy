@@ -123,3 +123,32 @@ test('settings: theme and password', async ({ app }) => {
   await app.reload();
   await expect(app.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
+
+test('Enter after a complete tag starts a new bullet; Enter in an unfinished one completes it', async ({ app }) => {
+  await write(app, `
+    a #home
+    b #homework
+    c
+  `);
+  await caretIn(app, 'c');
+  await app.keyboard.type(' #home');
+  await expect(app.getByRole('option')).toHaveText(/#homework/);
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('d #homew');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('x');
+  await expectOutline(app, `
+    a #home
+    b #homework
+    c #home
+    d #homework x
+  `);
+});
+
+test('changing the date of a bullet does not add a second one', async ({ app }) => {
+  await write(app, 'Pay rent @2030-01-03 to Jo');
+  await menu(app, 'Pay rent', 'Date or reminder');
+  await app.getByLabel('Type a date').fill('5 feb 2030 8:00');
+  await app.keyboard.press('Enter');
+  await expect.poll(() => outlineOf(app)).toEqual(['Pay rent @2030-02-05 08:00 to Jo']);
+});

@@ -10,28 +10,46 @@ import { suggest } from '../outline/suggest.ts';
 import { useStore } from '../store.ts';
 import { focusLater, openBullet, reveal, rowOf, ui } from '../ui.ts';
 
-/** Keeps a floating box inside the part of the screen that the keyboard leaves free. */
-function usePlacement(x: number, top: number, bottom: number, deps: unknown[]) {
+/**
+ * Keeps a floating box inside the part of the screen that the keyboard leaves free. With `cover` it may lie over the
+ * place it belongs to; otherwise it goes above or below it.
+ */
+function usePlacement(x: number, top: number, bottom: number, deps: unknown[], cover = false) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const vv = window.visualViewport;
     const [w, h] = [vv?.width ?? innerWidth, (vv?.height ?? innerHeight) + (vv?.offsetTop ?? 0)];
-    const space = Math.max(h - bottom, top) - 16;
+    const space = (cover ? h : Math.max(h - bottom, top)) - 16;
     el.style.maxHeight = `${Math.max(120, space)}px`;
     const box = el.getBoundingClientRect();
     const below = bottom + box.height + 8 <= h || h - bottom >= top;
     el.style.left = `${Math.max(8, Math.min(x, w - box.width - 8))}px`;
-    el.style.top = `${below ? bottom + 4 : Math.max(8, top - box.height - 4)}px`;
+    el.style.top = `${cover ? Math.max(8, Math.min(bottom + 4, h - box.height - 8)) : below ? bottom + 4 : Math.max(8, top - box.height - 4)}px`;
   }, deps);
   return ref;
+}
+
+/**
+ * Covers the page behind a dialog or menu. It closes on the click, not on the press before it: otherwise the click of a
+ * tap would land on whatever is underneath.
+ */
+function Veil({ close, clear, children }: { close: () => void; clear?: boolean; children: React.ReactNode }) {
+  const pressed = useRef(false);
+  return (
+    <div className={`veil${clear ? ' clear' : ''}`} onPointerDown={(e) => { pressed.current = e.target === e.currentTarget; }}
+      onClick={(e) => { if (pressed.current && e.target === e.currentTarget) close(); }}
+      onContextMenu={clear ? (e) => { e.preventDefault(); close(); } : undefined}>
+      {children}
+    </div>
+  );
 }
 
 export function SuggestList() {
   const { items, index, x, y, top } = useStore(suggest, (s) => s);
   const ref = usePlacement(x, top, y, [items, x, y]);
-  useEffect(() => ref.current?.children[index]?.scrollIntoView({ block: 'nearest' }), [index]);
+  useEffect(() => void ref.current?.children[index]?.scrollIntoView({ block: 'nearest' }), [index]);
   if (!items.length) return null;
   return (
     <div className="popup suggest" ref={ref} role="listbox">
@@ -51,7 +69,7 @@ export function SuggestList() {
 
 export function ContextMenu() {
   const menu = useStore(ui, (s) => s.menu);
-  const ref = usePlacement(menu?.x ?? 0, menu?.y ?? 0, menu?.y ?? 0, [menu]);
+  const ref = usePlacement(menu?.x ?? 0, menu?.y ?? 0, menu?.y ?? 0, [menu], true);
   useEffect(() => {
     if (menu) ref.current?.querySelector('button')?.focus({ preventScroll: true });
   }, [menu]);
@@ -78,7 +96,7 @@ export function ContextMenu() {
     e.preventDefault();
   };
   return (
-    <div className="veil clear" onPointerDown={(e) => e.target === e.currentTarget && close()} onContextMenu={(e) => { e.preventDefault(); close(); }}>
+    <Veil close={close} clear>
       <div className="popup menu" ref={ref} role="menu" onKeyDown={onKeyDown}>
         {commands.map((c, i) => (
           <button key={c.id} role="menuitem" className={i && commands[i - 1]!.group !== c.group ? 'split' : ''} data-command={c.id} onClick={() => choose(c)}>
@@ -87,7 +105,7 @@ export function ContextMenu() {
         ))}
         <p>Changed {new Date(outline.get(row.cid)!.updated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</p>
       </div>
-    </div>
+    </Veil>
   );
 }
 
@@ -106,7 +124,7 @@ export function Picker() {
     const nodes = findBullets(outline, text, 40, (n) => ![...moving].some((id) => outline.isInside(n.id, id)));
     return 'home'.startsWith(text.trim().toLowerCase()) ? [null, ...nodes] : nodes;
   }, [request, text]);
-  useEffect(() => list.current?.children[index]?.scrollIntoView({ block: 'nearest' }), [index]);
+  useEffect(() => void list.current?.children[index]?.scrollIntoView({ block: 'nearest' }), [index]);
   if (!request) return null;
   const close = () => ui.set({ picker: null });
   const choose = (node: Node | null) => {
@@ -119,7 +137,7 @@ export function Picker() {
   };
   const label = { jump: 'Go to…', move: 'Move to…', mirror: 'Mirror to…' }[request.mode];
   return (
-    <div className="veil" onPointerDown={(e) => e.target === e.currentTarget && close()}>
+    <Veil close={close}>
       <div className="dialog picker" role="dialog" aria-label={label}>
         <input
           autoFocus placeholder={label} value={text} aria-label={label}
@@ -143,7 +161,7 @@ export function Picker() {
           {!found.length && <p>No bullet has that name.</p>}
         </div>
       </div>
-    </div>
+    </Veil>
   );
 }
 
@@ -187,7 +205,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   const days = Array.from({ length: 42 }, (_, i) => new Date(month.getFullYear(), month.getMonth(), 1 - offset + i));
   const guess = parseWhen(typed, now);
   return (
-    <div className="veil" onPointerDown={(e) => e.target === e.currentTarget && close()}>
+    <Veil close={close}>
       <form className="dialog dates" role="dialog" aria-label="Date" onSubmit={(e) => { e.preventDefault(); apply(guess ?? value); }}
         onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } }}>
         <input autoFocus={!matchMedia('(pointer: coarse)').matches} placeholder="tomorrow 5pm, next fri, 3 jan…" value={typed} aria-label="Type a date"
@@ -216,7 +234,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
           <button className="primary">{describeDate(value, now)}</button>
         </div>
       </form>
-    </div>
+    </Veil>
   );
 }
 
@@ -241,7 +259,7 @@ export function Help() {
   if (!open) return null;
   const close = () => ui.set({ help: false });
   return (
-    <div className="veil" onPointerDown={(e) => e.target === e.currentTarget && close()}>
+    <Veil close={close}>
       <div className="dialog help" role="dialog" aria-label="Keyboard and search help" tabIndex={-1} ref={(el) => el?.focus()} onKeyDown={(e) => e.key === 'Escape' && close()}>
         {KEYS.map(([name, keys]) => (
           <section key={name}>
@@ -250,7 +268,7 @@ export function Help() {
           </section>
         ))}
       </div>
-    </div>
+    </Veil>
   );
 }
 

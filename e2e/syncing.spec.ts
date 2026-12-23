@@ -150,6 +150,51 @@ test('a phone: touch, toolbar, long texts fit', async ({ device }) => {
   await expect(phone.locator('.page')).toBeVisible();
 });
 
+test('phone keyboards that build words letter by letter', async ({ device }) => {
+  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
+  const phone = await device({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
+  const other = await device();
+  await write(phone, `
+    Buy
+      Later
+  `);
+  await expectOutline(other, `
+    Buy
+      Later
+  `);
+  const keys = await phone.context().newCDPSession(phone);
+  const compose = async (word: string) => {
+    for (let i = 1; i <= word.length; i++) {
+      await keys.send('Input.imeSetComposition', { text: word.slice(0, i), selectionStart: i, selectionEnd: i });
+    }
+  };
+  await caretIn(phone, 'Buy');
+  await phone.keyboard.type(' ');
+  await compose('**bread**');
+  // Another device edits the same bullet while the word is not finished yet.
+  await caretIn(other, 'Buy', 0);
+  await other.keyboard.type('Go ');
+  await synced(other);
+  await phone.waitForTimeout(600);
+  await keys.send('Input.insertText', { text: '**bread**' });
+  await phone.keyboard.type(' #sh');
+  await compose('op');
+  await keys.send('Input.insertText', { text: 'op' });
+  for (const page of [phone, other]) await expect.poll(async () => (await outlineOf(page))[0]).toBe('Go Buy **bread** #shop');
+
+  // Enter and Backspace arrive as input events, without a key.
+  const fire = (inputType: string) => phone.evaluate((inputType) =>
+    document.activeElement!.dispatchEvent(new InputEvent('beforeinput', { inputType, bubbles: true, cancelable: true })), inputType);
+  await caretIn(phone, 'Later');
+  await fire('insertParagraph');
+  await compose('Milk');
+  await keys.send('Input.insertText', { text: 'Milk' });
+  await expect.poll(async () => (await outlineOf(phone)).slice(1)).toEqual(['  Later', '  Milk']);
+  await caretIn(phone, 'Milk', 0);
+  await fire('deleteContentBackward');
+  await expect.poll(async () => (await outlineOf(phone)).slice(1)).toEqual(['  LaterMilk']);
+});
+
 test('the page is locked down', async ({ page, server }) => {
   const answer = await page.request.get(server.url);
   const policy = answer.headers()['content-security-policy'] ?? '';

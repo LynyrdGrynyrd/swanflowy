@@ -223,12 +223,13 @@ export class Outline {
         ? { id: first.id, field: first.f, since: now, last: now }
         : undefined;
     const top = this.undoStack.at(-1);
+    const undoText = top?.drafts[0];
     if (
       typing && top?.typing && top.typing.id === typing.id && top.typing.field === typing.field &&
-      now - top.typing.last < 1000 && now - top.typing.since < 6000
+      now - top.typing.last < 1000 && now - top.typing.since < 6000 &&
+      undoText?.t === 'text' && first.t === 'text' && undoText.base === first.base
     ) {
-      const undoText = top.drafts[0]!;
-      if (undoText.t === 'text' && first.t === 'text') undoText.base = first.v;
+      undoText.base = this.view.get(first.id)![first.f];
       top.typing.last = now;
       return;
     }
@@ -273,7 +274,7 @@ export class Outline {
       const op = { ...draft, op: newId(), ts } as Op;
       const after = applyToRow(before, op);
       if (after === before) continue;
-      const undo = invert(op, before);
+      const undo = invert(op, before, after!);
       if (undo) inverse.unshift(undo);
       this.setView(op.id, after);
       this.enqueue(op, change);
@@ -304,7 +305,8 @@ export class Outline {
       let folded: Op | null = null;
       if (prev.t === 'create' && (op.t === 'text' || op.t === 'set' || op.t === 'file+' || op.t === 'file-')) {
         folded = { ...prev, node: applyToRow(prev.node, op)! };
-      } else if (prev.t === 'text' && op.t === 'text' && prev.f === op.f) {
+      } else if (prev.t === 'text' && op.t === 'text' && prev.f === op.f && prev.v === op.base) {
+        // When another device's edit came in between, this one does not continue from the last, and stays separate.
         folded = { ...prev, v: op.v, ts: op.ts };
       } else if (prev.t === 'set' && op.t === 'set' && prev.f === op.f) {
         folded = { ...op, op: prev.op };
@@ -612,15 +614,15 @@ function emptyChange(): Change {
   return { putOps: [], delOps: [], putRows: [], clearRows: false };
 }
 
-/** The edit that undoes `op`, given the row as it was before. */
-function invert(op: Op, before: Node | undefined): Draft | null {
+/** The edit that undoes `op`, given the row as it was before and after. */
+function invert(op: Op, before: Node | undefined, after: Node): Draft | null {
   switch (op.t) {
     case 'create':
       return { t: 'set', id: op.id, f: 'deleted', v: op.ts };
     case 'set':
       return { t: 'set', id: op.id, f: op.f, v: before![op.f] } as Draft;
     case 'text':
-      return { t: 'text', id: op.id, f: op.f, base: op.v, v: before![op.f] };
+      return { t: 'text', id: op.id, f: op.f, base: after[op.f], v: before![op.f] };
     case 'move':
       return { t: 'move', id: op.id, parent: before!.parent, order: before!.order };
     case 'file+':
