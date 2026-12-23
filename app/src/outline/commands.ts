@@ -77,8 +77,8 @@ export function addDate(row: Row) {
   const due = dueIn(node);
   const end = node.text.length;
   ui.set({
-    datePicker: due ? { key: row.key, field: due.field, start: due.start, end: due.end, value: due.date, repeat: due.repeat }
-      : { key: row.key, field: 'text', start: end, end, value: null, repeat: null },
+    datePicker: due ? { key: row.key, field: due.field, seen: node[due.field], start: due.start, end: due.end, value: due.date, repeat: due.repeat }
+      : { key: row.key, field: 'text', seen: node.text, start: end, end, value: null, repeat: null },
   });
 }
 

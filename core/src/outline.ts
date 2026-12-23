@@ -300,14 +300,6 @@ export class Outline {
     return this.replay(this.redoStack, this.undoStack);
   }
 
-  get canUndo(): boolean {
-    return this.undoStack.length > 0;
-  }
-
-  get canRedo(): boolean {
-    return this.redoStack.length > 0;
-  }
-
   private replay(from: UndoEntry[], to: UndoEntry[]) {
     const entry = from.pop();
     if (!entry) return undefined;

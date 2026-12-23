@@ -21,15 +21,21 @@ const SYNC: Record<SyncState, [typeof CloudCheck, string]> = {
 };
 
 function SyncBadge() {
-  const { state, message, diskProblem } = useStore(sync, (s) => s);
+  const { state, message, diskProblem, files, fileProblem } = useStore(sync, (s) => s);
   const waiting = useSyncExternalStore(outline.subscribe, () => outline.pendingCount);
+  const refused = useSyncExternalStore(outline.subscribe, () => outline.refusedCount);
   // The last keystrokes are on their way for a moment.
-  const sending = state === 'synced' && waiting > 0;
-  const [Icon, text] = SYNC[diskProblem ? 'error' : state];
+  const sending = state === 'synced' && waiting > refused;
+  const stuck = state === 'synced' && (refused > 0 || fileProblem !== '');
+  const bad = diskProblem !== '' || stuck;
+  const [Icon, text] = SYNC[bad ? 'error' : state];
   const detail = diskProblem ? `This device can’t save your edits: ${diskProblem}`
-    : sending ? 'Saving…' : `${text}${message && state !== 'synced' ? ` (${message})` : ''}${waiting && state !== 'local' ? ` ${waiting} edit${waiting > 1 ? 's' : ''} waiting.` : ''}`;
+    : sending ? 'Saving…'
+    : stuck && refused ? `Your server did not accept ${refused} edit${refused > 1 ? 's' : ''}. They are kept on this device. Update the server, or shorten the text if it is very long.`
+    : state === 'synced' && files ? `${files} attachment${files > 1 ? 's are' : ' is'} only on this device so far. ${fileProblem}`.trim()
+    : `${text}${message && state !== 'synced' ? ` (${message})` : ''}${waiting && state !== 'local' ? ` ${waiting} edit${waiting > 1 ? 's' : ''} waiting.` : ''}`;
   return (
-    <button className={`icon sync ${diskProblem ? 'error' : state}`} title={detail} aria-label={detail} onClick={() => { void syncNow(); toast(detail); }}>
+    <button className={`icon sync ${bad ? 'error' : state}`} title={detail} aria-label={detail} onClick={() => { void syncNow(); toast(detail); }}>
       <Icon size={18} />
     </button>
   );

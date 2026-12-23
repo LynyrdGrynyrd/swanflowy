@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { isNative } from '../data/api.ts';
 import { api, disconnect, outline, sync } from '../data/engine.ts';
+import type { BackupStatus } from '../data/backups.ts';
 import { askPermission, permissionState, type Permission } from '../reminders.ts';
 import { useStore } from '../store.ts';
 import { setPreference, toast, ui, type Theme } from '../ui.ts';
@@ -27,6 +28,7 @@ export function SettingsPage() {
         </div>
       </section>
       <Reminders />
+      {hasServer && <Backups />}
       <Transfer hasServer={hasServer} />
       {hasServer ? <><Agents /><VoiceNotes /><Devices /><Password /></> : (
         <section>
@@ -68,7 +70,9 @@ interface Session { id: string; name: string; seen: number; current: boolean }
 
 function Devices() {
   const [list, setList] = useState<Session[] | null>(null);
-  const waiting = useSyncExternalStore(outline.subscribe, () => outline.pendingCount);
+  const edits = useSyncExternalStore(outline.subscribe, () => outline.pendingCount);
+  const files = useStore(sync, (s) => s.files);
+  const losing = [edits && `${edits} unsynced edit${edits > 1 ? 's' : ''}`, files && `${files} attachment${files > 1 ? 's' : ''}`].filter(Boolean).join(' and ');
   const [sure, setSure] = useState(false);
   const load = () => void api.json<Session[]>('/api/sessions').then(setList, () => setList(null));
   useEffect(load, []);
@@ -86,12 +90,28 @@ function Devices() {
       <div className="buttons">
         {!sure ? <button onClick={() => setSure(true)}>{isNative ? 'Disconnect from server' : 'Sign out here'}</button> : (
           <>
-            <button className="danger" onClick={() => void disconnect()}>{isNative ? 'Disconnect' : waiting ? `Sign out and lose ${waiting} unsynced edits` : 'Sign out'}</button>
+            <button className="danger" onClick={() => void disconnect()}>{isNative ? 'Disconnect' : losing ? `Sign out and lose ${losing}` : 'Sign out'}</button>
             <button onClick={() => setSure(false)}>Cancel</button>
           </>
         )}
       </div>
       {sure && <p>{isNative ? 'The outline stays on this phone, but stops syncing.' : 'The copy of your outline in this browser is removed. The one on your server stays.'}</p>}
+    </section>
+  );
+}
+
+function Backups() {
+  const [status, setStatus] = useState<BackupStatus | null>(null);
+  useEffect(() => void api.json<BackupStatus | null>('/api/backups').then(setStatus, () => {}), []);
+  const when = (at: number | null) => (at === null ? 'not yet' : new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
+  if (!status) return null;
+  return (
+    <section>
+      <h2>Backups</h2>
+      {status.problem && <p className="error" role="alert">{status.problem}</p>}
+      <p>Your server makes one every night. Last checked: {when(status.made)}.</p>
+      <p>{status.second ? `A copy goes to the second folder. Last copied: ${when(status.second.copied)}.`
+        : 'They are on the same disk as the outline, so they do not help when that disk breaks. Set a second folder on another disk: BACKUP_DIR, explained in the README.'}</p>
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { request as rawRequest } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -9,6 +9,7 @@ import { create, formatDate, insertTrees, orderLast, Outline, remove, ROOT, type
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
 import { Agents } from '../src/agents.ts';
+import { Backups } from '../src/backups.ts';
 import { Database, restoreBackup } from '../src/db.ts';
 
 const PASSWORD = 'correct horse battery';
@@ -17,7 +18,7 @@ let db: Database;
 let base: string;
 let stop: () => Promise<void>;
 
-async function start(options: { trustProxy?: boolean } = {}) {
+async function start(options: { trustProxy?: boolean; backups?: Backups } = {}) {
   db = new Database(join(dir, 'data'));
   const app = createApp({ db, staticDir: join(dir, 'web'), version: 'test', trustProxy: false, maxUpload: 1000, waitMs: 400, ...options });
   await new Promise<void>((r) => app.listen(0, '127.0.0.1', r));
@@ -263,6 +264,80 @@ describe('reminders', () => {
   });
 });
 
+describe('a second backup folder', () => {
+  const content = Buffer.from('a holiday picture');
+  const hash = createHash('sha256').update(content).digest('hex');
+  const listed = (folder: string) => readdirSync(folder, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort();
+
+  it('has everything that is needed when the first disk is gone', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    const id = add(o, 'precious');
+    o.run([{ t: 'file+', id, file: { id: 'f', hash, name: 'a.txt', type: 'text/plain', size: content.length } }]);
+    await call(`/api/files/${hash}`, { token, method: 'PUT', body: content });
+    await sync(o, token);
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    const backups = new Backups(db, second);
+    await backups.run();
+    expect(backups.status()).toMatchObject({ made: expect.any(Number), second: { copied: expect.any(Number) }, problem: null });
+    const late = add(o, 'written after the last backup');
+
+    await stop();
+    rmSync(join(dir, 'data'), { recursive: true });
+    cpSync(second, join(dir, 'data'), { recursive: true });
+    const file = readdirSync(join(dir, 'data', 'backups')).find((f) => f.endsWith('.db'))!;
+    expect(restoreBackup(join(dir, 'data'), join(dir, 'data', 'backups', file), true)).toBeNull();
+    await start();
+    const fresh = new Outline();
+    await sync(fresh, token);
+    expect(fresh.get(id)!.text).toBe('precious');
+    expect(await (await call(`/api/files/${hash}`, { token })).text()).toBe('a holiday picture');
+    await sync(o, token);
+    await sync(fresh, token);
+    expect(fresh.get(late)!.text).toBe('written after the last backup');
+  });
+
+  it('never loses an attachment there, and lets old backups go', async () => {
+    await setUp();
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    const at = join(dir, 'data', 'files', hash.slice(0, 2));
+    mkdirSync(at, { recursive: true });
+    writeFileSync(join(at, hash), content);
+    const backups = new Backups(db, second);
+    await backups.run();
+    expect(listed(join(second, 'files'))).toEqual([hash]);
+    rmSync(join(at, hash));
+    for (let d = 1; d <= 28; d++) writeFileSync(join(second, 'backups', `swanflowy-2025-01-${String(d).padStart(2, '0')}.db`), '');
+    writeFileSync(join(second, 'backups', 'swanflowy-2025-01-29.db.partial'), 'half');
+    writeFileSync(join(second, 'my own file.txt'), 'x');
+    await backups.run();
+    expect(listed(join(second, 'files'))).toEqual([hash]);
+    // The first of the month and the last fourteen days, today included.
+    expect(listed(join(second, 'backups')).filter((f) => f.endsWith('.db'))).toHaveLength(1 + 13 + 1);
+    expect(existsSync(join(second, 'my own file.txt'))).toBe(true);
+  });
+
+  it('says so when the folder is not there, instead of filling an empty place', async () => {
+    const second = join(dir, 'not mounted');
+    const backups = new Backups(db, second);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await backups.run();
+    expect(log).toHaveBeenCalled();
+    expect(existsSync(second)).toBe(false);
+    await stop();
+    await start({ backups });
+    const token = await setUp();
+    expect((await call('/api/backups')).status).toBe(401);
+    expect(await (await call('/api/backups', { token })).json()).toMatchObject({ second: { copied: null }, problem: expect.stringMatching(/second folder fails: ENOENT/) });
+    mkdirSync(second);
+    await backups.run();
+    expect(backups.status().problem).toBeNull();
+    log.mockRestore();
+  });
+});
+
 describe('backups', () => {
   it('writes one a day, prunes old ones, and can be restored', async () => {
     const token = await setUp();
@@ -301,7 +376,7 @@ describe('backups', () => {
     writeFileSync(join(dir, 'data', 'swanflowy.db'), 'not a database any more, '.repeat(500));
     const aside = restoreBackup(join(dir, 'data'), file);
     await start();
-    expect(readFileSync(aside, 'utf8')).toContain('not a database any more');
+    expect(readFileSync(aside!, 'utf8')).toContain('not a database any more');
     const fresh = new Outline();
     await sync(fresh, token);
     expect(fresh.get(id)!.text).toBe('precious');

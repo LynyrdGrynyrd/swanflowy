@@ -230,13 +230,7 @@ export class Database implements Store {
   /** Keeps the last 14 daily backups, and the first one of each of the last 12 months. */
   pruneBackups(): void {
     const dir = join(this.dir, 'backups');
-    const days = [...new Set(readdirSync(dir).flatMap((f) => f.match(/^swanflowy-(\d{4}-\d{2}-\d{2})\.(?:db|opml)$/)?.[1] ?? []))].sort();
-    const firsts = new Map<string, string>();
-    for (const day of days) if (!firsts.has(day.slice(0, 7))) firsts.set(day.slice(0, 7), day);
-    const keep = new Set([...days.slice(-14), ...[...firsts.values()].slice(-12)]);
-    for (const day of days) {
-      if (!keep.has(day)) for (const ext of ['db', 'opml']) rmSync(join(dir, `swanflowy-${day}.${ext}`), { force: true });
-    }
+    for (const name of staleBackups(readdirSync(dir))) rmSync(join(dir, name), { force: true });
   }
 
   /** Deletes attachments that no bullet has referred to for longer than the oldest backup, which may still need them. */
@@ -279,12 +273,22 @@ export class Database implements Store {
   }
 }
 
+/** Which files in a folder of backups have had their time. */
+export function staleBackups(names: string[]): string[] {
+  const dayOf = (name: string) => name.match(/^swanflowy-(\d{4}-\d{2}-\d{2})\.(?:db|opml)$/)?.[1];
+  const days = [...new Set(names.flatMap((n) => dayOf(n) ?? []))].sort();
+  const firsts = new Map<string, string>();
+  for (const day of days) if (!firsts.has(day.slice(0, 7))) firsts.set(day.slice(0, 7), day);
+  const keep = new Set([...days.slice(-14), ...[...firsts.values()].slice(-12)]);
+  return names.filter((n) => dayOf(n) && !keep.has(dayOf(n)!));
+}
+
 /**
  * Puts a backup in place of the database. The server must not be running.
  * With `keepNewer` the devices bring everything up to date again, as is right
  * after a broken disk. Otherwise the outline stays as it was in the backup.
  */
-export function restoreBackup(dir: string, backup: string, keepNewer = false): string {
+export function restoreBackup(dir: string, backup: string, keepNewer = false): string | null {
   const check = new DatabaseSync(backup, { readOnly: true });
   try {
     check.prepare('SELECT COUNT(*) FROM nodes').get();
@@ -293,8 +297,9 @@ export function restoreBackup(dir: string, backup: string, keepNewer = false): s
   }
   const live = join(dir, 'swanflowy.db');
   const aside = join(dir, 'backups', `before-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
-  let replaced = existsSync(live);
-  if (replaced) {
+  const existed = existsSync(live);
+  let replaced = existed;
+  if (existed) {
     const old = new DatabaseSync(live);
     try {
       old.exec(SCHEMA);
@@ -325,7 +330,7 @@ export function restoreBackup(dir: string, backup: string, keepNewer = false): s
     `);
   }
   db.close();
-  return aside;
+  return existed ? aside : null;
 }
 
 const readRow = (row: Record<string, unknown>): Node => ({ ...(JSON.parse(row.data as string) as Node), seq: Number(row.seq) });

@@ -79,6 +79,7 @@ export function joinUp(row: Row, above: Row | undefined): boolean {
     return run(remove(outline, [row.id]), { id: above.id, key: above.key, at: 'end' });
   }
   if (!above || above.key === TITLE || above.id !== above.cid) return false;
+  if (outline.mirrorsOf(row.cid).length) return false; // it would be empty in the other places
   const target = nodeOf(above);
   const isSibling = parentId(above) === parentId(row);
   if (isCard(row) && !isSibling) return false; // the title of a column is not part of its cards
@@ -262,8 +263,7 @@ export function toggleMark(row: Row, field: 'text' | 'note', start: number, end:
 }
 
 /** Replace part of the text, for example with a chosen date or tag. */
-export function replaceText(row: Row, field: 'text' | 'note', start: number, end: number, insert: string, spaced = true) {
-  const text = nodeOf(row)[field];
+export function replaceText(row: Row, field: 'text' | 'note', start: number, end: number, insert: string, spaced = true, text = nodeOf(row)[field]) {
   const after = text.slice(end);
   const gap = spaced && !/^\s/.test(after) ? ' ' : '';
   run([{ t: 'text', id: row.cid, f: field, base: text, v: text.slice(0, start) + insert + gap + after }], {

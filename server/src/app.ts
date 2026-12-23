@@ -6,6 +6,7 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { gzipSync } from 'node:zlib';
 import { waitsFor, type Op } from '@swanflowy/core';
+import type { Backups } from './backups.ts';
 import { Agents, isAccess } from './agents.ts';
 import { Auth, MIN_PASSWORD, type Session } from './auth.ts';
 import type { Database } from './db.ts';
@@ -23,6 +24,7 @@ export interface AppOptions {
   db: Database;
   staticDir: string;
   version: string;
+  backups?: Backups;
   /** Believe X-Forwarded-* headers. Only right when every request comes through a proxy. */
   trustProxy: boolean;
   maxUpload: number;
@@ -193,6 +195,8 @@ export function createApp(options: AppOptions): Server {
         if (!abort.signal.aborted) json(req, res, 200, { changed });
         return;
       }
+      case 'GET /api/backups':
+        return json(req, res, 200, options.backups?.status() ?? null);
       case 'GET /api/reminders':
         return json(req, res, 200, db.reminders());
       case 'POST /api/logout':

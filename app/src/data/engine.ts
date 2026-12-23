@@ -1,6 +1,6 @@
-import { Outline, type Change, type Pending, type SyncResponse } from '@swanflowy/core';
+import { Outline, type Pending, type SyncResponse } from '@swanflowy/core';
 import { createStore } from '../store.ts';
-import { Api, ApiError, deviceName, isNative } from './api.ts';
+import { Api, ApiError, deviceName, isNative, NEEDS_SYNC } from './api.ts';
 import { Disk } from './disk.ts';
 
 export type SyncState =
@@ -23,14 +23,22 @@ export const sync = createStore({
   lastSynced: 0,
   /** Something could not be written to this device. */
   diskProblem: '',
+  /** Attachments that are only on this device so far, and why, if there is a reason. */
+  files: 0,
+  fileProblem: '',
 });
 
-type TabMessage = { ops: Pending[]; confirmed: string[] } | { ask: 'who' } | { tab: string };
+type TabMessage = { ops: Pending[]; confirmed: string[] } | { ask: 'who' } | { tab: string } | { signedOut: true };
 const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('swanflowy') : null;
 
 export async function openEngine(): Promise<void> {
   disk = await Disk.open();
-  disk.onError = (error) => sync.set({ diskProblem: error instanceof Error ? error.message : String(error) });
+  disk.onError = (error) => {
+    const newer = error instanceof Error && error.name === 'VersionError';
+    sync.set({ diskProblem: newer ? 'Swanflowy was updated. Reload this page.' : error instanceof Error ? error.message : String(error) });
+  };
+  disk.onRecovered = () => sync.set({ diskProblem: '' });
+  disk.whole = () => outline.snapshot();
   void navigator.storage?.persist?.();
 
   // Held for as long as this tab lives, so that others can tell.
@@ -46,6 +54,10 @@ export async function openEngine(): Promise<void> {
   };
   if (channel) {
     channel.onmessage = ({ data }: MessageEvent<TabMessage>) => {
+      if ('signedOut' in data) {
+        disk.stop();
+        return void setTimeout(() => location.reload(), 500);
+      }
       if ('ask' in data) return channel.postMessage({ tab: outline.tab } satisfies TabMessage);
       if ('tab' in data) return void answers.add(data.tab);
       if (data.ops.length) outline.importPending(data.ops);
@@ -65,7 +77,11 @@ export async function openEngine(): Promise<void> {
   }
   addEventListener('online', () => void syncNow());
   addEventListener('offline', () => sync.get().state !== 'local' && sync.set({ state: 'offline' }));
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void syncNow());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    outline.retryRefused();
+    void syncNow();
+  });
 }
 
 /** Sends what a closed tab left behind. The edits of a tab that is still open are its own to send. */
@@ -93,6 +109,8 @@ let running: Promise<void> | null = null;
 let again = false;
 let failures = 0;
 let listening: AbortController | null = null;
+/** The server that is known to understand all edits. Asked again after each interruption: it may be another version now. */
+let checked: Api | null = null;
 /** Since when edits are held back for those of another tab. */
 let waitingSince = Infinity;
 const afterSync = new Set<() => void>();
@@ -136,6 +154,11 @@ async function exchange() {
   // Only say "syncing" when it takes long enough to notice.
   const notice = setTimeout(() => sync.set({ state: 'syncing' }), 700);
   try {
+    if (checked !== api) {
+      const { sync: knows = 1, version } = await api.status();
+      if (knows < NEEDS_SYNC) throw new ApiError(426, `Your server still runs version ${version}. Update it; until then your edits stay on this device`);
+      checked = api;
+    }
     await adoptClosedTabs();
     for (;;) {
       const confirmed = outline.confirmedSoFar();
@@ -159,13 +182,14 @@ async function exchange() {
     void listen();
   } catch (error) {
     clearTimeout(notice);
+    checked = null;
     if (error instanceof ApiError && error.status === 401) {
       sync.set({ state: 'signed-out', message: 'Sign in again to keep syncing' });
       return;
     }
     failures++;
     const unreachable = error instanceof ApiError && error.status === 0;
-    if (!unreachable) console.error(error);
+    if (!unreachable && !(error instanceof ApiError && error.status === 426)) console.error(error);
     sync.set({ state: unreachable ? 'offline' : 'error', message: error instanceof Error ? error.message : String(error) });
     timer = setTimeout(() => void syncNow(), Math.min(60_000, 1500 * 2 ** failures));
   }
@@ -179,7 +203,9 @@ async function listen() {
       const { changed } = await api.json<{ changed: boolean }>(`/api/wait?cursor=${outline.cursor}`, { signal: mine.signal, timeout: 60_000 });
       if (changed && !mine.signal.aborted) return void syncNow();
     } catch {
-      if (!mine.signal.aborted) schedule(3000);
+      if (mine.signal.aborted) return;
+      checked = null;
+      schedule(3000);
       return;
     }
   }
@@ -211,10 +237,12 @@ export async function disconnect(): Promise<void> {
     sync.set({ state: 'local', message: '' });
   } else {
     sync.set({ state: 'signed-out' });
+    disk.stop();
+    // Other tabs show the same outline; let them stop writing before everything is removed.
+    channel?.postMessage({ signedOut: true } satisfies TabMessage);
+    await new Promise((done) => setTimeout(done, 100));
     await disk.wipe();
     location.replace('/#/');
     location.reload();
   }
 }
-
-export type { Change };

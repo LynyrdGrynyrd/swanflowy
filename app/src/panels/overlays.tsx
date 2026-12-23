@@ -202,13 +202,13 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   const due = repeat ? (parseDue(`${value} ${repeat}`, now) ?? value) : value;
   const apply = (v = due) => {
     ui.set({ datePicker: null });
-    const text = outline.get(row.cid)![target.field];
+    const text = target.seen;
     const lead = target.start > 0 && !/\s$/.test(text.slice(0, target.start)) ? ' ' : '';
-    replaceText(row, target.field, target.start, target.end, `${lead}@${v}`);
+    replaceText(row, target.field, target.start, target.end, `${lead}@${v}`, true, text);
   };
   const clear = () => {
     ui.set({ datePicker: null });
-    replaceText(row, target.field, target.start, target.end, '', false);
+    replaceText(row, target.field, target.start, target.end, '', false, target.seen);
   };
   const day = value.slice(0, 10);
   const time = value.slice(11);

@@ -19,6 +19,7 @@ export async function storeFile(file: File): Promise<FileRef> {
     if (size) Object.assign(ref, size);
   }
   await disk.putBlob(hash, new Blob([file], { type: ref.type }), true);
+  sync.set({ files: (await disk.waitingUploads()).length });
   void upload();
   return ref;
 }
@@ -41,6 +42,7 @@ let uploading = false;
 async function upload() {
   if (uploading || sync.get().state === 'local' || sync.get().state === 'signed-out') return;
   uploading = true;
+  let problem = '';
   try {
     for (const { hash, blob } of await disk.waitingUploads()) {
       try {
@@ -48,7 +50,7 @@ async function upload() {
       } catch (error) {
         // Too big for the server or the proxy: it stays on this device, but do not hold up the others.
         if (error instanceof ApiError && error.status === 413) {
-          sync.set({ message: `An attachment is too large for the server and stays on this device only. ${error.message}` });
+          problem = `It is too large for the server. ${error.message}`;
           continue;
         }
         return;
@@ -58,6 +60,7 @@ async function upload() {
     await disk.trimBlobs();
   } finally {
     uploading = false;
+    sync.set({ files: (await disk.waitingUploads()).length, fileProblem: problem });
   }
 }
 onSynced(() => void upload());

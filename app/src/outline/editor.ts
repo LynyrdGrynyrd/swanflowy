@@ -1,4 +1,4 @@
-import { fromText, type Row, type TextField } from '@swanflowy/core';
+import { fromOpml, fromText, toOpml, type Row, type TextField } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { focusLater, go, live, openBullet, redraw, rowOf, run, setQuery, TITLE, toast, ui } from '../ui.ts';
 import {
@@ -11,6 +11,7 @@ import { composition, refreshEditable, shown } from './Editable.tsx';
 import { selectedRows } from './OutlineView.tsx';
 import { suggestKey, updateSuggest } from './suggest.ts';
 
+const OPML = 'text/x-opml';
 export const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
 export const editableOf = (root: ParentNode, key: string, field: TextField): HTMLElement | null => {
@@ -325,6 +326,9 @@ export function attachEditor(root: HTMLElement): () => void {
     if (!rows.length) return;
     e.preventDefault();
     e.clipboardData?.setData('text/plain', textOf(rows));
+    // For pasting here: with attachments and all. A copy does not go into the sidebar once more.
+    const opml = toOpml(outline, rows.map((r) => r.id));
+    e.clipboardData?.setData(OPML, e.type === 'cut' ? opml : opml.replaceAll(' _starred="true"', ''));
     if (e.type === 'cut') removeRows(rows);
     else toast(`Copied ${rows.length} bullet${rows.length > 1 ? 's' : ''}`, undefined, 2000);
   };
@@ -337,6 +341,8 @@ export function attachEditor(root: HTMLElement): () => void {
     if (!spot || !data) return;
     e.preventDefault();
     if (data.files.length) return void attachFiles(spot.row, data.files);
+    const opml = data.getData(OPML);
+    if (opml && spot.field === 'text' && outline.get(spot.row.cid)!.kind !== 'code') return pasteTrees(spot.row, fromOpml(opml));
     const text = data.getData('text/plain').replace(/\r\n?/g, '\n');
     const caret = caretIn(spot.el);
     if (!text || !caret) return;
@@ -462,8 +468,9 @@ export function attachEditor(root: HTMLElement): () => void {
       const range = document.createRange();
       range.setStart(spot.el, 0);
       range.setEndBefore(date);
-      const found = dateAt(outline.get(row.cid)![spot.field], range.toString().length + 1);
-      if (found) ui.set({ datePicker: { key: row.key, field: spot.field, ...found } });
+      const seen = outline.get(row.cid)![spot.field];
+      const found = dateAt(seen, range.toString().length + 1);
+      if (found) ui.set({ datePicker: { key: row.key, field: spot.field, seen, ...found } });
     }
   });
 

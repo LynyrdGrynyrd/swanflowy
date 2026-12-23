@@ -130,7 +130,8 @@ describe('import and export', () => {
   it('gets everything back from its own OPML', () => {
     const src = build([
       { text: 'a <b> & "c"', note: 'n1\nn2', kind: 'h1', ref: 'one', starred: 5, children: [{ text: 'kid', done: 4, collapsed: true, children: [{ text: 'deep', children: [] }] }] },
-      { text: 'see [a](#/one)', view: 'board', children: [{ mirrorRef: 'one', children: [] }], files: [{ id: 'f', hash: 'h', name: 'p.png', type: 'image/png', size: 1 }] },
+      { text: 'see [a](#/one)', view: 'board', children: [{ mirrorRef: 'one', children: [] }], files: [{ id: 'f', hash: 'a1'.repeat(32), name: 'p.png', type: 'image/png', size: 1 }] },
+      { text: 'if x:\n\treturn 1', kind: 'code', children: [] },
     ]);
     const opml = toOpml(src, src.children(ROOT));
     const back = build(fromOpml(opml));

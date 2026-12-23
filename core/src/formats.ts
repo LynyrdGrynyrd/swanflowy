@@ -65,9 +65,10 @@ export function fromOpml(xml: string): Tree[] {
     const attrs: Record<string, string> = {};
     for (const a of m[1]!.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]!] = unescapeXml(a[2] ?? a[3] ?? '');
     const own = '_id' in attrs;
+    const text = own ? (attrs.text ?? '') : fromHtml(attrs.text ?? attrs.title ?? '');
     const tree: Tree = {
       children: [],
-      text: (own ? attrs.text! : fromHtml(attrs.text ?? attrs.title ?? '')).replace(/\s*\n\s*/g, ' '),
+      text: own && attrs._kind === 'code' ? text : text.replace(/\s*\n\s*/g, ' '),
       note: own ? (attrs._note ?? '') : fromHtml(attrs._note ?? ''),
     };
     if (/^(true|1)$/i.test(attrs._complete ?? attrs.complete ?? '')) tree.done = now;
@@ -80,7 +81,7 @@ export function fromOpml(xml: string): Tree[] {
     if (attrs._mirrorOf) tree.mirrorRef = attrs._mirrorOf;
     if (attrs._files) {
       try {
-        tree.files = JSON.parse(attrs._files) as Node['files'];
+        tree.files = (JSON.parse(attrs._files) as Node['files']).filter((f) => /^[\da-f]{64}$/.test(f.hash) && typeof f.id === 'string');
       } catch { /* leave the bullet without its attachments */ }
     }
     (stack.at(-1)?.children ?? top).push(tree);

@@ -26,15 +26,18 @@ const hide = () => suggest.get().items.length && suggest.set({ items: [] });
 
 function countTags(sign: string): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const node of outline.walk()) {
-    for (const tag of [...tagsIn(node.text), ...tagsIn(node.note)]) if (tag.startsWith(sign)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  for (const node of sign === '@' ? outline.walkMarked() : outline.walk()) {
+    for (const text of [node.text, node.note]) {
+      if (!text.includes(sign)) continue;
+      for (const tag of tagsIn(text)) if (tag.startsWith(sign)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
   }
   return counts;
 }
 
-const matchingTags = (typed: string) => {
+const matchingTags = (typed: string, counts: Map<string, number>) => {
   const want = fold(typed);
-  return [...countTags(typed[0]!)].filter(([t]) => fold(t).startsWith(want) && t !== typed).sort((a, b) => b[1] - a[1]).slice(0, 7);
+  return [...counts].filter(([t]) => fold(t).startsWith(want) && t !== typed).sort((a, b) => b[1] - a[1]).slice(0, 7);
 };
 
 export function updateSuggest(spot: Spot | null) {
@@ -61,8 +64,9 @@ export function updateSuggest(spot: Spot | null) {
     }));
   } else if ((m = before.match(/(?:^|[\s(])(#[\p{L}\p{N}_:-]*)$/u))) {
     const typed = m[1]!;
-    complete = countTags('#').get(typed)! > 1;
-    items = matchingTags(typed).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(at - typed.length, tag) }));
+    const counts = countTags('#');
+    complete = counts.get(typed)! > 1;
+    items = matchingTags(typed, counts).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(at - typed.length, tag) }));
   } else if ((m = before.match(/(?:^|[\s(])@([^\s@][^@]{0,40}|)$/))) {
     const typed = m[1]!;
     const from = at - typed.length - 1;
@@ -73,10 +77,11 @@ export function updateSuggest(spot: Spot | null) {
         const value = parseDue(d, now);
         if (value && value !== typed) items.push({ label: describeDue(value, now), detail: typed ? value.slice(0, 16).replace(/ e.*/, '') : formatDate(new Date(`${value}T12:00`)), pick: put(from, `@${value}`) });
       }
-      if (!typed) items.push({ label: 'Pick a date…', pick: () => ui.set({ datePicker: { key: row.key, field, start: from, end: at, value: null, repeat: null } }) });
+      if (!typed) items.push({ label: 'Pick a date…', pick: () => ui.set({ datePicker: { key: row.key, field, seen: outline.get(row.cid)![field], start: from, end: at, value: null, repeat: null } }) });
     }
-    complete = countTags('@').get(`@${typed}`)! > 1;
-    if (!typed.includes(' ')) items.push(...matchingTags(`@${typed}`).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(from, tag) })));
+    const counts = countTags('@');
+    complete = counts.get(`@${typed}`)! > 1;
+    if (!typed.includes(' ')) items.push(...matchingTags(`@${typed}`, counts).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(from, tag) })));
   } else if (field === 'text' && (m = before.match(/(?:^|\s)\/([a-z0-9 ]{0,16})$/i))) {
     const typed = m[1]!.toLowerCase();
     const from = at - typed.length - 1;

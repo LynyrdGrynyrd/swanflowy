@@ -1,8 +1,8 @@
 # Swanflowy
 
 Notes, to-dos and ideas in one endless outline of bullets that lives on your own server. It works in the browser, as an
-installed app on a laptop, and as an Android app, and your AI agents can work with it too. Every device holds the whole outline, so it opens at once and works without a connection; edits
-are exchanged through the server when there is one.
+installed app on a laptop, and as an Android app, and your AI agents can work with it too. Every device holds the whole
+outline, so it opens at once and works without a connection; edits are exchanged through the server when there is one.
 
 - Nest without end, zoom into any bullet, collapse, drag, undo
 - Quick add (`Ctrl` `J`, or the + on a phone): type "call Ana every friday 3pm p1" and it understands
@@ -106,8 +106,14 @@ app first, which also deletes edits that were not synced. Raise `version` in `pa
 
 ## Backups
 
-Every night the server writes the outline to `data/backups`, both as a database and as OPML. Attachments are in
-`data/files`. Copy the whole `data` folder somewhere else now and then; the backups do not help when the disk is gone.
+Every night the server writes the outline to `data/backups`, both as a database and as OPML. It keeps the last 14 days
+and the first backup of each of the last 12 months. Attachments are in `data/files`, and stay there for 400 days after
+the last bullet that used them is gone.
+
+That is all on one disk. **Give the server a second folder on another disk**: take the `#` away in the two places in
+`docker-compose.yml` that mention `/backup`. Every hour it copies there what is missing: backups and attachments. It
+never removes an attachment there. *Settings → Backups* shows when it last worked, and the app warns you when it does
+not.
 
 ```sh
 docker compose exec swanflowy swanflowy backup            # make one now
@@ -117,9 +123,16 @@ docker compose exec swanflowy swanflowy reset-password    # forgotten password; 
 docker compose stop
 docker compose run --rm swanflowy swanflowy restore /data/backups/<file>.db
 docker compose start
+
+# after a broken disk: copy the second folder's `files` and `backups` into an empty data folder first
+docker compose run --rm swanflowy swanflowy restore --keep-newer /data/backups/<file>.db
+docker compose up -d
 ```
 
 Going back to a backup changes the outline, not who may get in: devices and agents that you removed since stay out.
+Your devices still have what you wrote after the backup. After a plain `restore` they put it in a list called *Newer
+versions*, so that you can compare; with `--keep-newer` they bring everything up to date again. The same happens when
+the server notices that an older copy of the `data` folder was put back.
 
 ## Agents
 
@@ -154,8 +167,8 @@ curl https://<your server>/api/v1/add -H "Authorization: Bearer <key>" -H "Conte
 ```
 
 The tools are `search`, `fetch`, `tasks`, `add`, `update`, `complete`, `move` and `delete`. Deleted bullets go to the
-trash; agents cannot empty it. An agent that can read your outline can also be told things by it: be careful with one that
-can write here and also reads mail or web pages of strangers.
+trash; agents cannot empty it. An agent that can read your outline can also be told things by it: be careful with one
+that can write here and also reads mail or web pages of strangers.
 
 ## Voice notes
 
@@ -189,6 +202,7 @@ The key is kept in `data/voice.json`, which only the server can read and which i
 | `PORT`, `HOST` | `8420`, all | Where to listen |
 | `TRUST_PROXY` | `false` | Take the visitor's address from the reverse proxy |
 | `MAX_UPLOAD_MB` | `95` | Largest attachment. Cloudflare's free plans stop at 100 |
+| `BACKUP_DIR` | none | A second place for backups and attachments, on another disk |
 | `TZ` | UTC | Your time zone: decides what "today" is for agents, and when the nightly backup runs |
 | `PUBLIC_URL` | from the request | The address agents connect to, when it differs from the one you use yourself |
 

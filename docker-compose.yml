@@ -10,6 +10,9 @@ services:
       # Everything is in here: the outline, attachments and nightly backups. On a NAS, give the full path of a folder
       # that belongs to the user below, for example /mnt/user/appdata/swanflowy:/data
       - ./data:/data
+      # A copy of the backups and attachments on another disk, for the day this one breaks. Make the folder first; it
+      # has to belong to the same user. Then take the # away here and at BACKUP_DIR below.
+      # - /mnt/disk2/swanflowy-backup:/backup
     # Owner of that folder. Unraid: "99:100". TrueNAS: "568:568". Most Linux systems: "1000:1000", or see `id`.
     user: "1000:1000"
     environment:
@@ -17,6 +20,7 @@ services:
       TZ: Etc/UTC
       # Set to "true" when Swanflowy is only reachable through a reverse proxy or `tailscale serve`.
       TRUST_PROXY: "false"
+      # BACKUP_DIR: /backup
       # Only when agents reach the server at another address than you do.
       # PUBLIC_URL: "https://agents.example.com"
     # It needs nothing of the system but its data folder.

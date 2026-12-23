@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.ts';
 import { Auth } from './auth.ts';
+import { Backups } from './backups.ts';
 import { Database, restoreBackup } from './db.ts';
 
 declare const __VERSION__: string | undefined;
@@ -44,7 +45,7 @@ switch (command) {
       process.exit(1);
     }
     const aside = restoreBackup(dataDir, argument, rest.includes('--keep-newer'));
-    console.log(`Restored ${argument}.\nThe outline as it was before is kept in ${aside}`);
+    console.log(`Restored ${argument}.${aside ? `\nThe outline as it was before is kept in ${aside}` : ''}`);
     break;
   }
   default:
@@ -72,26 +73,20 @@ or set "user:" in docker-compose.yml to the owner of the folder.`);
 function serve() {
   const db = new Database(dataDir);
   const auth = new Auth(db);
+  const backups = new Backups(db, process.env.BACKUP_DIR ? resolve(process.env.BACKUP_DIR) : null);
   const app = createApp({
-    db, version,
+    db, version, backups,
     staticDir: resolve(process.env.STATIC_DIR ?? join(here, '../../app/dist')),
     trustProxy: /^(1|true|yes)$/i.test(process.env.TRUST_PROXY ?? ''),
     publicUrl: process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).origin : undefined,
     maxUpload: Number(process.env.MAX_UPLOAD_MB ?? 95) * 1024 * 1024,
   });
-  const upkeep = () => {
-    try {
-      db.upkeep();
-    } catch (error) {
-      console.error('Nightly backup failed:', error);
-    }
-  };
   app.listen(port, process.env.HOST ?? '0.0.0.0', () => {
     console.log(`Swanflowy ${version} is running on port ${port}, data in ${dataDir}`);
     if (!auth.isSetUp) console.log(`\nNo password yet. Open Swanflowy and enter this setup code:\n\n    ${auth.setupCode()}\n`);
-    upkeep();
+    void backups.run();
   });
-  const timer = setInterval(upkeep, 60 * 60 * 1000);
+  const timer = setInterval(() => void backups.run(), 60 * 60 * 1000);
   const stop = () => {
     clearInterval(timer);
     app.close(() => {
