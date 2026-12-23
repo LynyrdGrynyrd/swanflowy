@@ -36,16 +36,22 @@ const MONTHS = [
   'january', 'february', 'march', 'april', 'may', 'june', 'july',
   'august', 'september', 'october', 'november', 'december',
 ];
+/** Numbers as people say them. */
+export const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const toDigits = (_: string, before: string, n: string) => `${before} ${NUMBERS.indexOf(n) + 1}`;
 const lookup = (names: string[], word: string) =>
   word.length >= 3 ? names.findIndex((n) => n === word || (word.length <= 4 && n.startsWith(word))) : -1;
 
 /**
  * Understands "today", "tomorrow 5pm", "fri", "next tue 9:30", "in 3 days",
  * "2w", "dec 25", "25 dec 2027", "12/25", "2026-12-25 14:00" and "tonight".
+ * Of "12/25" and "25/12" only one can be a date, so both are read; "5/6" is in May.
  */
 export function parseWhen(input: string, now = new Date()): string | null {
   let s = input.trim().toLowerCase().replace(/\s+/g, ' ');
   if (!s) return null;
+  // "today @ 3pm"
+  s = s.replace(/(^| )@ ?(?=\d|noon|midnight)/, '$1at ').replace(new RegExp(`^(in) (${NUMBERS.join('|')})\\b`), toDigits);
   let time: [number, number] | null = null;
   const takeTime = (re: RegExp, read: (m: RegExpMatchArray) => [number, number] | null) => {
     if (time) return;
@@ -74,19 +80,30 @@ export function parseWhen(input: string, now = new Date()): string | null {
     const n = wait[1] === 'half an' ? 0.5 : Number(wait[1]) || 1;
     return formatDate(new Date(now.getTime() + n * (wait[2]!.startsWith('h') ? 3_600_000 : 60_000)), true);
   }
-  s = s.replace(/^in an? /, 'in 1 ');
+  s = s.replace(/^in an? /, 'in 1 ').replace(/^(?:on|by) /, '');
 
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const plus = (days: number) => addDays(today, days);
   const exact = (y: number, mo: number, d: number) => {
     const date = new Date(y, mo, d);
-    return date.getMonth() === mo % 12 && date.getDate() === d ? date : null;
+    return date.getMonth() === mo && date.getDate() === d ? date : null;
   };
-  /** A date without a year means the next time it comes around. */
+  /** A date without a year means the next time it comes around; for February 29 that can take eight years. */
   const coming = (mo: number, d: number, y?: number) => {
     if (y !== undefined) return exact(y < 100 ? 2000 + y : y, mo, d);
-    const date = exact(today.getFullYear(), mo, d);
-    return date && date < today ? exact(today.getFullYear() + 1, mo, d) : date;
+    for (let i = 0; i <= 8; i++) {
+      const date = exact(today.getFullYear() + i, mo, d);
+      if (date && date >= today) return date;
+    }
+    return null;
+  };
+  /** The same for a day of the month: the next one that has it. */
+  const comingDay = (d: number) => {
+    for (let i = 0; i <= 2; i++) {
+      const date = new Date(today.getFullYear(), today.getMonth() + i, d);
+      if (date.getDate() === d && date >= today) return date;
+    }
+    return null;
   };
 
   let day: Date | null = null;
@@ -97,23 +114,27 @@ export function parseWhen(input: string, now = new Date()): string | null {
     day = time[0] * 60 + time[1] <= now.getHours() * 60 + now.getMinutes() ? plus(1) : today;
   } else if (/^(today|tod)$/.test(s)) day = today;
   else if (/^(tomorrow|tom|tmr|tmrw)$/.test(s)) day = plus(1);
+  else if (/^(the )?day after tomorrow$/.test(s)) day = plus(2);
   else if (s === 'yesterday') day = plus(-1);
+  else if (s === 'this weekend') day = today.getDay() === 0 ? today : plus(6 - today.getDay());
   else if (s === 'next week') day = plus(7 - ((today.getDay() + 6) % 7));
   else if (s === 'next month') day = new Date(today.getFullYear(), today.getMonth() + 1, 1);
-  else if ((m = s.match(/^(?:in )?(\d{1,3}) ?(d|days?|w|weeks?|mo|months?)$/))) {
+  else if ((m = s.match(/^(?:at )?(?:the )?end of (?:the |this )?(month|year)$/)))
+    day = new Date(today.getFullYear(), m[1] === 'year' ? 12 : today.getMonth() + 1, 0);
+  else if ((m = s.match(/^(?:in )?(\d{1,3}) ?(d|days?|w|weeks?|mo|months?|y|years?)$/))) {
     const n = Number(m[1]);
     if (m[2]!.startsWith('d')) day = plus(n);
     else if (m[2]!.startsWith('w')) day = plus(n * 7);
-    else day = new Date(today.getFullYear(), today.getMonth() + n, today.getDate());
+    else day = addMonths(today, m[2]!.startsWith('y') ? 12 * n : n);
   } else if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) day = exact(+m[1]!, +m[2]! - 1, +m[3]!);
   else if ((m = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/)))
-    day = coming(+m[1]! - 1, +m[2]!, m[3] ? +m[3] : undefined);
+    day = coming(...(+m[1]! > 12 ? [+m[2]! - 1, +m[1]!] as const : [+m[1]! - 1, +m[2]!] as const), m[3] ? +m[3] : undefined);
   else if ((m = s.match(/^([a-z]+)\.? (\d{1,2})(?:st|nd|rd|th)?(?:,? (\d{4}))?$/)) && lookup(MONTHS, m[1]!) >= 0)
     day = coming(lookup(MONTHS, m[1]!), +m[2]!, m[3] ? +m[3] : undefined);
   else if ((m = s.match(/^(\d{1,2})(?:st|nd|rd|th)? ([a-z]+)\.?(?:,? (\d{4}))?$/)) && lookup(MONTHS, m[2]!) >= 0)
     day = coming(lookup(MONTHS, m[2]!), +m[1]!, m[3] ? +m[3] : undefined);
   else if ((m = s.match(/^(?:the )?(\d{1,2})(?:st|nd|rd|th)$/)))
-    day = +m[1]! < today.getDate() ? exact(today.getFullYear(), today.getMonth() + 1, +m[1]!) : exact(today.getFullYear(), today.getMonth(), +m[1]!);
+    day = comingDay(+m[1]!);
   else if ((m = s.match(/^(next |this )?([a-z]+)$/)) && lookup(DAYS, m[2]!) >= 0) {
     const ahead = (lookup(DAYS, m[2]!) - today.getDay() + 7) % 7 || 7;
     // "next fri" is the one in next week, counting weeks from Monday.
@@ -247,7 +268,7 @@ const ORDINALS: Record<string, string> = { first: '1st', second: '2nd', third: '
  */
 export function parseDue(input: string, now = new Date()): string | null {
   let s = input.trim().toLowerCase().replace(/^@/, '').replace(/\s+/g, ' ');
-  s = s.replace(/\b(?:each|ev)\b/g, 'every');
+  s = s.replace(/\b(?:each|ev)\b/g, 'every').replace(new RegExp(`\\b(every!?) (${NUMBERS.join('|')})\\b`), toDigits);
   if (!/\b(every|daily|weekly|monthly|yearly|annually)\b/.test(s)) return parseWhen(s, now);
   s = s.replace(/\b(first|second|third|fourth|fifth)\b/g, (w) => ORDINALS[w]!);
   s = s.replace(/\b(?:every |on )?(?:the )?(\d{1,2}(?:st|nd|rd|th)|last day|(?:\d(?:st|nd|rd|th)|last) [a-z]+day) of every month\b/, 'every $1')

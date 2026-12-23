@@ -48,8 +48,19 @@ describe('dates', () => {
     ['dec 25', '2026-12-25'], ['25 dec at 9:30', '2026-12-25 09:30'], ['jan 2', '2027-01-02'], ['1/15', '2027-01-15'],
     ['2027-03-01 14:00', '2027-03-01 14:00'], ['5pm', '2026-12-23 17:00'], ['9am', '2026-12-24 09:00'], ['12am tomorrow', '2026-12-24 00:00'],
     ['next week', '2026-12-28'], ['noon', '2026-12-24 12:00'],
+    ['day after tomorrow', '2026-12-25'], ['the day after tomorrow at 9:15', '2026-12-25 09:15'], ['in two days at 10:00', '2026-12-25 10:00'],
+    ['in three weeks', '2027-01-13'], ['in a year', '2027-12-23'], ['2 years', '2028-12-23'], ['this weekend', '2026-12-26'],
+    ['end of month', '2026-12-31'], ['at the end of the year', '2026-12-31'], ['on 27 jan', '2027-01-27'], ['by 27 jan 5pm', '2027-01-27 17:00'],
+    ['27/1', '2027-01-27'], ['25/12/2027', '2027-12-25'], ['9/11 @ 15:00', '2027-09-11 15:00'], ['today @ 3pm', '2026-12-23 15:00'],
+    ['feb 29', '2028-02-29'], ['the 5th', '2027-01-05'], ['31st', '2026-12-31'],
   ])('%s', (input, want) => expect(parseWhen(input, now)).toBe(want));
-  it.each(['', 'someone', 'feb 30', '25:00', 'ma', '13/45', 'maybe'])('rejects %j', (input) => expect(parseWhen(input, now)).toBeNull());
+  it.each(['', 'someone', 'feb 30', '25:00', 'ma', '13/45', 'maybe', '2027-13-05', '2027-02-29', '13/13', 'in two minds'])('rejects %j', (input) => expect(parseWhen(input, now)).toBeNull());
+  it('stays in the month it counts to, however short', () => {
+    const jan = new Date(2027, 0, 31, 9);
+    expect(parseWhen('in 1 month', jan)).toBe('2027-02-28');
+    expect(parseWhen('the 30th', jan)).toBe('2027-03-30');
+    expect(parseWhen('this weekend', jan)).toBe('2027-01-31');
+  });
   it('takes a date apart, and puts it together again', () => {
     expect(splitDue('2026-12-25 09:00 every! 2 weeks')).toEqual({ date: '2026-12-25 09:00', day: '2026-12-25', time: '09:00', repeat: 'every! 2 weeks' });
     expect(splitDue('2026-12-25 every mon, fri')).toEqual({ date: '2026-12-25', day: '2026-12-25', time: '', repeat: 'every mon, fri' });

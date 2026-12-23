@@ -1,6 +1,6 @@
+import { NUMBERS } from './dates.ts';
 import type { Capture } from './tasks.ts';
 
-const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 const number = NUMBERS.join('|');
 const digit = (word: string) => String(NUMBERS.indexOf(word.toLowerCase()) + 1);
 

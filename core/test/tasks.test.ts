@@ -92,6 +92,10 @@ describe('writing a task down', () => {
     ['stretch in 30 minutes', 'stretch @2026-12-23 10:30'],
     ['renew passport by the 5th', 'renew passport @2027-01-05'],
     ['book flights Dec 28 #travel', 'book flights @2026-12-28 #travel'],
+    ['call Bo the day after tomorrow', 'call Bo @2026-12-25'],
+    ['meeting 9/11 @ 15:00', 'meeting @2027-09-11 15:00'],
+    ['change the filter every two weeks', 'change the filter @2026-12-23 every 2 weeks'],
+    ['party on 27/1', 'party @2027-01-27'],
   ] as [string, string | [string, number]][])('%s', (typed, expected) => {
     const got = read(typed);
     if (Array.isArray(expected) && expected[0] === '@') expect(got).toEqual(['water the plants @2026-12-23 every 3 days', 2]);
