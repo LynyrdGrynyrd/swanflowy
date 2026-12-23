@@ -1,0 +1,305 @@
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { request as rawRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { create, formatDate, insertTrees, orderLast, Outline, remove, ROOT, type SyncResponse } from '@swanflowy/core';
+import { createApp } from '../src/app.ts';
+import { Auth } from '../src/auth.ts';
+import { Database, restoreBackup } from '../src/db.ts';
+
+const PASSWORD = 'correct horse battery';
+let dir: string;
+let db: Database;
+let base: string;
+let stop: () => Promise<void>;
+
+async function start(options: { trustProxy?: boolean } = {}) {
+  db = new Database(join(dir, 'data'));
+  const app = createApp({ db, staticDir: join(dir, 'web'), version: 'test', trustProxy: false, maxUpload: 1000, waitMs: 400, ...options });
+  await new Promise<void>((r) => app.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${(app.address() as AddressInfo).port}`;
+  stop = () => new Promise((r) => { app.close(() => { db.close(); r(); }); app.closeAllConnections(); });
+}
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'swanflowy-'));
+  mkdirSync(join(dir, 'web', 'assets'), { recursive: true });
+  writeFileSync(join(dir, 'web', 'index.html'), '<title>Swanflowy</title>');
+  writeFileSync(join(dir, 'web', 'assets', 'a.js'), 'x');
+  writeFileSync(join(dir, 'secret.txt'), 'secret');
+  await start();
+});
+afterEach(async () => {
+  await stop();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const call = (path: string, init: RequestInit & { token?: string; json?: unknown } = {}) => {
+  const { token, json, ...rest } = init;
+  return fetch(base + path, {
+    ...rest,
+    method: init.method ?? (json === undefined ? 'GET' : 'POST'),
+    headers: {
+      'x-swanflowy': '1', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(json === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(init.headers as Record<string, string>),
+    },
+    body: json === undefined ? init.body : JSON.stringify(json),
+  });
+};
+async function setUp(): Promise<string> {
+  const r = await call('/api/setup', { json: { code: new Auth(db).setupCode(), password: PASSWORD, token: true, device: 'first' } });
+  expect(r.status).toBe(200);
+  return ((await r.json()) as { token: string }).token;
+}
+async function sync(o: Outline, token: string) {
+  for (let i = 0; i < 50; i++) {
+    const request = o.nextRequest();
+    const r = await call('/api/sync', { json: request, token });
+    expect(r.status).toBe(200);
+    const response = (await r.json()) as SyncResponse;
+    o.receive(request, response);
+    if (!response.more && !response.reset && !o.pendingCount) return;
+  }
+  throw new Error('did not settle');
+}
+const add = (o: Outline, text: string, parent = ROOT) => {
+  const made = create(parent, orderLast(o, parent), { text });
+  o.run([made.draft]);
+  return made.id;
+};
+const texts = (o: Outline) => [...o.walk()].map((n) => n.text);
+
+describe('signing in', () => {
+  it('needs the setup code from the log for the first password', async () => {
+    expect(await (await call('/api/status')).json()).toMatchObject({ setUp: false, signedIn: false });
+    expect((await call('/api/setup', { json: { code: 'WRONG', password: PASSWORD } })).status).toBe(401);
+    expect((await call('/api/setup', { json: { code: new Auth(db).setupCode(), password: 'short' } })).status).toBe(400);
+    await setUp();
+    expect((await call('/api/setup', { json: { code: 'x', password: PASSWORD } })).status).toBe(409);
+  });
+
+  it('gives browsers a locked-down cookie', async () => {
+    await setUp();
+    const r = await call('/api/login', { json: { password: PASSWORD }, headers: { 'x-forwarded-proto': 'https' } });
+    const cookie = r.headers.get('set-cookie')!;
+    expect(cookie).toMatch(/HttpOnly/);
+    expect(cookie).toMatch(/SameSite=Strict/);
+    expect(cookie).toMatch(/Secure/);
+    expect(await r.json()).toEqual({});
+    const jar = cookie.split(';')[0]!;
+    expect((await call('/api/reminders', { headers: { cookie: jar } })).status).toBe(200);
+    // Another website could make the browser send the cookie, but not the header.
+    const forged = await fetch(`${base}/api/sync`, { method: 'POST', headers: { cookie: jar }, body: '{}' });
+    expect(forged.status).toBe(403);
+    await call('/api/logout', { json: {}, headers: { cookie: jar } });
+    expect((await call('/api/reminders', { headers: { cookie: jar } })).status).toBe(401);
+  });
+
+  it('refuses everything else without signing in', async () => {
+    await setUp();
+    for (const path of ['/api/reminders', '/api/sessions', '/api/wait?cursor=0', `/api/files/${'a'.repeat(64)}`]) {
+      expect((await call(path)).status).toBe(401);
+      expect((await call(path, { token: 'made-up' })).status).toBe(401);
+    }
+    expect((await call('/api/sync', { json: { ops: [] } })).status).toBe(401);
+  });
+
+  it('slows down guessing, even for the right password', async () => {
+    await setUp();
+    const codes: number[] = [];
+    for (let i = 0; i < 7; i++) codes.push((await call('/api/login', { json: { password: `guess number ${i}` } })).status);
+    expect(codes).toEqual([401, 401, 401, 401, 401, 429, 429]);
+    const r = await call('/api/login', { json: { password: PASSWORD } });
+    expect(r.status).toBe(429);
+    expect(Number(r.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+
+  it('changing the password signs out other devices', async () => {
+    const first = await setUp();
+    const { token: second } = (await (await call('/api/login', { json: { password: PASSWORD, token: true, device: 'phone' } })).json()) as { token: string };
+    expect(await (await call('/api/sessions', { token: first })).json()).toHaveLength(2);
+    expect((await call('/api/password', { token: first, json: { current: 'nope nope nope', password: 'another long one' } })).status).toBe(403);
+    expect((await call('/api/password', { token: first, json: { current: PASSWORD, password: 'another long one' } })).status).toBe(200);
+    expect((await call('/api/sessions', { token: second })).status).toBe(401);
+    expect((await call('/api/sessions', { token: first })).status).toBe(200);
+  });
+
+  it('stores no usable password or token', async () => {
+    const token = await setUp();
+    const rows = JSON.stringify([db.query('SELECT * FROM meta').all(), db.query('SELECT * FROM sessions').all()]);
+    expect(rows).not.toContain(PASSWORD);
+    expect(rows).not.toContain(token);
+  });
+
+  it('answers the Android app but no other website', async () => {
+    const ok = await call('/api/sync', { method: 'OPTIONS', headers: { origin: 'https://localhost' } });
+    expect(ok.status).toBe(204);
+    expect(ok.headers.get('access-control-allow-origin')).toBe('https://localhost');
+    const other = await call('/api/status', { headers: { origin: 'https://evil.example' } });
+    expect(other.headers.get('access-control-allow-origin')).toBeNull();
+  });
+});
+
+describe('syncing over http', () => {
+  it('carries edits between devices and wakes a waiting one', async () => {
+    const token = await setUp();
+    const a = new Outline();
+    const b = new Outline();
+    add(a, 'hello');
+    await sync(a, token);
+    await sync(b, token);
+    expect(texts(b)).toEqual(['hello']);
+    expect(await (await call(`/api/wait?cursor=${b.cursor}`, { token })).json()).toEqual({ changed: false });
+    const waiting = call(`/api/wait?cursor=${b.cursor}`, { token }).then((r) => r.json());
+    await new Promise((r) => setTimeout(r, 50));
+    add(a, 'world');
+    await sync(a, token);
+    expect(await waiting).toEqual({ changed: true });
+    await sync(b, token);
+    expect(texts(b)).toEqual(['hello', 'world']);
+  });
+
+  it('applies a resent request once', async () => {
+    const token = await setUp();
+    const a = new Outline();
+    const id = add(a, 'one');
+    await sync(a, token);
+    a.run([{ t: 'text', id, f: 'text', base: 'one', v: 'one two' }]);
+    const request = a.nextRequest();
+    await call('/api/sync', { json: request, token });
+    await sync(a, token);
+    expect(texts(a)).toEqual(['one two']);
+  });
+
+  it('handles an outline larger than one page, and survives a restart', async () => {
+    const token = await setUp();
+    const a = new Outline();
+    a.run(insertTrees(a, Array.from({ length: 5000 }, (_, i) => ({ text: `n${i}`, children: [] })), ROOT, null).drafts);
+    await sync(a, token);
+    await stop();
+    await start();
+    const b = new Outline();
+    await sync(b, token);
+    expect(texts(b)).toEqual(texts(a));
+  });
+
+  it('ignores malformed edits without getting stuck on them', async () => {
+    const token = await setUp();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const a = new Outline();
+    add(a, 'good');
+    const request = a.nextRequest();
+    const bad = [
+      { op: 'b1', t: 'create', id: 'x', ts: 1, node: { text: 5 } }, { op: 'b2', t: 'set', id: 'x', ts: 1, f: 'text', v: 'x' },
+      { op: 'b3', t: 'set', id: 'x', ts: 1, f: '__proto__', v: true }, { op: 'b4', t: 'nonsense', id: 'x', ts: 1 }, null, 7,
+    ];
+    const r = (await (await call('/api/sync', { json: { ...request, ops: [...bad, ...request.ops] }, token })).json()) as SyncResponse;
+    expect(r.acked).toEqual(expect.arrayContaining(['b1', 'b2', 'b3', 'b4', request.ops[0]!.op]));
+    expect(r.rows.map((n) => n.text)).toEqual(['good']);
+    expect(log).toHaveBeenCalledTimes(6);
+    log.mockRestore();
+  });
+});
+
+describe('attachments', () => {
+  const body = 'file content';
+  const hash = createHash('sha256').update(body).digest('hex');
+  it('stores and returns files, never as something a browser would run', async () => {
+    const token = await setUp();
+    expect((await call(`/api/files/${hash}`, { token })).status).toBe(404);
+    expect((await call(`/api/files/${hash}`, { token, method: 'PUT', body })).status).toBe(201);
+    expect((await call(`/api/files/${hash}`, { token, method: 'PUT', body })).status).toBe(200);
+    const r = await call(`/api/files/${hash}`, { token });
+    expect(await r.text()).toBe(body);
+    expect(r.headers.get('content-type')).toBe('application/octet-stream');
+    expect(r.headers.get('content-disposition')).toBe('attachment');
+  });
+  it('refuses damaged and oversized uploads and leaves nothing behind', async () => {
+    const token = await setUp();
+    expect((await call(`/api/files/${'0'.repeat(64)}`, { token, method: 'PUT', body })).status).toBe(400);
+    expect((await call(`/api/files/${hash}`, { token, method: 'PUT', body: 'x'.repeat(5000) })).status).toBe(413);
+    expect(readdirSync(join(dir, 'data', 'files'))).toEqual([]);
+  });
+  it('cleans up only old files no bullet uses, even ones in the trash', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    const id = add(o, 'pic');
+    const used = createHash('sha256').update('used').digest('hex');
+    o.run([{ t: 'file+', id, file: { id: 'f', hash: used, name: 'a', type: 'text/plain', size: 4 } }]);
+    o.run(remove(o, [id]));
+    await sync(o, token);
+    await call(`/api/files/${used}`, { token, method: 'PUT', body: 'used' });
+    await call(`/api/files/${hash}`, { token, method: 'PUT', body });
+    expect(db.pruneFiles()).toBe(0);
+    for (const h of [used, hash]) utimesSync(join(dir, 'data', 'files', h.slice(0, 2), h), 1, 1);
+    expect(db.pruneFiles()).toBe(1);
+    expect((await call(`/api/files/${used}`, { token })).status).toBe(200);
+  });
+});
+
+describe('reminders', () => {
+  it('lists upcoming times of open bullets', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    const soon = formatDate(new Date(Date.now() + 3_600_000), true);
+    add(o, `call @${soon}`);
+    const done = add(o, `done @${soon}`);
+    const gone = add(o, 'gone');
+    add(o, `inside @${soon}`, gone);
+    add(o, 'old @2020-01-01 09:00');
+    add(o, 'no time @2090-01-01');
+    o.run([{ t: 'set', id: done, f: 'done', v: 1 }, ...remove(o, [gone])]);
+    await sync(o, token);
+    expect(await (await call('/api/reminders', { token })).json()).toMatchObject([{ at: soon, title: 'call' }]);
+  });
+});
+
+describe('backups', () => {
+  it('writes one a day, prunes old ones, and can be restored', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    const id = add(o, 'precious');
+    await sync(o, token);
+    const file = db.backup('2026-01-02')!;
+    expect(db.backup('2026-01-02')).toBeNull();
+    expect(readFileSync(file.replace('.db', '.opml'), 'utf8')).toContain('text="precious"');
+    const backups = join(dir, 'data', 'backups');
+    for (let m = 1; m <= 12; m++) for (let d = 1; d <= 28; d++) {
+      writeFileSync(join(backups, `swanflowy-2025-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}.db`), '');
+    }
+    db.pruneBackups();
+    expect(readdirSync(backups).filter((f) => f.endsWith('.db'))).toHaveLength(14 + 11);
+
+    o.run([{ t: 'text', id, f: 'text', base: 'precious', v: 'ruined' }]);
+    const extra = add(o, 'written after the backup');
+    await sync(o, token);
+    await stop();
+    restoreBackup(join(dir, 'data'), file);
+    await start();
+    // A device that is ahead of the restored server adds what is missing and takes the restored text.
+    await sync(o, token);
+    expect(o.get(id)!.text).toBe('precious');
+    expect(o.get(extra)!.text).toBe('written after the backup');
+    expect(readdirSync(backups).some((f) => f.startsWith('before-restore-'))).toBe(true);
+  });
+});
+
+describe('the web app', () => {
+  it('is served with strict headers and nothing outside its folder', async () => {
+    const page = await fetch(`${base}/`);
+    expect(await page.text()).toContain('Swanflowy');
+    expect(page.headers.get('content-security-policy')).toContain("script-src 'self'");
+    expect((await fetch(`${base}/assets/a.js`)).headers.get('cache-control')).toContain('immutable');
+    expect((await fetch(`${base}/missing.js`)).status).toBe(404);
+    // fetch would tidy these paths up, so send them as they are.
+    for (const path of ['/../secret.txt', '/%2e%2e/secret.txt', '/assets/..%2f..%2fsecret.txt', '/..%5csecret.txt']) {
+      const body = await new Promise<string>((resolve, reject) => {
+        rawRequest(base, { path }, (r) => { let s = ''; r.on('data', (c) => (s += c)).on('end', () => resolve(s)); }).on('error', reject).end();
+      });
+      expect(body).not.toBe('secret');
+    }
+  });
+});

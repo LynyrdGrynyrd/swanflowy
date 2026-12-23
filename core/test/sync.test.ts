@@ -1,0 +1,363 @@
+import * as fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import {
+  create, indent, insertTrees, mirror, moveTo, newId, orderAfter, Outline, outdent, purge, remove, restore, ROOT, shift,
+  toggleDone, type Change, type Node, type Pending, type Snapshot,
+} from '../src/index.ts';
+import { MemoryServer } from '../src/memory-server.ts';
+
+/** A device with a simulated disk, so that tests can also kill and reopen the app. */
+class Device {
+  outline!: Outline;
+  disk = { rows: new Map<string, Node>(), ops: new Map<string, Pending>(), cursor: 0, epoch: null as string | null };
+  now: () => number;
+  server: MemoryServer;
+  constructor(server: MemoryServer, now: () => number) {
+    this.server = server;
+    this.now = now;
+    this.open();
+  }
+  open() {
+    this.outline = new Outline({ now: this.now });
+    this.outline.load(structuredClone<Snapshot>({
+      rows: [...this.disk.rows.values()], pending: [...this.disk.ops.values()], cursor: this.disk.cursor, epoch: this.disk.epoch,
+    }));
+    this.outline.onChange = (c) => this.save(c);
+    this.outline.adopt(() => true);
+  }
+  save(c: Change) {
+    if (c.clearRows) this.disk.rows.clear();
+    for (const id of c.delOps) this.disk.ops.delete(id);
+    for (const p of c.putOps) this.disk.ops.set(p.op.op, structuredClone(p));
+    for (const r of c.putRows) this.disk.rows.set(r.id, structuredClone(r));
+    if (c.synced) Object.assign(this.disk, { cursor: c.synced.cursor, epoch: c.synced.epoch });
+  }
+  /** `lose`: the server got the request but the answer never came back. */
+  sync(lose = false) {
+    for (let i = 0; i < 1000; i++) {
+      const request = this.outline.nextRequest(5);
+      const response = this.server.sync(structuredClone(request));
+      if (lose) return;
+      this.outline.receive(request, response);
+      if (!response.more && !response.reset && this.outline.pendingCount === 0) return;
+    }
+    throw new Error('sync did not settle');
+  }
+}
+
+const shape = (o: Outline) =>
+  [...o.walk()].map((n) => ({ ...n, seq: 0 })).concat(o.trash().map((n) => ({ ...n, seq: 0 })));
+
+function checkTree(o: Outline) {
+  const all = [...o.walk()];
+  expect(new Set(all.map((n) => n.id)).size).toBe(all.length);
+  for (const n of all) {
+    expect(n.deleted).toBeNull();
+    const kids = o.children(n.id).map((k) => o.get(k)!);
+    for (let i = 1; i < kids.length; i++) expect(kids[i - 1]!.order <= kids[i]!.order).toBe(true);
+  }
+}
+
+const step = fc.record({
+  who: fc.nat(2),
+  what: fc.constantFrom(
+    'add', 'add', 'add', 'type', 'type', 'type', 'move', 'move', 'indent', 'outdent', 'shift', 'done', 'delete', 'undo', 'redo',
+    'mirror', 'restore', 'purge', 'sync', 'sync', 'lost', 'reopen',
+  ),
+  a: fc.nat(1000), b: fc.nat(1000),
+});
+
+/** Does one random thing on a device; remembers each typed word and the bullet it went into. */
+function act(d: Device, { what, a, b }: { what: string; a: number; b: number }, typed: Map<string, string>) {
+  const o = d.outline;
+  const all = [...o.walk()];
+  const pick = all[a % (all.length || 1)];
+  const other = all[b % (all.length || 1)];
+  const parentRow = pick && pick.parent !== ROOT ? pick.parent : null;
+  switch (what) {
+    case 'add': {
+      const parent = b % 3 === 0 || !pick || pick.mirrorOf ? ROOT : pick.id;
+      const word = `w${n++}`;
+      const made = create(parent, orderAfter(o, parent, o.children(parent)[b % 5] ?? null), { text: word });
+      o.run([made.draft]);
+      typed.set(word, made.id);
+      break;
+    }
+    case 'type': {
+      const id = pick && o.contentId(pick.id);
+      const node = id && o.get(id);
+      // The app does not let you type into a mirror whose original is in the trash.
+      if (!node || o.isDeleted(id)) break;
+      const word = `w${n++}`;
+      const v = b % 2 ? `${node.text} ${word}` : `${word} ${node.text}`;
+      o.run([{ t: 'text', id, f: 'text', base: node.text, v }], { typing: b % 3 === 0 });
+      typed.set(word, id);
+      break;
+    }
+    case 'move': if (pick && other && !other.mirrorOf) o.run(moveTo(o, [pick.id], other.id, null)); break;
+    case 'indent': if (pick) o.run(indent(o, [pick.id])); break;
+    case 'outdent': if (pick && parentRow) o.run(outdent(o, [pick.id], parentRow)); break;
+    case 'shift': if (pick) o.run(shift(o, [pick.id], b % 2 ? 1 : -1, parentRow)); break;
+    case 'done': if (pick) o.run(toggleDone(o, [pick.id])); break;
+    case 'delete': if (pick) o.run(remove(o, [pick.id])); break;
+    case 'undo': o.undo(); break;
+    case 'redo': o.redo(); break;
+    case 'mirror': if (pick && other && !other.mirrorOf && !o.isInside(other.id, o.contentId(pick.id)))
+      o.run(mirror(o, pick.id, other.id, null).drafts); break;
+    case 'restore': if (o.trash()[0]) o.run(restore(o, o.trash()[0]!.id)); break;
+    case 'purge': if (o.trash()[0] && b % 4 === 0) o.run(purge(o, o.trash()[0]!.id), { undo: false }); break;
+    case 'sync': d.sync(); break;
+    case 'lost': d.sync(true); break;
+    case 'reopen': d.open(); break;
+  }
+}
+let n = 0;
+
+describe('sync', () => {
+  it('leaves everything as it was on screen when no other device made changes', async () => {
+    await fc.assert(
+      fc.property(fc.array(step, { minLength: 5, maxLength: 80 }), (steps) => {
+        let clock = 1_000_000;
+        const server = new MemoryServer();
+        const d = new Device(server, () => clock);
+        for (const s of steps) {
+          clock += 10;
+          act(d, s, new Map());
+        }
+        // Typing and then undoing it is no change to the server, so only the "last changed" time may differ.
+        const intent = (o: Outline) => shape(o).map((x) => ({ ...x, updated: 0 }));
+        const before = intent(d.outline);
+        d.sync();
+        expect(intent(d.outline)).toEqual(before);
+        const fresh = new Device(server, () => clock);
+        fresh.sync();
+        expect(intent(fresh.outline)).toEqual(before);
+      }),
+      { numRuns: Number(process.env.FC_RUNS ?? 400) },
+    );
+  });
+
+  it('brings any mix of offline edits to the same valid outline on every device', async () => {
+    await fc.assert(
+      fc.property(fc.array(step, { minLength: 5, maxLength: 120 }), fc.boolean(), (steps, skewed) => {
+        let clock = 1_000_000;
+        const server = new MemoryServer();
+        // One device's clock may be far behind; nothing may depend on clocks being right.
+        const devices = [0, 1, 2].map((i) => new Device(server, () => clock + (skewed && i === 2 ? -500_000 : 0)));
+        const typed = new Map<string, string>();
+        let destructive = false;
+        for (const s of steps) {
+          clock += 10;
+          const d = devices[s.who]!;
+          act(d, s, typed);
+          if (/delete|undo|purge/.test(s.what)) destructive = true;
+          checkTree(d.outline);
+        }
+        for (const d of [...devices, ...devices]) d.sync();
+        const [first, ...rest] = devices.map((d) => shape(d.outline));
+        for (const other of rest) expect(other).toEqual(first);
+        // What is on disk gives the same outline after a restart.
+        for (const d of devices) {
+          d.open();
+          expect(shape(d.outline)).toEqual(first);
+        }
+        // Every row the server has is reachable: in the outline or in the trash.
+        const o = devices[0]!.outline;
+        const reachable = new Set([...o.walk()].map((x) => x.id));
+        const dead = [...server.rows.values()].filter((r) => !r.purged && !reachable.has(r.id));
+        for (const r of dead) expect(o.isDeleted(r.id)).toBe(true);
+        // Without undo or deletion, every word typed on any device is still there.
+        if (!destructive) {
+          for (const [word, id] of typed) expect(o.get(id)!.text.split(/\s+/)).toContain(word);
+        }
+      }),
+      { numRuns: Number(process.env.FC_RUNS ?? 400) },
+    );
+  });
+
+  const pair = () => {
+    let clock = 1000;
+    const server = new MemoryServer();
+    const make = () => new Device(server, () => ++clock);
+    return { server, a: make(), b: make(), make };
+  };
+  const add = (d: Device, text: string, parent = ROOT) => {
+    const made = create(parent, orderAfter(d.outline, parent, d.outline.children(parent).at(-1) ?? null), { text });
+    d.outline.run([made.draft]);
+    return made.id;
+  };
+  const type = (d: Device, id: string, v: string) =>
+    d.outline.run([{ t: 'text', id, f: 'text', base: d.outline.get(id)!.text, v }]);
+  const settle = (...ds: Device[]) => { for (const d of [...ds, ...ds]) d.sync(); };
+
+  it('merges edits to different parts of the same bullet', () => {
+    const { a, b } = pair();
+    const id = add(a, 'buy milk and eggs');
+    settle(a, b);
+    type(a, id, 'buy oat milk and eggs');
+    type(b, id, 'buy milk and eggs today');
+    settle(a, b);
+    expect(a.outline.get(id)!.text).toBe('buy oat milk and eggs today');
+    expect(b.outline.get(id)!.text).toBe('buy oat milk and eggs today');
+  });
+
+  it('keeps both versions when the same word was changed differently', () => {
+    const { a, b } = pair();
+    const id = add(a, 'call plumber');
+    settle(a, b);
+    type(a, id, 'call electrician');
+    type(b, id, 'call roofer');
+    settle(a, b);
+    expect(a.outline.get(id)!.text).toBe('call electrician roofer');
+  });
+
+  it('does not make loops when two devices move bullets into each other', () => {
+    const { a, b } = pair();
+    const x = add(a, 'x');
+    const y = add(a, 'y');
+    settle(a, b);
+    a.outline.run(moveTo(a.outline, [x], y, null));
+    b.outline.run(moveTo(b.outline, [y], x, null));
+    settle(a, b);
+    expect([...a.outline.walk()].map((n) => n.text)).toEqual(['y', 'x']);
+    expect(shape(b.outline)).toEqual(shape(a.outline));
+  });
+
+  it('brings a deleted list back when another device was still working in it', () => {
+    const { a, b } = pair();
+    const list = add(a, 'trip');
+    settle(a, b);
+    a.outline.run(remove(a.outline, [list]));
+    add(b, 'passport', list);
+    settle(a, b);
+    expect([...a.outline.walk()].map((n) => n.text)).toEqual(['trip', 'passport']);
+  });
+
+  it('brings a deleted list back when another device edited text inside it', () => {
+    const { a, b } = pair();
+    const list = add(a, 'trip');
+    const item = add(a, 'passport', list);
+    settle(a, b);
+    a.outline.run(remove(a.outline, [list]));
+    a.sync();
+    type(b, item, 'passport and visa');
+    settle(b, a);
+    expect([...a.outline.walk()].map((n) => n.text)).toEqual(['trip', 'passport and visa']);
+  });
+
+  it('never deletes a list for good while it holds bullets the deleting device has not seen', () => {
+    const { a, b } = pair();
+    const list = add(a, 'trip');
+    settle(a, b);
+    a.outline.run(remove(a.outline, [list]));
+    add(b, 'unseen', list);
+    b.outline.run(remove(b.outline, [list]));
+    b.sync();
+    a.outline.run(purge(a.outline, list), { undo: false });
+    settle(a, b);
+    expect(a.outline.trash().map((n) => n.text)).toEqual(['trip']);
+    a.outline.run(restore(a.outline, list));
+    expect([...a.outline.walk()].map((n) => n.text)).toEqual(['trip', 'unseen']);
+  });
+
+  it('shows no loop when a clashing move arrives while ours is still unsent', () => {
+    const { a, b } = pair();
+    const x = add(a, 'x');
+    const y = add(a, 'y');
+    settle(a, b);
+    a.outline.run(moveTo(a.outline, [x], y, null));
+    a.sync();
+    const request = b.outline.nextRequest();
+    b.outline.run(moveTo(b.outline, [y], x, null));
+    b.outline.receive(request, b.server.sync(request, 100));
+    expect([...b.outline.walk()].map((n) => n.text)).toEqual(['y', 'x']);
+    settle(b, a);
+    expect(shape(b.outline)).toEqual(shape(a.outline));
+  });
+
+  it('refills a new server from a device, without disturbing what the server has', () => {
+    const { a, b } = pair();
+    const list = add(a, 'list');
+    add(a, 'item', list);
+    settle(a, b);
+    const fresh = new MemoryServer();
+    a.server = b.server = fresh;
+    add(a, 'made while the NAS was dead', list);
+    settle(a, b);
+    expect([...b.outline.walk()].map((n) => n.text)).toEqual(['list', 'item', 'made while the NAS was dead']);
+    expect(shape(b.outline)).toEqual(shape(a.outline));
+  });
+
+  it('joins a phone that was used without a server to an existing outline', () => {
+    const { a, b } = pair();
+    add(a, 'from the laptop');
+    a.sync();
+    for (let i = 0; i < 20; i++) add(b, `phone ${i}`);
+    settle(b, a);
+    expect(a.outline.children(ROOT)).toHaveLength(21);
+    expect(shape(b.outline)).toEqual(shape(a.outline));
+  });
+
+  it('folds offline typing into one queued edit', () => {
+    const { a } = pair();
+    const id = add(a, '');
+    for (let i = 1; i <= 50; i++) type(a, id, 'x'.repeat(i));
+    expect(a.outline.pendingCount).toBe(1);
+    a.sync();
+    expect(a.server.rows.get(id)!.text).toBe('x'.repeat(50));
+  });
+
+  it('shows and hands over edits between two tabs of one browser', () => {
+    const { a, b } = pair();
+    const id = add(a, 'one');
+    settle(a, b);
+    a.outline.onChange = (c) => { a.save(c); b.outline.importPending(structuredClone(c.putOps)); b.outline.noteConfirmedElsewhere(c.delOps); };
+    type(a, id, 'one two');
+    expect(b.outline.get(id)!.text).toBe('one two');
+    // Tab b may not send it while a is alive...
+    expect(b.outline.nextRequest().ops).toHaveLength(0);
+    a.sync();
+    const confirmed = b.outline.confirmedSoFar();
+    const request = b.outline.nextRequest();
+    b.outline.receive(request, b.server.sync(request, 100), confirmed);
+    expect(b.outline.pendingCount).toBe(0);
+    expect(b.outline.get(id)!.text).toBe('one two');
+    // ...but takes over once it is gone.
+    type(a, id, 'one two three');
+    b.outline.adopt((tab) => tab === a.outline.tab);
+    b.sync();
+    expect(b.server.rows.get(id)!.text).toBe('one two three');
+  });
+
+  it('keeps mirrors alive when their original is deleted', () => {
+    const { a, b } = pair();
+    const home = add(a, 'home');
+    const work = add(a, 'work');
+    const original = add(a, 'shared', home);
+    add(a, 'child', original);
+    a.outline.run(mirror(a.outline, original, work, null).drafts);
+    a.outline.run(remove(a.outline, [home]));
+    settle(a, b);
+    const [only] = b.outline.children(work);
+    expect(b.outline.get(only!)!.text).toBe('shared');
+    expect(b.outline.children(only!)).toHaveLength(1);
+    a.outline.undo();
+    expect(a.outline.children(ROOT)).toHaveLength(2);
+    expect(a.outline.get(a.outline.children(work)[0]!)!.mirrorOf).toBe(original);
+    expect(a.outline.children(home)).toEqual([original]);
+  });
+
+  it('stays quick with a big outline', () => {
+    const { a, b } = pair();
+    const trees = Array.from({ length: 200 }, (_, i) => ({
+      text: `list ${i}`, children: Array.from({ length: 200 }, (_, j) => ({ text: `item ${j}`, children: [] })),
+    }));
+    a.outline.run(insertTrees(a.outline, trees, ROOT, null).drafts);
+    const rows = [...a.outline.walk()].map((n) => ({ ...n, seq: 1 }));
+    expect(rows).toHaveLength(40_200);
+    const t = performance.now();
+    b.outline = new Outline();
+    b.outline.load({ rows, pending: [], cursor: 1, epoch: newId() });
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
+});

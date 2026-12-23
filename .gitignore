@@ -1,0 +1,12 @@
+node_modules/
+dist/
+/data/
+*.log
+.DS_Store
+# signing keys never belong in the repo
+*.jks
+*.keystore
+keystore.properties
+test-results/
+playwright-report/
+*.tsbuildinfo

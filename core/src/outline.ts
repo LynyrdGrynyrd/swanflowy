@@ -1,0 +1,627 @@
+import { applyToRow } from './apply.ts';
+import { newId } from './id.ts';
+import { compareSiblings } from './order.ts';
+import { ROOT, type Draft, type Node, type Op, type SyncRequest, type SyncResponse } from './types.ts';
+
+/** An edit the server has not confirmed yet. */
+export interface Pending {
+  /** Position in the queue; stable even when the op is amended by later typing. */
+  n: number;
+  op: Op;
+  /** Which browser tab made it. */
+  tab: string;
+}
+
+/** What has to be written to disk after a change. */
+export interface Change {
+  putOps: Pending[];
+  delOps: string[];
+  putRows: Node[];
+  clearRows: boolean;
+  /** Cursor the rows were fetched from; undefined when only ops changed. */
+  synced?: { from: number; cursor: number; epoch: string };
+}
+
+export interface Snapshot {
+  rows: Node[];
+  pending: Pending[];
+  cursor: number;
+  epoch: string | null;
+}
+
+interface UndoEntry {
+  drafts: Draft[];
+  focus: unknown;
+  typing?: { id: string; field: string; since: number; last: number };
+}
+
+const NO_CHILDREN: readonly string[] = [];
+const TREE_FIELDS = ['parent', 'order', 'deleted', 'collapsed', 'view', 'mirrorOf', 'done'] as const;
+
+/**
+ * The device's copy of the outline.
+ *
+ *   base    = rows exactly as the server last confirmed them
+ *   pending = edits made here that the server has not confirmed
+ *   view    = base with pending applied on top: what is on screen
+ *
+ * Because the server decides the final order of edits and every device rebuilds
+ * its view from the server's rows, all devices end up identical.
+ */
+export class Outline {
+  readonly tab: string;
+  epoch: string | null = null;
+  cursor = 0;
+  /** Bumped when anything that affects which bullets are shown, or where, changes. */
+  treeVersion = 0;
+  /** Bumped on every change. */
+  version = 0;
+  onChange: (change: Change) => void = () => {};
+  /** Lets the UI remember where the caret was, so undo can put it back. */
+  focusProbe: () => unknown = () => null;
+
+  private base = new Map<string, Node>();
+  private view = new Map<string, Node>();
+  private pending = new Map<string, Pending>();
+  private pendingById = new Map<string, Set<string>>();
+  private inFlight = new Set<string>();
+  /** Confirmed, but the resulting rows are still on their way. */
+  private acked = new Set<string>();
+  /** Ops of other tabs that those tabs report as confirmed; dropped after our next pull. */
+  private confirmedElsewhere = new Set<string>();
+  private kids = new Map<string, string[]>();
+  private mirrors = new Map<string, Set<string>>();
+  private deletedIds = new Set<string>();
+  private undoStack: UndoEntry[] = [];
+  private redoStack: UndoEntry[] = [];
+  private lastTs = 0;
+  private lastN = 0;
+  private lastEntry: Pending | null = null;
+  private nodeListeners = new Map<string, Set<() => void>>();
+  private listeners = new Set<() => void>();
+  private now: () => number;
+
+  constructor(options: { tab?: string; now?: () => number } = {}) {
+    this.tab = options.tab ?? newId(8);
+    this.now = options.now ?? Date.now;
+  }
+
+  // ---- reading ----------------------------------------------------------
+
+  get(id: string): Node | undefined {
+    return this.view.get(id);
+  }
+
+  /** The node whose text and children are shown for `id`: itself, or a mirror's original. */
+  content(id: string): Node | undefined {
+    const node = this.view.get(id);
+    return node?.mirrorOf ? this.view.get(node.mirrorOf) : node;
+  }
+
+  contentId(id: string): string {
+    return this.view.get(id)?.mirrorOf ?? id;
+  }
+
+  /** Direct children in order, without deleted ones. */
+  children(id: string): readonly string[] {
+    return this.kids.get(id) ?? NO_CHILDREN;
+  }
+
+  mirrorsOf(id: string): string[] {
+    return [...(this.mirrors.get(id) ?? [])].filter((m) => !this.isDeleted(m));
+  }
+
+  /** Whether the node or anything above it is in the trash. */
+  isDeleted(id: string): boolean {
+    for (let p = id; p !== ROOT; ) {
+      const node = this.view.get(p);
+      if (!node || node.deleted !== null) return true;
+      p = node.parent;
+    }
+    return false;
+  }
+
+  /** Ancestors from the top of the outline down to, but not including, the node. */
+  ancestors(id: string): Node[] {
+    const out: Node[] = [];
+    for (let p = this.view.get(id)?.parent; p !== undefined && p !== ROOT; ) {
+      const node = this.view.get(p);
+      if (!node) break;
+      out.unshift(node);
+      p = node.parent;
+    }
+    return out;
+  }
+
+  isInside(id: string, ancestor: string): boolean {
+    if (ancestor === ROOT) return true;
+    for (let p: string | undefined = id; p !== undefined && p !== ROOT; p = this.view.get(p)?.parent) {
+      if (p === ancestor) return true;
+    }
+    return false;
+  }
+
+  /** Every node under `from` that is not deleted, parents before children. */
+  *walk(from: string = ROOT): Generator<Node> {
+    const stack = [...this.children(from)].reverse();
+    while (stack.length) {
+      const id = stack.pop()!;
+      const node = this.view.get(id);
+      if (!node) continue;
+      yield node;
+      const kids = this.children(id);
+      for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]!);
+    }
+  }
+
+  /** Deleted bullets, most recent first. Empty leftovers are not worth listing. */
+  trash(includeEmpty = false): Node[] {
+    return [...this.deletedIds]
+      .map((id) => this.view.get(id)!)
+      .filter((n) => includeEmpty || n.text || n.note || n.files.length || n.mirrorOf || this.children(n.id).length)
+      .sort((a, b) => (b.deleted ?? 0) - (a.deleted ?? 0) || (a.id < b.id ? -1 : 1));
+  }
+
+  /** Bullets inside `id` that were deleted on their own, not counting ones inside another of those. */
+  deletedInside(id: string): string[] {
+    const inside = [...this.deletedIds].filter((d) => d !== id && this.isInside(d, id));
+    return inside.filter((d) => !inside.some((other) => other !== d && this.isInside(d, other)));
+  }
+
+  get size(): number {
+    return this.view.size;
+  }
+
+  get pendingCount(): number {
+    return this.pending.size;
+  }
+
+  // ---- change notification ----------------------------------------------
+
+  subscribe = (fn: () => void): (() => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+
+  subscribeNode(id: string, fn: () => void): () => void {
+    let set = this.nodeListeners.get(id);
+    if (!set) this.nodeListeners.set(id, (set = new Set()));
+    set.add(fn);
+    return () => {
+      set.delete(fn);
+      if (!set.size) this.nodeListeners.delete(id);
+    };
+  }
+
+  private notify(ids: Iterable<string>) {
+    this.version++;
+    for (const id of ids) for (const fn of [...(this.nodeListeners.get(id) ?? [])]) fn();
+    for (const fn of [...this.listeners]) fn();
+  }
+
+  // ---- editing ----------------------------------------------------------
+
+  /**
+   * Apply edits. They show at once, are queued for the server, and form a
+   * single undo step. `typing` joins consecutive keystrokes into one step.
+   */
+  run(drafts: Draft[], options: { undo?: boolean; typing?: boolean } = {}): void {
+    if (!drafts.length) return;
+    const inverse = this.perform(drafts);
+    if (options.undo === false || !inverse.length) return;
+    this.redoStack = [];
+    const now = this.now();
+    const first = drafts[0]!;
+    const typing =
+      options.typing && drafts.length === 1 && first.t === 'text'
+        ? { id: first.id, field: first.f, since: now, last: now }
+        : undefined;
+    const top = this.undoStack.at(-1);
+    if (
+      typing && top?.typing && top.typing.id === typing.id && top.typing.field === typing.field &&
+      now - top.typing.last < 1000 && now - top.typing.since < 6000
+    ) {
+      const undoText = top.drafts[0]!;
+      if (undoText.t === 'text' && first.t === 'text') undoText.base = first.v;
+      top.typing.last = now;
+      return;
+    }
+    this.undoStack.push({ drafts: inverse, focus: this.focusProbe(), typing });
+    if (this.undoStack.length > 500) this.undoStack.shift();
+  }
+
+  /** Returns the focus to restore, or undefined when there is nothing to undo. */
+  undo(): { focus: unknown } | undefined {
+    return this.replay(this.undoStack, this.redoStack);
+  }
+
+  redo(): { focus: unknown } | undefined {
+    return this.replay(this.redoStack, this.undoStack);
+  }
+
+  get canUndo(): boolean {
+    return this.undoStack.length > 0;
+  }
+
+  get canRedo(): boolean {
+    return this.redoStack.length > 0;
+  }
+
+  private replay(from: UndoEntry[], to: UndoEntry[]) {
+    const entry = from.pop();
+    if (!entry) return undefined;
+    const focus = this.focusProbe();
+    to.push({ drafts: this.perform(entry.drafts), focus });
+    return { focus: entry.focus };
+  }
+
+  /** Applies drafts to the view, queues them, and returns the edits that undo them. */
+  private perform(drafts: Draft[]): Draft[] {
+    const inverse: Draft[] = [];
+    const touched = new Set<string>();
+    const change = emptyChange();
+    for (const draft of drafts) {
+      const before = this.view.get(draft.id);
+      if (draft.t === 'move' && this.isInside(draft.parent, draft.id)) continue;
+      const ts = this.tick();
+      const op = { ...draft, op: newId(), ts } as Op;
+      const after = applyToRow(before, op);
+      if (after === before) continue;
+      const undo = invert(op, before);
+      if (undo) inverse.unshift(undo);
+      this.setView(op.id, after);
+      this.enqueue(op, change);
+      touched.add(op.id);
+    }
+    if (touched.size) {
+      this.onChange(change);
+      this.notify(touched);
+    }
+    return inverse;
+  }
+
+  /** Strictly increasing, and later than any edit seen so far, whatever this device's clock says. */
+  private tick(): number {
+    return (this.lastTs = Math.max(this.now(), this.lastTs + 1));
+  }
+
+  private enqueue(op: Op, change: Change) {
+    // Typing produces an op per keystroke. Fold it into the previous unsent op
+    // for the same field, so that a long offline session stays small. Not so for
+    // deletions: one that jumped ahead of edits made inside the deleted list
+    // would look to the server as if those edits came later, and be undone.
+    const foldable = !(op.t === 'set' && op.f === 'deleted');
+    for (const opId of foldable ? (this.pendingById.get(op.id) ?? []) : []) {
+      const entry = this.pending.get(opId)!;
+      if (entry.tab !== this.tab || this.inFlight.has(opId)) continue;
+      const prev = entry.op;
+      let folded: Op | null = null;
+      if (prev.t === 'create' && (op.t === 'text' || op.t === 'set' || op.t === 'file+' || op.t === 'file-')) {
+        folded = { ...prev, node: applyToRow(prev.node, op)! };
+      } else if (prev.t === 'text' && op.t === 'text' && prev.f === op.f) {
+        folded = { ...prev, v: op.v, ts: op.ts };
+      } else if (prev.t === 'set' && op.t === 'set' && prev.f === op.f) {
+        folded = { ...op, op: prev.op };
+      }
+      if (folded) {
+        entry.op = folded;
+        change.putOps.push(entry);
+        return;
+      }
+    }
+    // A run of moves of one bullet only needs its last position. This is only
+    // safe back to back: other moves in between may depend on the earlier one.
+    const last = this.lastEntry;
+    if (
+      op.t === 'move' && last?.op.t === 'move' && last.op.id === op.id &&
+      this.pending.has(last.op.op) && !this.inFlight.has(last.op.op)
+    ) {
+      last.op = { ...op, op: last.op.op };
+      change.putOps.push(last);
+      return;
+    }
+    this.lastN = Math.max(this.lastN + 1, op.ts);
+    const entry: Pending = { n: this.lastN, op, tab: this.tab };
+    this.addPending(entry);
+    this.lastEntry = entry;
+    change.putOps.push(entry);
+  }
+
+  private addPending(entry: Pending) {
+    this.pending.set(entry.op.op, entry);
+    let set = this.pendingById.get(entry.op.id);
+    if (!set) this.pendingById.set(entry.op.id, (set = new Set()));
+    set.add(entry.op.op);
+  }
+
+  private dropPending(opId: string): string | undefined {
+    const entry = this.pending.get(opId);
+    if (!entry) return undefined;
+    this.pending.delete(opId);
+    const set = this.pendingById.get(entry.op.id);
+    set?.delete(opId);
+    if (!set?.size) this.pendingById.delete(entry.op.id);
+    return entry.op.id;
+  }
+
+  // ---- loading and syncing ----------------------------------------------
+
+  load(snapshot: Snapshot): void {
+    this.epoch = snapshot.epoch;
+    this.cursor = snapshot.cursor;
+    for (const row of snapshot.rows) {
+      this.base.set(row.id, row);
+      this.sawRow(row);
+    }
+    for (const entry of [...snapshot.pending].sort((a, b) => a.n - b.n)) {
+      this.addPending(entry);
+      this.sawOp(entry);
+    }
+    // Bulk build: much cheaper than inserting children one at a time.
+    const ids = new Set([...this.base.keys(), ...this.pendingById.keys()]);
+    for (const id of ids) {
+      const row = this.compute(id);
+      if (row) this.view.set(id, row);
+    }
+    for (const row of this.view.values()) {
+      if (row.mirrorOf) this.linkMirror(row.mirrorOf, row.id);
+      if (row.deleted !== null) this.deletedIds.add(row.id);
+      else {
+        const list = this.kids.get(row.parent);
+        if (list) list.push(row.id);
+        else this.kids.set(row.parent, [row.id]);
+      }
+    }
+    for (const list of this.kids.values()) {
+      list.sort((a, b) => compareSiblings(this.view.get(a)!, this.view.get(b)!));
+    }
+    this.breakLoops(this.pendingById.keys());
+    this.treeVersion++;
+    this.notify([]);
+  }
+
+  /**
+   * The next batch to send. From here on its ops are frozen: if no answer comes
+   * we cannot know whether they arrived, so they must be resent unchanged.
+   */
+  nextRequest(limit = 500): SyncRequest {
+    const ops: Op[] = [];
+    for (const entry of this.pending.values()) {
+      if (entry.tab !== this.tab || this.acked.has(entry.op.op)) continue;
+      if (ops.length === limit) break;
+      ops.push(entry.op);
+      this.inFlight.add(entry.op.op);
+    }
+    return { epoch: this.epoch, cursor: this.cursor, ops };
+  }
+
+  receive(request: SyncRequest, response: SyncResponse, confirmedBefore: Iterable<string> = []): void {
+    if (response.reset) {
+      this.startOver(response.epoch);
+      return;
+    }
+    const change = emptyChange();
+    const touched = new Set<string>();
+    // Our own edits come back on the last page. Until then keep showing them from
+    // the queue, or the text being typed would briefly jump back.
+    for (const op of response.acked) this.acked.add(op);
+    const done = response.more ? [] : [...this.acked, ...confirmedBefore];
+    if (!response.more) this.acked.clear();
+    for (const opId of done) {
+      this.inFlight.delete(opId);
+      this.confirmedElsewhere.delete(opId);
+      const id = this.dropPending(opId);
+      if (id !== undefined) {
+        touched.add(id);
+        change.delOps.push(opId);
+      }
+    }
+    for (const row of response.rows) {
+      this.base.set(row.id, row);
+      this.sawRow(row);
+      touched.add(row.id);
+      change.putRows.push(row);
+    }
+    const from = request.cursor;
+    this.cursor = response.cursor;
+    this.epoch = response.epoch;
+    change.synced = { from, cursor: this.cursor, epoch: this.epoch };
+    const changed: string[] = [];
+    for (const id of touched) if (this.setView(id, this.compute(id))) changed.push(id);
+    this.breakLoops(changed);
+    this.onChange(change);
+    if (changed.length) this.notify(changed);
+    else for (const fn of [...this.listeners]) fn();
+  }
+
+  /**
+   * The server's database is new, or was restored from a backup. Offer it
+   * everything this device has: bullets the server already knows are left
+   * alone, missing ones are added back. A dead NAS can be refilled this way.
+   */
+  private startOver(epoch: string) {
+    const change = emptyChange();
+    change.clearRows = true;
+    this.inFlight.clear();
+    this.acked.clear();
+    const older = [...this.pending.values()];
+    this.pending.clear();
+    this.pendingById.clear();
+    const rows = [...this.base.values()].filter((r) => !r.purged);
+    this.base.clear();
+    const known = new Map(rows.map((r) => [r.id, r]));
+    const depth = (r: Node): number => {
+      let d = 0;
+      for (let p = known.get(r.parent); p && d < 10_000; p = known.get(p.parent)) d++;
+      return d;
+    };
+    const ordered = rows.map((r) => ({ r, d: depth(r) })).sort((a, b) => a.d - b.d);
+    let n = Math.min(...older.map((e) => e.n), this.now()) - ordered.length - 1;
+    for (const { r } of ordered) {
+      const op: Op = { op: newId(), t: 'create', id: r.id, ts: r.created, node: { ...r, seq: 0 } };
+      const entry: Pending = { n: n++, op, tab: this.tab };
+      this.addPending(entry);
+      change.putOps.push(entry);
+    }
+    for (const entry of older) this.addPending(entry);
+    this.cursor = 0;
+    this.epoch = epoch;
+    change.synced = { from: 0, cursor: 0, epoch };
+    this.onChange(change);
+    this.notify([]);
+  }
+
+  // ---- other tabs of the same browser -------------------------------------
+
+  /** Show edits made in another tab. That tab stays responsible for sending them. */
+  importPending(entries: Pending[]): void {
+    const touched = new Set<string>();
+    for (const entry of entries) {
+      if (entry.tab === this.tab) continue;
+      if (this.pending.has(entry.op.op)) this.pending.get(entry.op.op)!.op = entry.op;
+      else this.addPending(entry);
+      this.sawOp(entry);
+      touched.add(entry.op.id);
+    }
+    const changed = [...touched].filter((id) => this.setView(id, this.compute(id)));
+    this.breakLoops(changed);
+    this.notify(changed);
+  }
+
+  noteConfirmedElsewhere(opIds: string[]): void {
+    for (const id of opIds) if (this.pending.has(id)) this.confirmedElsewhere.add(id);
+  }
+
+  /** Taken before a pull: whatever is confirmed by then is included in its rows. */
+  confirmedSoFar(): string[] {
+    return [...this.confirmedElsewhere];
+  }
+
+  pendingTabs(): Set<string> {
+    return new Set([...this.pending.values()].map((e) => e.tab));
+  }
+
+  /** Take over unsent edits of tabs that were closed. They are frozen: they may already have been sent. */
+  adopt(isGone: (tab: string) => boolean): void {
+    const change = emptyChange();
+    for (const entry of this.pending.values()) {
+      if (entry.tab === this.tab || !isGone(entry.tab)) continue;
+      entry.tab = this.tab;
+      this.inFlight.add(entry.op.op);
+      change.putOps.push(entry);
+    }
+    if (change.putOps.length) this.onChange(change);
+  }
+
+  // ---- internals ----------------------------------------------------------
+
+  private sawRow(row: Node) {
+    for (const ts of Object.values(row.st)) if (ts > this.lastTs) this.lastTs = ts;
+    if (row.updated > this.lastTs) this.lastTs = row.updated;
+  }
+
+  private sawOp(entry: Pending) {
+    this.lastTs = Math.max(this.lastTs, entry.op.ts);
+    this.lastN = Math.max(this.lastN, entry.n);
+  }
+
+  private compute(id: string): Node | undefined {
+    let row = this.base.get(id);
+    for (const opId of this.pendingById.get(id) ?? []) row = applyToRow(row, this.pending.get(opId)!.op);
+    return row?.purged ? undefined : row;
+  }
+
+  /**
+   * An unconfirmed move here can clash with one that just arrived (A into B, B
+   * into A). Show the arrived one; the server is about to refuse ours anyway.
+   */
+  private breakLoops(ids: Iterable<string>) {
+    for (const start of [...ids]) {
+      const seen = new Set<string>();
+      let p: string = start;
+      while (p !== ROOT && !seen.has(p)) {
+        seen.add(p);
+        p = this.view.get(p)?.parent ?? ROOT;
+      }
+      if (p === ROOT) continue;
+      for (const id of seen) {
+        const row = this.view.get(id)!;
+        if (![...(this.pendingById.get(id) ?? [])].some((o) => this.pending.get(o)!.op.t === 'move')) continue;
+        const confirmed = this.base.get(id);
+        const parent = confirmed?.parent ?? ROOT;
+        this.setView(id, { ...row, parent, order: confirmed?.order ?? row.order });
+      }
+    }
+  }
+
+  private setView(id: string, next: Node | undefined): boolean {
+    if (next?.purged) next = undefined;
+    const prev = this.view.get(id);
+    if (prev === next) return false;
+    if (next) this.view.set(id, next);
+    else this.view.delete(id);
+
+    const treeChanged = !prev || !next || TREE_FIELDS.some((f) => prev[f] !== next[f]);
+    if (!treeChanged) return true;
+    this.treeVersion++;
+
+    const listedBefore = prev?.deleted === null ? prev : undefined;
+    const listedNow = next?.deleted === null ? next : undefined;
+    if (listedBefore?.parent !== listedNow?.parent || listedBefore?.order !== listedNow?.order) {
+      if (listedBefore) {
+        const list = this.kids.get(listedBefore.parent)!;
+        list.splice(list.indexOf(id), 1);
+        if (!list.length) this.kids.delete(listedBefore.parent);
+      }
+      if (listedNow) {
+        let list = this.kids.get(listedNow.parent);
+        if (!list) this.kids.set(listedNow.parent, (list = []));
+        let lo = 0;
+        let hi = list.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (compareSiblings(this.view.get(list[mid]!)!, listedNow) < 0) lo = mid + 1;
+          else hi = mid;
+        }
+        list.splice(lo, 0, id);
+      }
+    }
+    if (next && next.deleted !== null) this.deletedIds.add(id);
+    else this.deletedIds.delete(id);
+    if (prev?.mirrorOf !== next?.mirrorOf) {
+      if (prev?.mirrorOf) this.mirrors.get(prev.mirrorOf)?.delete(id);
+      if (next?.mirrorOf) this.linkMirror(next.mirrorOf, id);
+    }
+    return true;
+  }
+
+  private linkMirror(source: string, mirror: string) {
+    const set = this.mirrors.get(source);
+    if (set) set.add(mirror);
+    else this.mirrors.set(source, new Set([mirror]));
+  }
+}
+
+function emptyChange(): Change {
+  return { putOps: [], delOps: [], putRows: [], clearRows: false };
+}
+
+/** The edit that undoes `op`, given the row as it was before. */
+function invert(op: Op, before: Node | undefined): Draft | null {
+  switch (op.t) {
+    case 'create':
+      return { t: 'set', id: op.id, f: 'deleted', v: op.ts };
+    case 'set':
+      return { t: 'set', id: op.id, f: op.f, v: before![op.f] } as Draft;
+    case 'text':
+      return { t: 'text', id: op.id, f: op.f, base: op.v, v: before![op.f] };
+    case 'move':
+      return { t: 'move', id: op.id, parent: before!.parent, order: before!.order };
+    case 'file+':
+      return { t: 'file-', id: op.id, file: op.file };
+    case 'file-':
+      return { t: 'file+', id: op.id, file: op.file };
+    case 'purge':
+      return null;
+  }
+}

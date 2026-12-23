@@ -1,0 +1,176 @@
+import type { Tree } from './commands.ts';
+import type { Outline } from './outline.ts';
+import type { Kind, Node } from './types.ts';
+
+/** What export needs; lets the server export straight from its database. */
+export type Source = Pick<Outline, 'get' | 'children'>;
+
+const escapeXml = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+    .replace(/\n/g, '&#10;').replace(/\t/g, '&#9;')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000b-\u001f]/g, '');
+
+/** OPML that other outliners can read, with extra attributes so that nothing is lost when read back here. */
+export function toOpml(o: Source, ids: readonly string[], title = 'Swanflowy'): string {
+  const lines: string[] = [];
+  const write = (id: string, depth: number) => {
+    const node = o.get(id);
+    if (!node) return;
+    const shown = (node.mirrorOf && o.get(node.mirrorOf)) || node;
+    const attrs: [string, string][] = [['text', shown.text]];
+    if (shown.note) attrs.push(['_note', shown.note]);
+    if (shown.done !== null) attrs.push(['_complete', 'true']);
+    attrs.push(['_id', id]);
+    if (node.mirrorOf) attrs.push(['_mirrorOf', node.mirrorOf]);
+    else {
+      if (node.kind !== 'bullet') attrs.push(['_kind', node.kind]);
+      if (node.view !== 'list') attrs.push(['_view', node.view]);
+      if (node.files.length) attrs.push(['_files', JSON.stringify(node.files)]);
+    }
+    if (node.starred !== null) attrs.push(['_starred', 'true']);
+    if (node.collapsed) attrs.push(['_collapsed', 'true']);
+    const open = `${'  '.repeat(depth)}<outline ${attrs.map(([k, v]) => `${k}="${escapeXml(v)}"`).join(' ')}`;
+    const kids = node.mirrorOf ? [] : o.children(id);
+    if (!kids.length) {
+      lines.push(`${open}/>`);
+      return;
+    }
+    lines.push(`${open}>`);
+    for (const kid of kids) write(kid, depth + 1);
+    lines.push(`${'  '.repeat(depth)}</outline>`);
+  };
+  for (const id of ids) write(id, 2);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head><title>${escapeXml(title)}</title></head>\n  <body>\n${lines.join('\n')}\n  </body>\n</opml>\n`;
+}
+
+const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const unescapeXml = (s: string) =>
+  s.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (all, dec, hex, name) =>
+    dec ? String.fromCodePoint(Number(dec)) : hex ? String.fromCodePoint(parseInt(hex, 16)) : (NAMED[name] ?? all));
+
+const KINDS: readonly string[] = ['bullet', 'todo', 'h1', 'h2', 'h3', 'quote', 'code'] satisfies Kind[];
+
+export function fromOpml(xml: string): Tree[] {
+  const top: Tree[] = [];
+  const stack: Tree[] = [];
+  const now = Date.now();
+  for (const m of xml.matchAll(/<!--[\s\S]*?-->|<outline\b((?:[^>"']|"[^"]*"|'[^']*')*)>|<\/outline\s*>/g)) {
+    if (m[0].startsWith('<!--')) continue;
+    if (m[0].startsWith('</')) {
+      stack.pop();
+      continue;
+    }
+    const attrs: Record<string, string> = {};
+    for (const a of m[1]!.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]!] = unescapeXml(a[2] ?? a[3] ?? '');
+    const own = '_id' in attrs;
+    const tree: Tree = {
+      children: [],
+      text: (own ? attrs.text! : fromHtml(attrs.text ?? attrs.title ?? '')).replace(/\s*\n\s*/g, ' '),
+      note: own ? (attrs._note ?? '') : fromHtml(attrs._note ?? ''),
+    };
+    if (/^(true|1)$/i.test(attrs._complete ?? attrs.complete ?? '')) tree.done = now;
+    if (attrs._starred) tree.starred = now;
+    if (attrs._collapsed) tree.collapsed = true;
+    if (attrs._view === 'board') tree.view = 'board';
+    if (KINDS.includes(attrs._kind ?? '')) tree.kind = attrs._kind as Kind;
+    if (attrs._id) tree.ref = attrs._id;
+    if (attrs._mirrorOf) tree.mirrorRef = attrs._mirrorOf;
+    if (attrs._files) {
+      try {
+        tree.files = JSON.parse(attrs._files) as Node['files'];
+      } catch { /* leave the bullet without its attachments */ }
+    }
+    (stack.at(-1)?.children ?? top).push(tree);
+    if (!/\/\s*$/.test(m[1]!)) stack.push(tree);
+  }
+  return top;
+}
+
+/** Other outliners put HTML in their text. Turn the formatting we know into markup and drop the rest. */
+export function fromHtml(html: string): string {
+  if (!/<\/?[a-z]|&\w+;/i.test(html)) return html;
+  const pad = (s: string | undefined) => (s ?? '').padStart(2, '0');
+  const wrap = (mark: string) => (_: string, _tag: string, inner: string) => {
+    const [, lead, core, trail] = inner.match(/^(\s*)([\s\S]*?)(\s*)$/)!;
+    return core ? `${lead}${mark}${core}${mark}${trail}` : inner;
+  };
+  return unescapeXml(
+    html
+      .replace(/<time\b([^>]*)>([\s\S]*?)<\/time>/gi, (_, attrs: string, inner: string) => {
+        const get = (k: string) => attrs.match(new RegExp(`${k}="(\\d+)"`, 'i'))?.[1];
+        if (!get('startYear') || !get('startMonth') || !get('startDay')) return inner;
+        const day = `@${get('startYear')}-${pad(get('startMonth'))}-${pad(get('startDay'))}`;
+        return get('startHour') ? `${day} ${pad(get('startHour'))}:${pad(get('startMinute'))}` : day;
+      })
+      .replace(/<a\b[^>]*?href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href: string, label: string) =>
+        !label || label === href ? href : `[${label.replace(/[[\]]/g, '')}](${href})`)
+      .replace(/<(b|strong)>([\s\S]*?)<\/\1>/gi, wrap('**'))
+      .replace(/<(i|em)>([\s\S]*?)<\/\1>/gi, wrap('*'))
+      .replace(/<(s|strike|del)>([\s\S]*?)<\/\1>/gi, wrap('~~'))
+      .replace(/<(code)>([\s\S]*?)<\/\1>/gi, wrap('`'))
+      .replace(/<(mark)>([\s\S]*?)<\/\1>/gi, wrap('=='))
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/?[a-z][^>]*>/gi, ''),
+  );
+}
+
+export function toText(o: Source, ids: readonly string[]): string {
+  const lines: string[] = [];
+  const write = (id: string, depth: number, seen: readonly string[]) => {
+    const node = o.get(id);
+    const shown = node?.mirrorOf ? o.get(node.mirrorOf) : node;
+    if (!shown) return;
+    const pad = '  '.repeat(depth);
+    const box = shown.done !== null ? '[x] ' : shown.kind === 'todo' ? '[ ] ' : '';
+    const head = /^h[123]$/.test(shown.kind) ? `${'#'.repeat(Number(shown.kind[1]))} ` : '';
+    lines.push(`${pad}- ${box}${head}${shown.text}`);
+    if (shown.note) for (const line of shown.note.split('\n')) lines.push(`${pad}  > ${line}`);
+    if (!seen.includes(shown.id)) for (const kid of o.children(shown.id)) write(kid, depth + 1, [...seen, shown.id]);
+  };
+  for (const id of ids) write(id, 0, []);
+  return lines.join('\n');
+}
+
+/** Indented or bulleted text to a tree. Blank lines are dropped. */
+export function fromText(text: string): Tree[] {
+  const top: Tree[] = [];
+  const stack: { indent: number; tree: Tree }[] = [];
+  const now = Date.now();
+  for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
+    if (!line.trim()) continue;
+    const lead = line.match(/^[\s\u00a0]*/)![0];
+    const indent = [...lead].reduce((n, c) => n + (c === '\t' ? 4 : 1), 0);
+    let rest = line.slice(lead.length).trimEnd();
+
+    const above = stack.at(-1);
+    const quote = rest.match(/^> ?(.*)$/);
+    if (quote && above && indent > above.indent) {
+      above.tree.note = above.tree.note ? `${above.tree.note}\n${quote[1]}` : quote[1]!;
+      continue;
+    }
+    const tree: Tree = { children: [], text: '' };
+    if (quote) {
+      tree.kind = 'quote';
+      rest = quote[1]!;
+    } else {
+      rest = rest.replace(/^[-*+•◦▪‣–][ \t\u00a0]+/, '').replace(/^[-•]$/, '');
+      const box = rest.match(/^\[( |x|X|COMPLETE)\] ?/);
+      if (box) {
+        rest = rest.slice(box[0].length);
+        if (box[1] !== ' ') tree.done = now;
+        if (box[1] !== 'COMPLETE') tree.kind = 'todo';
+      }
+      const head = rest.match(/^(#{1,3}) +(?=\S)/);
+      if (head) {
+        rest = rest.slice(head[0].length);
+        tree.kind = `h${head[1]!.length}` as Kind;
+      }
+    }
+    tree.text = rest;
+    while (stack.length && stack.at(-1)!.indent >= indent) stack.pop();
+    (stack.at(-1)?.tree.children ?? top).push(tree);
+    stack.push({ indent, tree });
+  }
+  return top;
+}

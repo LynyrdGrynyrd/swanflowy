@@ -1,0 +1,80 @@
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createApp } from './app.ts';
+import { Auth } from './auth.ts';
+import { Database, restoreBackup } from './db.ts';
+
+declare const __VERSION__: string | undefined;
+const version = typeof __VERSION__ === 'string' ? __VERSION__ : 'dev';
+const here = dirname(fileURLToPath(import.meta.url));
+const dataDir = resolve(process.env.DATA_DIR ?? 'data');
+const port = Number(process.env.PORT ?? 8420);
+const [command, argument] = process.argv.slice(2);
+
+switch (command) {
+  case undefined:
+  case 'serve':
+    serve();
+    break;
+  case 'reset-password': {
+    const db = new Database(dataDir);
+    const code = new Auth(db).reset();
+    db.close();
+    console.log(`Password removed and all devices signed out. Open Swanflowy and set a new one with this code:\n\n    ${code}\n`);
+    break;
+  }
+  case 'backup': {
+    const db = new Database(dataDir);
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    console.log(`Wrote ${db.backup(`manual-${stamp}`)}`);
+    db.close();
+    break;
+  }
+  case 'restore': {
+    if (!argument || !existsSync(argument)) {
+      console.error('Usage: restore <backup.db>   (stop the server first)');
+      process.exit(1);
+    }
+    const aside = restoreBackup(dataDir, argument);
+    console.log(`Restored ${argument}.\nThe outline as it was before is kept in ${aside}`);
+    break;
+  }
+  default:
+    console.error(`Unknown command "${command}". Commands: serve, backup, restore <file>, reset-password`);
+    process.exit(1);
+}
+
+function serve() {
+  const db = new Database(dataDir);
+  const auth = new Auth(db);
+  const app = createApp({
+    db, version,
+    staticDir: resolve(process.env.STATIC_DIR ?? join(here, '../../app/dist')),
+    trustProxy: /^(1|true|yes)$/i.test(process.env.TRUST_PROXY ?? ''),
+    maxUpload: Number(process.env.MAX_UPLOAD_MB ?? 95) * 1024 * 1024,
+  });
+  const upkeep = () => {
+    try {
+      db.upkeep();
+    } catch (error) {
+      console.error('Nightly backup failed:', error);
+    }
+  };
+  app.listen(port, process.env.HOST ?? '0.0.0.0', () => {
+    console.log(`Swanflowy ${version} is running on port ${port}, data in ${dataDir}`);
+    if (!auth.isSetUp) console.log(`\nNo password yet. Open Swanflowy and enter this setup code:\n\n    ${auth.setupCode()}\n`);
+    upkeep();
+  });
+  const timer = setInterval(upkeep, 60 * 60 * 1000);
+  const stop = () => {
+    clearInterval(timer);
+    app.close(() => {
+      db.close();
+      process.exit(0);
+    });
+    app.closeAllConnections();
+  };
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
+}

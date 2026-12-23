@@ -1,0 +1,201 @@
+import type { Outline } from './outline.ts';
+import { childKey, type Row } from './rows.ts';
+import { datesIn, formatDate, parseWhen, plainText, tagsIn } from './text.ts';
+import type { Node } from './types.ts';
+
+interface Indexed {
+  text: string;
+  tags: string[];
+  dates: string[];
+}
+// Nodes are immutable, so what we work out about one stays true for that object.
+const cache = new WeakMap<Node, Indexed>();
+
+export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+function indexed(node: Node): Indexed {
+  let hit = cache.get(node);
+  if (!hit) {
+    const both = node.note ? `${node.text}\n${node.note}` : node.text;
+    hit = {
+      text: fold(`${plainText(node.text)}\n${plainText(node.note)}\n${node.files.map((f) => f.name).join('\n')}`),
+      tags: tagsIn(both).map(fold),
+      dates: datesIn(both),
+    };
+    cache.set(node, hit);
+  }
+  return hit;
+}
+
+type Test = (node: Node, ix: Indexed) => boolean;
+
+export interface Query {
+  test: (node: Node) => boolean;
+  /** Plain words to highlight. */
+  words: string[];
+  /** Asks about completed bullets explicitly, so they should be shown. */
+  wantsDone: boolean;
+}
+
+const DAY = 86_400_000;
+
+function operator(name: string, value: string, now: Date): Test | null {
+  const v = fold(value);
+  const today = formatDate(now);
+  switch (name) {
+    case 'is':
+      if (/^(done|complete|completed)$/.test(v)) return (n) => n.done !== null;
+      if (/^(open|incomplete|active)$/.test(v)) return (n) => n.done === null;
+      if (v === 'todo') return (n) => n.kind === 'todo';
+      if (/^(starred|star)$/.test(v)) return (n) => n.starred !== null;
+      if (v === 'board') return (n) => n.view === 'board';
+      return null;
+    case 'has':
+      if (v === 'note') return (n) => n.note !== '';
+      if (/^(files?|images?|attachments?)$/.test(v))
+        return (n) => n.files.some((f) => !v.startsWith('image') || f.type.startsWith('image/'));
+      if (/^dates?$/.test(v)) return (_, ix) => ix.dates.length > 0;
+      if (/^reminders?$/.test(v)) return (_, ix) => ix.dates.some((d) => d.length > 10);
+      if (/^tags?$/.test(v)) return (_, ix) => ix.tags.length > 0;
+      if (/^links?$/.test(v)) return (n) => /https?:\/\/|\]\(/.test(n.text + n.note);
+      return null;
+    case 'date': {
+      if (v === 'overdue') return (n, ix) => n.done === null && ix.dates.some((d) => d.slice(0, 10) < today);
+      if (v === 'week') {
+        const end = formatDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7));
+        return (_, ix) => ix.dates.some((d) => d >= today && d.slice(0, 10) < end);
+      }
+      const day = parseWhen(value.replaceAll('_', ' '), now)?.slice(0, 10);
+      return day ? (_, ix) => ix.dates.some((d) => d.startsWith(day)) : null;
+    }
+    case 'before':
+    case 'after': {
+      const day = parseWhen(value.replaceAll('_', ' '), now)?.slice(0, 10);
+      if (!day) return null;
+      return (_, ix) => ix.dates.some((d) => (name === 'before' ? d.slice(0, 10) < day : d.slice(0, 10) > day));
+    }
+    case 'changed':
+    case 'created': {
+      const m = v.match(/^(\d+)(h|d|w|m)?$/);
+      if (!m) return null;
+      const unit = { h: DAY / 24, d: DAY, w: 7 * DAY, m: 30 * DAY }[m[2] ?? 'd']!;
+      const since = now.getTime() - Number(m[1]) * unit;
+      return (n) => (name === 'changed' ? n.updated : n.created) >= since;
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Words are combined with AND; `OR` (or `|`) joins the terms on either side;
+ * `-` excludes; quotes keep a phrase together. Operators: is: has: date:
+ * before: after: changed: created:. Returns null for a blank query.
+ */
+export function parseQuery(input: string, now = new Date()): Query | null {
+  const words: string[] = [];
+  const groups: Test[][] = [];
+  let wantsDone = false;
+  let joinNext = false;
+  const tokens = [...input.matchAll(/(-?)(?:"([^"]*)"?|(\S+))/g)];
+  tokens.forEach((m, i) => {
+    const [, minus, phrase, bare = ''] = m;
+    if (phrase === undefined && (bare === 'OR' || bare === '|')) {
+      joinNext = groups.length > 0;
+      return;
+    }
+    const raw = phrase ?? bare;
+    if (!raw) return;
+    let test: Test | null = null;
+    const op = phrase === undefined ? bare.match(/^([a-z]+):(.+)$/) : null;
+    if (op) {
+      test = operator(op[1]!, op[2]!, now);
+      if (test && op[1] === 'is' && /^(done|complete)/.test(op[2]!)) wantsDone = true;
+    }
+    if (!test && phrase === undefined && /^[#@]./.test(bare)) {
+      const tag = fold(bare);
+      // The tag being typed right now matches as a prefix; a finished one only itself and its sub-tags.
+      const typing = i === tokens.length - 1 && !/\s$/.test(input);
+      test = (_, ix) => ix.tags.some((t) => t === tag || t.startsWith(typing ? tag : `${tag}:`));
+      if (!minus) words.push(tag);
+    }
+    if (!test) {
+      const word = fold(raw);
+      test = (_, ix) => ix.text.includes(word);
+      if (!minus) words.push(word);
+    }
+    const final: Test = minus ? (n, ix) => !test(n, ix) : test;
+    if (joinNext) groups.at(-1)!.push(final);
+    else groups.push([final]);
+    joinNext = false;
+  });
+  if (!groups.length) return null;
+  return {
+    words,
+    wantsDone,
+    test: (node) => {
+      const ix = indexed(node);
+      return groups.every((alternatives) => alternatives.some((t) => t(node, ix)));
+    },
+  };
+}
+
+export interface SearchResult {
+  /** Row keys to show: matches and the bullets leading to them. */
+  shown: Set<string>;
+  matches: Set<string>;
+  /** Rows the user opened to look inside a match. */
+  expanded: Set<string>;
+  /** Bullets created or edited since searching; they stay even if they no longer match. */
+  keep: Set<string>;
+}
+
+export function search(o: Outline, rootCid: string, query: Query, showDone: boolean): SearchResult {
+  const shown = new Set<string>();
+  const matches = new Set<string>();
+  // Content reached through several mirrors is listed once.
+  const seen = new Set<string>([rootCid]);
+  const visit = (cid: string, parent: Row | null): boolean => {
+    let any = false;
+    for (const id of o.children(cid)) {
+      const own = o.contentId(id);
+      const node = o.get(own);
+      if (!node || seen.has(own)) continue;
+      if (node.done !== null && !showDone && !query.wantsDone) continue;
+      seen.add(own);
+      const key = childKey(parent, id);
+      const hit = query.test(node);
+      if (hit) matches.add(key);
+      const below = visit(own, { key, id, cid: own } as Row);
+      if (hit || below) {
+        shown.add(key);
+        any = true;
+      }
+    }
+    return any;
+  };
+  visit(rootCid, null);
+  return { shown, matches, expanded: new Set(), keep: new Set() };
+}
+
+/** Best matches for a jump-to box: name starts with it, then a word does, then anywhere. */
+export function findBullets(o: Outline, input: string, limit = 40, accept: (n: Node) => boolean = () => true): Node[] {
+  const words = fold(input).split(/\s+/).filter(Boolean);
+  const scored: { node: Node; score: number }[] = [];
+  for (const node of o.walk()) {
+    if (node.mirrorOf || !node.text || !accept(node)) continue;
+    const { text } = indexed(node);
+    const title = text.slice(0, text.indexOf('\n'));
+    if (!words.every((w) => title.includes(w))) continue;
+    let score = node.updated / 1e14 - (node.done !== null ? 2 : 0) + (node.starred !== null ? 1 : 0);
+    if (words.length) {
+      if (title === words.join(' ')) score += 8;
+      if (title.startsWith(words[0]!)) score += 4;
+      else if (words.some((w) => new RegExp(`(^|[^\\p{L}\\p{N}])${w.replace(/[^\p{L}\p{N}]/gu, '\\$&')}`, 'u').test(title))) score += 2;
+      score -= title.length / 1000;
+    }
+    if (o.children(node.id).length) score += 0.5;
+    scored.push({ node, score });
+  }
+  return scored.sort((a, b) => b.score - a.score).slice(0, limit).map((s) => s.node);
+}
