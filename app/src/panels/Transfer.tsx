@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { fromOpml, fromText, fromTodoist, insertTrees, ROOT, toOpml, toText, type TodoistData, type Tree } from '@swanflowy/core';
-import { isNative } from '../data/api.ts';
 import { api, outline } from '../data/engine.ts';
-import { saveFile } from '../data/files.ts';
+import { chooseFiles, saveFile } from '../data/files.ts';
 import { readKeep } from '../data/keep.ts';
 import { undo } from '../outline/actions.ts';
 import { openBullet } from '../address.ts';
@@ -16,29 +15,17 @@ function put(name: string, trees: Tree[], message: (bullets: number) => string) 
   toast(message(drafts.length - 1), { label: 'Undo', run: undo }, 12_000);
 }
 
-function choose(accept: string, multiple: boolean, use: (files: File[]) => Promise<void>) {
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.multiple = multiple;
-  // Android's file chooser does not know all of these, so accept anything there.
-  if (!isNative) input.accept = accept;
-  input.onchange = () => {
-    if (input.files?.length) void use([...input.files]).catch(fail);
-  };
-  input.click();
-}
-
 export function Transfer({ hasServer }: { hasServer: boolean }) {
   const [busy, setBusy] = useState('');
   const day = () => new Date().toISOString().slice(0, 10);
   const top = () => outline.children(ROOT);
-  const load = () => choose('.opml,.xml,.txt,.md,text/plain,text/xml', false, async ([file]) => {
-    const text = await file!.text();
+  const load = async (file: File) => {
+    const text = await file.text();
     const trees = /<opml[\s>]/i.test(text.slice(0, 2000)) ? fromOpml(text) : fromText(text);
     if (!trees.length) return toast('There are no bullets in that file');
-    put(`Imported from ${file!.name}`, trees, (n) => `Imported ${n} bullets`);
-  });
-  const keep = () => choose('.zip,.json,image/*', true, async (files) => {
+    put(`Imported from ${file.name}`, trees, (n) => `Imported ${n} bullets`);
+  };
+  const keep = async (files: File[]) => {
     setBusy('Reading…');
     try {
       const { trees, tasks } = await readKeep(files, (n, all) => n % 20 === 0 && setBusy(`Reading ${n} of ${all}…`));
@@ -47,7 +34,7 @@ export function Transfer({ hasServer }: { hasServer: boolean }) {
     } finally {
       setBusy('');
     }
-  });
+  };
   const todoist = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setBusy('Asking Todoist…');
@@ -80,12 +67,12 @@ export function Transfer({ hasServer }: { hasServer: boolean }) {
         <details name="import">
           <summary>From Google Keep</summary>
           <p>At takeout.google.com, deselect everything, select only Keep and create an export. Google sends you a .zip; choose it here as it is. Labels become tags, and pinned notes get a star. Reminders are not part of what Google exports.</p>
-          <button className="primary" disabled={busy !== ''} onClick={keep}>{busy || 'Choose the export'}</button>
+          <button className="primary" disabled={busy !== ''} onClick={() => chooseFiles((files) => void keep(files).catch(fail), { accept: '.zip,.json,image/*' })}>{busy || 'Choose the export'}</button>
         </details>
         <details name="import">
           <summary>From WorkFlowy, or a file</summary>
           <p>In WorkFlowy, export as OPML, then import that file here. Text with one bullet per line works too.</p>
-          <button className="primary" onClick={load}>Import OPML or text</button>
+          <button className="primary" onClick={() => chooseFiles(([file]) => void load(file!).catch(fail), { accept: '.opml,.xml,.txt,.md,text/plain,text/xml', multiple: false })}>Import OPML or text</button>
         </details>
       </section>
       <section>

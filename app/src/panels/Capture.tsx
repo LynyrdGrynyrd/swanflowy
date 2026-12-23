@@ -7,6 +7,7 @@ import { attachFiles } from '../outline/actions.ts';
 import { useStore } from '../store.ts';
 import { go, openBullet, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
+import { chooseFiles } from '../data/files.ts';
 import { nameOf } from '../outline/names.ts';
 import { toast, ui, type CaptureRequest } from '../ui.ts';
 import { listen, transcribe, VoiceError, type Listening } from '../voice.ts';
@@ -75,13 +76,7 @@ function Box({ request }: { request: CaptureRequest }) {
   const latest = useRef(save);
   latest.current = save;
 
-  const pick = () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.multiple = true;
-    input.onchange = () => setFiles((f) => [...f, ...(input.files ?? [])]);
-    input.click();
-  };
+  const pick = () => chooseFiles((more) => setFiles((f) => [...f, ...more]));
 
   return (
     <Veil close={() => voice.state === 'off' && close()}>

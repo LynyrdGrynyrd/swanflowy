@@ -2,7 +2,7 @@ import {
   childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, moveTo, orderAfter, outdent, remove, restore, shift, toggleDone, toText, toTree,
   type Draft, type FileRef, type Kind, type Node, type Priority, type Row, type Tree,
 } from '@swanflowy/core';
-import { storeFile } from '../data/files.ts';
+import { chooseFiles, storeFile } from '../data/files.ts';
 import { outline } from '../data/engine.ts';
 import { focusLater, linger, live, run, TITLE, visible } from '../screen.ts';
 import { fail, redraw, toast, ui } from '../ui.ts';
@@ -220,13 +220,7 @@ export async function attachFiles(row: Pick<Row, 'cid'>, files: Iterable<File>) 
   }
 }
 
-export function pickFiles(row: Row) {
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.multiple = true;
-  input.onchange = () => void attachFiles(row, input.files ?? []);
-  input.click();
-}
+export const pickFiles = (row: Row) => chooseFiles((files) => void attachFiles(row, files));
 
 export function undo() {
   restoreFocus(outline.undo());

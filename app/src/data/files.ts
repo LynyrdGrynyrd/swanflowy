@@ -87,6 +87,17 @@ function fileUrl(ref: FileRef): Promise<string> {
   return url;
 }
 
+/** Lets the owner choose files. `accept` narrows down which ones can be chosen. */
+export function chooseFiles(use: (files: File[]) => void, { accept = '', multiple = true } = {}) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.multiple = multiple;
+  // Android's file chooser does not know all of the endings, so anything can be chosen there.
+  if (!isNative) input.accept = accept;
+  input.onchange = () => input.files?.length && use([...input.files]);
+  input.click();
+}
+
 export function useFileUrl(ref: FileRef): { url?: string; error?: string } {
   const [result, setResult] = useState<{ url?: string; error?: string }>({});
   useEffect(() => {
