@@ -4,6 +4,8 @@ export const ROOT = 'root';
 /** Where things go that are written down in a hurry. Fixed ids, so that every device makes the same list. */
 export const INBOX = 'inbox';
 export const IDEAS = 'idea-list';
+/** Where the newer versions of bullets go when the owner puts an old backup back. */
+export const NEWER = 'newer-versions';
 
 /** An idea is something to come back to, not something to do. */
 export type Kind = 'bullet' | 'todo' | 'idea' | 'h1' | 'h2' | 'h3' | 'quote' | 'code';
@@ -65,7 +67,8 @@ interface OpBase {
   /** Time of the edit; strictly increasing on each device. */
   ts: number;
 }
-export type CreateOp = OpBase & { t: 'create'; node: Node };
+/** `again` is for a server that lost bullets, or the last edits to them: it holds the state that server had confirmed. */
+export type CreateOp = OpBase & { t: 'create'; node: Node; again?: true };
 export type SetOp = { [F in ScalarField]: OpBase & { t: 'set'; f: F; v: ScalarFields[F] } }[ScalarField];
 /** Text edits carry the text they started from, so concurrent edits can be merged. */
 export type TextOp = OpBase & { t: 'text'; f: TextField; base: string; v: string };
@@ -90,6 +93,8 @@ export interface SyncResponse {
   cursor: number;
   rows: Node[];
   acked: string[];
+  /** Those among them that this server cannot store, because it is older than the app or the text is too long. */
+  refused?: string[];
   /** More rows are waiting; sync again. */
   more: boolean;
   /** The server's database is not the one we synced with: start over (no ops were applied). */

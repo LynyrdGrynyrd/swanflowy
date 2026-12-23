@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import {
@@ -15,6 +15,9 @@ CREATE TABLE IF NOT EXISTS nodes (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS nodes_seq ON nodes (seq);
 CREATE INDEX IF NOT EXISTS nodes_parent ON nodes (parent);
+CREATE INDEX IF NOT EXISTS nodes_mirror ON nodes (json_extract(data, '$.mirrorOf')) WHERE json_extract(data, '$.mirrorOf') IS NOT NULL;
+-- Each time the server started, and how far it had come. Shows when somebody puts an earlier copy of the data folder back.
+CREATE TABLE IF NOT EXISTS starts (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, seq INTEGER NOT NULL);
 -- Ids of edits already applied, so that a resent edit is recognised.
 CREATE TABLE IF NOT EXISTS applied_ops (op TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sessions (
@@ -38,6 +41,7 @@ export class Database implements Store {
   readonly dir: string;
   readonly sql: DatabaseSync;
   private seq: number;
+  private start: string | null = null;
   private statements = new Map<string, StatementSync>();
   private waiters = new Set<() => void>();
 
@@ -100,10 +104,35 @@ export class Database implements Store {
     return this.query('SELECT 1 FROM nodes WHERE parent = ? AND purged = 0 LIMIT 1').get(id) !== undefined;
   }
 
-  sync(request: Omit<SyncRequest, 'ops'>, ops: Op[], ignored: string[]): SyncResponse {
-    const epoch = this.meta('epoch')!;
-    if (request.epoch !== null && (request.epoch !== epoch || request.cursor > this.seq)) {
-      return { epoch, cursor: 0, rows: [], acked: [], more: false, reset: true };
+  mirrorsOf(id: string): Node[] {
+    return this.query(`SELECT data, seq FROM nodes WHERE json_extract(data, '$.mirrorOf') = ? AND purged = 0`).all(id).map(readRow);
+  }
+
+  get wentBack(): boolean {
+    return this.meta('went_back') === '1';
+  }
+
+  /** Whether everything a device has seen is still here, by the epoch and cursor it got from an earlier answer. */
+  private remembers(theirs: string, cursor: number): boolean {
+    const [epoch, start] = theirs.split('.');
+    if (epoch !== this.meta('epoch') || cursor > this.seq) return false;
+    if (start === undefined || start === this.start) return true;
+    const n = this.query('SELECT n FROM starts WHERE id = ?').get(start)?.n;
+    // It ended where the next one began. If the device has seen more than that, this is an earlier copy.
+    if (n !== undefined && cursor <= Number(this.query('SELECT seq FROM starts WHERE n > ? ORDER BY n LIMIT 1').get(n)!.seq)) return true;
+    // This is not the backup that the owner went back to, but a new loss: the newest state has to win again.
+    this.setMeta('went_back', null);
+    return false;
+  }
+
+  sync(request: Omit<SyncRequest, 'ops'>, ops: Op[], refused: string[]): SyncResponse {
+    if (!this.start) {
+      this.start = randomUUID();
+      this.query('INSERT INTO starts (id, seq) VALUES (?, ?)').run(this.start, this.seq);
+    }
+    const epoch = `${this.meta('epoch')}.${this.start}`;
+    if (request.epoch !== null && !this.remembers(request.epoch, request.cursor)) {
+      return { epoch, cursor: 0, rows: [], acked: [], refused: [], more: false, reset: true };
     }
     const before = this.seq;
     if (ops.length) {
@@ -121,7 +150,8 @@ export class Database implements Store {
     const rows = found.slice(0, PAGE).map(readRow);
     if (this.seq !== before) this.wake();
     return {
-      epoch, rows, more, acked: [...ops.map((o) => o.op), ...ignored], cursor: more ? rows.at(-1)!.seq : this.seq,
+      // The first version of the app only looks at the confirmed ones, and would send a refused edit again for ever.
+      epoch, rows, more, refused, acked: [...ops.map((o) => o.op), ...refused], cursor: more ? rows.at(-1)!.seq : this.seq,
     };
   }
 
@@ -209,7 +239,7 @@ export class Database implements Store {
     }
   }
 
-  /** Deletes attachments no bullet has referred to, once they are a month old. */
+  /** Deletes attachments that no bullet has referred to for longer than the oldest backup, which may still need them. */
   pruneFiles(): number {
     const used = new Set<string>();
     for (const row of this.query(`SELECT data, seq FROM nodes WHERE data LIKE '%"hash"%'`).iterate()) {
@@ -220,7 +250,10 @@ export class Database implements Store {
     for (const sub of readdirSync(root)) {
       for (const name of readdirSync(join(root, sub))) {
         const path = join(root, sub, name);
-        if (used.has(name) || Date.now() - statSync(path).mtimeMs < 30 * DAY) continue;
+        const age = Date.now() - statSync(path).mtimeMs;
+        // The time of the file says when it was last in use.
+        if (used.has(name) && age > DAY) utimesSync(path, new Date(), new Date());
+        if (used.has(name) || age < 400 * DAY) continue;
         rmSync(path);
         removed++;
       }
@@ -246,8 +279,12 @@ export class Database implements Store {
   }
 }
 
-/** Puts a backup in place of the database. The server must not be running. */
-export function restoreBackup(dir: string, backup: string): string {
+/**
+ * Puts a backup in place of the database. The server must not be running.
+ * With `keepNewer` the devices bring everything up to date again, as is right
+ * after a broken disk. Otherwise the outline stays as it was in the backup.
+ */
+export function restoreBackup(dir: string, backup: string, keepNewer = false): string {
   const check = new DatabaseSync(backup, { readOnly: true });
   try {
     check.prepare('SELECT COUNT(*) FROM nodes').get();
@@ -256,16 +293,37 @@ export function restoreBackup(dir: string, backup: string): string {
   }
   const live = join(dir, 'swanflowy.db');
   const aside = join(dir, 'backups', `before-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
-  if (existsSync(live)) {
+  let replaced = existsSync(live);
+  if (replaced) {
     const old = new DatabaseSync(live);
-    old.prepare('VACUUM INTO ?').run(aside);
+    try {
+      old.exec(SCHEMA);
+      old.prepare('VACUUM INTO ?').run(aside);
+    } catch {
+      // It is damaged, which may be why somebody restores. Keep it as it is, and go on without it.
+      replaced = false;
+    }
     old.close();
+    if (!replaced) copyFileSync(live, aside);
   }
   for (const suffix of ['-wal', '-shm']) rmSync(live + suffix, { force: true });
   copyFileSync(backup, live);
   const db = new DatabaseSync(live);
   // A new identity tells every device to compare notes with the server from scratch.
   db.prepare(`UPDATE meta SET value = ? WHERE key = 'epoch'`).run(randomUUID());
+  db.prepare(`DELETE FROM meta WHERE key = 'went_back'`).run();
+  if (!keepNewer) db.prepare(`INSERT INTO meta VALUES ('went_back', '1')`).run();
+  if (replaced) {
+    // The outline goes back in time, but not who may get in: a device or agent that was removed since has to stay out.
+    db.exec(SCHEMA);
+    db.prepare('ATTACH ? AS replaced').run(aside);
+    db.exec(`
+      DELETE FROM main.sessions; INSERT INTO main.sessions SELECT * FROM replaced.sessions;
+      DELETE FROM main.agents; INSERT INTO main.agents SELECT * FROM replaced.agents;
+      DELETE FROM main.meta WHERE key IN ('password', 'setup_code');
+      INSERT INTO main.meta SELECT * FROM replaced.meta WHERE key IN ('password', 'setup_code');
+    `);
+  }
   db.close();
   return aside;
 }

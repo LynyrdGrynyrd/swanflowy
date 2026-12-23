@@ -39,7 +39,7 @@ class Device {
       const response = this.server.sync(structuredClone(request));
       if (lose) return;
       this.outline.receive(request, response);
-      if (!response.more && !response.reset && this.outline.pendingCount === 0) return;
+      if (!response.more && !response.reset && this.outline.pendingCount === this.outline.refusedCount) return;
     }
     throw new Error('sync did not settle');
   }
@@ -288,6 +288,150 @@ describe('sync', () => {
     add(a, 'made while the NAS was dead', list);
     settle(a, b);
     expect([...b.outline.walk()].map((n) => n.text)).toEqual(['list', 'item', 'made while the NAS was dead']);
+    expect(shape(b.outline)).toEqual(shape(a.outline));
+  });
+
+  it('gets the newest state back into a new server, whichever device connects first', async () => {
+    await fc.assert(
+      fc.property(fc.array(step, { minLength: 5, maxLength: 60 }), fc.nat(59), fc.boolean(), (steps, last, staleFirst) => {
+        let clock = 1_000_000;
+        const old = new MemoryServer();
+        const phone = new Device(old, () => (clock += 10));
+        const laptop = new Device(old, () => (clock += 10));
+        // The laptop was not used after some point, or its unsent edits would count too.
+        steps.filter((s) => s.what !== 'purge').forEach((s, i) => act(i < last && s.who === 1 ? laptop : phone, s, new Map()));
+        if (last > 0) laptop.sync();
+        phone.sync();
+        const before = shape(phone.outline);
+        phone.server = laptop.server = new MemoryServer();
+        const order = staleFirst ? [laptop, phone] : [phone, laptop];
+        for (const d of [...order, ...order]) d.sync();
+        expect(shape(phone.outline)).toEqual(before);
+        expect(shape(laptop.outline)).toEqual(before);
+      }),
+      { numRuns: Number(process.env.FC_RUNS ?? 400) },
+    );
+  });
+
+  it('keeps newer versions in a list when the owner goes back to a backup', () => {
+    const { server, a, b } = pair();
+    const plan = add(a, 'plan v1');
+    const same = add(a, 'same');
+    settle(a, b);
+    const backup = structuredClone(server.rows);
+    type(a, plan, 'plan v2 with today’s work');
+    a.outline.run([{ t: 'set', id: same, f: 'collapsed', v: true }]);
+    add(a, 'made later');
+    settle(a, b);
+    const restored = new MemoryServer();
+    Object.assign(restored, { rows: backup, seq: server.seq, wentBack: true });
+    a.server = b.server = restored;
+    settle(a, b);
+    const texts = (d: Device) => [...d.outline.walk()].map((n) => n.text);
+    expect(texts(a)).toEqual(['Newer versions', 'plan v2 with today’s work', 'plan v1', 'same', 'made later']);
+    expect(shape(b.outline)).toEqual(shape(a.outline));
+  });
+
+  it('holds on to edits that the server does not know, and what builds on them', () => {
+    const { server, a, b } = pair();
+    const list = add(a, 'list');
+    settle(a, b);
+    server.accepts = (op) => !(op.t === 'create' && op.node.kind === 'idea');
+    const made = create(ROOT, 'a5', { text: 'sauna', kind: 'idea' });
+    a.outline.run([made.draft]);
+    const child = add(a, 'in the garden', made.id);
+    a.outline.run(moveTo(a.outline, [list], made.id, null));
+    add(a, 'something else');
+    a.sync();
+    expect(a.outline.refusedCount).toBe(3);
+    expect(a.outline.hasUnsent).toBe(false);
+    a.open();
+    a.sync();
+    expect(a.outline.get(child)!.parent).toBe(made.id);
+    b.sync();
+    expect([...b.outline.walk()].map((n) => n.text)).toEqual(['list', 'something else']);
+    // The server is updated.
+    server.accepts = () => true;
+    a.outline.retryRefused();
+    settle(a, b);
+    expect(a.outline.pendingCount).toBe(0);
+    expect(b.outline.children(made.id)).toEqual([list, child]);
+    expect(shape(b.outline)).toEqual(shape(a.outline));
+  });
+
+  it('sends a text that was too long once it is shorter', () => {
+    const { server, a, b } = pair();
+    const id = add(a, 'log');
+    settle(a, b);
+    server.accepts = (op) => op.t !== 'text' || (op.v.length < 100 && op.base.length < 100);
+    type(a, id, 'log ' + 'x'.repeat(200));
+    const request = a.outline.nextRequest();
+    type(a, id, 'log ' + 'x'.repeat(201));
+    a.outline.receive(request, server.sync(request));
+    a.sync();
+    type(a, id, 'log ' + 'x'.repeat(300));
+    a.sync();
+    expect(a.outline.get(id)!.text).toHaveLength(304);
+    expect(b.outline.get(id)!.text).toBe('log');
+    type(a, id, 'log, shortened');
+    settle(a, b);
+    expect(a.outline.pendingCount).toBe(0);
+    expect(b.outline.get(id)!.text).toBe('log, shortened');
+  });
+
+  it('moves on once when a repeating task is completed on two devices', () => {
+    for (const [every, one, two, next] of [
+      ['every day', '2026-12-20', '2026-12-22', '@2026-12-23 every day'],
+      ['every month', '2026-12-30', '2027-01-02', '@2027-01-20 every month'],
+      ['every week', '2026-12-20', '2027-01-04', '@2027-01-10 every week'],
+    ] as const) {
+      const { a, b } = pair();
+      const id = add(a, `water plants @2026-12-20 ${every}`);
+      settle(a, b);
+      a.outline.run(toggleDone(a.outline, [id], new Date(`${one}T12:00`)));
+      b.outline.run(toggleDone(b.outline, [id], new Date(`${two}T12:00`)));
+      settle(b, a);
+      expect(a.outline.get(id)!.text).toBe(`water plants ${next}`);
+      expect(shape(b.outline)).toEqual(shape(a.outline));
+    }
+  });
+
+  it('does not delete for good what still shows through a mirror', () => {
+    const { a, b } = pair();
+    const box = add(a, 'box');
+    const original = add(a, 'recipe', box);
+    const step = add(a, 'mix', original);
+    const { drafts, id: copy } = mirror(a.outline, original, ROOT, null);
+    a.outline.run(drafts);
+    a.outline.run(remove(a.outline, [copy]));
+    a.outline.run(remove(a.outline, [box]));
+    a.outline.run(restore(a.outline, copy));
+    settle(a, b);
+    a.outline.run(purge(a.outline, box), { undo: false });
+    settle(a, b);
+    expect([...b.outline.walk()].map((n) => n.id)).toEqual([original, step]);
+    expect(b.outline.get(original)!.text).toBe('recipe');
+
+    // The mirror is made on one device while the other deletes the original for good.
+    b.outline.run(mirror(b.outline, original, ROOT, null).drafts);
+    a.outline.run(remove(a.outline, [original]));
+    a.outline.run(purge(a.outline, original), { undo: false });
+    settle(b, a);
+    settle(b, a);
+    expect(a.outline.get(original)!.text).toBe('recipe');
+    expect(shape(b.outline)).toEqual(shape(a.outline));
+  });
+
+  it('brings back what was typed into a bullet that another device deleted for good', () => {
+    const { a, b } = pair();
+    const id = add(a, 'draft');
+    settle(a, b);
+    type(b, id, 'draft of the speech');
+    a.outline.run(remove(a.outline, [id]));
+    a.outline.run(purge(a.outline, id), { undo: false });
+    a.sync();
+    settle(b, a);
+    expect([...a.outline.walk()].map((n) => n.text)).toEqual(['draft of the speech']);
     expect(shape(b.outline)).toEqual(shape(a.outline));
   });
 

@@ -1,8 +1,34 @@
+import { blankNode } from './commands.ts';
 import { merge3 } from './merge.ts';
-import { IDEAS, INBOX, ROOT, type Node, type Op } from './types.ts';
+import { IDEAS, INBOX, NEWER, ROOT, type Node, type Op, type ScalarField } from './types.ts';
 
 /** These come back when something is put in them, even after they were deleted for good. */
-const returns = (row: Node | undefined) => row?.purged === true && (row.id === INBOX || row.id === IDEAS);
+const returns = (row: Node | undefined) => row?.purged === true && [INBOX, IDEAS, NEWER].includes(row.id);
+
+// Whatever the clocks say, each state of a bullet has later stamps than the one before it. `newest` relies on that.
+const contentChanged = (row: Node, ts: number) => Math.max(row.updated + 1, ts);
+const stamped = (row: Node, field: ScalarField | 'move', ts: number) => ({ ...row.st, [field]: Math.max((row.st[field] ?? 0) + 1, ts) });
+
+/** Of two states that one bullet has had, the newest of each part. */
+function newest(a: Node, b: Node): Node {
+  const parts: Partial<Node> = {};
+  const st = { ...a.st };
+  // Each edit of the content makes `updated` larger, so the larger one has seen all that the other has.
+  if (b.updated > a.updated) {
+    if (b.text !== a.text || b.note !== a.note || JSON.stringify(b.files) !== JSON.stringify(a.files)) {
+      Object.assign(parts, { text: b.text, note: b.note, files: b.files });
+    }
+    parts.updated = b.updated;
+  }
+  for (const f of Object.keys(b.st) as (ScalarField | 'move')[]) {
+    if (b.st[f]! <= (a.st[f] ?? 0)) continue;
+    if (f === 'move') Object.assign(parts, { parent: b.parent, order: b.order });
+    else Object.assign(parts, { [f]: b[f] });
+    st[f] = b.st[f];
+    parts.st = st;
+  }
+  return Object.keys(parts).length ? { ...a, ...parts } : a;
+}
 
 /**
  * Effect of an op on the single row it targets. Pure, and shared by the server
@@ -10,27 +36,37 @@ const returns = (row: Node | undefined) => row?.purged === true && (row.id === I
  * Returns the same object when nothing changes.
  */
 export function applyToRow(row: Node | undefined, op: Op): Node | undefined {
-  if (op.t === 'create') return (returns(row) ? undefined : row) ?? { ...op.node, id: op.id, seq: 0 };
-  if (!row || row.purged) return row;
+  if (op.t === 'create') {
+    if (!row || returns(row)) return { ...op.node, id: op.id, seq: 0 };
+    return op.again && !row.purged ? newest(row, op.node) : row;
+  }
+  if (!row) return row;
+  if (row.purged) {
+    // It was deleted for good before this edit arrived. Something was still being written here, so it comes back with that.
+    const kept = op.t === 'file+' ? { files: [op.file] } : op.t === 'text' && op.v.trim() ? { [op.f]: op.v } : null;
+    if (!kept) return row;
+    const { purged: _, ...stub } = row;
+    return { ...stub, ...kept, deleted: null, updated: contentChanged(row, op.ts), st: stamped(row, 'deleted', op.ts) };
+  }
   switch (op.t) {
     case 'set': {
       if (op.ts < (row.st[op.f] ?? 0)) return row;
       const touches = op.f === 'collapsed' || op.f === 'starred' ? row.updated : Math.max(row.updated, op.ts);
-      return { ...row, [op.f]: op.v, updated: touches, st: { ...row.st, [op.f]: op.ts } };
+      return { ...row, [op.f]: op.v, updated: touches, st: stamped(row, op.f, op.ts) };
     }
     case 'text': {
       const merged = merge3(op.base, row[op.f], op.v);
-      return merged === row[op.f] ? row : { ...row, [op.f]: merged, updated: Math.max(row.updated, op.ts) };
+      return merged === row[op.f] ? row : { ...row, [op.f]: merged, updated: contentChanged(row, op.ts) };
     }
     case 'move':
       if (op.ts < (row.st.move ?? 0)) return row;
-      return { ...row, parent: op.parent, order: op.order, st: { ...row.st, move: op.ts } };
+      return { ...row, parent: op.parent, order: op.order, st: stamped(row, 'move', op.ts) };
     case 'file+':
       if (row.files.some((f) => f.id === op.file.id)) return row;
-      return { ...row, files: [...row.files, op.file], updated: Math.max(row.updated, op.ts) };
+      return { ...row, files: [...row.files, op.file], updated: contentChanged(row, op.ts) };
     case 'file-':
       if (!row.files.some((f) => f.id === op.file.id)) return row;
-      return { ...row, files: row.files.filter((f) => f.id !== op.file.id), updated: Math.max(row.updated, op.ts) };
+      return { ...row, files: row.files.filter((f) => f.id !== op.file.id), updated: contentChanged(row, op.ts) };
     case 'purge':
       return {
         ...row, text: '', note: '', files: [], mirrorOf: null, purged: true,
@@ -44,6 +80,10 @@ export interface Store {
   put(row: Node): void;
   /** Whether any row that is not purged has this parent. */
   hasLiveChildren(id: string): boolean;
+  /** Mirrors of this row that are not purged. */
+  mirrorsOf(id: string): Node[];
+  /** The owner put an old backup back: what devices have that is newer must not replace it, but is kept in a list. */
+  wentBack?: boolean;
 }
 
 /**
@@ -56,28 +96,74 @@ export function applyOp(store: Store, op: Op): void {
   const row = store.get(op.id);
 
   if (op.t === 'create') {
-    if ((row && !returns(row)) || op.id === ROOT) return;
+    if (op.id === ROOT) return;
+    if (row && !returns(row)) {
+      if (op.again && !row.purged) compare(store, row, op.node);
+      return;
+    }
     const parentOk = op.node.parent === ROOT || isLive(store.get(op.node.parent));
     store.put({ ...op.node, id: op.id, seq: 0, parent: parentOk ? op.node.parent : ROOT });
-    if (op.node.deleted === null) revive(store, op.node.parent, op.ts);
+    // What a device offers again was already in the trash with the list around it.
+    if (op.node.deleted === null && !op.again) revive(store, op.node.parent, op.ts);
     return;
   }
-  if (!row || row.purged) return;
-
-  if (op.t === 'move') {
-    if (op.parent !== ROOT && !isLive(store.get(op.parent))) return;
-    for (let p = op.parent; p !== ROOT; p = store.get(p)?.parent ?? ROOT) if (p === op.id) return;
+  if (!row) return;
+  if (op.t === 'move' && !fits(store, op.id, op.parent)) return;
+  if (op.t === 'purge' && !row.purged) {
+    if (!isInTrash(store, op.id) || store.hasLiveChildren(op.id)) return;
+    // It still shows somewhere else.
+    if (store.mirrorsOf(op.id).some((m) => !isInTrash(store, m.id))) return;
   }
-  if (op.t === 'purge' && (!isInTrash(store, op.id) || store.hasLiveChildren(op.id))) return;
 
   const next = applyToRow(row, op)!;
   if (next === row) return;
-  store.put(next);
+  store.put(row.purged && !fits(store, op.id, next.parent) ? { ...next, parent: ROOT } : next);
   if (op.t === 'text' || op.t === 'file+') revive(store, op.id, op.ts);
   else if (op.t === 'move' && next.deleted === null) revive(store, op.parent, op.ts);
 }
 
-const isLive = (row: Node | undefined): boolean => row !== undefined && !row.purged;
+/** A device still has a bullet as an earlier state of this server had it. */
+function compare(store: Store, row: Node, theirs: Node): void {
+  if (!store.wentBack) {
+    let next = newest(row, theirs);
+    if (next.parent !== row.parent && !fits(store, row.id, next.parent)) next = { ...next, parent: row.parent, order: row.order };
+    if (next !== row) store.put(next);
+    return;
+  }
+  if (theirs.updated <= row.updated || (theirs.text === row.text && theirs.note === row.note && theirs.files.length <= row.files.length)) return;
+  const list = store.get(NEWER);
+  const plain = { deleted: null, mirrorOf: null, starred: null, st: {}, seq: 0 };
+  if (!isLive(list)) {
+    store.put(blankNode(NEWER, ROOT, 'Zz', {
+      text: 'Newer versions',
+      note: 'You went back to a backup. These are bullets as they were on your devices, changed after it was made. Delete this list when you do not need it.',
+    }));
+  } else revive(store, NEWER, theirs.updated);
+  // Several devices may have the same version.
+  const id = `${row.id}-${theirs.updated.toString(36)}`.slice(-64);
+  if (!store.get(id)) store.put({ ...theirs, ...plain, id, parent: NEWER });
+}
+
+/** Whether a bullet can be put there: the place exists, and is not inside the bullet itself. */
+function fits(store: Store, id: string, parent: string): boolean {
+  if (parent !== ROOT && !isLive(store.get(parent))) return false;
+  for (let p = parent; p !== ROOT; p = store.get(p)?.parent ?? ROOT) if (p === id) return false;
+  return true;
+}
+
+/**
+ * What cannot be stored yet, for an app that is newer than its server: `missing` collects the bullets and texts
+ * concerned. Edits that build on those have to wait as well, or they would end up in the wrong place.
+ */
+export function waitsFor(op: Op, missing: Set<string>, refused = false): boolean {
+  const waits = refused || missing.has(op.id) || (op.t === 'text' && missing.has(`${op.id}/${op.f}`)) || (op.t === 'move' && missing.has(op.parent)) ||
+    (op.t === 'create' && (missing.has(op.node?.parent) || missing.has(op.node?.mirrorOf ?? '')));
+  if (waits && op.t === 'create') missing.add(op.id);
+  if (waits && op.t === 'text') missing.add(`${op.id}/${op.f}`);
+  return waits;
+}
+
+const isLive = (row: Node | undefined): row is Node => row !== undefined && !row.purged;
 
 function isInTrash(store: Store, id: string): boolean {
   for (let p = id; p !== ROOT; ) {
@@ -94,7 +180,7 @@ function revive(store: Store, id: string, ts: number): void {
     const row = store.get(p);
     if (!row || row.purged) return;
     if (row.deleted !== null) {
-      store.put({ ...row, deleted: null, st: { ...row.st, deleted: Math.max(row.st.deleted ?? 0, ts) } });
+      store.put({ ...row, deleted: null, st: stamped(row, 'deleted', ts) });
     }
     p = row.parent;
   }

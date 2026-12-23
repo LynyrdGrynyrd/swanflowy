@@ -49,7 +49,7 @@ export function readOp(v: unknown): Op | null {
   switch (v.t) {
     case 'create': {
       const n = node(v.node, v.id);
-      return n && { ...base, t: 'create', node: n };
+      return n && { ...base, t: 'create', node: n, ...(v.again === true ? { again: true } : {}) };
     }
     case 'set':
       if (typeof v.f !== 'string' || !Object.hasOwn(SCALARS, v.f) || !SCALARS[v.f as ScalarField](v.v)) return null;

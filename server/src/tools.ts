@@ -1,9 +1,9 @@
 import {
   agenda, blankNode, canMove, dueIn, fold, formatDate, fromText, IDEAS, INBOX, insertTrees, lineOf, moveTo, openList, parseDue, parseQuery,
-  plainText, remove, ROOT, setDone, titleOf, withDue, type Draft, type Kind, type Node, type Outline, type Priority, type Task, type Tree,
+  plainText, remove, ROOT, setDone, titleOf, withDue, type Draft, type Kind, type Node, type Outline, type Priority, type Task, type TextField, type Tree,
 } from '@swanflowy/core';
 import { allows, type Access, type Agent } from './agents.ts';
-import type { Desk } from './desk.ts';
+import type { Desk, Seen } from './desk.ts';
 
 /** What agents can do, whichever way they connect: over MCP or with plain web requests. */
 
@@ -61,7 +61,20 @@ const KINDS: Record<string, Kind> = { note: 'bullet', todo: 'todo', idea: 'idea'
 /** Ids are long to be unique for ever; this much is enough to tell bullets apart and costs an agent less to repeat. */
 const SHORT = 7;
 const shortId = (id: string) => (id.length > SHORT + 3 ? id.slice(0, SHORT) : id);
-const tagged = (node: Node) => `${lineOf(node)} {${shortId(node.id)}}`;
+const tagged = (node: Node) => {
+  shown(node, 'text');
+  return `${lineOf(node)} {${shortId(node.id)}}`;
+};
+
+/** While a tool runs: where to write down what the agent gets to see. */
+let seen: Seen | null = null;
+function shown(node: Node, ...fields: TextField[]) {
+  if (!seen) return;
+  const known = seen.get(node.id);
+  seen.delete(node.id);
+  seen.set(node.id, { ...known, ...Object.fromEntries(fields.map((f) => [f, node[f]])) });
+  if (seen.size > 20_000) seen.delete(seen.keys().next().value!);
+}
 
 const NAMES: Record<string, string> = { root: ROOT, top: ROOT, home: ROOT, inbox: INBOX, ideas: IDEAS };
 
@@ -114,6 +127,7 @@ const withoutId = (o: Outline, text: string) => text.replace(/ \{(\w{7,})\}$/, (
 
 function details(o: Outline, node: Node, address: string): Record<string, unknown> {
   const due = dueIn(node);
+  shown(node, 'text', 'note');
   return {
     id: node.id, text: node.text, ...(node.note ? { note: node.note } : {}), kind: node.kind === 'bullet' ? 'note' : node.kind,
     done: node.done !== null, ...(node.priority ? { priority: node.priority } : {}), ...(due ? { due: due.date } : {}),
@@ -139,6 +153,7 @@ function branch(o: Outline, top: string, options: { depth: number; done: boolean
     const pad = '  '.repeat(depth);
     put(`${pad}${tagged(node)}${row.mirrorOf ? ` (mirror; to move or delete just this copy use ${shortId(row.id)})` : ''}`);
     for (const line of node.note ? node.note.split('\n') : []) put(`${pad}  > ${line}`);
+    if (!cut) shown(node, 'note');
     for (const file of node.files) put(`${pad}  > [attached: ${file.name}, ${file.type || 'file'}]`);
     if (!seen.includes(node.id)) inside(node.id, depth + 1, [...seen, node.id]);
   };
@@ -416,7 +431,10 @@ ideas list, where the owner sorts through them. Search first when it could alrea
       if (args.due !== undefined) Object.assign(next, applyDue(next, readDue(args.due as string, now)));
       const id = node.id;
       const drafts: Draft[] = [];
-      for (const f of ['text', 'note'] as const) if (next[f] !== node[f]) drafts.push({ t: 'text', id, f, base: node[f], v: next[f] });
+      for (const f of ['text', 'note'] as const) {
+        const base = (args[f] === undefined ? undefined : desk.seenBy(agent.id).get(id)?.[f]) ?? node[f];
+        if (next[f] !== base) drafts.push({ t: 'text', id, f, base, v: next[f] });
+      }
       if (kind !== node.kind) drafts.push({ t: 'set', id, f: 'kind', v: kind });
       const priority = args.priority === undefined ? (node.priority ?? null) : ((args.priority || null) as Priority | null);
       if (priority !== (node.priority ?? null)) drafts.push({ t: 'set', id, f: 'priority', v: priority });
@@ -515,7 +533,12 @@ export function runTool(name: string, args: unknown, ctx: Context): Result {
   if (!allows(ctx.agent.access, tool.needs)) {
     throw new ToolError(ctx.agent.access === 'read' ? 'The owner lets you read, not change anything' : 'The owner lets you read and add, not change what is there');
   }
-  return tool.run(readArgs(tool.input, args), ctx);
+  seen = ctx.desk.seenBy(ctx.agent.id);
+  try {
+    return tool.run(readArgs(tool.input, args), ctx);
+  } finally {
+    seen = null;
+  }
 }
 
 export const instructions = () => `Swanflowy is its owner's outline: one endless tree of bullets with their notes, to-dos and ideas. Everything shows up on all
