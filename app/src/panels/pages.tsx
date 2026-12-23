@@ -8,6 +8,7 @@ import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
+import { Fold } from '../outline/Fold.tsx';
 import { leave } from '../outline/motion.ts';
 import { nameOf, pathOf } from '../outline/names.ts';
 import { CheckMark } from '../outline/RowView.tsx';
@@ -53,17 +54,6 @@ const entries = (tasks: Task[], when: (t: Task) => string = timeOf) =>
 /** Something that repeats is done for now. */
 const again = (n: Node) => (n.done === null ? `next ${describeDate(dueIn(n)?.date ?? formatDate(new Date()))}` : undefined);
 const AddButton = ({ label }: { label: string }) => <button className="start" onClick={() => openCapture()}><Plus size={16} />{label}</button>;
-
-/** A list that can be very long, so it is only there while it is open. */
-function Fold({ title, unfolded = false, children }: { title: string; unfolded?: boolean; children: () => React.ReactNode }) {
-  const [open, setOpen] = useState(unfolded);
-  return (
-    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>{title}</summary>
-      {open && children()}
-    </details>
-  );
-}
 
 export function Today() {
   useOutlineVersion();

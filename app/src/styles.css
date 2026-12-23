@@ -196,6 +196,9 @@ main:has(> .outline > .board) { max-width: 1500px; }
 div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px; }
 .empty svg { box-sizing: content-box; padding: 13px; margin-bottom: 9px; border-radius: 50%; background: var(--select); color: var(--accent); }
 .empty strong { color: var(--ink); font-size: 1.05rem; }
+.linked { margin: 34px 0 0; }
+.linked summary { font-size: 14px; font-weight: 550; color: var(--soft); margin: 0; }
+.linked .results { padding: 4px 0; }
 .hints { margin-top: 26px; display: grid; gap: 9px; color: var(--soft); font-size: 15px; }
 .hints div { display: flex; align-items: baseline; gap: 12px; }
 .hints dt { width: 52px; text-align: right; }

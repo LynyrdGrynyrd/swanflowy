@@ -13,6 +13,7 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - Notes under bullets, hiding what is completed, stars
 - *History…* in a bullet's menu: what it said before, for a year, to put back
 - Search as you type, `#tags` and `@people`, `is:done`, `has:file` and more
+- Links between bullets with `[[`; an opened bullet shows what links to it
 - Mirrors: the same bullet in several places
 - Boards: show any bullet's children as columns
 - Images and files

@@ -223,6 +223,13 @@ test('link to a bullet with [[ and mirror one with ((', async ({ app }) => {
   await app.keyboard.press('Escape');
   await bullet(app, 'Report').locator('.link').first().click();
   await expect(app).toHaveURL(/#\/\w+/);
+  // And from there, back to where the link is.
+  const linked = app.locator('.linked');
+  await expect(linked.locator('summary')).toHaveText('Linked from');
+  await expect(linked.locator('button')).toHaveText([/^Report see Plant tomatoes/]);
+  await linked.locator('button').click();
+  await expect(linked).toHaveCount(0);
+  await expect(bullet(app, 'Report')).toBeVisible();
 });
 
 test('a link to the list of ideas opens it', async ({ app }) => {

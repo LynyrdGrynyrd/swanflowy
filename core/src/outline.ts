@@ -1,6 +1,7 @@
 import { applyToRow, waitsFor } from './apply.ts';
 import { newId } from './id.ts';
 import { compareSiblings } from './order.ts';
+import { nodeLink } from './text.ts';
 import { ROOT, type Draft, type Node, type Op, type SyncRequest, type SyncResponse } from './types.ts';
 
 /** An edit the server has not confirmed yet. */
@@ -172,9 +173,15 @@ export class Outline {
     for (const id of this.marked) if (!this.isDeleted(id)) yield this.view.get(id)!;
   }
 
-  /** The same for what can have a #tag. */
+  /** The same for what can have a #tag, or a link to another bullet. */
   *walkTagged(): Generator<Node> {
     for (const id of this.tagged) if (!this.isDeleted(id)) yield this.view.get(id)!;
+  }
+
+  /** Every bullet with a link to this one, in the order of the outline. */
+  linkedFrom(id: string): Node[] {
+    const to = `](${nodeLink(id)})`;
+    return [...this.walkTagged()].filter((n) => n.id !== id && (n.text.includes(to) || n.note.includes(to))).sort((a, b) => this.compare(a.id, b.id));
   }
 
   /** Negative when `a` comes before `b` in the outline. */

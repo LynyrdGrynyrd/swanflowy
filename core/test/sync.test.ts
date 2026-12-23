@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
-  create, indent, insertTrees, mirror, moveTo, newId, orderAfter, Outline, outdent, purge, remove, restore, ROOT, shift,
+  create, indent, insertTrees, link, mirror, moveTo, newId, nodeLink, orderAfter, Outline, outdent, plainText, purge, remove, restore, ROOT, shift,
   toggleDone, type Change, type Node, type Pending, type Snapshot,
 } from '../src/index.ts';
 import { MemoryServer } from './memory-server.ts';
@@ -235,6 +235,24 @@ describe('sync', () => {
     settle(a, b);
     expect(a.outline.get(id)!.text).toBe('buy oat milk and eggs today');
     expect(b.outline.get(id)!.text).toBe('buy oat milk and eggs today');
+  });
+
+  it('knows which bullets link to one, wherever they were written', () => {
+    const { a, b } = pair();
+    const plan = add(a, 'plan');
+    const list = add(a, 'list');
+    add(a, `see ${link('the plan', nodeLink(plan))}`, list);
+    const late = add(a, 'late');
+    settle(a, b);
+    a.outline.run([{ t: 'text', id: late, f: 'note', base: '', v: link('plan', nodeLink(plan)) }]);
+    const gone = add(b, link('plan', nodeLink(plan)));
+    add(b, `${link('longer', `${nodeLink(plan)}x`)} #plan ${link('list', nodeLink(list))}`);
+    type(b, plan, `plan ${link('itself', nodeLink(plan))}`);
+    settle(a, b);
+    b.outline.run(remove(b.outline, [gone]));
+    settle(a, b);
+    a.open();
+    for (const d of [a, b]) expect(d.outline.linkedFrom(plan).map((n) => plainText(n.text))).toEqual(['see the plan', 'late']);
   });
 
   it('keeps both versions when the same word was changed differently', () => {

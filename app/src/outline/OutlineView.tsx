@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { flushSync } from 'react-dom';
 import { Plus } from 'lucide-react';
 import { layout, parseQuery, ROOT, searching, type Query, type SearchResult } from '@swanflowy/core';
+import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
 import { linger, live, peekFocus, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
@@ -11,8 +12,10 @@ import { addChild } from './actions.ts';
 import { Board } from './Board.tsx';
 import { setCaret } from './caret.ts';
 import { attachEditor } from './editor.ts';
+import { Fold } from './Fold.tsx';
 import { markWords } from './highlight.ts';
 import { arrive } from './motion.ts';
+import { nameOf, pathOf } from './names.ts';
 import { Files, RowView, Texts, useNode } from './RowView.tsx';
 import { editableOf } from './spot.ts';
 
@@ -109,6 +112,7 @@ export function OutlineView() {
         </button>
       )}
       {!query && nothing && root === ROOT && <Hints />}
+      {!query && root !== ROOT && <LinkedFrom key={root} id={root} />}
     </div>
   );
 }
@@ -124,6 +128,24 @@ const Hints = () => (
     {HINTS.map(([key, what, touch]) => <div key={key} className={touch ? '' : 'keys'}><dt><kbd>{key}</kbd></dt><dd>{what}</dd></div>)}
   </dl>
 );
+
+/** The bullets that point to the opened one. */
+function LinkedFrom({ id }: { id: string }) {
+  useSyncExternalStore(outline.subscribe, () => outline.version);
+  const found = outline.linkedFrom(id);
+  if (!found.length) return null;
+  return (
+    <Fold title="Linked from" className="linked" unfolded={found.length <= 5}>
+      {() => (
+        <div className="results">
+          {found.map((n) => (
+            <button key={n.id} onClick={() => reveal(n.id)}><span className={n.done !== null ? 'struck' : ''}>{nameOf(n.id)}</span><small>{pathOf(n.id)}</small></button>
+          ))}
+        </div>
+      )}
+    </Fold>
+  );
+}
 
 function Title({ id }: { id: string }) {
   const node = useNode(id);
