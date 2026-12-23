@@ -1,7 +1,9 @@
 import { fromOpml, fromText, linkedId, toOpml, type Row, type TextField } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { hasMod, hasMove } from '../keys.ts';
-import { focusLater, go, live, openBox, openBullet, redraw, rowOf, run, selectedRows, setQuery, TITLE, toast, ui } from '../ui.ts';
+import { go, openBullet, setQuery } from '../address.ts';
+import { focusLater, live, rowOf, run, selectedRows, TITLE } from '../screen.ts';
+import { openBox, redraw, toast, ui } from '../ui.ts';
 import {
   attachFiles, dateAt, duplicateRows, enter, indentRows, isBroken, joinUp, outdentRows, pasteTrees, redo, removeRows, replaceText,
   restoreFromTrash, shiftRows, textOf, toggleCollapsed, toggleDoneRows, toggleMark, undo,

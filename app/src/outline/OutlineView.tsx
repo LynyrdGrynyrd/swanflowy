@@ -4,7 +4,8 @@ import { layout, parseQuery, ROOT, searching, type Query, type Row, type SearchR
 import { outline } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
 import { useStore } from '../store.ts';
-import { linger, live, peekFocus, selectedRows, takeFocus, TITLE, ui } from '../ui.ts';
+import { linger, live, peekFocus, selectedRows, takeFocus, TITLE } from '../screen.ts';
+import { ui } from '../ui.ts';
 import { addChild } from './actions.ts';
 import { Board } from './Board.tsx';
 import { setCaret } from './caret.ts';

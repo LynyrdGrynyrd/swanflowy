@@ -1,7 +1,8 @@
 import { describeDue, findBullets, fold, link, nodeLink, parseDue, plainText, splitDue, tagsIn, type Row, type TextField } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { createStore } from '../store.ts';
-import { run, toast, ui } from '../ui.ts';
+import { run } from '../screen.ts';
+import { toast, ui } from '../ui.ts';
 import { replaceText } from './actions.ts';
 import { caretIn, caretRect } from './caret.ts';
 import { commandsFor } from './commands.ts';

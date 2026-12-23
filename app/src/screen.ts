@@ -1,0 +1,72 @@
+import { siblingsBetween, type Draft, type Layout, type Row, type SearchResult, type TextField } from '@swanflowy/core';
+import { outline } from './data/engine.ts';
+import { redraw, ui } from './ui.ts';
+
+/** What is on screen right now. Set by the outline view; read by keyboard and pointer handlers. */
+export const live: { layout: Layout; search: SearchResult | null } = {
+  layout: { rows: [], boards: new Map(), byKey: new Map() }, search: null,
+};
+
+/** Bullets checked off a moment ago: shown a little longer, so that they do not vanish under the finger. */
+export const linger = new Set<string>();
+
+/** The key of the opened bullet's own row, at the top of the page. */
+export const TITLE = 'title';
+
+// ---- rows -----------------------------------------------------------------------
+
+/** Bullets the user cannot see should not get in the way of moving others. */
+export const visible = (id: string) => ui.get().showDone || linger.has(id) || outline.content(id)?.done === null;
+
+export function rowOf(key: string): Row | undefined {
+  const { root, page } = ui.get();
+  if (page !== 'outline') {
+    // Lists such as Today name a bullet by its id. The actions for rows work on this.
+    return outline.get(key) && { key, id: key, cid: key, depth: 0, parent: null, hasChildren: false, open: false, loop: false, board: false };
+  }
+  if (key !== TITLE) return live.layout.byKey.get(key);
+  return { key, id: root, cid: root, depth: -1, parent: null, hasChildren: false, open: true, loop: false, board: false };
+}
+
+/** The bullets that are selected as a whole. */
+export function selectedRows(): Row[] {
+  const { selection } = ui.get();
+  const a = selection && live.layout.byKey.get(selection.anchor);
+  const b = selection && live.layout.byKey.get(selection.head);
+  return a && b ? siblingsBetween(live.layout.byKey.values(), a, b) : [];
+}
+
+// ---- caret ------------------------------------------------------------------------
+
+export interface FocusTarget {
+  id: string;
+  /** Preferred row when the bullet is shown in several places. */
+  key?: string;
+  field?: TextField;
+  at?: number | 'end';
+}
+let wanted: FocusTarget | null = null;
+
+export function focusLater(target: FocusTarget) {
+  // Only the outline has a caret to place.
+  if (ui.get().page !== 'outline') return;
+  wanted = target;
+  redraw();
+}
+
+export function takeFocus(): FocusTarget | null {
+  const target = wanted;
+  wanted = null;
+  return target;
+}
+
+export const peekFocus = () => wanted;
+
+/** Makes an edit, and then puts the caret where it belongs. */
+export function run(drafts: Draft[], focus?: FocusTarget): boolean {
+  if (!drafts.length) return false;
+  for (const d of drafts) if (d.t === 'create' || d.t === 'move') live.search?.keep.add(d.id);
+  outline.run(drafts);
+  if (focus) focusLater(focus);
+  return true;
+}

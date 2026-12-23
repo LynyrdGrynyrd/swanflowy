@@ -8,7 +8,8 @@ import './data/backups.ts';
 import { openEngine } from './data/engine.ts';
 import { startPhone } from './phone.ts';
 import { startReminders } from './reminders.ts';
-import { applyTheme, startNavigation, toast } from './ui.ts';
+import { startNavigation } from './address.ts';
+import { applyTheme, toast } from './ui.ts';
 
 applyTheme();
 const root = createRoot(document.getElementById('app')!);

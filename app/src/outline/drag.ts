@@ -1,6 +1,7 @@
 import { canMove, moveTo, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
-import { live, run, toast, ui } from '../ui.ts';
+import { live, run } from '../screen.ts';
+import { toast, ui } from '../ui.ts';
 
 interface Drop {
   parent: string;

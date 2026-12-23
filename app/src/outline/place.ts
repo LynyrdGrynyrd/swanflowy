@@ -1,6 +1,8 @@
 import { insertTrees, mirror, moveTo, plainText, remove, ROOT, type Draft, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
-import { reveal, run, toast, ui } from '../ui.ts';
+import { reveal } from '../address.ts';
+import { run } from '../screen.ts';
+import { toast, ui } from '../ui.ts';
 
 /** Turn the row into a mirror of `source`, or put the mirror below it when the row has text of its own. */
 export function mirrorInto(row: Row, text: string, source: string) {

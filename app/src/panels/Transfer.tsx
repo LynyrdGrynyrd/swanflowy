@@ -5,7 +5,8 @@ import { api, outline } from '../data/engine.ts';
 import { saveFile } from '../data/files.ts';
 import { readKeep } from '../data/keep.ts';
 import { undo } from '../outline/actions.ts';
-import { openBullet, toast } from '../ui.ts';
+import { openBullet } from '../address.ts';
+import { toast } from '../ui.ts';
 
 const fail = (e: unknown) => toast(e instanceof Error ? e.message : 'That didn’t work');
 

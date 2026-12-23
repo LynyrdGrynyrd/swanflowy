@@ -7,7 +7,9 @@ import {
 import { outline } from '../data/engine.ts';
 import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
-import { openCapture, reveal, rowOf, run, toast, ui } from '../ui.ts';
+import { reveal } from '../address.ts';
+import { rowOf, run } from '../screen.ts';
+import { openCapture, toast, ui } from '../ui.ts';
 import { useOutlineVersion } from './chrome.tsx';
 
 const pathOf = (n: Node) => outline.ancestors(n.id).map((a) => plainText(a.text) || '…').join(' › ');

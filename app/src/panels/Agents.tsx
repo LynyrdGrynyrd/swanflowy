@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { outline, api } from '../data/engine.ts';
-import { reveal, toast } from '../ui.ts';
+import { reveal } from '../address.ts';
+import { toast } from '../ui.ts';
 
 type Access = 'read' | 'add' | 'write';
 interface Agent { id: string; name: string; access: Access; client: string | null; created: number; seen: number | null }

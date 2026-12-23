@@ -10,7 +10,9 @@ import { MOD } from '../keys.ts';
 import { indentRows, outdentRows, pickFiles, shiftRows, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate, editNote } from '../outline/commands.ts';
 import { useStore } from '../store.ts';
-import { go, openCapture, rowOf, setPreference, setQuery, TITLE, toast, ui, type Page } from '../ui.ts';
+import { go, setQuery } from '../address.ts';
+import { rowOf, TITLE } from '../screen.ts';
+import { openCapture, setPreference, toast, ui, type Page } from '../ui.ts';
 
 export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
 const nameOf = (n: Node) => plainText(n.text) || 'Untitled';

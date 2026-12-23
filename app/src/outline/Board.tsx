@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react';
 import type { Row } from '@swanflowy/core';
-import { live } from '../ui.ts';
+import { live } from '../screen.ts';
 import { addChild } from './actions.ts';
 import { RowParts } from './RowView.tsx';
 

@@ -1,7 +1,9 @@
 import { dueIn, link, nodeLink, plainText, setCollapsedDeep, type Kind, type Priority, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { ALT, MOD, SHIFT } from '../keys.ts';
-import { focusLater, openBullet, reveal, TITLE, toast, ui } from '../ui.ts';
+import { openBullet, reveal } from '../address.ts';
+import { focusLater, TITLE } from '../screen.ts';
+import { toast, ui } from '../ui.ts';
 import {
   duplicateRows, pickFiles, removeRows, setKind, setPriority, textOf, toggleBoard, toggleDoneRows, toggleStar,
 } from './actions.ts';

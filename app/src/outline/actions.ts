@@ -4,7 +4,8 @@ import {
 } from '@swanflowy/core';
 import { storeFile } from '../data/files.ts';
 import { outline } from '../data/engine.ts';
-import { focusLater, linger, live, redraw, run, TITLE, toast, ui, visible } from '../ui.ts';
+import { focusLater, linger, live, run, TITLE, visible } from '../screen.ts';
+import { redraw, toast, ui } from '../ui.ts';
 
 const nodeOf = (row: Row) => outline.get(row.cid)!;
 const newRowFocus = (id: string, near: Row | null) => ({ id, key: near ? childKey(near, id) : id, at: 0 });

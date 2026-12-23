@@ -4,7 +4,8 @@ import { formatDate, nodeLink, ROOT, type FileRef, type Node, type Row } from '@
 import { outline } from '../data/engine.ts';
 import { openFile, showsInline, useFileUrl } from '../data/files.ts';
 import { useStore } from '../store.ts';
-import { run, toast, ui } from '../ui.ts';
+import { run } from '../screen.ts';
+import { toast, ui } from '../ui.ts';
 import { Editable } from './Editable.tsx';
 
 export function useNode(id: string): Node | undefined {

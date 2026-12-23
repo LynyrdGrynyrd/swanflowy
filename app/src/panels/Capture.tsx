@@ -7,7 +7,8 @@ import { outline } from '../data/engine.ts';
 import { hasMod } from '../keys.ts';
 import { attachFiles } from '../outline/actions.ts';
 import { useStore } from '../store.ts';
-import { go, openBullet, reveal, toast, ui, type CaptureRequest } from '../ui.ts';
+import { go, openBullet, reveal } from '../address.ts';
+import { toast, ui, type CaptureRequest } from '../ui.ts';
 import { listen, transcribe, VoiceError, type Listening } from '../voice.ts';
 import { Veil } from './overlays.tsx';
 

@@ -8,7 +8,9 @@ import { commandsFor, type Command } from '../outline/commands.ts';
 import { mirrorTo, moveInto } from '../outline/place.ts';
 import { suggest } from '../outline/suggest.ts';
 import { useStore } from '../store.ts';
-import { focusLater, openBullet, reveal, rowOf, selectedRows, ui } from '../ui.ts';
+import { openBullet, reveal } from '../address.ts';
+import { focusLater, rowOf, selectedRows } from '../screen.ts';
+import { ui } from '../ui.ts';
 
 /**
  * Keeps a floating box inside the part of the screen that the keyboard leaves free. With `cover` it may lie over the

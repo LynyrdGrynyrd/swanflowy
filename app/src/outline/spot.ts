@@ -1,5 +1,5 @@
 import type { Row, TextField } from '@swanflowy/core';
-import { rowOf } from '../ui.ts';
+import { rowOf } from '../screen.ts';
 
 /** A text on the page that can be edited, and the bullet it belongs to. */
 export interface Spot {

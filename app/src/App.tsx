@@ -15,7 +15,9 @@ import { ContextMenu, DatePicker, Help, Picker, SuggestList, Toast } from './pan
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
 import { SettingsPage } from './panels/Settings.tsx';
 import { useStore } from './store.ts';
-import { closeBox, go, openBox, openBullet, openCapture, reveal, selectedRows, setPreference, setQuery, TITLE, ui } from './ui.ts';
+import { go, openBullet, reveal, setQuery } from './address.ts';
+import { selectedRows, TITLE } from './screen.ts';
+import { closeBox, openBox, openCapture, setPreference, ui } from './ui.ts';
 
 type Gate = 'checking' | 'sign-in' | 'set-up' | 'welcome' | 'open';
 
