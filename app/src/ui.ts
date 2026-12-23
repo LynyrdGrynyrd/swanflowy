@@ -63,11 +63,21 @@ const save = (key: string, value: string) => {
   } catch { /* only a preference */ }
 };
 
+/** The boxes that lie over the page, all closed. The quick box is not one of them: it stays open below the others. */
+const CLOSED = { menu: null, picker: null, datePicker: null, help: false } satisfies Partial<UiState>;
+
 export const ui = createStore<UiState>({
-  page: 'outline', root: ROOT, query: '', showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
-  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, selection: null, menu: null, picker: null, datePicker: null, capture: null, help: false,
-  editing: null, toast: null, tick: 0,
+  ...CLOSED, page: 'outline', root: ROOT, query: '', showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
+  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, selection: null, capture: null, editing: null, toast: null, tick: 0,
 });
+
+/** The box on top, if one is open. Keys are for that one then, and not for the bullets behind it. */
+export function openBox(): keyof typeof CLOSED | 'capture' | null {
+  const state = ui.get();
+  return (Object.keys(CLOSED) as (keyof typeof CLOSED)[]).find((box) => state[box]) ?? (state.capture && 'capture');
+}
+
+export const closeBox = () => ui.set(openBox() === 'capture' ? { capture: null } : CLOSED);
 
 /** What is on screen right now. Set by the outline view; read by keyboard and pointer handlers. */
 export const live: { layout: Layout; search: SearchResult | null } = {
@@ -127,8 +137,8 @@ function readAddress() {
   const id = page === 'outline' && path ? outline.contentId(path) : ROOT;
   const known = id === ROOT || outline.get(id) !== undefined;
   ui.set({
-    page, root: known ? id : ROOT, query: new URLSearchParams(params).get('q') ?? '', selection: null, menu: null, picker: null,
-    datePicker: null, help: false, ...(innerWidth <= 900 ? { sidebar: false } : {}),
+    page, root: known ? id : ROOT, query: new URLSearchParams(params).get('q') ?? '', selection: null, ...CLOSED,
+    ...(innerWidth <= 900 ? { sidebar: false } : {}),
   });
 }
 

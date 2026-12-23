@@ -232,6 +232,37 @@ test('select whole bullets and act on them together', async ({ app }) => {
   `);
 });
 
+test('with a box open, keys are for the box and not for the bullets selected behind it', async ({ app }) => {
+  const same = `
+    A
+    B
+    C
+  `;
+  await write(app, same);
+  const select = async () => {
+    await caretIn(app, 'B');
+    await app.keyboard.press('Escape');
+  };
+  await select();
+  await app.keyboard.press('Control+j');
+  const box = app.getByRole('dialog');
+  await app.keyboard.type('call');
+  await app.keyboard.press('Control+z');
+  await expect(box.getByRole('textbox')).not.toHaveValue('call');
+  for (let i = 0; i < 3; i++) await app.keyboard.press('Tab');
+  await app.keyboard.press('Delete');
+  await expect(box.locator(':focus')).toBeVisible();
+  await box.getByRole('textbox').press('Escape');
+  await expect(app.locator('.row.selected')).toHaveCount(1);
+  await bullet(app, 'B').locator('.bullet').first().click({ button: 'right' });
+  await app.locator('[data-command=date]').click();
+  await box.locator('select').focus();
+  await app.keyboard.press('ArrowDown');
+  await expect(box.locator('select')).not.toHaveValue('');
+  await app.keyboard.press('Escape');
+  await expect.poll(async () => (await outlineOf(app)).map((l) => l.replace('> ', ''))).toEqual(['A', 'B', 'C']);
+});
+
 test('copy bullets and paste them elsewhere', async ({ app }) => {
   await write(app, `
     A

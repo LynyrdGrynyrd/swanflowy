@@ -15,7 +15,7 @@ import { ContextMenu, DatePicker, Help, Picker, SuggestList, Toast } from './pan
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
 import { SettingsPage } from './panels/Settings.tsx';
 import { useStore } from './store.ts';
-import { go, openBullet, openCapture, reveal, selectedRows, setPreference, setQuery, TITLE, ui } from './ui.ts';
+import { closeBox, go, openBox, openBullet, openCapture, reveal, selectedRows, setPreference, setQuery, TITLE, ui } from './ui.ts';
 
 type Gate = 'checking' | 'sign-in' | 'set-up' | 'welcome' | 'open';
 
@@ -148,11 +148,11 @@ function globalKeys() {
     const mod = hasMod(e);
     const key = e.key.toLowerCase();
     const spot = activeSpot();
-    const typing = e.target instanceof HTMLInputElement;
+    const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
     const act = ((): (() => void) | null => {
       if (mod && !e.altKey) {
-        if (key === 'z' && !typing) return e.shiftKey ? redo : undo;
-        if (key === 'y' && !typing) return redo;
+        if (key === 'z' && !typing && !openBox()) return e.shiftKey ? redo : undo;
+        if (key === 'y' && !typing && !openBox()) return redo;
         if (key === 'j' && !e.shiftKey) return () => openCapture();
         if (key === 'k' && !e.shiftKey) return () => ui.set({ picker: { mode: 'jump', ids: [] } });
         if (key === 'm' && e.shiftKey) {
@@ -192,8 +192,7 @@ function backButton() {
   const handle = NativeApp.addListener('backButton', () => {
     const s = ui.get();
     if (suggest.get().items.length) suggest.set({ items: [] });
-    else if (s.menu || s.picker || s.datePicker || s.help) ui.set({ menu: null, picker: null, datePicker: null, help: false });
-    else if (s.capture) ui.set({ capture: null });
+    else if (openBox()) closeBox();
     else if (s.sidebar) setPreference({ sidebar: false });
     else if (s.selection) ui.set({ selection: null });
     else if (s.query) setQuery('');

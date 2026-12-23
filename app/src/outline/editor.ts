@@ -1,7 +1,7 @@
 import { fromOpml, fromText, linkedId, toOpml, type Row, type TextField } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { hasMod, hasMove } from '../keys.ts';
-import { focusLater, go, live, openBullet, redraw, rowOf, run, selectedRows, setQuery, TITLE, toast, ui } from '../ui.ts';
+import { focusLater, go, live, openBox, openBullet, redraw, rowOf, run, selectedRows, setQuery, TITLE, toast, ui } from '../ui.ts';
 import {
   attachFiles, dateAt, duplicateRows, enter, indentRows, isBroken, joinUp, outdentRows, pasteTrees, redo, removeRows, replaceText,
   restoreFromTrash, shiftRows, textOf, toggleCollapsed, toggleDoneRows, toggleMark, undo,
@@ -228,8 +228,8 @@ export function attachEditor(root: HTMLElement): () => void {
   // ---- whole bullets selected ----------------------------------------------------------
 
   const selectionKey = (e: KeyboardEvent) => {
-    const { selection, picker, menu, help } = ui.get();
-    if (!selection || picker || menu || help || (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable]'))) return;
+    const { selection } = ui.get();
+    if (!selection || openBox() || (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable]'))) return;
     const rows = selectedRows();
     if (!rows.length) return ui.set({ selection: null });
     const mod = hasMod(e);
@@ -286,7 +286,7 @@ export function attachEditor(root: HTMLElement): () => void {
   document.addEventListener('keydown', selectionKey, { signal: off.signal, capture: true });
 
   const copy = (e: ClipboardEvent) => {
-    if (!ui.get().selection || (e.target instanceof Element && e.target.closest('input, textarea'))) return;
+    if (!ui.get().selection || openBox() || (e.target instanceof Element && e.target.closest('input, textarea'))) return;
     const rows = selectedRows();
     if (!rows.length) return;
     e.preventDefault();
