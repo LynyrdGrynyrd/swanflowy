@@ -5,7 +5,7 @@ import {
 import { storeFile } from '../data/files.ts';
 import { outline } from '../data/engine.ts';
 import { focusLater, linger, live, run, TITLE, visible } from '../screen.ts';
-import { redraw, toast, ui } from '../ui.ts';
+import { fail, redraw, toast, ui } from '../ui.ts';
 
 const nodeOf = (row: Row) => outline.get(row.cid)!;
 const newRowFocus = (id: string, near: Row | null) => ({ id, key: near ? childKey(near, id) : id, at: 0 });
@@ -215,7 +215,7 @@ export async function attachFiles(row: Pick<Row, 'cid'>, files: Iterable<File>) 
       const ref: FileRef = await storeFile(file);
       run([{ t: 'file+', id: row.cid, file: ref }]);
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Could not attach the file');
+      fail(error, 'Could not attach the file');
     }
   }
 }

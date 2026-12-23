@@ -1,6 +1,6 @@
 import { ROOT, type Capture, type TextField } from '@swanflowy/core';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
-import { isNative } from './data/api.ts';
+import { isNative, messageOf } from './data/api.ts';
 import { createStore } from './store.ts';
 
 export type Page = 'outline' | 'today' | 'upcoming' | 'ideas' | 'trash' | 'settings';
@@ -106,6 +106,8 @@ export function toast(text: string, action?: { label: string; run: () => void },
   ui.set({ toast: { text, action } });
   if (ms) toastTimer = setTimeout(() => ui.set({ toast: null }), ms);
 }
+
+export const fail = (error: unknown, otherwise?: string) => toast(messageOf(error, otherwise));
 
 // ---- the quick box --------------------------------------------------------------
 

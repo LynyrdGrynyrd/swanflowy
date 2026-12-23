@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { MIN_PASSWORD } from '@swanflowy/core';
-import { Api, isNative } from '../data/api.ts';
+import { Api, isNative, messageOf } from '../data/api.ts';
 import { connect } from '../data/engine.ts';
 
 /** Sign in, or choose the first password. In the Android app it also asks where the server is. */
@@ -16,7 +16,7 @@ export function ConnectForm({ setUp = true, onDone }: { setUp?: boolean; onDone?
     try {
       await work();
     } catch (x) {
-      setError(x instanceof Error ? x.message : 'That didn’t work');
+      setError(messageOf(x));
     }
     setBusy(false);
   };

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { VoiceSettings } from '@swanflowy/core';
 import { api } from '../data/engine.ts';
-import { toast } from '../ui.ts';
+import { fail, toast } from '../ui.ts';
 import { phoneCanListen, usePhone, usesPhone } from '../voice.ts';
 
 export function VoiceNotes() {
@@ -21,7 +21,7 @@ export function VoiceNotes() {
       setSettings(await api.json<VoiceSettings>('/api/voice', { json }));
       toast(done);
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'That didn’t work');
+      fail(error);
     }
   };
 

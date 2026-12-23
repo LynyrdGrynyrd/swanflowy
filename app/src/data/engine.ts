@@ -1,6 +1,6 @@
 import { Outline, SYNC_VERSION, type Pending, type SyncResponse } from '@swanflowy/core';
 import { createStore } from '../store.ts';
-import { Api, ApiError, deviceName, isNative } from './api.ts';
+import { Api, ApiError, deviceName, isNative, messageOf } from './api.ts';
 import { Disk } from './disk.ts';
 
 export type SyncState =
@@ -35,7 +35,7 @@ export async function openEngine(): Promise<void> {
   disk = await Disk.open();
   disk.onError = (error) => {
     const newer = error instanceof Error && error.name === 'VersionError';
-    sync.set({ diskProblem: newer ? 'Swanflowy was updated. Reload this page.' : error instanceof Error ? error.message : String(error) });
+    sync.set({ diskProblem: newer ? 'Swanflowy was updated. Reload this page.' : messageOf(error) });
   };
   disk.onRecovered = () => sync.set({ diskProblem: '' });
   disk.whole = () => outline.snapshot();
@@ -190,7 +190,7 @@ async function exchange() {
     failures++;
     const unreachable = error instanceof ApiError && error.status === 0;
     if (!unreachable && !(error instanceof ApiError && error.status === 426)) console.error(error);
-    sync.set({ state: unreachable ? 'offline' : 'error', message: error instanceof Error ? error.message : String(error) });
+    sync.set({ state: unreachable ? 'offline' : 'error', message: messageOf(error) });
     timer = setTimeout(() => void syncNow(), Math.min(60_000, 1500 * 2 ** failures));
   }
 }

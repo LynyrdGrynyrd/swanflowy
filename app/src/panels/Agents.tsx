@@ -2,10 +2,9 @@ import { useEffect, useState } from 'react';
 import type { Access, AgentList, NewAgent } from '@swanflowy/core';
 import { outline, api } from '../data/engine.ts';
 import { reveal } from '../address.ts';
-import { toast } from '../ui.ts';
+import { fail, toast } from '../ui.ts';
 
 const ACCESS: Record<Access, string> = { write: 'Read and change', add: 'Read and add', read: 'Only read' };
-const fail = (e: unknown) => toast(e instanceof Error ? e.message : 'That didn’t work');
 const day = (t: number) => new Date(t).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
 /** Only reachable over https from outside can claude.ai or ChatGPT find the server; programs at home can always. */

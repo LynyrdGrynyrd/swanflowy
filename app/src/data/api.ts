@@ -12,6 +12,9 @@ export class ApiError extends Error {
   }
 }
 
+/** What to tell the owner when something went wrong. */
+export const messageOf = (error: unknown, otherwise = 'That didn’t work') => (error instanceof Error ? error.message : otherwise);
+
 /** Talks to the server: with a cookie on the web, with a stored token in the Android app. */
 export class Api {
   readonly url: string;

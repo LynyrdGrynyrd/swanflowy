@@ -4,7 +4,7 @@ import './styles.css';
 import { createRoot } from 'react-dom/client';
 import { App, Safety } from './App.tsx';
 import { watchBackups } from './backups.ts';
-import { isNative } from './data/api.ts';
+import { isNative, messageOf } from './data/api.ts';
 import { openEngine } from './data/engine.ts';
 import { startPhone } from './phone.ts';
 import { startReminders } from './reminders.ts';
@@ -27,7 +27,7 @@ try {
     <main className="welcome">
       <h1>Swanflowy can’t open its storage</h1>
       <p>This browser does not let it keep data on this device. That is usually because of private browsing, or a full disk.</p>
-      <p className="error">{error instanceof Error ? error.message : String(error)}</p>
+      <p className="error">{messageOf(error)}</p>
     </main>,
   );
 }

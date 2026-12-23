@@ -1,16 +1,14 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { MIN_PASSWORD, type BackupStatus, type SessionList } from '@swanflowy/core';
-import { isNative } from '../data/api.ts';
+import { isNative, messageOf } from '../data/api.ts';
 import { api, disconnect, outline, sync } from '../data/engine.ts';
 import { askPermission, permissionState, type Permission } from '../reminders.ts';
 import { useStore } from '../store.ts';
-import { setPreference, toast, ui, type Theme } from '../ui.ts';
+import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
 import { Agents } from './Agents.tsx';
 import { ConnectForm } from './Connect.tsx';
 import { Transfer } from './Transfer.tsx';
 import { VoiceNotes } from './VoiceNotes.tsx';
-
-const fail = (e: unknown) => toast(e instanceof Error ? e.message : 'That didn’t work');
 
 export function SettingsPage() {
   const theme = useStore(ui, (s) => s.theme);
@@ -127,7 +125,7 @@ function Password() {
       setError('');
       toast(`Password changed. Other devices ${agentsToo ? 'and agents have to connect' : 'have to sign in'} again.`);
     } catch (x) {
-      setError(x instanceof Error ? x.message : 'That didn’t work');
+      setError(messageOf(x));
     }
   };
   return (

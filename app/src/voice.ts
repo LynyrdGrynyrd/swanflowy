@@ -1,5 +1,5 @@
 import type { VoiceSettings } from '@swanflowy/core';
-import { ApiError, isNative } from './data/api.ts';
+import { ApiError, isNative, messageOf } from './data/api.ts';
 import { api } from './data/engine.ts';
 import { phone } from './phone.ts';
 
@@ -45,7 +45,7 @@ async function listenOnPhone(heard: (text: string) => void): Promise<Listening> 
     await phone.listen({ language: navigator.language });
   } catch (error) {
     clear();
-    throw new VoiceError(error instanceof Error ? error.message : 'The microphone is not available');
+    throw new VoiceError(messageOf(error, 'The microphone is not available'));
   }
   const text = ended.then(({ text, problem }) => {
     clear();
@@ -99,7 +99,7 @@ export async function transcribe(recording: File): Promise<string> {
     const { text } = await api.json<{ text: string }>('/api/transcribe', { method: 'POST', body: recording, timeout: 200_000 });
     if (text) return text;
   } catch (error) {
-    throw new VoiceError(error instanceof Error ? error.message : 'That didn’t work', recording);
+    throw new VoiceError(messageOf(error), recording);
   }
   throw new VoiceError('No words were understood', recording);
 }

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { newId, type FileRef } from '@swanflowy/core';
-import { ApiError, isNative } from './api.ts';
+import { ApiError, isNative, messageOf } from './api.ts';
 import { api, disk, onSynced, sync } from './engine.ts';
 
 const isImage = (type: string) => /^image\/(png|jpeg|gif|webp|avif|bmp|svg\+xml)$/.test(type);
@@ -98,7 +98,7 @@ export function useFileUrl(ref: FileRef): { url?: string; error?: string } {
         (error: unknown) => {
           if (!live) return;
           const missing = error instanceof ApiError && error.status === 404;
-          setResult({ error: missing ? 'Still uploading from another device' : error instanceof Error ? error.message : 'Not available' });
+          setResult({ error: missing ? 'Still uploading from another device' : messageOf(error, 'Not available') });
           retry = setTimeout(() => load(attempt + 1), Math.min(60_000, 3000 * 2 ** attempt));
         },
       );

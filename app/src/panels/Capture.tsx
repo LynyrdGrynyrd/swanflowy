@@ -6,6 +6,7 @@ import { hasMod } from '../keys.ts';
 import { attachFiles } from '../outline/actions.ts';
 import { useStore } from '../store.ts';
 import { go, openBullet, reveal } from '../address.ts';
+import { messageOf } from '../data/api.ts';
 import { nameOf } from '../outline/names.ts';
 import { toast, ui, type CaptureRequest } from '../ui.ts';
 import { listen, transcribe, VoiceError, type Listening } from '../voice.ts';
@@ -181,7 +182,7 @@ function useVoice(text: string, as: Capture, change: (text: string) => void, sav
         if (mine.saveAfter && (said || mine.before.trim())) setSaveNow(true);
         else if (!said) setProblem(new VoiceError('No words were understood'));
       }),
-      (error: unknown) => over(() => setProblem(error instanceof VoiceError ? error : new VoiceError(error instanceof Error ? error.message : 'That didn’t work'))),
+      (error: unknown) => over(() => setProblem(error instanceof VoiceError ? error : new VoiceError(messageOf(error)))),
     );
   };
 

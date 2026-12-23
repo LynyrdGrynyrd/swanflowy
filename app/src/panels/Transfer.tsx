@@ -6,9 +6,7 @@ import { saveFile } from '../data/files.ts';
 import { readKeep } from '../data/keep.ts';
 import { undo } from '../outline/actions.ts';
 import { openBullet } from '../address.ts';
-import { toast } from '../ui.ts';
-
-const fail = (e: unknown) => toast(e instanceof Error ? e.message : 'That didn’t work');
+import { fail, toast } from '../ui.ts';
 
 /** Everything that is imported goes into one new bullet, to sort out from there. */
 function put(name: string, trees: Tree[], message: (bullets: number) => string) {

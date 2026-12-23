@@ -5,7 +5,7 @@ import { outline } from '../data/engine.ts';
 import { openFile, showsInline, useFileUrl } from '../data/files.ts';
 import { useStore } from '../store.ts';
 import { run } from '../screen.ts';
-import { toast, ui } from '../ui.ts';
+import { fail, toast, ui } from '../ui.ts';
 import { Editable } from './Editable.tsx';
 
 export function useNode(id: string): Node | undefined {
@@ -89,7 +89,7 @@ const removeFile = (id: string, file: FileRef) => {
   run([{ t: 'file-', id, file }]);
   toast(`Removed ${file.name}`, { label: 'Undo', run: () => run([{ t: 'file+', id, file }]) });
 };
-const open = (file: FileRef) => void openFile(file).catch((e: unknown) => toast(e instanceof Error ? e.message : 'Could not open the file'));
+const open = (file: FileRef) => void openFile(file).catch((e: unknown) => fail(e, 'Could not open the file'));
 
 function Picture({ file, id }: { file: FileRef; id: string }) {
   const { url, error } = useFileUrl(file);
