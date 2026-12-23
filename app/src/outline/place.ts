@@ -1,4 +1,4 @@
-import { insertTrees, mirror, moveTo, remove, type Draft, type Row } from '@swanflowy/core';
+import { insertTrees, mirror, moveTo, openList, remove, type Draft, type Row } from '@swanflowy/core';
 import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { isTitle, run } from '../screen.ts';
@@ -22,7 +22,7 @@ export function mirrorTo(ids: string[], target: string) {
   const sources = ids.map((id) => outline.contentId(id));
   if (sources.some((id) => outline.isInside(target, id))) return toast('A bullet can’t be mirrored inside itself');
   const { drafts, ids: made } = insertTrees(outline, sources.map((mirrorOf) => ({ mirrorOf, collapsed: true, children: [] })), target, null);
-  run(drafts);
+  run([...openList(outline, target), ...drafts]);
   ui.set({ selection: null });
   toast(`Mirrored to ${nameOf(target)}`, { label: 'Show', run: () => reveal(made[0]!) });
 }
@@ -30,7 +30,7 @@ export function mirrorTo(ids: string[], target: string) {
 export function moveInto(ids: string[], target: string) {
   const drafts = moveTo(outline, ids, target, null);
   if (!drafts.length) return toast('A bullet can’t be moved inside itself');
-  run(drafts);
+  run([...openList(outline, target), ...drafts]);
   ui.set({ selection: null });
   toast(`Moved to ${nameOf(target)}`, { label: 'Show', run: () => reveal(ids[0]!) });
 }

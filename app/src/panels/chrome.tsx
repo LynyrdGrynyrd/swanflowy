@@ -3,7 +3,7 @@ import {
   ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, House, Inbox, IndentDecrease, IndentIncrease, Keyboard, Menu, MoreVertical,
   Paperclip, Plus, RefreshCw, Search, Smartphone, Star, StickyNote, Undo2, X,
 } from 'lucide-react';
-import { agenda, IDEAS, INBOX, nodeLink, ROOT, type Node } from '@swanflowy/core';
+import { agenda, isDay, LISTS, nodeLink, ROOT, INBOX, type Node } from '@swanflowy/core';
 import { go, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
@@ -95,7 +95,7 @@ export function Sidebar() {
   const lists: Node[] = [];
   for (const id of outline.children(ROOT)) {
     const n = outline.content(id);
-    if (n?.text && n.id !== INBOX && n.id !== IDEAS && outline.children(n.id).length && (showDone || n.done === null)) lists.push(n);
+    if (n?.text && !(n.id in LISTS) && outline.children(n.id).length && (showDone || n.done === null)) lists.push(n);
     if (lists.length === 30) break;
   }
   // Nobody sees the numbers while the sidebar is closed.
@@ -110,7 +110,8 @@ export function Sidebar() {
   );
   const place = (at: Page, count = 0) => {
     const { name, to, icon: Icon } = PLACES[at];
-    return link(to, page === at && (at !== 'outline' || root === ROOT), <Icon size={17} />, name, count);
+    const isHere = page === 'outline' && isDay(root) ? at === 'journal' : page === at && (at !== 'outline' || root === ROOT);
+    return link(to, isHere, <Icon size={17} />, name, count);
   };
   return (
     <>
@@ -121,6 +122,7 @@ export function Sidebar() {
         {place('today', overdue.length + today.length)}
         {place('upcoming')}
         {place('ideas')}
+        {place('journal')}
         {starred.length > 0 && <h2>Starred</h2>}
         {starred.map((n) => link(nodeLink(n.id), root === n.id, <Star size={15} />, nameOf(n.id)))}
         {lists.length > 0 && <h2>Lists</h2>}

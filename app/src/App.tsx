@@ -1,9 +1,11 @@
 import { Component, useEffect, useState } from 'react';
 import { App as NativeApp } from '@capacitor/app';
-import { formatDate, nodeLink, ROOT } from '@swanflowy/core';
+import { formatDate, isDay, nodeLink, ROOT } from '@swanflowy/core';
 import { go, openBullet, reveal, setQuery } from './address.ts';
 import { isNative } from './data/api.ts';
 import { askServer, disk, outline, sync, syncNow } from './data/engine.ts';
+import { CheckInDialog } from './journal/CheckInDialog.tsx';
+import { JournalPage } from './journal/JournalPage.tsx';
 import { hasMod } from './keys.ts';
 import { redo, undo } from './outline/actions.ts';
 import { nameOf } from './outline/names.ts';
@@ -106,6 +108,7 @@ function Main() {
         {page === 'today' && <Today key={day} />}
         {page === 'upcoming' && <Upcoming key={day} />}
         {page === 'ideas' && <Ideas key={day} />}
+        {page === 'journal' && <JournalPage key={day} />}
         {page === 'trash' && <Trash />}
         {page === 'settings' && <SettingsPage />}
       </main>
@@ -117,6 +120,7 @@ function Main() {
       <Picker />
       <DatePicker />
       <History />
+      <CheckInDialog />
       <Help />
       <Toast />
     </div>
@@ -179,7 +183,7 @@ function globalKeys() {
         if (key === 'arrowright' && spot && !isTitle(spot.row)) return () => openBullet(spot.row.cid, 'end');
         if (key === 'arrowleft') {
           const { root } = ui.get();
-          return root === ROOT ? () => {} : () => reveal(root);
+          return root === ROOT ? () => {} : isDay(root) ? goUp : () => reveal(root);
         }
       }
       if (e.key === 'Escape' && !typing && !openBox() && ui.get().query && !ui.get().selection) return () => setQuery('');

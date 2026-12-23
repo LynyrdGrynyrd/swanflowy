@@ -240,7 +240,7 @@ describe('tools', () => {
     ];
     for (const [tool, args] of asked) {
       const answer = await act(tool, args);
-      expect(JSON.stringify(answer), `${tool} ${JSON.stringify(args)}`).not.toMatch(/secret|mood|more inside|December|"kind":"idea"/);
+      expect(JSON.stringify(answer), `${tool} ${JSON.stringify(args)}`).not.toMatch(/secret|mood|more inside|completed, not|December|"kind":"idea"/);
       if (!['search', 'tasks'].includes(tool) && !/Projects|Box|top/.test(JSON.stringify(answer))) expect(answer.status, `${tool} ${JSON.stringify(args)}`).toBe(400);
     }
     expect((await act('fetch', { id: 'journal' })).error).toMatch(/private.*Settings, Agents/);

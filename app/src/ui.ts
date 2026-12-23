@@ -1,9 +1,9 @@
-import { ROOT, type Capture, type TextField } from '@swanflowy/core';
+import { formatDate, isDay, ROOT, type Capture, type TextField } from '@swanflowy/core';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { isNative, messageOf } from './data/api.ts';
 import { createStore } from './store.ts';
 
-export type Page = 'outline' | 'today' | 'upcoming' | 'ideas' | 'trash' | 'settings';
+export type Page = 'outline' | 'today' | 'upcoming' | 'ideas' | 'journal' | 'trash' | 'settings';
 export type Theme = 'auto' | 'light' | 'dark';
 
 export interface PickerRequest {
@@ -42,6 +42,8 @@ export interface UiState {
   datePicker: { key: string; field: TextField; seen: string; start: number; end: number; date: string | null; repeat: string | null } | null;
   /** The bullet whose earlier versions are shown. */
   history: string | null;
+  /** The check-in that is being changed, or a new one. */
+  checkIn: { id?: string } | null;
   capture: CaptureRequest | null;
   help: boolean;
   /** The text being edited. */
@@ -66,7 +68,7 @@ export const save = (key: string, value: string) => {
 };
 
 /** The boxes that lie over the page, all closed. The quick box is not one of them: it stays open below the others. */
-export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, help: false } satisfies Partial<UiState>;
+export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, help: false } satisfies Partial<UiState>;
 
 export const ui = createStore<UiState>({
   ...CLOSED, page: 'outline', root: ROOT, query: '', showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
@@ -115,8 +117,14 @@ export const fail = (error: unknown, otherwise?: string) => toast(messageOf(erro
 // ---- the quick box --------------------------------------------------------------
 
 let captures = 0;
+function captureFor({ page, root }: UiState): CaptureRequest {
+  if (page === 'ideas') return { as: 'idea' };
+  if (page === 'today') return { as: 'todo', today: true };
+  if (page === 'journal') return { as: 'note', to: formatDate(new Date()) };
+  return root === ROOT ? { as: 'todo' } : { as: isDay(root) ? 'note' : 'todo', to: root };
+}
+
 /** Opens the quick box, set up for the page it is opened from. */
 export function openCapture(request?: CaptureRequest) {
-  const { page, root } = ui.get();
-  ui.set({ ...CLOSED, capture: { n: ++captures, ...(request ?? (page === 'ideas' ? { as: 'idea' } : page === 'today' ? { as: 'todo', today: true } : root === ROOT ? { as: 'todo' } : { as: 'todo', to: root })) } });
+  ui.set({ ...CLOSED, capture: { n: ++captures, ...(request ?? captureFor(ui.get())) } });
 }

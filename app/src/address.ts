@@ -1,4 +1,4 @@
-import { nodeLink, ROOT } from '@swanflowy/core';
+import { formatDate, JOURNAL, nodeLink, openList, ROOT } from '@swanflowy/core';
 import { outline } from './data/engine.ts';
 import { depart } from './outline/motion.ts';
 import { focusLater, TITLE } from './screen.ts';
@@ -6,7 +6,7 @@ import { CLOSED, openCapture, setPreference, ui, type Page } from './ui.ts';
 
 // Where we are is kept in the address, so that Back works.
 
-const PAGES: readonly string[] = ['today', 'upcoming', 'ideas', 'trash', 'settings'];
+const PAGES: readonly string[] = ['today', 'upcoming', 'ideas', 'journal', 'trash', 'settings'];
 
 function readAddress() {
   let [path = '', params] = location.hash.replace(/^#\/?/, '').split('?');
@@ -49,6 +49,15 @@ export function openBullet(id: string, focus?: 'end') {
   if (focus) focusLater({ id: TITLE, key: TITLE, at: focus });
 }
 
+/** Opens a day of the journal, also one that has nothing yet. */
+export function openDay(day: string) {
+  outline.run(openList(outline, day), { undo: false });
+  go(nodeLink(day));
+}
+
+/** What is put in the journal goes to the day of today. */
+export const placeFor = (id: string) => (id === JOURNAL ? formatDate(new Date()) : id);
+
 export function setQuery(query: string) {
   const { page, root, query: before } = ui.get();
   const base = page === 'outline' ? nodeLink(root) : '#/';
@@ -70,6 +79,8 @@ export function setQuery(query: string) {
 export function reveal(id: string) {
   const node = outline.get(id);
   if (!node || outline.isDeleted(id)) return;
+  // The journal has a page of its own instead of rows.
+  if (node.parent === JOURNAL) return go(nodeLink(id));
   go(nodeLink(node.parent));
   if (node.done !== null && !ui.get().showDone) setPreference({ showDone: true });
   focusLater({ id, at: 'end' });

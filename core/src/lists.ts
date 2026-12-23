@@ -25,7 +25,7 @@ export function openList(o: Outline, id: string): Draft[] {
   // It comes back with the journal around it, where `restore` would take it out of one that is in the trash.
   const around = parent === JOURNAL ? openList(o, JOURNAL) : [];
   if (old) return old.deleted === null ? around : [...around, { t: 'set', id, f: 'deleted', v: null }];
-  const order = orderAfter(o, parent, isDay(id) ? beforeDay(o, id) : null);
+  const order = orderAfter(o, parent, isDay(id) ? beforeDay(o, id) : id === JOURNAL ? (o.children(ROOT).at(-1) ?? null) : null);
   return [...around, { t: 'create', id, node: blankNode(id, parent, order, { text, collapsed: id === JOURNAL }) }];
 }
 

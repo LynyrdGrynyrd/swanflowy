@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FileText, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, describeDue, dueIn, formatDate, IDEAS, INBOX, readTask, spoken, type Capture, type Found } from '@swanflowy/core';
+import { addTo, captured, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, INBOX, isDay, readTask, spoken, type Capture, type Found } from '@swanflowy/core';
 import { go, openBullet, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { outline } from '../data/engine.ts';
@@ -55,13 +55,14 @@ function Box({ request }: { request: CaptureRequest }) {
 
   // The list that a bullet opened from the page belongs to is only right for as long as that is what is being added.
   const to = request.to ?? (as === 'idea' ? IDEAS : INBOX);
-  const place = nameOf(to);
+  const place = isDay(to) ? describeDate(to) : nameOf(to);
 
   const save = () => {
     // What is being said belongs to it. This runs again when it is written down.
     if (voice.finish()) return;
     const attached = voice.problem?.recording ? [...files, voice.problem.recording] : files;
-    const trees = captured(text, as, { now, keep });
+    // In the journal there are no titles: each line is a bullet of that day.
+    const trees = as === 'note' && isDay(to) ? fromText(text) : captured(text, as, { now, keep });
     if (!trees.length && attached.length) trees.push({ text: attached[0]!.name, kind: as === 'note' ? 'bullet' : as, children: [] });
     if (!trees.length) return close();
     if (usesToday) for (const t of trees) if (!dueIn({ text: t.text ?? '', note: t.note ?? '' })) t.text = `${t.text} @${formatDate(now)}`;
@@ -87,7 +88,7 @@ function Box({ request }: { request: CaptureRequest }) {
           ))}
         </div>
         <textarea
-          ref={field} rows={as === 'note' ? 4 : 2} value={text} aria-label="What is on your mind?" placeholder={KINDS.find(([k]) => k === as)![3]}
+          ref={field} rows={as === 'note' ? 4 : 2} value={text} aria-label="What is on your mind?" placeholder={as === 'note' && isDay(to) ? 'How was it?' : KINDS.find(([k]) => k === as)![3]}
           enterKeyHint={as === 'note' ? 'enter' : 'done'} autoCapitalize="sentences"
           onChange={(e) => change(e.target.value)}
           onPaste={(e) => {

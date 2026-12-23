@@ -1,6 +1,6 @@
 import { memo, useCallback, useSyncExternalStore } from 'react';
 import { File as FileIcon, Lightbulb, X } from 'lucide-react';
-import { formatDate, nodeLink, type FileRef, type Node, type Row } from '@swanflowy/core';
+import { checkIns, formatDate, isDay, isOnlyCheckIns, nodeLink, type FileRef, type Node, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { openFile, showsInline, useFileUrl } from '../data/files.ts';
 import { run } from '../screen.ts';
@@ -68,10 +68,12 @@ export function RowParts({ row, count }: { row: Row; count?: boolean }) {
 export function Texts({ row, node, readOnly, title }: { row: Row; node: Node; readOnly?: boolean; title?: boolean }) {
   const editingNote = useStore(ui, (s) => s.editing?.key === row.key && s.editing.field === 'note');
   const day = formatDate(new Date());
+  // On the page of a day, what was checked in is shown as buttons.
+  const isShown = title && isDay(node.id) && isOnlyCheckIns(node.note, checkIns(outline));
   return (
     <>
       <Editable field="text" value={node.text} kind={node.kind} className="text" readOnly={readOnly} day={day} placeholder={title ? 'Untitled' : undefined} />
-      {(node.note || editingNote) && (
+      {((node.note && !isShown) || editingNote) && (
         <Editable field="note" value={node.note} kind="bullet" className="note" readOnly={readOnly} day={day} placeholder="Note" />
       )}
     </>

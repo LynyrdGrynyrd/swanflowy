@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { compareTexts, describeDue, describeMoment, describeRepeat, findBullets, formatDate, indexing, joinDue, moveDue, parseDate, parseDue, ROOT, splitDue, titleOf, type Node, type Version } from '@swanflowy/core';
-import { go, openBullet, reveal } from '../address.ts';
+import { compareTexts, describeDue, describeMoment, describeRepeat, findBullets, formatDate, indexing, joinDue, JOURNAL, moveDue, parseDate, parseDue, ROOT, splitDue, titleOf, type Node, type Version } from '@swanflowy/core';
+import { go, openBullet, placeFor, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { api, outline, syncNow } from '../data/engine.ts';
 import { ALT, MOD, MOVE } from '../keys.ts';
+import { firstDayOfWeek } from '../locale.ts';
 import { replaceText, undo } from '../outline/actions.ts';
 import { keepPlace } from '../outline/caret.ts';
 import { commandsFor, type Command } from '../outline/commands.ts';
@@ -178,7 +179,7 @@ export function Picker() {
     if (!request) return [];
     const typed = text.trim().toLowerCase();
     const moving = new Set(request.ids.map((id) => outline.contentId(id)));
-    const nodes = findBullets(outline, text, 40, (n) => ![...moving].some((id) => outline.isInside(n.id, id)));
+    const nodes = findBullets(outline, text, 40, (n) => ![...moving].some((id) => outline.isInside(n.id, id)) && !(n.id === JOURNAL && request.mode === 'jump'));
     // The first two letters are more likely to be the start of a bullet.
     const places = request.mode === 'jump' && typed.length > 2 ? Object.values(PLACES) : [PLACES.outline];
     return [...places.filter((p) => p.name.toLowerCase().startsWith(typed)), ...nodes];
@@ -189,7 +190,7 @@ export function Picker() {
   const choose = (to: Node | Place) => {
     close();
     const node = 'id' in to ? to : null;
-    const id = node?.id ?? ROOT;
+    const id = placeFor(node?.id ?? ROOT);
     if (request.mode === 'add') ui.set({ capture: { ...ui.get().capture!, to: id } });
     else if (request.mode === 'move') moveInto(request.ids, id);
     else if (request.mode === 'mirror') mirrorTo(request.ids, id);
@@ -270,10 +271,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
     replaceText(row, target.field, target.start, target.end, '', false, target.seen);
   };
   const { day, time } = splitDue(value);
-  // The week starts on whatever day it does where the user lives.
-  const locale = new Intl.Locale(navigator.language) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
-  const firstDay = (locale.getWeekInfo?.() ?? locale.weekInfo ?? { firstDay: 7 }).firstDay % 7;
-  const offset = (month.getDay() - firstDay + 7) % 7;
+  const offset = (month.getDay() - firstDayOfWeek() + 7) % 7;
   const days = Array.from({ length: 42 }, (_, i) => new Date(month.getFullYear(), month.getMonth(), 1 - offset + i));
   const guess = parseDue(typed, now);
   const soon = [['Today', 'today'], ['Tomorrow', 'tomorrow'], ['Weekend', 'saturday'], ['Next week', 'next week']].map(([name, when]) => [name!, parseDue(when!, now)!] as const);

@@ -8,6 +8,7 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - Quick add (`Ctrl` `J`, or the + on a phone): type "call Ana every friday 3pm p1" and it understands
 - To-dos with dates, repeats, priorities and reminders; *Today* and *Upcoming* show them from everywhere in the outline
 - *Ideas*: what you are curious about, not what you have to do. One that you left alone for long comes back with a question
+- *Journal*: check in with a tap on *Today* (a mood, a habit, a count, hours of sleep), write a line, and look back on half a year
 - Voice notes, turned into text by the phone itself or by a service such as OpenAI
 - Agents: an MCP server and a web API, with access per agent and undo for everything they do
 - Notes under bullets, hiding what is completed, stars
@@ -108,6 +109,20 @@ The first build makes a signing key, `app/android/swanflowy.jks` and `app/androi
 **Back them up**: Android only accepts an update that is signed with the same key. Without it you have to uninstall the
 app first, which also deletes edits that were not synced. Raise `version` in `package.json` for every new APK.
 
+## Journal
+
+Open *Journal* and choose what to check in: five faces, yes or no, a count, or a number, with a goal if you like. From
+then on they are on the *Today* page, one tap each, with a place to write about the day. The *Journal* page shows half a
+year of one check-in in colors, how its goal is going, and the days in words. Click a day there to fill it in later.
+When a check-in is clearly higher or lower on days with another one, it says so. That is not proof that one causes the other.
+
+It is all made of ordinary bullets, so search, sync, export and backups include it. A day is a bullet in the list
+*Journal*, with its check-ins as tags in the note, such as `#mood:4 #walk #sleep:7.5`; `#mood:4` in the search box finds
+those days. What can be checked in is the list *Check-ins* at the top of it; move those bullets to change their order.
+
+Agents do not see any of this until you allow it for each one under *Settings → Agents*. It is not locked or encrypted
+in any other way: whoever holds your unlocked phone can read it, like the rest of the outline.
+
 ## Backups
 
 Every night the server writes the outline to `data/backups`, both as a database and as OPML. It keeps the last 14 days
@@ -141,8 +156,9 @@ the server notices that an older copy of the `data` folder was put back.
 ## Agents
 
 Under *Settings → Agents* you give each agent access of its own: to only read, to read and add, or to change things too.
-What an agent adds carries its name, and *What they did* in the same place can undo each change. Changing the password
-disconnects all agents unless you untick that; `reset-password` always does.
+The journal is hidden from them, unless you tick *May see the journal*. What an agent adds carries its name, and *What
+they did* in the same place can undo each change. Changing the password disconnects all agents unless you untick that;
+`reset-password` always does.
 
 **Programs on your computer or network**, such as Claude Code, Codex, Gemini CLI or a script. Make a key; the page then
 shows the command for Claude Code. For others, give the address `https://<your server>/mcp` as an HTTP (streamable) MCP

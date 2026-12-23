@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addDays, addTo, agenda, CHECK_INS, checkedOn, checkIn, checkIns, clearest, fold, formatDate, fromText, historyOf, isDay, JOURNAL, journal, keptIn, levels, merge3,
-  newKey, noteOf, openList, Outline, parseQuery, purge, readCheckIn, readDay, remove, ROOT, soFar, tagsIn, toText, valuesOf, weekOf, type CheckIn, type Day,
+  addDays, addTo, agenda, CHECK_INS, checkedOn, checkIn, checkIns, clearest, fold, formatDate, fromText, historyOf, isDay, isOnlyCheckIns, JOURNAL, journal, keptIn, levels, merge3,
+  newKey, noteOf, openList, Outline, parseQuery, purge, readCheckIn, readDay, readNumber, remove, ROOT, soFar, tagsIn, toText, valuesOf, weekOf, type CheckIn, type Day,
 } from '../src/index.ts';
 import { MemoryServer } from './memory-server.ts';
 
@@ -64,6 +64,22 @@ describe('days in the journal', () => {
     expect(at(coffee, 3)).toBe('At home, #coffee:3 and #coffee-beans too');
     expect(checkIn(o, TODAY, coffee, 3)).toEqual([]);
     expect(o.undo() && o.undo() && checkedOn(o, TODAY, coffee)).toBe(2);
+  });
+
+  it('brings a day back from the trash when something is checked in', () => {
+    const o = device();
+    o.run(checkIn(o, TODAY, walk, 1));
+    o.run(remove(o, [TODAY]));
+    expect(checkedOn(o, TODAY, walk)).toBeNull();
+    expect(checkIn(o, TODAY, walk, null)).toEqual([]);
+    o.run(checkIn(o, TODAY, walk, 1));
+    expect(checkedOn(o, TODAY, walk)).toBe(1);
+  });
+
+  it('tells a note with only check-ins from one that says more', () => {
+    const all = [mood, walk, sleep];
+    expect(['', '#mood:4', '#Mood:4 #sleep:7.5 #walk'].every((note) => isOnlyCheckIns(note, all))).toBe(true);
+    expect(['#mood:4 at home', 'home', '#mood:4 #vacation', '#coffee:2'].some((note) => isOnlyCheckIns(note, all))).toBe(false);
   });
 
   it('is one day when two devices make it without a connection', () => {
@@ -148,6 +164,11 @@ describe('numbers in tags', () => {
 });
 
 describe('what can be checked in', () => {
+  it('takes a number however it is typed', () => {
+    expect(['7.5', '7,5', ' 7:30 ', '8', '.5', '0', '', ' '].map(readNumber)).toEqual([7.5, 7.5, 7.5, 8, 0.5, 0, null, null]);
+    expect(['a lot', '7:90', '-3', '1.2.3', '1e9'].map(readNumber)).toEqual(Array(5).fill(undefined));
+  });
+
   it('stands in the note of a bullet, and reads back the same', () => {
     expect(walk).toEqual({ id: 'walk', key: 'walk', name: 'walk', kind: 'yes', unit: '', goal: { most: false, n: 3, per: 'week' } });
     expect(sleep).toMatchObject({ kind: 'number', unit: 'h', goal: null });
@@ -167,6 +188,9 @@ describe('what can be checked in', () => {
     expect(newKey(o, 'Café au lait!')).toBe('cafe-au-lait-2');
     expect(newKey(o, '🙂')).toBe('check');
     expect(fold(newKey(o, 'Größe'))).toBe(newKey(o, 'Größe'));
+    // One made on another device with the same tag is the same one.
+    o.run(addTo(o, CHECK_INS, [{ text: 'Coffee', note: '#cafe-au-lait yes or no', children: [] }], 'last').drafts);
+    expect(checkIns(o)).toHaveLength(1);
     // Where the list is does not count as a day.
     expect(journal(o)).toEqual([]);
     o.run(openList(o, TODAY));

@@ -12,6 +12,7 @@ import { Fold } from '../outline/Fold.tsx';
 import { leave } from '../outline/motion.ts';
 import { nameOf, pathOf } from '../outline/names.ts';
 import { CheckMark } from '../outline/RowView.tsx';
+import { AboutToday } from '../journal/CheckLine.tsx';
 import { rowOf, run } from '../screen.ts';
 import { openCapture, toast, ui } from '../ui.ts';
 import { useOutlineVersion } from './chrome.tsx';
@@ -68,6 +69,7 @@ export function Today() {
   return (
     <div className="page">
       <h1>Today</h1>
+      <AboutToday day={formatDate(new Date())} />
       {overdue.length > 0 && (
         <section className="overdue">
           <header><h2>Overdue</h2><button onClick={catchUp}>Move all to today</button></header>

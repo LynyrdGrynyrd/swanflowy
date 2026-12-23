@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react';
 import { layout, parseQuery, ROOT, searching, type Query, type SearchResult } from '@swanflowy/core';
 import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
+import { AboutDay } from '../journal/CheckLine.tsx';
 import { inPieces } from '../pieces.ts';
 import { linger, live, peekFocus, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
 import { useStore } from '../store.ts';
@@ -154,6 +155,7 @@ function Title({ id }: { id: string }) {
     <header className={`title${node.done !== null ? ' done' : ''}`} data-key={TITLE}>
       <Texts row={titleRow(id)} node={node} title />
       <Files node={node} />
+      <AboutDay id={id} />
     </header>
   );
 }

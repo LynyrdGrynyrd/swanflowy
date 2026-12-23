@@ -57,8 +57,17 @@ export const describeGoal = ({ most, n, per }: Goal) => `at ${most ? 'most' : 'l
 export const noteOf = ({ key, kind, unit, goal }: Omit<CheckIn, 'id' | 'name'>) =>
   [`#${key} ${kind === 'yes' ? 'yes or no' : kind}${unit ? ` in ${unit.replace(/,/g, ' ')}` : ''}`, goal && describeGoal(goal)].filter(Boolean).join(', ');
 
-export const checkIns = (o: Outline): CheckIn[] =>
-  o.children(CHECK_INS).map((id) => o.content(id)).filter((n): n is Node => n !== undefined && n.done === null && titleOf(n.text) !== '').map(readCheckIn);
+/** What there is to check in. Two with the same tag, made on two devices, are one. */
+export function checkIns(o: Outline): CheckIn[] {
+  const all = new Map<string, CheckIn>();
+  for (const id of o.children(CHECK_INS)) {
+    const node = o.content(id);
+    if (!node || node.done !== null || !titleOf(node.text)) continue;
+    const c = readCheckIn(node);
+    if (!all.has(c.key)) all.set(c.key, c);
+  }
+  return [...all.values()];
+}
 
 const keyFor = (name: string) => fold(name).replace(/[^\p{L}\p{N}_]+/gu, '-').replace(/^-+|-+$/g, '') || 'check';
 
@@ -106,7 +115,23 @@ export function checkIn(o: Outline, day: string, { key, kind }: Pick<CheckIn, 'k
     return next;
   });
   const v = (isThere ? rest : `${note} ${tag}`).replace(/ {2,}/g, ' ').trim();
-  return v === note ? [] : [...openList(o, day), { t: 'text', id: day, f: 'note', base: note, v }];
+  const isGone = o.isDeleted(day); // or was never there
+  if (isGone ? !tag : v === note) return [];
+  // A day in the trash comes back with what it had, which can be just what is checked in now.
+  return [...openList(o, day), ...(v === note ? [] : [{ t: 'text', id: day, f: 'note', base: note, v } as const])];
+}
+
+/** Whether a note has nothing but these check-ins. */
+export const isOnlyCheckIns = (note: string, all: readonly CheckIn[]) =>
+  note.replace(VALUES, (tag, k: string) => (all.some((c) => c.key === fold(k)) ? '' : tag)).trim() === '';
+
+/** A number that was typed: "7.5", "7,5" or "7:30". Null when there is nothing, undefined when it is something else. */
+export function readNumber(typed: string): number | null | undefined {
+  const text = typed.trim().replace(',', '.');
+  if (!text) return null;
+  const [, hours, minutes] = text.match(/^(\d+):([0-5]\d)$/) ?? [];
+  if (hours) return Math.round((Number(hours) + Number(minutes) / 60) * 100) / 100;
+  return /^\d*\.?\d+$|^\d+\.$/.test(text) ? Math.round(Number(text) * 100) / 100 : undefined;
 }
 
 export interface Day {
