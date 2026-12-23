@@ -1,4 +1,4 @@
-import { ROOT, siblingsBetween, type Capture, type Draft, type Layout, type Row, type SearchResult, type TextField } from '@swanflowy/core';
+import { nodeLink, ROOT, siblingsBetween, type Capture, type Draft, type Layout, type Row, type SearchResult, type TextField } from '@swanflowy/core';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { isNative } from './data/api.ts';
 import { outline } from './data/engine.ts';
@@ -145,8 +145,6 @@ export function openCapture(request?: CaptureRequest) {
   ui.set({ capture: { n: ++captures, ...(request ?? (page === 'ideas' ? { as: 'idea' } : page === 'today' ? { as: 'todo', today: true } : root === ROOT ? { as: 'todo' } : { as: 'todo', to: root })) } });
 }
 
-export const addressOf = (id: string) => (id === ROOT ? '#/' : `#/${id}`);
-
 /** Takes effect at once, so that the caret can be placed on the new page right after. */
 export function go(where: string) {
   if (location.hash !== where && !(where === '#/' && !location.hash)) {
@@ -158,13 +156,13 @@ export function go(where: string) {
 
 /** Open a bullet as its own page. */
 export function openBullet(id: string, focus?: 'end') {
-  go(addressOf(outline.contentId(id)));
+  go(nodeLink(outline.contentId(id)));
   if (focus) focusLater({ id: TITLE, key: TITLE, at: focus });
 }
 
 export function setQuery(query: string) {
   const { page, root, query: before } = ui.get();
-  const base = page === 'outline' ? addressOf(root) : '#/';
+  const base = page === 'outline' ? nodeLink(root) : '#/';
   const hash = query ? `${base}?${new URLSearchParams({ q: query })}` : base;
   // Typing replaces the entry instead of filling the history with every letter.
   if (before && query) {
@@ -183,7 +181,7 @@ export function setQuery(query: string) {
 export function reveal(id: string) {
   const node = outline.get(id);
   if (!node || outline.isDeleted(id)) return;
-  go(addressOf(node.parent));
+  go(nodeLink(node.parent));
   if (node.done !== null && !ui.get().showDone) setPreference({ showDone: true });
   focusLater({ id, at: 'end' });
 }

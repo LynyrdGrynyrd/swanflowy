@@ -1,5 +1,6 @@
 import type { Tree } from './commands.ts';
 import type { Outline } from './outline.ts';
+import { link } from './text.ts';
 import type { Kind, Node, Priority } from './types.ts';
 
 /** What export needs; lets the server export straight from its database. */
@@ -107,7 +108,7 @@ export function fromHtml(html: string): string {
         return get('startHour') ? `${day} ${pad(get('startHour'))}:${pad(get('startMinute'))}` : day;
       })
       .replace(/<a\b[^>]*?href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href: string, label: string) =>
-        !label || label === href ? href : `[${label.replace(/[[\]]/g, '')}](${href})`)
+        !label || label === href ? href : link(label, href))
       .replace(/<(b|strong)>([\s\S]*?)<\/\1>/gi, wrap('**'))
       .replace(/<(i|em)>([\s\S]*?)<\/\1>/gi, wrap('*'))
       .replace(/<(s|strike|del)>([\s\S]*?)<\/\1>/gi, wrap('~~'))

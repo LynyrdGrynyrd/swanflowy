@@ -209,6 +209,24 @@ test('link to a bullet with [[ and mirror one with ((', async ({ app }) => {
   await expect(app).toHaveURL(/#\/\w+/);
 });
 
+test('a link to the list of ideas opens it', async ({ app }) => {
+  await write(app, 'Someday');
+  await app.keyboard.press('Control+j');
+  await app.getByRole('radio', { name: 'Idea' }).click();
+  await app.keyboard.type('A boat');
+  await app.keyboard.press('Enter');
+  await app.keyboard.press('Escape');
+  await caretIn(app, 'Someday');
+  await app.keyboard.type(' see [[idea');
+  await expect(app.getByRole('option').first()).toContainText('Ideas');
+  await app.keyboard.press('Enter');
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('Escape');
+  await bullet(app, 'Someday').locator('.link').first().click();
+  await expect(app).toHaveURL(/#\/idea-list$/);
+  await expect(bullet(app, 'A boat')).toBeVisible();
+});
+
 test('a long list stays quick', async ({ app }) => {
   test.slow();
   const many = Array.from({ length: 4000 }, (_, i) => `${i % 10 ? '  ' : ''}Bullet number ${i} #tag${i % 17}`);

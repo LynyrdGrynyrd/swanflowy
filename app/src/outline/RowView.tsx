@@ -1,10 +1,10 @@
 import { memo, useCallback, useSyncExternalStore } from 'react';
 import { File as FileIcon, Lightbulb, X } from 'lucide-react';
-import { formatDate, ROOT, type FileRef, type Node, type Row } from '@swanflowy/core';
+import { formatDate, nodeLink, ROOT, type FileRef, type Node, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { openFile, showsInline, useFileUrl } from '../data/files.ts';
 import { useStore } from '../store.ts';
-import { addressOf, run, toast, ui } from '../ui.ts';
+import { run, toast, ui } from '../ui.ts';
 import { Editable } from './Editable.tsx';
 
 export function useNode(id: string): Node | undefined {
@@ -42,7 +42,7 @@ export function RowParts({ row, count }: { row: Row; count?: boolean }) {
           <svg viewBox="0 0 10 10" aria-hidden><path d="M3 1.5 7 5 3 8.5" /></svg>
         </button>
       )}
-      <a className="bullet" href={addressOf(row.cid)} data-act="open" tabIndex={-1} draggable={false} aria-label="Open this bullet">
+      <a className="bullet" href={nodeLink(row.cid)} data-act="open" tabIndex={-1} draggable={false} aria-label="Open this bullet">
         <i />
       </a>
       {node.kind === 'todo' && (

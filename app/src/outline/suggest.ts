@@ -1,4 +1,4 @@
-import { describeDue, findBullets, formatDate, fold, nodeLink, parseDue, plainText, tagsIn, type Row, type TextField } from '@swanflowy/core';
+import { describeDue, findBullets, formatDate, fold, link, nodeLink, parseDue, plainText, tagsIn, type Row, type TextField } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { createStore } from '../store.ts';
 import { run, toast, ui } from '../ui.ts';
@@ -55,7 +55,7 @@ export function updateSuggest(spot: Spot | null) {
     items = findBullets(outline, m[1]!, 8, (n) => n.id !== row.cid && (!mirror || !outline.isInside(row.id, n.id))).map((n) => ({
       label: plainText(n.text), detail: outline.ancestors(n.id).map((a) => plainText(a.text)).join(' › '),
       pick: mirror ? () => mirrorHere(row, field, from, at, n.id)
-        : put(from, `[${plainText(n.text).replace(/[[\]]/g, '')}](${nodeLink(n.id)})`),
+        : put(from, link(plainText(n.text), nodeLink(n.id))),
     }));
   } else if ((m = before.match(/(?:^|[\s(])(#[\p{L}\p{N}_:-]*)$/u))) {
     const typed = m[1]!;

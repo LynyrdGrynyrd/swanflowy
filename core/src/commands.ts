@@ -2,7 +2,7 @@ import { nextDate } from './dates.ts';
 import { newId } from './id.ts';
 import { orderBetween, ordersBetween } from './order.ts';
 import type { Outline } from './outline.ts';
-import { dueIn } from './text.ts';
+import { dueIn, relink } from './text.ts';
 import { ROOT, type Draft, type Node } from './types.ts';
 
 /** Which completed bullets to skip over: moves should follow what is on screen. */
@@ -217,15 +217,14 @@ export function insertTrees(
     }
   };
   assign(trees);
-  const relink = (s: string) => s.replace(/\]\(#\/(\w+)\)/g, (all, id) => (renamed.has(id) ? `](#/${renamed.get(id)})` : all));
   const add = (list: Tree[], under: string, orders: string[]): string[] =>
     list.map(({ children, ref, mirrorRef, ...init }, i) => {
       const id = (ref && renamed.get(ref)) || newId();
       const source = mirrorRef && renamed.get(mirrorRef);
       const node = blankNode(id, under, orders[i]!, init);
       if (renamed.size) {
-        node.text = relink(node.text);
-        node.note = relink(node.note);
+        node.text = relink(node.text, renamed);
+        node.note = relink(node.note, renamed);
       }
       if (source) Object.assign(node, { mirrorOf: source, text: '', note: '' });
       drafts.push({ t: 'create', id, node });

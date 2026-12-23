@@ -1,4 +1,5 @@
 import { describeDate, describeRepeat, formatDate, parseDate, REPEAT } from './dates.ts';
+import { ROOT } from './types.ts';
 
 /**
  * Inline markup. Bullets are stored as plain text with light markdown, so the
@@ -167,13 +168,33 @@ export function describeDue(due: string, now = new Date(), locale?: string): str
 export const titleOf = (text: string) =>
   parseInline(text).map((s) => (s.syntax || s.date ? '' : s.text)).join('').replace(/\s+/g, ' ').trim();
 
-/** Link target for another bullet. */
-export const nodeLink = (id: string) => `#/${id}`;
-
 export function isRealDate(value: string): boolean {
   const d = parseDate(value);
   return !Number.isNaN(d.getTime()) && formatDate(d, value.length > 10) === value;
 }
+
+// ---- links to bullets ------------------------------------------------------------
+
+/** What an id is made of. The lists that Swanflowy makes itself have a hyphen in theirs: "idea-list". */
+const ID = String.raw`[\w-]{1,64}`;
+const WHOLE_ID = new RegExp(`^${ID}$`);
+const LINK = new RegExp(`^#/(${ID})$`);
+const LINKS = new RegExp(String.raw`\]\(#/(${ID})\)`, 'g');
+
+export const isId = (v: unknown): v is string => typeof v === 'string' && WHOLE_ID.test(v);
+
+/** Where a link to a bullet leads, which is also the address of its page. */
+export const nodeLink = (id: string) => `#/${id === ROOT ? '' : id}`;
+
+/** The bullet that a link leads to; null when it leads somewhere else. */
+export const linkedId = (href: string): string | null => href.match(LINK)?.[1] ?? null;
+
+/** Points links in a text at the new ids of bullets that got one. */
+export const relink = (text: string, renamed: ReadonlyMap<string, string>) =>
+  text.replace(LINKS, (all, id: string) => (renamed.has(id) ? `](${nodeLink(renamed.get(id)!)})` : all));
+
+/** A link as it is written in a bullet. */
+export const link = (label: string, href: string) => `[${label.replace(/[[\]]/g, '').trim() || 'link'}](${href})`;
 
 // ---- reminders ----------------------------------------------------------------
 

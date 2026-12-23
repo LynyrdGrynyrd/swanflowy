@@ -1,10 +1,9 @@
-import type { FileRef, Kind, Node, Op, Priority, ScalarField } from '@swanflowy/core';
+import { isId, type FileRef, type Kind, type Node, type Op, type Priority, type ScalarField } from '@swanflowy/core';
 
 /** Checks edits before they reach the database, so that a faulty client cannot store rows that break others. */
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isId = (v: unknown): v is string => typeof v === 'string' && /^[\w-]{1,64}$/.test(v);
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const isTimeOrNull = (v: unknown): v is number | null => v === null || isTime(v);
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length <= 1_000_000;

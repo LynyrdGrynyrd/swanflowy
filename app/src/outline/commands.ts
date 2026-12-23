@@ -1,4 +1,4 @@
-import { dueIn, nodeLink, plainText, setCollapsedDeep, type Kind, type Priority, type Row } from '@swanflowy/core';
+import { dueIn, link, nodeLink, plainText, setCollapsedDeep, type Kind, type Priority, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { ALT, MOD, SHIFT } from '../keys.ts';
 import { focusLater, openBullet, reveal, TITLE, toast, ui } from '../ui.ts';
@@ -91,7 +91,7 @@ async function copyText(rows: Row[] | null, row: Row) {
 
 async function copyLink(row: Row) {
   const node = outline.get(row.cid)!;
-  await write(`[${plainText(node.text).replace(/[[\]]/g, '') || 'bullet'}](${nodeLink(row.cid)})`, 'Link copied. Paste it into any bullet.');
+  await write(link(plainText(node.text) || 'bullet', nodeLink(row.cid)), 'Link copied. Paste it into any bullet.');
 }
 
 async function write(text: string, message: string) {

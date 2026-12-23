@@ -198,6 +198,10 @@ describe('tools', () => {
     // A copied line does not bring its id along; other braces stay.
     await act('add', { text: `a {${me.id('a').slice(0, 7)}}\nuse {example}`, to: 'top' });
     expect(await me.text()).toBe('- a\n  - b\n- a\n- use {example}');
+    // Also when the id is one of the few with a hyphen.
+    await act('add', { text: 'A boat', kind: 'idea' });
+    const { added } = await act('add', { text: `Ideas {${IDEAS}}`, to: me.id('a') }) as { added: { text: string }[] };
+    expect(JSON.stringify(added)).not.toContain(IDEAS);
   });
 
   it('respect what each agent may do', async () => {

@@ -1,5 +1,5 @@
 import {
-  agenda, blankNode, canMove, dueIn, fold, formatDate, fromText, IDEAS, INBOX, insertTrees, lineOf, moveTo, openList, parseDue, parseQuery,
+  agenda, blankNode, canMove, dueIn, fold, formatDate, fromText, IDEAS, INBOX, insertTrees, lineOf, moveTo, nodeLink, openList, parseDue, parseQuery,
   plainText, remove, ROOT, setDone, titleOf, withDue, type Draft, type Kind, type Node, type Outline, type Priority, type Task, type TextField, type Tree,
 } from '@swanflowy/core';
 import { allows, type Access, type Agent } from './agents.ts';
@@ -84,7 +84,7 @@ function lookUp(o: Outline, given: string): string | null {
   const named = NAMES[id.toLowerCase()];
   if (named) return named;
   if (o.get(id)) return id;
-  if (id.length < SHORT || !/^\w+$/.test(id)) return null;
+  if (id.length < SHORT) return null;
   let found: string | null = null;
   for (const node of o.walk()) {
     if (!node.id.startsWith(id)) continue;
@@ -121,7 +121,7 @@ const nameOf = (o: Outline, id: string) =>
 const quoted = (o: Outline, ids: string[]) => nameOf(o, ids[0]!) + (ids.length > 1 ? ` and ${ids.length - 1} more` : '');
 
 /** An agent that copies a line it was shown may include the id behind it. */
-const withoutId = (o: Outline, text: string) => text.replace(/ \{(\w{7,})\}$/, (all, id: string) => (lookUp(o, id) ? '' : all));
+const withoutId = (o: Outline, text: string) => text.replace(/ \{([\w-]{7,})\}$/, (all, id: string) => (lookUp(o, id) ? '' : all));
 
 // ---- showing bullets ---------------------------------------------------------------
 
@@ -132,7 +132,7 @@ function details(o: Outline, node: Node, address: string): Record<string, unknow
     id: node.id, text: node.text, ...(node.note ? { note: node.note } : {}), kind: node.kind === 'bullet' ? 'note' : node.kind,
     done: node.done !== null, ...(node.priority ? { priority: node.priority } : {}), ...(due ? { due: due.date } : {}),
     ...(due?.repeat ? { repeat: due.repeat } : {}), ...(node.starred !== null ? { starred: true } : {}), ...(node.by ? { by: node.by } : {}),
-    path: placeOf(o, node.id), url: `${address}/#/${node.id}`,
+    path: placeOf(o, node.id), url: `${address}/${nodeLink(node.id)}`,
   };
 }
 
@@ -308,7 +308,7 @@ changed:7d, created:24h, by:agent. Completed items are left out unless is:done i
       const { text, cut } = branch(o, id, { depth: isTop ? depth - 1 : depth, done: args.completed === true, limit: LIMIT.read });
       const more = cut ? '\n(There is more. Read the bullets inside one at a time, or use a smaller depth.)' : '';
       const data = {
-        id, title: node ? title(node) : 'Home', text: (text || '(empty)') + more, url: `${address}/#/${isTop ? '' : id}`,
+        id, title: node ? title(node) : 'Home', text: (text || '(empty)') + more, url: `${address}/${nodeLink(id)}`,
         metadata: node ? details(o, node, address) : {},
       };
       return { text: JSON.stringify(data), data };

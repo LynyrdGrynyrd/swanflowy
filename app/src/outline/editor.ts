@@ -1,4 +1,4 @@
-import { fromOpml, fromText, toOpml, type Row, type TextField } from '@swanflowy/core';
+import { fromOpml, fromText, linkedId, toOpml, type Row, type TextField } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { hasMod, hasMove } from '../keys.ts';
 import { focusLater, go, live, openBullet, redraw, rowOf, run, selectedRows, setQuery, TITLE, toast, ui } from '../ui.ts';
@@ -422,9 +422,9 @@ export function attachEditor(root: HTMLElement): () => void {
     const date = target.closest<HTMLElement>('[data-date]');
     if (link) {
       const href = link.dataset.href!;
-      const inner = href.match(/^#\/(\w+)$/);
-      if (inner) {
-        if (outline.get(inner[1]!) && !outline.isDeleted(inner[1]!)) go(href);
+      const id = linkedId(href);
+      if (id) {
+        if (outline.get(id) && !outline.isDeleted(id)) go(href);
         else toast('That bullet has been deleted');
       } else if (/^(https?:|mailto:|tel:)/i.test(href)) window.open(href, '_blank', 'noopener');
       else toast('Only web, mail and phone links can be opened');

@@ -1,6 +1,6 @@
 import { Component, useEffect, useState } from 'react';
 import { App as NativeApp } from '@capacitor/app';
-import { formatDate, plainText, ROOT } from '@swanflowy/core';
+import { formatDate, nodeLink, plainText, ROOT } from '@swanflowy/core';
 import { api, disk, outline, sync, syncNow } from './data/engine.ts';
 import { isNative } from './data/api.ts';
 import { hasMod } from './keys.ts';
@@ -15,7 +15,7 @@ import { ContextMenu, DatePicker, Help, Picker, SuggestList, Toast } from './pan
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
 import { SettingsPage } from './panels/Settings.tsx';
 import { useStore } from './store.ts';
-import { addressOf, go, openBullet, openCapture, reveal, selectedRows, setPreference, setQuery, TITLE, ui } from './ui.ts';
+import { go, openBullet, openCapture, reveal, selectedRows, setPreference, setQuery, TITLE, ui } from './ui.ts';
 
 type Gate = 'checking' | 'sign-in' | 'set-up' | 'welcome' | 'open';
 
@@ -140,7 +140,7 @@ const goUp = () => {
   const { root } = ui.get();
   const here = outline.get(root);
   if (!here) return;
-  go(addressOf(here.parent));
+  go(nodeLink(here.parent));
 };
 
 function globalKeys() {

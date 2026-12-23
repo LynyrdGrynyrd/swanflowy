@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
-  create, describeDate, flatten, fromOpml, fromText, insertTrees, mirror, Outline, ordersBetween, orderBetween, parseInline,
-  parseQuery, parseWhen, plainText, remindersIn, ROOT, search, tagsIn, toOpml, toText, findBullets, type Tree,
+  create, describeDate, flatten, fromOpml, fromText, IDEAS, insertTrees, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
+  parseQuery, parseWhen, plainText, relink, remindersIn, ROOT, search, tagsIn, toOpml, toText, findBullets, type Tree,
 } from '../src/index.ts';
 
 const styled = (s: string) => parseInline(s).filter((x) => !x.syntax).map((x) => [x.text, x.styles.join('+')]);
@@ -25,6 +25,13 @@ describe('markup', () => {
   });
   it('leaves trailing punctuation out of links', () => {
     expect(parseInline('go to https://a.b/c.').find((s) => s.href)!.href).toBe('https://a.b/c');
+  });
+  it('knows a link to a bullet, the lists with a name of their own included', () => {
+    expect(['#/Ab12', nodeLink(IDEAS), nodeLink(ROOT), '#/a/b', 'https://x.y/#/Ab12'].map(linkedId)).toEqual(['Ab12', IDEAS, null, null, null]);
+    const text = `[a](${nodeLink(IDEAS)}) [b](#/other) [c](https://x.y)`;
+    expect(relink(text, new Map([[IDEAS, 'new-1']]))).toBe('[a](#/new-1) [b](#/other) [c](https://x.y)');
+    expect(parseInline(link('a [b]', nodeLink(IDEAS))).find((s) => s.href)).toMatchObject({ text: 'a b', href: '#/idea-list' });
+    expect(link('[]', '#/x')).toBe('[link](#/x)');
   });
   it('makes reminders from dates that have a time', () => {
     expect(remindersIn({ id: 'x', text: 'Call **Bo** @2026-12-25 09:00 or @2026-12-26', note: '' }))

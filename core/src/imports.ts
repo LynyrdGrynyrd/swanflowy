@@ -2,6 +2,7 @@ import type { Tree } from './commands.ts';
 import { formatDate, parseDue } from './dates.ts';
 import { fromText } from './formats.ts';
 import { captured } from './tasks.ts';
+import { link } from './text.ts';
 import type { FileRef, Priority } from './types.ts';
 
 /** A label as a tag: "to buy" becomes "#to-buy". */
@@ -81,7 +82,7 @@ export function fromTodoist(data: TodoistData): Imported {
         ...(itemsIn.get(i.id) ?? []).map(task),
         ...(comments.get(i.id) ?? []).map((n): Tree => {
           const [first = '', ...more] = n.content.trim().split('\n');
-          const file = n.file_attachment?.file_url ? `[${(n.file_attachment.file_name || 'File').replace(/[[\]]/g, '')}](${n.file_attachment.file_url})` : '';
+          const file = n.file_attachment?.file_url ? link(n.file_attachment.file_name || 'File', n.file_attachment.file_url) : '';
           return { text: [first, file].filter(Boolean).join(' '), note: more.join('\n').trim(), ...times(time(n.posted_at)), children: [] };
         }),
       ],
@@ -140,7 +141,7 @@ export function fromKeep(notes: { note: KeepNote; files?: FileRef[] }[]): Import
       if (item.text?.trim()) tree.children.push({ text: item.text.replace(/\s*\n\s*/g, ' ').trim(), kind: 'todo', done: item.isChecked ? edited || Date.now() : null, children: [] });
     }
     for (const { url, title: name } of note.annotations ?? []) {
-      if (url && !text.includes(url)) tree.children.push({ text: name ? `[${name.replace(/[[\]\n]/g, ' ').trim()}](${url})` : url, children: [] });
+      if (url && !text.includes(url)) tree.children.push({ text: name ? link(name.replace(/[[\]\n]/g, ' '), url) : url, children: [] });
     }
     // Nothing but a picture still needs something to call it.
     if (!tree.text) tree.text = files.length || note.attachments?.length ? 'Picture' : note.listContent?.length ? 'List' : '';
