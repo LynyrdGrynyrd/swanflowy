@@ -6,7 +6,7 @@ import { ROOT } from './types.ts';
  * data stays readable without this app and merging works on ordinary words:
  *
  *   **bold** *italic* ~~strike~~ ==highlight== `code` [label](url)
- *   #tag @person @2026-12-25 @2026-12-25 09:00 @2026-12-25 every week
+ *   #tag #sleep:7.5 @person @2026-12-25 @2026-12-25 09:00 @2026-12-25 every week
  */
 export type Style = 'b' | 'i' | 's' | 'hl' | 'code';
 
@@ -33,7 +33,7 @@ const PATTERN = new RegExp(
     String.raw`(?<open>\*\*(?=\S)|~~(?=\S)|==(?=[^\s=]))`,
     String.raw`(?<i>\*(?=[^\s*])(?:[^*]*[^\s*])?\*)`,
     `(?<![\\p{L}\\p{N}_@/&])(?<date>${DATE})`,
-    String.raw`(?<![\p{L}\p{N}_#/&])(?<tag>#[\p{L}\p{N}_][\p{L}\p{N}_:-]*)`,
+    String.raw`(?<![\p{L}\p{N}_#/&])(?<tag>#[\p{L}\p{N}_][\p{L}\p{N}_:-]*(?:(?<=:\d+)\.\d+)?)`,
     String.raw`(?<![\p{L}\p{N}_@/&.])(?<mention>@[\p{L}_][\p{L}\p{N}_:-]*)`,
   ].join('|'),
   'gu',

@@ -13,7 +13,8 @@ export interface Tokens {
   expiresIn: number;
 }
 
-const COLUMNS = 'id, name, access, client, created, seen';
+const COLUMNS = 'id, name, access, journal, client, created, seen';
+const readAgent = (row: object) => ({ ...row, journal: (row as { journal: number }).journal === 1 }) as Agent;
 const MINUTE = 60_000;
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 /** The prefix lets people, and tools that scan for leaked secrets, recognise it. */
@@ -28,7 +29,7 @@ export class Agents {
   }
 
   list(): Agent[] {
-    return this.db.query(`SELECT ${COLUMNS} FROM agents ORDER BY created DESC`).all() as unknown as Agent[];
+    return this.db.query(`SELECT ${COLUMNS} FROM agents ORDER BY created DESC`).all().map(readAgent);
   }
 
   /** Two connections with one name could not be told apart in the log. */
@@ -46,14 +47,15 @@ export class Agents {
     const id = randomBytes(8).toString('hex');
     this.db.query('INSERT INTO agents (id, name, access, token_hash, created) VALUES (?, ?, ?, ?, ?)')
       .run(id, this.freeName(name), access, hash(token), Date.now());
-    return { agent: this.db.query(`SELECT ${COLUMNS} FROM agents WHERE id = ?`).get(id) as unknown as Agent, token };
+    return { agent: readAgent(this.db.query(`SELECT ${COLUMNS} FROM agents WHERE id = ?`).get(id)!), token };
   }
 
   find(token: string | undefined): Agent | null {
     if (!token) return null;
     const row = this.db.query(`SELECT ${COLUMNS}, expires, last_refresh_hash FROM agents WHERE token_hash = ?`).get(hash(token));
     if (!row || (row.expires !== null && Number(row.expires) < Date.now())) return null;
-    const { expires: _e, last_refresh_hash: last, ...agent } = row as unknown as Agent & { expires: unknown; last_refresh_hash: string | null };
+    const { expires: _e, last_refresh_hash: last, ...columns } = row;
+    const agent = readAgent(columns);
     if (Date.now() - (agent.seen ?? 0) > 60_000) this.db.query('UPDATE agents SET seen = ? WHERE id = ?').run(Date.now(), agent.id);
     // The new token arrived, so the refresh token it was traded for is not needed any more. Whoever still sends it has a copy.
     if (last) this.db.query('UPDATE agents SET last_refresh_hash = NULL WHERE id = ?').run(agent.id);
@@ -62,6 +64,10 @@ export class Agents {
 
   setAccess(id: string, access: Access): void {
     this.db.query('UPDATE agents SET access = ? WHERE id = ?').run(access, id);
+  }
+
+  showJournal(id: string, journal: boolean): void {
+    this.db.query('UPDATE agents SET journal = ? WHERE id = ?').run(journal ? 1 : 0, id);
   }
 
   remove(id: string): void {

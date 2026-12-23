@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client, StreamableHTTPClientTransport, type OAuthClientProvider } from '@modelcontextprotocol/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { formatDate, fromText, IDEAS, INBOX, insertTrees, Outline, ROOT, toText, type SyncResponse, type Access } from '@swanflowy/core';
+import { addTo, checkIn, formatDate, fromText, IDEAS, INBOX, insertTrees, JOURNAL, mirror, moveTo, Outline, ROOT, toText, type SyncResponse, type Access } from '@swanflowy/core';
 import { Agents } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
@@ -210,6 +210,62 @@ describe('tools', () => {
     expect(await adder('add', { text: 'x', to: 'top' })).toMatchObject({ added: [{ text: 'x', by: 'Adder' }] });
     expect(await adder('delete', { ids: [me.id('a')] })).toMatchObject({ error: expect.stringMatching(/not change what is there/) });
     expect(await me.text()).toBe('- a\n- x');
+  });
+
+  it('do not see the journal in any way, until the owner shows it to them', async () => {
+    const today = formatDate(new Date());
+    const me = await new Device().write('- Projects\n  - Kitchen\n- Public thing\n- Box');
+    me.o.run(checkIn(me.o, today, { key: 'mood', kind: 'faces' }, 2));
+    const made = addTo(me.o, today, fromText(`- [ ] secret plan @${today}\n  - secret detail\n- [?] secret idea`));
+    me.o.run(made.drafts);
+    const secret = made.ids[0]!;
+    me.o.run(mirror(me.o, secret, me.id('Projects'), null).drafts);
+    me.o.run(mirror(me.o, me.id('Public thing'), today, null).drafts);
+    me.o.run(moveTo(me.o, [JOURNAL], me.id('Box'), null));
+    const before = await me.text();
+    expect(before).toContain('secret detail');
+
+    const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Robo', access: 'write' })).body;
+    expect(agent.journal).toBe(false);
+    const act = use(token);
+    const copy = me.o.mirrorsOf(secret)[0]!;
+    const ids = [secret, secret.slice(0, 7), copy, me.id('secret detail'), today, 'journal', 'Check-ins', `${base}/#/${today}`];
+    const asked: [string, unknown][] = [
+      ...['secret', '#mood', 'is:todo', 'is:idea', 'date:today', 'changed:1d'].map((query): [string, unknown] => ['search', { query }]),
+      ['fetch', { id: 'top', depth: 9 }], ['fetch', { id: me.id('Projects') }], ['fetch', { id: me.id('Box') }], ['tasks', {}],
+      ...ids.flatMap((id): [string, unknown][] => [
+        ['fetch', { id }], ['update', { id, note: 'mine' }], ['complete', { ids: [id] }], ['delete', { ids: [id] }], ['add', { text: 'x', to: id }],
+        ['move', { ids: [id], to: 'top' }], ['move', { ids: [me.id('Kitchen')], to: id }], ['move', { ids: [me.id('Kitchen')], to: 'top', after: id }],
+      ]),
+    ];
+    for (const [tool, args] of asked) {
+      const answer = await act(tool, args);
+      expect(JSON.stringify(answer), `${tool} ${JSON.stringify(args)}`).not.toMatch(/secret|mood|more inside|December|"kind":"idea"/);
+      if (!['search', 'tasks'].includes(tool) && !/Projects|Box|top/.test(JSON.stringify(answer))) expect(answer.status, `${tool} ${JSON.stringify(args)}`).toBe(400);
+    }
+    expect((await act('fetch', { id: 'journal' })).error).toMatch(/private.*Settings, Agents/);
+    expect((await act('delete', { ids: [me.id('Box')] })).error).toMatch(/the journal is in it/);
+    expect((await act('search', { query: 'public' })).total).toBe(1);
+    expect(await me.text()).toBe(before);
+
+    // Changing what it may do is not showing it the journal.
+    await asOwner('POST', `/api/agents/${agent.id}`, { access: 'add' });
+    expect((await act('search', { query: 'secret' })).total).toBe(0);
+    await asOwner('POST', `/api/agents/${agent.id}`, { access: 'write', journal: true });
+    expect((await asOwner('GET', '/api/agents')).body.agents).toMatchObject([{ access: 'write', journal: true }]);
+    expect((await act('search', { query: 'secret is:todo' })).total).toBe(1);
+    expect((await act('fetch', { id: today })).metadata.note).toBe('#mood:2');
+    await act('add', { text: 'from an agent', to: 'journal' });
+    await act('add', { text: 'long ago', to: '2020-02-29' });
+    await me.sync();
+    expect(me.o.get(me.o.children(today).at(-1)!)!.text).toBe('from an agent');
+    expect(me.o.get(me.o.children('2020-02-29')[0]!)!.by).toBe('Robo');
+    expect(me.o.children(JOURNAL).at(-1)).toBe('2020-02-29');
+    expect((await act('delete', { ids: ['journal'] })).error).toMatch(/cannot be deleted/);
+    expect((await act('fetch', { id: '2020-03-01' })).error).toMatch(/nothing in the journal/);
+
+    await asOwner('POST', `/api/agents/${agent.id}`, { journal: false });
+    expect((await act('search', { query: 'secret' })).total).toBe(0);
   });
 });
 

@@ -7,7 +7,7 @@ import {
   type SyncResponse, type Version,
 } from '@swanflowy/core';
 
-export const SCHEMA = `
+const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 -- One row per bullet. 'data' is the whole bullet as JSON; the other columns are copies for lookups.
 CREATE TABLE IF NOT EXISTS nodes (
@@ -29,13 +29,23 @@ CREATE TABLE IF NOT EXISTS sessions (
 -- Programs that may use the outline. Those that signed in through a browser have a token that expires, and one to renew it.
 CREATE TABLE IF NOT EXISTS agents (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, access TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, expires INTEGER,
-  client TEXT, client_hash TEXT, refresh_hash TEXT UNIQUE, last_refresh_hash TEXT, created INTEGER NOT NULL, seen INTEGER
+  client TEXT, client_hash TEXT, refresh_hash TEXT UNIQUE, last_refresh_hash TEXT, created INTEGER NOT NULL, seen INTEGER,
+  journal INTEGER NOT NULL DEFAULT 0
 );
 -- What they changed, with the edits that would undo it.
 CREATE TABLE IF NOT EXISTS agent_log (
   n INTEGER PRIMARY KEY, at INTEGER NOT NULL, agent TEXT NOT NULL, what TEXT NOT NULL, node TEXT, undo TEXT
 );
 `;
+
+/** Makes the tables that are not there yet, and adds what an earlier version did not have. */
+export function makeTables(sql: DatabaseSync): void {
+  sql.exec(SCHEMA);
+  // Like in a new table it comes last: a backup that is put back copies whole rows.
+  if (!sql.prepare(`SELECT 1 FROM pragma_table_info('agents') WHERE name = 'journal'`).get()) {
+    sql.exec('ALTER TABLE agents ADD COLUMN journal INTEGER NOT NULL DEFAULT 0');
+  }
+}
 
 const PAGE = 2000;
 /** Typing goes on in the same version until there was a pause this long, or until much of it is taken out. */
@@ -59,7 +69,7 @@ export class Database implements Store {
     this.sql = new DatabaseSync(join(dir, 'swanflowy.db'));
     // FULL: once a device is told its edit is saved, a power cut must not undo that.
     this.sql.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000;');
-    this.sql.exec(SCHEMA);
+    makeTables(this.sql);
     if (!this.meta('epoch')) this.setMeta('epoch', randomUUID());
     this.seq = Number(this.query('SELECT COALESCE(MAX(seq), 0) AS n FROM nodes').get()!.n);
   }

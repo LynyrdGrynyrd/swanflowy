@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { request as rawRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { create, formatDate, insertTrees, orderAfter, Outline, purge, remove, ROOT, type SyncResponse, type Version } from '@swanflowy/core';
 import { Agents } from '../src/agents.ts';
@@ -489,6 +490,17 @@ describe('backups', () => {
     expect(o.get(id)!.text).toBe('precious');
     expect(o.get(extra)!.text).toBe('written after the backup');
     expect(readdirSync(backups).some((f) => f.startsWith('before-restore-'))).toBe(true);
+
+    // A backup from before agents could be shown the journal.
+    await stop();
+    const older = join(dir, 'older.db');
+    copyFileSync(file, older);
+    const sql = new DatabaseSync(older);
+    sql.exec('ALTER TABLE agents DROP COLUMN journal');
+    sql.close();
+    restoreBackup(join(dir, 'data'), older);
+    await start();
+    expect(new Agents(db).find(newer.token)).toMatchObject({ name: 'Newer', journal: false });
 
     await stop();
     writeFileSync(join(dir, 'data', 'swanflowy.db'), 'not a database any more, '.repeat(500));

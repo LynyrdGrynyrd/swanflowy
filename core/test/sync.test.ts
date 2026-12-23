@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
-  create, indent, insertTrees, link, mirror, moveTo, newId, nodeLink, orderAfter, Outline, outdent, plainText, purge, remove, restore, ROOT, shift,
+  checkIn, create, indent, insertTrees, link, mirror, moveTo, newId, nodeLink, orderAfter, Outline, outdent, plainText, purge, remove, restore, ROOT, shift,
   toggleDone, type Change, type Node, type Pending, type Snapshot,
 } from '../src/index.ts';
 import { MemoryServer } from './memory-server.ts';
@@ -66,7 +66,7 @@ const step = fc.record({
   who: fc.nat(2),
   what: fc.constantFrom(
     'add', 'add', 'add', 'type', 'type', 'type', 'move', 'move', 'indent', 'outdent', 'shift', 'done', 'delete', 'undo', 'redo',
-    'mirror', 'restore', 'purge', 'sync', 'sync', 'lost', 'reopen', 'star',
+    'mirror', 'restore', 'purge', 'sync', 'sync', 'lost', 'reopen', 'star', 'check', 'check',
   ),
   a: fc.nat(1000), b: fc.nat(1000),
 });
@@ -104,6 +104,7 @@ function act(d: Device, { what, a, b }: { what: string; a: number; b: number }, 
     case 'shift': if (pick) o.run(shift(o, [pick.id], b % 2 ? 1 : -1, parentRow)); break;
     case 'done': if (pick) o.run(toggleDone(o, [pick.id])); break;
     case 'star': if (pick) o.run([{ t: 'set', id: pick.id, f: 'starred', v: pick.starred === null ? b + 1 : null }]); break;
+    case 'check': o.run(checkIn(o, `2026-12-0${1 + (a % 3)}`, { key: a % 2 ? 'mood' : 'coffee', kind: 'count' }, b % 5 ? b % 6 : null)); break;
     case 'delete': if (pick) o.run(remove(o, [pick.id])); break;
     case 'undo': o.undo(); break;
     case 'redo': o.redo(); break;

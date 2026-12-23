@@ -168,6 +168,7 @@ ${choice('write', 'Read and change everything', 'You can undo each change it mak
 ${choice('add', 'Read everything and add new things', 'It cannot touch what is there')}
 ${choice('read', 'Only read', 'It cannot change anything')}
 </fieldset>
+<p class="hint">It does not see your journal, unless you allow that later under Settings, Agents.</p>
 <label class="password">Your Swanflowy password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
 ${problem ? `<p class="problem" role="alert">${esc(problem.message)}</p>` : ''}
 <div><button name="answer" value="no" class="plain" formnovalidate>Cancel</button><button name="answer" value="yes">Connect</button></div>

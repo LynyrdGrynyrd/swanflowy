@@ -18,6 +18,8 @@ export const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMo
 /** The day of "2026-12-25 09:00". */
 export const dayOf = (date: string) => date.slice(0, 10);
 export const hasTime = (date: string) => date.length > 10;
+/** Whether it is a day, which is also the id of the bullet for that day in the journal. */
+export const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && formatDate(parseDate(v)) === v;
 
 /**
  * What stands behind an @ in a text, in its parts: "2026-12-25 09:00 every week". The date is the day, and the time

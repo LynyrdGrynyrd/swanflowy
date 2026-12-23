@@ -1,7 +1,7 @@
 // What the server tells the app, besides the outline itself. Both sides use these, so they cannot drift apart.
 
 /** Which edits this version knows. Goes up when an older server would not understand a new one. */
-export const SYNC_VERSION = 3;
+export const SYNC_VERSION = 4;
 
 export const MIN_PASSWORD = 10;
 
@@ -32,6 +32,8 @@ export interface Agent {
   id: string;
   name: string;
   access: Access;
+  /** Whether it can see the journal, which is hidden from agents otherwise. */
+  journal: boolean;
   /** Where it signed in from, such as "claude.ai"; null when it was given a key. */
   client: string | null;
   created: number;

@@ -1,5 +1,6 @@
-import { DAY, IDEAS, INBOX, moveTo, Outline, type Draft, type LogEntry, type Node, type TextField } from '@swanflowy/core';
+import { DAY, isShared, moveTo, Outline, type Agent, type Draft, type LogEntry, type Node, type TextField } from '@swanflowy/core';
 import type { Database } from './db.ts';
+import { withoutJournal } from './private.ts';
 
 /** What an agent was last shown of a bullet. */
 export type Seen = Map<string, Partial<Record<TextField, string>>>;
@@ -11,16 +12,17 @@ export type Seen = Map<string, Partial<Record<TextField, string>>>;
 export class Desk {
   private db: Database;
   private outline = new Outline({ tab: 'server' });
+  private open = withoutJournal(this.outline);
   private seen = new Map<string, Seen>();
 
   constructor(db: Database) {
     this.db = db;
   }
 
-  /** The outline as it is now. */
-  read(): Outline {
+  /** The outline as it is now, as far as this agent may see it. */
+  readFor(agent: Agent): Outline {
     this.sync();
-    return this.outline;
+    return agent.journal ? this.outline : this.open;
   }
 
   /**
@@ -35,9 +37,9 @@ export class Desk {
 
   /** Makes the edits, and writes down who did what so that it can be undone. */
   change(agent: string, what: string, drafts: Draft[], node: string | null): void {
-    // The inbox stays when the first thing in it goes again: by then there is more in it.
+    // A list or a day stays when the first thing in it goes again: by then there is more in it.
     const undo = this.outline.run(drafts, { undo: false })
-      .filter((d) => !(d.t === 'set' && d.f === 'deleted' && d.v !== null && (d.id === INBOX || d.id === IDEAS)));
+      .filter((d) => !(d.t === 'set' && d.f === 'deleted' && d.v !== null && isShared(d.id)));
     this.sync();
     if (!undo.length) return;
     this.db.query('INSERT INTO agent_log (at, agent, what, node, undo) VALUES (?, ?, ?, ?, ?)')
@@ -46,7 +48,8 @@ export class Desk {
 
   /** Makes edits for the owner. */
   edit(make: (o: Outline) => Draft[]): void {
-    this.outline.run(make(this.read()), { undo: false });
+    this.sync();
+    this.outline.run(make(this.outline), { undo: false });
     this.sync();
   }
 

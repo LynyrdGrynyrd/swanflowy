@@ -243,8 +243,9 @@ export function createApp(options: AppOptions): Server {
     const agent = path.match(/^\/api\/agents\/([0-9a-f]{16})$/)?.[1];
     if (agent && method === 'POST') {
       const body = await readJson(req, 10_000);
-      if (!isAccess(body.access)) throw new HttpError(400, 'Choose what it may do');
-      agents.setAccess(agent, body.access);
+      if (body.access !== undefined && !isAccess(body.access)) throw new HttpError(400, 'Choose what it may do');
+      if (body.access !== undefined) agents.setAccess(agent, body.access);
+      if (typeof body.journal === 'boolean') agents.showJournal(agent, body.journal);
       return json(req, res, 200, {});
     }
     if (agent && method === 'DELETE') {

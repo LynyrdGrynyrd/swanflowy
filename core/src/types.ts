@@ -4,6 +4,9 @@ export const ROOT = 'root';
 /** Where things go that are written down in a hurry. Fixed ids, so that every device makes the same list. */
 export const INBOX = 'inbox';
 export const IDEAS = 'idea-list';
+/** The journal, with a bullet for each day, and in it the list of what can be checked in. */
+export const JOURNAL = 'journal';
+export const CHECK_INS = 'check-ins';
 /** Where the newer versions of bullets go when the owner puts an old backup back. */
 export const NEWER = 'newer-versions';
 

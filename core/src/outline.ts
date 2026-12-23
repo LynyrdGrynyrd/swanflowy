@@ -1,5 +1,5 @@
 import { applyToRow, waitsFor } from './apply.ts';
-import { newId } from './id.ts';
+import { isShared, newId } from './id.ts';
 import { compareSiblings } from './order.ts';
 import { nodeLink } from './text.ts';
 import { ROOT, type Draft, type Node, type Op, type SyncRequest, type SyncResponse } from './types.ts';
@@ -363,7 +363,8 @@ export class Outline {
       if (entry.tab !== this.tab || this.inFlight.has(opId)) continue;
       const prev = entry.op;
       let folded: Op | null = null;
-      if (prev.t === 'create' && (op.t === 'text' || op.t === 'set' || op.t === 'file+' || op.t === 'file-')) {
+      // Another device may have made the same day or list. Of two that are made one stays, so what is in it has to be an edit.
+      if (prev.t === 'create' && !isShared(op.id) && (op.t === 'text' || op.t === 'set' || op.t === 'file+' || op.t === 'file-')) {
         folded = { ...prev, node: applyToRow(prev.node, op)! };
       } else if (prev.t === 'text' && op.t === 'text' && prev.f === op.f && prev.v === op.base) {
         // When another device's edit came in between, this one does not continue from the last, and stays separate.
@@ -726,7 +727,8 @@ function emptyChange(): Change {
 function invert(op: Op, before: Node | undefined, after: Node): Draft | null {
   switch (op.t) {
     case 'create':
-      return { t: 'set', id: op.id, f: 'deleted', v: op.ts };
+      // Another device may have put something in the same day or list, so an empty one stays.
+      return isShared(op.id) ? null : { t: 'set', id: op.id, f: 'deleted', v: op.ts };
     case 'set':
       return { t: 'set', id: op.id, f: op.f, v: before![op.f] ?? null } as Draft;
     case 'text':

@@ -100,11 +100,11 @@ function respond(method: string, params: Json, modern: boolean, ctx: Context, ve
   switch (method) {
     case 'server/discover':
       if (!modern) break;
-      return { supportedVersions: [MODERN, ...OLDER], capabilities, instructions: instructions(), _meta: { [`${META}/serverInfo`]: serverInfo }, ...caching };
+      return { supportedVersions: [MODERN, ...OLDER], capabilities, instructions: instructions(ctx.agent), _meta: { [`${META}/serverInfo`]: serverInfo }, ...caching };
     case 'initialize': {
       if (modern) break;
       const wanted = String(params.protocolVersion);
-      return { protocolVersion: OLDER.includes(wanted) ? wanted : OLDER[0], capabilities, serverInfo, instructions: instructions() };
+      return { protocolVersion: OLDER.includes(wanted) ? wanted : OLDER[0], capabilities, serverInfo, instructions: instructions(ctx.agent) };
     }
     case 'ping':
       if (modern) break;
