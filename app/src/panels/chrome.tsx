@@ -3,7 +3,7 @@ import {
   ArrowDown, ArrowUp, CalendarDays, CalendarRange, Check, CloudAlert, CloudCheck, CloudOff, House, Inbox, IndentDecrease, IndentIncrease, Keyboard,
   Lightbulb, Menu, MoreVertical, Paperclip, Plus, RefreshCw, Search, Sun, Settings, Smartphone, Star, StickyNote, Trash2, Undo2, X,
 } from 'lucide-react';
-import { agenda, IDEAS, INBOX, nodeLink, plainText, ROOT, type Node } from '@swanflowy/core';
+import { agenda, IDEAS, INBOX, nodeLink, ROOT, type Node } from '@swanflowy/core';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
@@ -11,11 +11,11 @@ import { indentRows, outdentRows, pickFiles, shiftRows, toggleDoneRows, undo } f
 import { addDate, editNote } from '../outline/commands.ts';
 import { useStore } from '../store.ts';
 import { go, setQuery } from '../address.ts';
+import { nameOf } from '../outline/names.ts';
 import { rowOf, TITLE } from '../screen.ts';
 import { openCapture, setPreference, toast, ui, type Page } from '../ui.ts';
 
 export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
-const nameOf = (n: Node) => plainText(n.text) || 'Untitled';
 
 const SYNC: Record<SyncState, [typeof CloudCheck, string]> = {
   local: [Smartphone, 'Kept on this phone only'], syncing: [RefreshCw, 'Syncing…'], synced: [CloudCheck, 'Everything is synced'],
@@ -59,7 +59,7 @@ export function TopBar() {
         {page !== 'outline' ? <span>{titles[page]}</span> : (
           <>
             <a href="#/" aria-label="Home" className="home">{root === ROOT ? 'Home' : <House size={16} />}</a>
-            {trail.map((n) => <a key={n.id} href={nodeLink(n.id)}>{nameOf(n)}</a>)}
+            {trail.map((n) => <a key={n.id} href={nodeLink(n.id)}>{nameOf(n.id)}</a>)}
           </>
         )}
       </nav>
@@ -118,9 +118,9 @@ export function Sidebar() {
         {link('#/upcoming', page === 'upcoming', <CalendarRange size={17} />, 'Upcoming')}
         {link('#/ideas', page === 'ideas', <Lightbulb size={17} />, 'Ideas')}
         {starred.length > 0 && <h2>Starred</h2>}
-        {starred.map((n) => link(nodeLink(n.id), root === n.id, <Star size={15} />, nameOf(n)))}
+        {starred.map((n) => link(nodeLink(n.id), root === n.id, <Star size={15} />, nameOf(n.id)))}
         {lists.length > 0 && <h2>Lists</h2>}
-        {lists.map((n) => link(nodeLink(n.id), page === 'outline' && root === n.id, <i className="dot" />, nameOf(n)))}
+        {lists.map((n) => link(nodeLink(n.id), page === 'outline' && root === n.id, <i className="dot" />, nameOf(n.id)))}
         <div className="foot">
           <label className="switch"><input type="checkbox" checked={showDone} onChange={(e) => setPreference({ showDone: e.target.checked })} />Show completed</label>
           {link('#/trash', page === 'trash', <Trash2 size={17} />, 'Trash')}

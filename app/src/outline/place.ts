@@ -1,5 +1,6 @@
-import { insertTrees, mirror, moveTo, plainText, remove, ROOT, type Draft, type Row } from '@swanflowy/core';
+import { insertTrees, mirror, moveTo, remove, type Draft, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
+import { nameOf } from './names.ts';
 import { reveal } from '../address.ts';
 import { run } from '../screen.ts';
 import { toast, ui } from '../ui.ts';
@@ -33,5 +34,3 @@ export function moveInto(ids: string[], target: string) {
   ui.set({ selection: null });
   toast(`Moved to ${nameOf(target)}`, { label: 'Show', run: () => reveal(ids[0]!) });
 }
-
-const nameOf = (id: string) => (id === ROOT ? 'Home' : plainText(outline.get(id)!.text) || 'an empty bullet');

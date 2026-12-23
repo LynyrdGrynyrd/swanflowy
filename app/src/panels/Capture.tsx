@@ -1,13 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FileText, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import {
-  addTo, captured, describeDue, dueIn, formatDate, IDEAS, INBOX, insertTrees, plainText, readTask, ROOT, spoken, type Capture, type Found,
-} from '@swanflowy/core';
+import { addTo, captured, describeDue, dueIn, formatDate, IDEAS, INBOX, insertTrees, readTask, spoken, type Capture, type Found } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { hasMod } from '../keys.ts';
 import { attachFiles } from '../outline/actions.ts';
 import { useStore } from '../store.ts';
 import { go, openBullet, reveal } from '../address.ts';
+import { nameOf } from '../outline/names.ts';
 import { toast, ui, type CaptureRequest } from '../ui.ts';
 import { listen, transcribe, VoiceError, type Listening } from '../voice.ts';
 import { Veil } from './overlays.tsx';
@@ -54,7 +53,7 @@ function Box({ request }: { request: CaptureRequest }) {
 
   // The list that a bullet opened from the page belongs to is only right for as long as that is what is being added.
   const to = request.to ?? (as === 'idea' ? IDEAS : INBOX);
-  const place = to === ROOT ? 'Home' : to === INBOX ? 'Inbox' : to === IDEAS ? 'Ideas' : plainText(outline.get(to)?.text ?? '') || 'Untitled';
+  const place = nameOf(to);
 
   const save = () => {
     // What is being said belongs to it. This runs again when it is written down.

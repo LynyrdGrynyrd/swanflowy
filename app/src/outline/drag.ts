@@ -2,6 +2,7 @@ import { canMove, moveTo, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { live, run } from '../screen.ts';
 import { toast, ui } from '../ui.ts';
+import { nameOf } from './names.ts';
 
 interface Drop {
   parent: string;
@@ -26,7 +27,7 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
   marker.className = 'drop-line';
   const ghost = document.createElement('div');
   ghost.className = 'drag-ghost';
-  ghost.textContent = rows.length > 1 ? `${rows.length} bullets` : outline.get(rows[0]!.cid)!.text || 'Empty bullet';
+  ghost.textContent = rows.length > 1 ? `${rows.length} bullets` : nameOf(rows[0]!.cid);
 
   const begin = () => {
     started = true;

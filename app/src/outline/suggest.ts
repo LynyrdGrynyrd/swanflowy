@@ -1,4 +1,4 @@
-import { describeDue, findBullets, fold, link, nodeLink, parseDue, plainText, splitDue, tagsIn, type Row, type TextField } from '@swanflowy/core';
+import { describeDue, findBullets, fold, link, nodeLink, parseDue, splitDue, tagsIn, type Row, type TextField } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { createStore } from '../store.ts';
 import { run } from '../screen.ts';
@@ -6,6 +6,7 @@ import { toast, ui } from '../ui.ts';
 import { replaceText } from './actions.ts';
 import { caretIn, caretRect } from './caret.ts';
 import { commandsFor } from './commands.ts';
+import { nameOf, pathOf } from './names.ts';
 import { mirrorInto } from './place.ts';
 import type { Spot } from './spot.ts';
 
@@ -54,9 +55,9 @@ export function updateSuggest(spot: Spot | null) {
     const from = m.index!;
     const mirror = m[0].startsWith('((');
     items = findBullets(outline, m[1]!, 8, (n) => n.id !== row.cid && (!mirror || !outline.isInside(row.id, n.id))).map((n) => ({
-      label: plainText(n.text), detail: outline.ancestors(n.id).map((a) => plainText(a.text)).join(' › '),
+      label: nameOf(n.id), detail: pathOf(n.id),
       pick: mirror ? () => mirrorHere(row, field, from, at, n.id)
-        : put(from, link(plainText(n.text), nodeLink(n.id))),
+        : put(from, link(nameOf(n.id), nodeLink(n.id))),
     }));
   } else if ((m = before.match(/(?:^|[\s(])(#[\p{L}\p{N}_:-]*)$/u))) {
     const typed = m[1]!;

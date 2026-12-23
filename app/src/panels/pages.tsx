@@ -1,21 +1,20 @@
 import { useState } from 'react';
 import { CalendarDays, Lightbulb, Plus, Repeat } from 'lucide-react';
 import {
-  agenda, describeDate, describeRepeat, describeTime, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveTo, openList, plainText, purge, splitDue,
+  agenda, describeDate, describeRepeat, describeTime, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveTo, openList, purge, splitDue,
   tagsIn, titleOf, withDue, type Draft, type Node, type Task,
 } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
 import { reveal } from '../address.ts';
+import { nameOf, pathOf } from '../outline/names.ts';
 import { rowOf, run } from '../screen.ts';
 import { openCapture, toast, ui } from '../ui.ts';
 import { useOutlineVersion } from './chrome.tsx';
 
-const pathOf = (n: Node) => outline.ancestors(n.id).map((a) => plainText(a.text) || '…').join(' › ');
-
 /** One bullet outside the outline: check it off, change its date, or go to where it is. */
-function Entry({ node, when, repeat, detail, path = pathOf(node) }: { node: Node; when?: string; repeat?: string | null; detail?: string; path?: string }) {
+function Entry({ node, when, repeat, detail, path = pathOf(node.id) }: { node: Node; when?: string; repeat?: string | null; detail?: string; path?: string }) {
   const title = titleOf(node.text) || 'Untitled';
   const menu = (x: number, y: number) => ui.set({ menu: { key: node.id, x, y } });
   const small = [detail, path, node.by && `added by ${node.by}`].filter(Boolean).join('  ·  ');
@@ -174,7 +173,7 @@ export function Trash() {
         return (
           <div className="entry" key={n.id}>
             <div className="what">
-              <span>{plainText(shown.text) || 'Empty bullet'}{n.mirrorOf && ' (mirror)'}</span>
+              <span>{nameOf(shown.id)}{n.mirrorOf && ' (mirror)'}</span>
               <small>{[inside && `${inside} inside`, new Date(n.deleted!).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join('  ·  ')}</small>
             </div>
             <button onClick={() => { restoreFromTrash(n.id); toast('Restored', { label: 'Show', run: () => reveal(n.id) }); }}>Restore</button>

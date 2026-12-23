@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Flag } from 'lucide-react';
-import { describeDue, describeRepeat, findBullets, formatDate, joinDue, parseDate, parseDue, plainText, ROOT, splitDue, type Node } from '@swanflowy/core';
+import { describeDue, describeRepeat, findBullets, formatDate, joinDue, parseDate, parseDue, ROOT, splitDue, type Node } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { ALT, MOD, MOVE } from '../keys.ts';
 import { replaceText } from '../outline/actions.ts';
@@ -9,6 +9,7 @@ import { mirrorTo, moveInto } from '../outline/place.ts';
 import { suggest } from '../outline/suggest.ts';
 import { useStore } from '../store.ts';
 import { openBullet, reveal } from '../address.ts';
+import { nameOf, pathOf } from '../outline/names.ts';
 import { focusLater, rowOf, selectedRows } from '../screen.ts';
 import { ui } from '../ui.ts';
 
@@ -118,8 +119,6 @@ export function ContextMenu() {
   );
 }
 
-const pathOf = (n: Node) => outline.ancestors(n.id).map((a) => plainText(a.text) || '…').join(' › ');
-
 /** Find a bullet by name: to go there, or as the target for moving and mirroring. */
 export function Picker() {
   const request = useStore(ui, (s) => s.picker);
@@ -164,8 +163,8 @@ export function Picker() {
         <div className="results" ref={list}>
           {found.map((n, i) => (
             <button key={n?.id ?? ROOT} aria-selected={i === index} onClick={() => choose(n)}>
-              <span className={n?.done ? 'struck' : ''}>{n ? plainText(n.text) : 'Home'}</span>
-              {n && <small>{pathOf(n)}</small>}
+              <span className={n?.done ? 'struck' : ''}>{nameOf(n?.id ?? ROOT)}</span>
+              {n && <small>{pathOf(n.id)}</small>}
             </button>
           ))}
           {!found.length && <p>No bullet has that name.</p>}

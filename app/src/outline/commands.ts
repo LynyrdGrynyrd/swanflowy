@@ -1,4 +1,4 @@
-import { dueIn, link, nodeLink, plainText, setCollapsedDeep, type Kind, type Priority, type Row } from '@swanflowy/core';
+import { dueIn, link, nodeLink, setCollapsedDeep, type Kind, type Priority, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { ALT, MOD, SHIFT } from '../keys.ts';
 import { openBullet, reveal } from '../address.ts';
@@ -7,6 +7,7 @@ import { toast, ui } from '../ui.ts';
 import {
   duplicateRows, pickFiles, removeRows, setKind, setPriority, textOf, toggleBoard, toggleDoneRows, toggleStar,
 } from './actions.ts';
+import { nameOf } from './names.ts';
 
 export interface Command {
   id: string;
@@ -92,8 +93,7 @@ async function copyText(rows: Row[] | null, row: Row) {
 }
 
 async function copyLink(row: Row) {
-  const node = outline.get(row.cid)!;
-  await write(link(plainText(node.text) || 'bullet', nodeLink(row.cid)), 'Link copied. Paste it into any bullet.');
+  await write(link(nameOf(row.cid), nodeLink(row.cid)), 'Link copied. Paste it into any bullet.');
 }
 
 async function write(text: string, message: string) {
