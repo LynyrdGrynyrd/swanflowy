@@ -510,6 +510,7 @@ button.pill, .pill button, label.pill { padding: 5px 14px; }
 .settings fieldset label { display: flex; align-items: center; gap: 9px; font-weight: 400; }
 .settings fieldset input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
 .settings section > .banner { margin: 12px 0; max-width: none; }
+.settings .versions { margin: 28px 0 0; font-size: 13px; color: var(--soft); }
 .stack.banner input { width: 100%; max-width: 380px; }
 .copy { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; margin-bottom: 10px; }
 .copy small { grid-column: 1 / -1; color: var(--soft); }

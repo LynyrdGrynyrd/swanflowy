@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { describeMoment, MIN_PASSWORD, type BackupStatus, type SessionList } from '@swanflowy/core';
+import { version } from '../../package.json';
 import { isNative, messageOf } from '../data/api.ts';
 import { api, disconnect, outline, sync } from '../data/engine.ts';
 import { phone, type LockState } from '../phone.ts';
@@ -37,8 +38,18 @@ export function SettingsPage() {
           <ConnectForm />
         </section>
       )}
+      <Versions hasServer={hasServer} />
     </div>
   );
+}
+
+/** Which versions are at work here, to name when something is odd. */
+function Versions({ hasServer }: { hasServer: boolean }) {
+  const [server, setServer] = useState('');
+  useEffect(() => {
+    if (hasServer) api.status().then((status) => setServer(status.version), () => setServer(''));
+  }, [hasServer]);
+  return <p className="versions">Swanflowy {version}{hasServer && (server ? `, on a server with ${server}` : ', no connection to the server')}</p>;
 }
 
 function Reminders() {
@@ -131,7 +142,7 @@ function Backups() {
       {status.problem && <p className="error" role="alert">{status.problem}</p>}
       <p>Your server makes one every night. Last checked: {when(status.made)}.</p>
       <p>{status.second ? `A copy goes to the second folder. Last copied: ${when(status.second.copied)}.`
-        : 'They are on the same disk as the outline, so they do not help when that disk breaks. Set a second folder on another disk: BACKUP_DIR, explained in the README.'}</p>
+        : 'They are on the same disk as the outline, so they do not help when that disk breaks. Set a second folder on another disk: BACKUP_FOLDER, explained in the README.'}</p>
     </section>
   );
 }

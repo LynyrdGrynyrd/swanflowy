@@ -65,7 +65,7 @@ It runs as user ${user}. With Docker, make the folder on the host belong to that
 
     chown -R ${user} <the folder that is mapped to ${dataDir}>
 
-or set "user:" in docker-compose.yml to the owner of the folder.`);
+or set OWNER in the file .env to the owner of the folder.`);
     process.exit(1);
   }
 }

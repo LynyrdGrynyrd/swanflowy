@@ -31,6 +31,7 @@ You need Docker with Compose. On Unraid, install *Compose Manager Plus* from the
 ```sh
 git clone https://github.com/lynyrdgrynyrd/swanflowy.git
 cd swanflowy
+cp .env.example .env
 mkdir -p data && sudo chown 1000:1000 data
 docker compose up -d --build
 docker compose logs
@@ -38,24 +39,24 @@ docker compose logs
 
 The log shows a **setup code**. Open `http://<address of the server>:8420`, enter the code and choose a password.
 
-On a NAS, edit `docker-compose.yml` first:
+Your own settings are in the file `.env`. Set your time zone there (`TZ`), and on a NAS these two before the first start:
 
-| | Folder (`volumes`) | Owner (`user`) |
+| | `DATA_FOLDER` | `OWNER` |
 | --- | --- | --- |
-| Unraid | `/mnt/user/appdata/swanflowy:/data` | `99:100` |
-| TrueNAS SCALE | `/mnt/<pool>/apps/swanflowy:/data` | `568:568` |
-| Other Linux | `./data:/data` | `1000:1000`, or see `id` |
+| Unraid | `/mnt/user/appdata/swanflowy` | `99:100` |
+| TrueNAS SCALE | `/mnt/<pool>/apps/swanflowy` | `568:568` |
+| Other Linux | `./data` | `1000:1000`, or see `id` |
 
 The folder has to belong to that user (`chown -R 99:100 /mnt/user/appdata/swanflowy`); the log says so when it does not.
 Keep it on a local disk or pool: SQLite is not safe on a network share.
 
-To update: `git pull && docker compose up -d --build`.
+To update: `git pull && docker compose up -d --build`. Leave `docker-compose.yml` as it is, or git refuses to update it.
 
 ## Reach it with HTTPS
 
 Over plain `http://` the site works, but browsers then refuse to install it or open it offline, and the Android app does
-not connect at all. Use one of these, or both. For either one set `TRUST_PROXY: "true"`, and change the port line to
-`"127.0.0.1:8420:8420"` if the proxy runs on the same machine, so that nothing can go around it.
+not connect at all. Use one of these, or both. For either one set `TRUST_PROXY=true` in `.env`, and also
+`LISTEN=127.0.0.1:8420` if the proxy runs on the same machine, so that nothing can go around it.
 
 **Tailscale**, reachable only from your own devices:
 
@@ -136,8 +137,8 @@ Every night the server writes the outline to `data/backups`, both as a database 
 and the first backup of each of the last 12 months. Attachments are in `data/files`, and stay there for 400 days after
 the last bullet that used them is gone.
 
-That is all on one disk. **Give the server a second folder on another disk**: take the `#` away in the two places in
-`docker-compose.yml` that mention `/backup`. Every hour it copies there what is missing: backups and attachments. It
+That is all on one disk. **Give the server a second folder on another disk**: set `BACKUP_FOLDER` in `.env`, then
+`docker compose up -d`. Every hour it copies there what is missing: backups and attachments. It
 never removes an attachment there. *Settings → Backups* shows when it last worked, and the app warns you when it does
 not.
 
@@ -183,7 +184,7 @@ agents.example.com {
 }
 ```
 
-Set `PUBLIC_URL: "https://agents.example.com"` for this. A proxy that asks for a sign-in of its own has to leave it out
+Set `PUBLIC_URL=https://agents.example.com` for this. A proxy that asks for a sign-in of its own has to leave it out
 for these paths.
 
 **Without MCP**, the same tools are a web API: `POST /api/v1/<tool>` with JSON. `/api/v1/openapi.json` describes it.
@@ -236,15 +237,20 @@ imported twice.
 
 ## Settings of the server
 
+They go into `.env`, and count from the next `docker compose up -d`.
+
 | Variable | Default | |
 | --- | --- | --- |
-| `DATA_DIR` | `/data` | Where everything is kept |
-| `PORT`, `HOST` | `8420`, all | Where to listen |
+| `DATA_FOLDER` | `./data` | Where everything is kept |
+| `OWNER` | `1000:1000` | Who that folder belongs to |
+| `LISTEN` | `8420` | The port, or an address and a port |
 | `TRUST_PROXY` | `false` | Take the visitor's address from the reverse proxy |
 | `MAX_UPLOAD_MB` | `95` | Largest attachment. Cloudflare's free plans stop at 100 |
-| `BACKUP_DIR` | none | A second place for backups and attachments, on another disk |
+| `BACKUP_FOLDER` | none | A second place for backups and attachments, on another disk |
 | `TZ` | UTC | Your time zone: decides what "today" is for agents, and when the nightly backup runs |
 | `PUBLIC_URL` | from the request | The address agents connect to, when it differs from the one you use yourself |
+
+Without Docker, the server itself reads `DATA_DIR`, `BACKUP_DIR`, `HOST` and `PORT` in place of the first ones.
 
 ## Development
 

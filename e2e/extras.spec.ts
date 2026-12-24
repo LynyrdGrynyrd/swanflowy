@@ -117,6 +117,7 @@ test('export and import', async ({ app }) => {
 
 test('settings: theme and password', async ({ app }) => {
   await app.locator('aside').getByText('Settings').click();
+  await expect(app.locator('.versions')).toHaveText(/^Swanflowy (\d+\.\d+\.\d+), on a server with \1$/);
   await app.getByRole('radio', { name: 'Dark' }).click();
   await expect(app.locator('html')).toHaveAttribute('data-theme', 'dark');
   await app.reload();

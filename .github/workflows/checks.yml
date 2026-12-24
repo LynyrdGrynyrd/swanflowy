@@ -65,7 +65,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - run: mkdir -p data && sudo chown 1000:1000 data
+      - run: cp .env.example .env && mkdir -p data && sudo chown 1000:1000 data
       - run: docker compose up -d --build --wait
       - name: It shows a setup code, serves the app, and makes a backup
         run: |
@@ -73,5 +73,13 @@ jobs:
           curl -fsS http://localhost:8420/ | grep -i '<title>Swanflowy'
           docker compose exec -T swanflowy swanflowy backup
           sudo ls data/backups | grep '\.db$'
+      - name: It also runs with the settings of a NAS, and copies its backup to the second folder
+        run: |
+          docker compose down
+          sudo mkdir -p /mnt/nas/swanflowy /mnt/disk2/swanflowy && sudo chown -R 99:100 /mnt/nas /mnt/disk2
+          printf 'DATA_FOLDER=/mnt/nas/swanflowy\nBACKUP_FOLDER=/mnt/disk2/swanflowy\nOWNER=99:100\nTZ=America/New_York\nLISTEN=127.0.0.1:8420\n' > .env
+          docker compose up -d --wait
+          curl -fsS http://127.0.0.1:8420/ | grep -i '<title>Swanflowy'
+          timeout 30 sh -c "until ls /mnt/disk2/swanflowy/backups | grep '\.db$'; do sleep 1; done"
       - run: docker compose logs
         if: failure()
