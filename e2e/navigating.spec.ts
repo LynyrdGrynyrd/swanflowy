@@ -253,7 +253,7 @@ test('a link to the list of ideas opens it', async ({ app }) => {
 test('a long list stays quick', async ({ app }) => {
   test.slow();
   const many = Array.from({ length: 4000 }, (_, i) => `${i % 10 ? '  ' : ''}Bullet number ${i} #tag${i % 17}`);
-  await app.getByRole('button', { name: 'Add bullet' }).click();
+  await app.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
   await app.evaluate((t) => {
     const data = new DataTransfer();
     data.setData('text/plain', t);

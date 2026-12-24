@@ -198,12 +198,14 @@ describe('syncing over http', () => {
     const bad = [
       { op: 'b1', t: 'create', id: 'x', ts: 1, node: { text: 5 } }, { op: 'b2', t: 'set', id: 'x', ts: 1, f: 'text', v: 'x' },
       { op: 'b3', t: 'set', id: 'x', ts: 1, f: '__proto__', v: true }, { op: 'b4', t: 'nonsense', id: 'x', ts: 1 }, null, 7,
+      // Nothing could ever be put next to a bullet with this place in the order.
+      { op: 'b5', t: 'move', id: 'x', ts: 1, parent: 'root', order: 'a0000' },
     ];
     const r = (await (await call('/api/sync', { json: { ...request, ops: [...bad, ...request.ops] }, token })).json()) as SyncResponse;
-    expect(r.acked).toEqual(expect.arrayContaining(['b1', 'b2', 'b3', 'b4', request.ops[0]!.op]));
-    expect(r.refused).toEqual(['b1', 'b2', 'b3', 'b4']);
+    expect(r.acked).toEqual(expect.arrayContaining(['b1', 'b2', 'b3', 'b4', 'b5', request.ops[0]!.op]));
+    expect(r.refused).toEqual(['b1', 'b2', 'b3', 'b4', 'b5']);
     expect(r.rows.map((n) => n.text)).toEqual(['good']);
-    expect(log).toHaveBeenCalledTimes(6);
+    expect(log).toHaveBeenCalledTimes(7);
     log.mockRestore();
   });
 });

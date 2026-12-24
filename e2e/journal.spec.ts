@@ -96,7 +96,7 @@ test('look back: fill in a day, colors, a goal, and changing a check-in', async 
   await cell(3).click();
   await press(app, /^One more: Water/);
   await press(app, /^One more: Water/);
-  await press(app, 'Add bullet');
+  await press(app, /^(Add bullet|Start writing)$/);
   await app.keyboard.type('Rain all day');
   await app.keyboard.press('Alt+ArrowLeft');
   await expect(app.locator('.page h1')).toHaveText('Journal');

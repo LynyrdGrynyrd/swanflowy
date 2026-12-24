@@ -136,7 +136,7 @@ export function Ideas() {
   return (
     <div className="page">
       <h1>Ideas</h1>
-      {!all.length && <p className="empty">For what you are curious about, not what you have to do: things to read, try, buy, build or look into one day.</p>}
+      {!all.length && <Empty icon={Lightbulb} title="No ideas yet">This is for what you are curious about, not what you have to do: things to read, try, buy, build or look into one day.</Empty>}
       {again && (
         <section className="again">
           <h2>Still interesting?</h2>

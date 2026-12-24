@@ -109,7 +109,7 @@ export function OutlineView() {
       )}
       {nothing && found && <p className="empty">Nothing matches “{found.query}”.{!showDone && ' Completed bullets are hidden.'}</p>}
       {!query && !boardRoot && (
-        <button className={nothing ? 'start' : 'add-row'} aria-label="Add bullet" onClick={() => addChild(null, root, 'last')}>
+        <button className={nothing ? 'start' : 'add-row'} aria-label={nothing ? undefined : 'Add bullet'} onClick={() => addChild(null, root, 'last')}>
           <Plus size={16} />{nothing && 'Start writing'}
         </button>
       )}

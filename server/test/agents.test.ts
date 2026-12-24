@@ -139,7 +139,8 @@ describe('tools', () => {
     const shop = me.id('Shop');
     await act('delete', { ids: [shop, me.id('inside')] });
     expect(await me.text()).toMatch(/^- \[ \] Call Ana.*$/);
-    expect(await act('fetch', { id: shop })).toMatchObject({ status: 400 });
+    // What it was called is not for agents any more.
+    expect(await act('fetch', { id: shop })).toEqual({ status: 400, error: 'That bullet is in the trash. Only the owner can restore it.' });
 
     const { log } = (await asOwner('GET', '/api/agents')).body;
     expect(log.map((l: any) => l.what)).toEqual(['Deleted “Shop”, with 2 inside', 'Moved “Oat milk” to “Shop”', 'Completed “Call Ana”', 'Changed “Milk”']);

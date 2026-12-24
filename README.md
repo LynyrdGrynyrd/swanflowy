@@ -284,12 +284,11 @@ npm run typecheck
 ### Publishing
 
 When a push to `main` passes all checks and its `version` is new, GitHub publishes the server as
-`ghcr.io/lynyrdgrynyrd/swanflowy` and the Android app on a release page (`scripts/publish.sh`). Set this up once:
+`ghcr.io/lynyrdgrynyrd/swanflowy`, for everyone like this repository, and the Android app on a release page
+(`scripts/publish.sh`). For the app, set this up once:
 
 1. Under *Settings → Environments* of the repository, make an environment `release`. Under *Deployment branches and tags*
    choose *Selected branches and tags* and add `main`, so that no other branch can read what is in it.
 2. Add the secret `SIGNING_KEY` to that environment: a zip of `swanflowy.jks` and `keystore.properties`, in base64
    (`base64 -w0 key.zip`). Until it is there, only the server is published. After you add it, run *Checks* again on `main`
    under *Actions*, and the app joins the release.
-3. GitHub keeps a new image private. After the first one, open it under *Packages*, then *Package settings → Change
-   visibility → Public*. Until then `docker compose pull` is refused, and `docker compose up -d` builds the server itself.
