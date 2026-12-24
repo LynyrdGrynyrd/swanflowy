@@ -12,6 +12,7 @@ import { ConnectForm, Secret } from './Connect.tsx';
 import { Links } from './Links.tsx';
 import { lastCopy } from './OnlyHere.tsx';
 import { Part } from './Part.tsx';
+import { confirmWithPasskey, Passkeys, usePasskeys } from './Passkeys.tsx';
 import { BringOver, Clipper, Export } from './Transfer.tsx';
 import { VoiceNotes } from './VoiceNotes.tsx';
 
@@ -57,6 +58,7 @@ export function SettingsPage() {
           <Part title="Voice notes">{() => <VoiceNotes />}</Part>
           <Part title="Signed-in devices">{() => <Devices />}</Part>
           <Part title="Change password">{() => <Password />}</Part>
+          <Passkeys />
         </>
       )}
       <Versions hasServer={hasServer} />
@@ -203,12 +205,14 @@ function Backups() {
 
 function Password() {
   const [error, setError] = useState('');
+  const { passkeys = [], only: onlyPasskeys = false } = usePasskeys() ?? {};
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget;
     const data = new FormData(form);
     try {
-      await api.send('/api/password', { json: { current: data.get('current'), password: data.get('password'), keepAgents: data.get('agents') === null } });
+      const proof = onlyPasskeys ? { passkey: await confirmWithPasskey() } : { current: data.get('current') };
+      await api.send('/api/password', { json: { ...proof, password: data.get('password'), keepAgents: data.get('agents') === null } });
       const agentsToo = data.get('agents') !== null;
       form.reset();
       setError('');
@@ -219,10 +223,11 @@ function Password() {
   };
   return (
     <form onSubmit={submit} className="stack">
-      <label>Current password<Secret name="current" autoComplete="current-password" required /></label>
+      {!onlyPasskeys && <label>Current password<Secret name="current" autoComplete="current-password" required /></label>}
       <label>New password<Secret name="password" autoComplete="new-password" minLength={MIN_PASSWORD} required /></label>
       <label className="tick"><input name="agents" type="checkbox" defaultChecked />Disconnect all agents too</label>
       {error && <p className="error" role="alert">{error}</p>}
+      {passkeys.length > 0 && <p>Your passkeys go on working. To take one away, use Passkeys below.</p>}
       <button>Change password</button>
     </form>
   );

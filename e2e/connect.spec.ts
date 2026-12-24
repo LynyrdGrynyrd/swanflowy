@@ -29,7 +29,7 @@ test('a program connects through the sign-in page, and other websites cannot use
   await app.getByRole('button', { name: 'Connect' }).click(); // nothing chosen yet: the browser asks for it
   await expect(app.getByRole('heading')).toHaveText('Connect to your outline?');
   await app.getByLabel('Only read').check();
-  await app.getByRole('button', { name: 'Connect' }).click();
+  await app.getByLabel('Your Swanflowy password').press('Enter'); // the same as Connect, and not Cancel
   await expect(app.locator('body')).toHaveText('done');
   expect(new URL(got[0]!, redirect).searchParams.get('code')).toMatch(/^[\w-]{43}$/);
   other.close();

@@ -36,6 +36,7 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - Paste from web pages and documents: lists stay nested, and links and headings stay. `Ctrl` `Shift` `V` pastes only the text
 - Import from Todoist, Google Keep and WorkFlowy, and a journal from a spreadsheet; export as OPML or plain text
 - A copy of everything in one file, photos included, that Swanflowy can bring back
+- Sign in with a [passkey](#passkeys) in place of the password
 - A lock for the Android app: fingerprint, face or PIN
 
 Press `Ctrl` `/` in the app for all keys and search words.
@@ -117,7 +118,7 @@ reach it?
 | | |
 | --- | --- |
 | Only your own devices | Tailscale |
-| Any device, without Tailscale on it | Your own domain, with a Cloudflare Tunnel or a reverse proxy. **The password is then the only lock** |
+| Any device, without Tailscale on it | Your own domain, with a Cloudflare Tunnel or a reverse proxy. **The password is then the only lock**, until you [only allow passkeys](#passkeys) |
 | Only agents on the web, such as Claude and ChatGPT | A public address with [nothing but what they need](#agents) |
 
 You can combine them, such as Tailscale for yourself and a tunnel for agents.
@@ -156,11 +157,32 @@ notes.example.com {
 ```
 
 With nginx or Nginx Proxy Manager, also allow large uploads: `client_max_body_size 100m;`. The proxy must add
-`X-Forwarded-For` and `X-Forwarded-Proto`; Caddy, Nginx Proxy Manager, Tailscale and Cloudflare do so by themselves.
+`X-Forwarded-For` and `X-Forwarded-Proto`; Caddy, Nginx Proxy Manager, Tailscale and Cloudflare do so by themselves. For
+passkeys it must also pass on the `Host` that the browser asked for, which nginx only does with
+`proxy_set_header Host $http_host;`.
 
-On the open internet the password is the only lock, so make it a long one. There is no second factor. Guessing is slowed
-down after five tries, for each visitor and for whole networks. Without `TRUST_PROXY` all visitors count as one, and
-somebody who guesses can keep you out too; the log says so when it is missing.
+On the open internet the password is the only lock, so make it a long one, or [only allow passkeys](#passkeys). There is no
+second factor for the password. Guessing is slowed down after five tries, for each visitor and for whole networks. Without
+`TRUST_PROXY` all visitors count as one, and somebody who guesses can keep you out too; the log says so when it is missing.
+
+## Passkeys
+
+*Settings → Passkeys → Add a passkey* lets you sign in with your fingerprint, your face or a PIN in place of the password.
+The passkey stays on the device, or in a password manager such as Bitwarden. It needs https, and an address with a name
+in place of numbers.
+
+- **A passkey belongs to one address**, with its port. When you use Swanflowy at two addresses, make one at each. The
+  settings show which is for which.
+- **The Android app** signs in through the phone's browser: enter the address, then *Sign in with a passkey*. The browser
+  brings you back.
+- ***Only allow passkeys*** refuses the password everywhere. You can turn it on after you signed in with a passkey once.
+  Agents on the web then need a passkey at the address that you gave them. When that is an address of their own, which has
+  none, allow the password for the moment that you connect one. Have a second passkey on another device, or in a password
+  manager.
+- **When a phone is lost**, remove it under *Signed-in devices*, and its passkey under *Passkeys*. Changing the password
+  signs out every other device, but passkeys go on working.
+- **When you can't get in**, `reset-password` on the server removes the password and all passkeys, and prints a new setup
+  code. See [Backups](#backups) for the command.
 
 ## Laptop
 
@@ -305,7 +327,7 @@ In the folder of the server:
 
 ```sh
 docker compose exec swanflowy swanflowy backup            # make one now, in both folders
-docker compose exec swanflowy swanflowy reset-password    # forgotten password; prints a new setup code
+docker compose exec swanflowy swanflowy reset-password    # forgotten password or lost passkey; prints a new setup code
 
 # go back to a backup
 docker compose stop
@@ -318,7 +340,7 @@ docker compose run --rm swanflowy swanflowy restore --keep-newer /data/backups/<
 docker compose up -d
 ```
 
-Going back to a backup changes the outline, not who may get in: devices and agents that you removed since stay out.
+Going back to a backup changes the outline, not who may get in: devices, passkeys and agents that you removed since stay out.
 Your devices still have what you wrote after the backup. After a plain `restore` they put it in a list called *Newer
 versions*, so that you can compare; with `--keep-newer` they bring everything up to date again. The same happens when
 the server notices that an older copy of the `data` folder was put back. No agent sees that list, because some of it can
@@ -343,10 +365,10 @@ shows the command for Claude Code. On the server itself, this does the same with
 `https://<your server>/mcp` as an HTTP (streamable) MCP server with the header `Authorization: Bearer <key>`.
 
 **Claude and ChatGPT on the web and phone.** Add a custom connector with the address `https://<your server>/mcp`. It
-opens a page of your server that asks for your password and what it may do. These connect from the internet, so an
-address that only exists inside your network or tailnet does not work for them. To keep the rest private, give them a public
-address of their own that passes on only what they need. In a Cloudflare Tunnel, that is a public hostname with this as its
-path: `^/(mcp$|oauth/|\.well-known/oauth-)`. With Caddy:
+opens a page of your server that asks for your password or a passkey, and what it may do. These connect from the internet,
+so an address that only exists inside your network or tailnet does not work for them. To keep the rest private, give them a
+public address of their own that passes on only what they need. In a Cloudflare Tunnel, that is a public hostname with this
+as its path: `^/(mcp$|oauth/|\.well-known/oauth-)`. With Caddy:
 
 ```
 agents.example.com {

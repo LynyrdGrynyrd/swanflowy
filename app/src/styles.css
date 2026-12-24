@@ -728,7 +728,7 @@ details[open] > summary::before { rotate: 45deg; }
 .stack input { padding: 9px 12px; border: 1px solid var(--faint); border-radius: 9px; background: var(--bg); font-weight: 400; font-size: 16px; }
 .stack .tick { display: flex; align-items: center; gap: 10px; font-weight: 400; }
 .stack .tick input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
-.secret { display: grid; align-items: center; }
+.secret { display: grid; align-items: center; max-width: 380px; }
 .secret > * { grid-area: 1 / 1; }
 .secret input { padding-right: 46px; }
 .secret .icon { justify-self: end; margin-right: 4px; }

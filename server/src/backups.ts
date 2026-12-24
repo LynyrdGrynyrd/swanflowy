@@ -179,14 +179,16 @@ export function restoreBackup(dir: string, backup: string, keepNewer = false): s
   db.prepare(`DELETE FROM meta WHERE key = 'went_back'`).run();
   if (!keepNewer) db.prepare(`INSERT INTO meta VALUES ('went_back', '1')`).run();
   if (replaced) {
-    // The outline goes back in time, but not who may get in: a device or agent that was removed since has to stay out.
+    // The outline goes back in time, but not who may get in: a device, passkey or agent that was removed since has to stay out,
+    // and the others go on. `client_key` seals what agents that signed in through a browser show.
     makeTables(db);
     db.prepare('ATTACH ? AS replaced').run(aside);
     db.exec(`
       DELETE FROM main.sessions; INSERT INTO main.sessions SELECT * FROM replaced.sessions;
       DELETE FROM main.agents; INSERT INTO main.agents SELECT * FROM replaced.agents;
-      DELETE FROM main.meta WHERE key IN ('password', 'setup_code');
-      INSERT INTO main.meta SELECT * FROM replaced.meta WHERE key IN ('password', 'setup_code');
+      DELETE FROM main.passkeys; INSERT INTO main.passkeys SELECT * FROM replaced.passkeys;
+      DELETE FROM main.meta WHERE key IN ('password', 'setup_code', 'only_passkeys', 'client_key');
+      INSERT INTO main.meta SELECT * FROM replaced.meta WHERE key IN ('password', 'setup_code', 'only_passkeys', 'client_key');
     `);
   }
   db.close();

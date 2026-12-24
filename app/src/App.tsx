@@ -15,7 +15,7 @@ import { activeSpot } from './outline/spot.ts';
 import { AddPage } from './panels/AddPage.tsx';
 import { CaptureBox } from './panels/Capture.tsx';
 import { AddBubble, liftAboveKeyboard, PickBar, Sidebar, Toolbar, TopBar, useOutlineVersion } from './panels/chrome.tsx';
-import { ConnectForm, Welcome } from './panels/Connect.tsx';
+import { ConnectForm, Welcome, type Ways } from './panels/Connect.tsx';
 import { ContextMenu, DatePicker, Enlarged, Help, History, Picker, SuggestList, Toast } from './panels/overlays.tsx';
 import { NewYear } from './panels/NewYear.tsx';
 import { NotSynced } from './panels/NotSynced.tsx';
@@ -28,7 +28,7 @@ import { isApart, isTitle, selectedRows } from './screen.ts';
 import { useStore } from './store.ts';
 import { CLOSED, openBox, openCapture, setPreference, ui, UNSELECTED } from './ui.ts';
 
-type Gate = 'checking' | 'sign-in' | 'set-up' | 'welcome' | 'open';
+type Gate = 'checking' | 'sign-in' | 'welcome' | 'open';
 
 /** If drawing the page ever fails, say so instead of showing nothing. Edits are already stored by then. */
 export class Safety extends Component<{ children: React.ReactNode }, { error: Error | null }> {
@@ -55,6 +55,8 @@ export class Safety extends Component<{ children: React.ReactNode }, { error: Er
 
 export function App() {
   const [gate, setGate] = useState<Gate>('checking');
+  const [ways, setWays] = useState<Ways>();
+  const isLocal = useStore(sync, (s) => s.state === 'local');
   useEffect(() => {
     void (async () => {
       const hasData = outline.size > 0 || outline.epoch !== null;
@@ -72,7 +74,8 @@ export function App() {
           void syncNow();
         } else {
           sync.set({ state: 'signed-out', message: 'Sign in again to keep syncing' });
-          if (!hasData) setGate(status.setUp ? 'sign-in' : 'set-up');
+          setWays(status);
+          if (!hasData) setGate('sign-in');
         }
       } catch {
         if (hasData) void syncNow();
@@ -82,12 +85,13 @@ export function App() {
   }, []);
 
   if (gate === 'checking') return null;
-  if (gate === 'open') return <Main />;
+  // The phone's browser can have signed it in, also after Android closed the app meanwhile.
+  if (gate === 'open' || (gate === 'welcome' && !isLocal)) return <Main />;
   const skip = async () => {
     await disk.setMeta('skipped', true);
     setGate('open');
   };
-  return <Welcome setUp={gate !== 'set-up'} onDone={() => setGate('open')} onSkip={gate === 'welcome' ? skip : undefined} />;
+  return <><Welcome ways={ways} onDone={() => setGate('open')} onSkip={gate === 'welcome' ? skip : undefined} /><Toast /></>;
 }
 
 function Main() {
@@ -143,11 +147,11 @@ function Main() {
 
 /** The server may want a new password instead: after `reset-password`, or when it is a new one after a broken disk. */
 function SignInAgain() {
-  const [setUp, setSetUp] = useState<boolean | null>(isNative ? true : null);
+  const [ways, setWays] = useState<Ways | null>(isNative ? { setUp: true } : null);
   useEffect(() => {
-    if (setUp === null) void askServer().then((s) => setSetUp(s.setUp), () => setSetUp(true));
+    if (ways === null) void askServer().then(setWays, () => setWays({ setUp: true }));
   }, []);
-  return setUp !== null && <ConnectForm setUp={setUp} />;
+  return ways !== null && <ConnectForm ways={ways} />;
 }
 
 function WindowTitle() {

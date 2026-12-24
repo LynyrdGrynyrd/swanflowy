@@ -16,6 +16,10 @@ export interface ServerStatus {
   sync?: number;
   setUp: boolean;
   signedIn: boolean;
+  /** Whether a passkey belongs to the address that was asked. An older server does not say. */
+  passkey?: boolean;
+  /** Whether the password is not taken any more. */
+  onlyPasskeys?: boolean;
 }
 
 /** A signed-in device. */
@@ -27,6 +31,32 @@ export interface Session {
 }
 /** GET /api/sessions */
 export type SessionList = (Session & { current: boolean })[];
+
+/** A passkey, which signs in at the address where it was made. */
+export interface Passkey {
+  id: string;
+  name: string;
+  /** Such as "https://notes.example.com". */
+  address: string;
+  created: number;
+  /** When it last signed in. */
+  seen: number | null;
+}
+/** GET /api/passkeys, and what changing them answers. */
+export interface PasskeyList {
+  passkeys: Passkey[];
+  /** Whether only passkeys are allowed. */
+  only: boolean;
+}
+/** POST /api/passkeys/new: what the browser needs to make one. Bytes are in base64url. */
+export interface PasskeyInvite {
+  challenge: string;
+  user: string;
+  /** Numbers from the COSE registry, the best one first. */
+  algorithms: number[];
+  /** Those that are there already for this address. */
+  exclude: string[];
+}
 
 /** What an agent may do. Each level includes the ones before it. */
 export type Access = 'read' | 'add' | 'write';

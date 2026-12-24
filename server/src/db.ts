@@ -26,6 +26,10 @@ CREATE INDEX IF NOT EXISTS versions_node ON versions (node);
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL
 );
+-- Each signs in at the address where it was made. 'key' is the public half, in the form that is called SPKI, and no secret.
+CREATE TABLE IF NOT EXISTS passkeys (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, key TEXT NOT NULL, count INTEGER NOT NULL, created INTEGER NOT NULL, seen INTEGER
+);
 -- Programs that may use the outline. Those that signed in through a browser have a token that expires, and one to renew it.
 CREATE TABLE IF NOT EXISTS agents (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, access TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, expires INTEGER,
