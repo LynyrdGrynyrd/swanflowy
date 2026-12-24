@@ -33,20 +33,30 @@ Press `Ctrl` `/` in the app for all keys and search words.
 
 ## Install the server
 
-You need Docker with Compose. On Unraid, install *Compose Manager Plus* from the Apps tab first.
+You need Docker with Compose. On Unraid, install *Compose Manager Plus* from the Apps tab first. Then, on a NAS, another
+Linux machine or a Mac:
 
 ```sh
-git clone https://github.com/lynyrdgrynyrd/swanflowy.git
-cd swanflowy
-cp .env.example .env
-mkdir -p data && sudo chown 1000:1000 data
-docker compose up -d
-docker compose logs
+curl -fsSL https://raw.githubusercontent.com/lynyrdgrynyrd/swanflowy/main/install.sh | sh
 ```
 
-The log shows a **setup code**. Open `http://<address of the server>:8420`, enter the code and choose a password.
+It asks where to keep everything and for your time zone, starts the server, and shows its address and a **setup code**.
+Open the address, enter the code and choose a password. When it says that Docker does not answer, and Docker does run, put
+`sudo` in front of `sh`; TrueNAS needs that.
 
-Your own settings are in the file `.env`. Set your time zone there (`TZ`), and on a NAS these two before the first start:
+**To update, run it again.** It keeps your notes and settings.
+
+Everything is in the one folder that you chose: what you write in `data`, and your settings in `.env`. Keep it on a local
+disk or pool: SQLite is not safe on a network share. For a script or an agent, there are
+`… | sh -s -- --folder <folder> --time-zone <Area/City> --port <port>`, and then it asks nothing.
+
+**An agent can do it for you.** Tell Claude Code, or another one that runs on that machine: *Install Swanflowy from
+github.com/lynyrdgrynyrd/swanflowy here, and connect yourself.* It finds the steps in [AGENTS.md](AGENTS.md). The password
+is yours to choose.
+
+### By hand
+
+With git, and for a change of your own. The first two settings in `.env` have to be right before the first start:
 
 | | `DATA_FOLDER` | `OWNER` |
 | --- | --- | --- |
@@ -54,12 +64,17 @@ Your own settings are in the file `.env`. Set your time zone there (`TZ`), and o
 | TrueNAS SCALE | `/mnt/<pool>/apps/swanflowy` | `568:568` |
 | Other Linux | `./data` | `1000:1000`, or see `id` |
 
-The folder has to belong to that user (`chown -R 99:100 /mnt/user/appdata/swanflowy`); the log says so when it does not.
-Keep it on a local disk or pool: SQLite is not safe on a network share.
+```sh
+git clone https://github.com/lynyrdgrynyrd/swanflowy.git
+cd swanflowy
+cp .env.example .env                              # then set DATA_FOLDER, OWNER and TZ in it
+mkdir -p data && sudo chown 1000:1000 data        # or your folder and its owner
+docker compose up -d --wait
+docker compose logs                               # shows the setup code
+```
 
 To update: `git pull && docker compose pull && docker compose up -d`. Leave `docker-compose.yml` as it is, or git refuses
-to update it. The ready-made server is for Intel and AMD processors. On another one, and for a change of your own, use
-`docker compose up -d --build`, which makes it from the files in this folder.
+to update it. `docker compose up -d --build` makes the server from the files in this folder instead.
 
 ## Reach it with HTTPS
 
@@ -133,7 +148,7 @@ ANDROID_HOME=~/Android/Sdk npm run apk
 
 The first build makes a signing key, `app/android/swanflowy.jks` and `app/android/keystore.properties`. Git ignores both.
 **Back them up**: Android only accepts an update that is signed with the same key. Without it you have to uninstall the
-app first, which also deletes edits that were not synced. Raise `version` in `package.json` for every new APK.
+app first, which also deletes edits that were not synced. Every new APK needs a higher version, see [CLAUDE.md](CLAUDE.md).
 
 ## Journal
 
@@ -161,6 +176,8 @@ That is all on one disk. **Give the server a second folder on another disk**: se
 `docker compose up -d`. Every hour it copies there what is missing: backups and attachments. It
 never removes an attachment there. *Settings → Backups* shows when it last worked, and the app warns you when it does
 not.
+
+In the folder of the server:
 
 ```sh
 docker compose exec swanflowy swanflowy backup            # make one now
@@ -191,7 +208,8 @@ and its ideas to *Ideas*. Changing the password disconnects all agents unless yo
 `reset-password` always does.
 
 **Programs on your computer or network**, such as Claude Code, Codex, Gemini CLI or a script. Make a key; the page then
-shows the command for Claude Code. For others, give the address `https://<your server>/mcp` as an HTTP (streamable) MCP
+shows the command for Claude Code. On the server itself, `docker compose exec swanflowy swanflowy add-agent "Claude Code"`
+does the same without a browser. For others, give the address `https://<your server>/mcp` as an HTTP (streamable) MCP
 server with the header `Authorization: Bearer <key>`.
 
 **Claude and ChatGPT on the web and phone.** Add a custom connector with the address `https://<your server>/mcp`. It
@@ -216,7 +234,8 @@ curl https://<your server>/api/v1/add -H "Authorization: Bearer <key>" -H "Conte
   -d '{"text": "Compare heat pumps", "kind": "idea"}'
 ```
 
-The tools are `search`, `fetch`, `tasks`, `add`, `update`, `complete`, `move` and `delete`. Deleted bullets go to the
+The tools are `search`, `fetch`, `tasks`, `add`, `update`, `complete`, `move` and `delete`. A date goes into `due`, in words
+such as "every friday 3pm"; in the text it stays text. Deleted bullets go to the
 trash; agents cannot empty it. An agent that can read your outline can also be told things by it: be careful with one
 that can write here and also reads mail or web pages of strangers.
 
@@ -261,7 +280,7 @@ imported twice.
 
 ## Settings of the server
 
-They go into `.env`, and count from the next `docker compose up -d`.
+They go into `.env`, and count from the next `docker compose up -d`, or the next time you run the installer.
 
 | Variable | Default | |
 | --- | --- | --- |

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { describeMoment, type Access, type AgentList, type AgentRun, type LogEntry, type NewAgent, type UndoRun } from '@swanflowy/core';
+import { connectClaude, describeMoment, type Access, type AgentList, type AgentRun, type LogEntry, type NewAgent, type UndoRun } from '@swanflowy/core';
 import { reveal } from '../address.ts';
 import { outline, api } from '../data/engine.ts';
 import { fail, toast } from '../ui.ts';
@@ -90,7 +90,7 @@ export function Agents() {
           <p><b>{made.name} can connect now.</b> Copy what it needs; the key is not shown again.</p>
           <Copy label="Address (MCP)" text={`${address}/mcp`} />
           <Copy label="Key" text={made.token} />
-          <Copy label="Claude Code" text={`claude mcp add --transport http swanflowy ${address}/mcp --header "Authorization: Bearer ${made.token}"`} />
+          <Copy label="Claude Code" text={connectClaude(address, made.token)} />
           <Copy label="Script" text={`curl ${address}/api/v1/add -H "Authorization: Bearer ${made.token}" -H "Content-Type: application/json" -d '{"text":"Hello","kind":"todo"}'`} />
           <div className="buttons"><button onClick={() => setMade(null)}>Done</button></div>
         </div>
@@ -100,7 +100,7 @@ export function Agents() {
           <label>Name<input name="name" required maxLength={60} autoFocus placeholder="Claude Code on the laptop" /></label>
           <fieldset>
             <legend>It may</legend>
-            {(Object.entries(ACCESS) as [Access, string][]).map(([v, label]) => <label key={v}><input type="radio" name="access" value={v} defaultChecked={v === 'write'} />{label}</label>)}
+            {(Object.entries(ACCESS) as [Access, string][]).map(([v, label]) => <label key={v}><input type="radio" name="access" value={v} defaultChecked={v === 'add'} />{label}</label>)}
           </fieldset>
           <div className="buttons"><button className="primary">Create key</button><button type="button" onClick={() => setAdding(false)}>Cancel</button></div>
         </form>

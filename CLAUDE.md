@@ -6,8 +6,10 @@ neither of them says.
 
 ## The plan
 
-Everything that is open is in the project *Swanflowy* in the owner's Kaneo, reached through its connected tools. Look there
-before starting something. Move an issue along as the work goes, and add one for work that you find and leave for later.
+Everything that is open is in the project *Swanflowy* in the owner's Kaneo, reached through its connected tools: the ones
+that can `list_projects` and `list_tasks`, whatever their server is called. Look there before starting something. Move an
+issue along as the work goes, and add one for work that you find and leave for later. Without these tools, do what you were
+asked, and tell the owner what should be written down there.
 There is no plan or to-do file in this repository.
 
 ## Rules
@@ -25,7 +27,8 @@ There is no plan or to-do file in this repository.
 ## Commands
 
 Needs the Node version in `.nvmrc`; in a cloud session it is in `/opt/node24/bin`, and another one may come first in the
-`PATH`. Run all of these before a push; GitHub runs the same.
+`PATH`. On a new machine, run `npm ci` and `npx playwright install chromium` first; a cloud session has that browser. Run
+all of these before a push. GitHub runs the same, builds the Android app, and installs the server with `install.sh`.
 
 ```sh
 npm run typecheck && npm test
@@ -37,8 +40,10 @@ One test: `npx vitest run core/test/text.test.ts`, or `npm run e2e -- --trace of
 
 ## A new version
 
-The number is in five files: `package.json`, the one of `core`, `server` and `app`, and `package-lock.json`, also where they
-name each other. Android's version follows from it. What changed since the last one goes into the pull request.
+A merge to `main` publishes the server and the app only when the number is new. So raise it once in every pull request that
+changes what either of them does, but not for docs or tests alone: the last part for fixes, the middle one for something new.
+It is in five files: `package.json`, the one of `core`, `server` and `app`, and `package-lock.json`, also where they name
+each other. Android's version follows from it. What changed since the last one goes into the pull request.
 
 ## Easy to get wrong
 

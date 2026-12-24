@@ -28,6 +28,10 @@ export type SessionList = (Session & { current: boolean })[];
 /** What an agent may do. Each level includes the ones before it. */
 export type Access = 'read' | 'add' | 'write';
 
+/** What connects Claude Code: in every folder, not only in the one where it is run. */
+export const connectClaude = (address: string, key: string) =>
+  `claude mcp add --scope user --transport http swanflowy ${address}/mcp --header "Authorization: Bearer ${key}"`;
+
 export interface Agent {
   id: string;
   name: string;
