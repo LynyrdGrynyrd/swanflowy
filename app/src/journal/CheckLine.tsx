@@ -63,7 +63,7 @@ interface Control {
 const Faces = ({ c, value, set }: Control) => (
   <span className="faces" role="group" aria-label={c.name}>
     {FACES.map((face, i) => (
-      <button key={face} data-mood={value === i + 1 ? i + 1 : undefined} aria-pressed={value === i + 1} aria-label={`${c.name}: ${face}`} title={`${c.name}: ${face}`} onClick={() => set(value === i + 1 ? null : i + 1)}><Face value={i + 1} /></button>
+      <button key={face} data-mood={value === i + 1 ? i + 1 : undefined} aria-pressed={value === i + 1} aria-label={`${c.name}: ${face}`} title={`${c.name}: ${face}`} onClick={() => set(value === i + 1 ? null : i + 1)}><Face value={i + 1} /><small>{face}</small></button>
     ))}
   </span>
 );

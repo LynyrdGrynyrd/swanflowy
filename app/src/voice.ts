@@ -32,6 +32,13 @@ export const phoneCanListen = () => canPhone;
 export const usesPhone = async () => (await canPhone) && saved('voice') !== 'server';
 export const usePhone = (on: boolean) => save('voice', on ? 'phone' : 'server');
 
+/** Whether there is something that turns speech into text. What was found last is remembered: speaking works without a connection too. */
+export async function canListen(): Promise<boolean> {
+  if (await usesPhone()) return true;
+  await api.json<VoiceSettings>('/api/voice', { timeout: 5000 }).then(({ ready }) => save('speech', ready ? 'yes' : 'no'), () => {});
+  return saved('speech') === 'yes';
+}
+
 /** `heard` gets the text so far while someone speaks, where that is possible. */
 export async function listen(heard: (text: string) => void): Promise<Listening> {
   return (await usesPhone()) ? listenOnPhone(heard) : record();

@@ -9,7 +9,7 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - What you write down in a hurry has its place in the menu: to-dos go to *Inbox*, notes to *Notes*, ideas to *Ideas*.
   *Home* is for the lists that you make yourself, and *Move to…* in a bullet's menu brings one there
 - To-dos with dates, repeats, priorities and reminders; *Today* and *Upcoming* show them from everywhere in the outline.
-  A phone starts on *Today*
+  Tap one there to change it, or swipe it: to the right it is done, to the left it is for tomorrow. A phone starts on *Today*
 - *Ideas*: what you are curious about, not what you have to do. One that you left alone for long comes back with a question
 - *Journal*: check in with a tap on *Today* (a mood, a habit, a count, hours of sleep), write a line, and look back on half a year
 - Voice notes, turned into text by the phone itself or by a service such as OpenAI
@@ -18,7 +18,7 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - Select several bullets to move, complete or delete them together: by dragging across them, or on a phone with *Select
   several* in a bullet's menu
 - *History…* after *More…* in a bullet's menu: what it said before, for a year, to put back
-- Search as you type, also for words that are spread over a list and what is in it; `#tags` and `@people`, `is:done`,
+- Search as you type, also for words that are spread over a list and what is in it, and with a typo; `#tags` and `@people`, `is:done`,
   `has:file` and more
 - Links between bullets with `[[`; an opened bullet shows what links to it
 - Mirrors: the same bullet in several places
@@ -223,6 +223,7 @@ that can write here and also reads mail or web pages of strangers.
 ## Voice notes
 
 The microphone in quick add turns speech into text, and dates in what you say are understood as if you had typed them.
+It is there once one of these can do it:
 
 - **On the phone.** Android 12 and later can do it without a connection, on phones that have on-device speech
   recognition, such as Pixels. The app uses this when it is there.

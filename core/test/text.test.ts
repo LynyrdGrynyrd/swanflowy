@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
-  compareTexts, create, datesIn, describeDate, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
-  parseQuery, parseWhen, plainText, relink, remindersIn, ROOT, search, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
+  compareTexts, create, datesIn, describeDate, finish, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
+  parseQuery, parseWhen, plainText, relink, remindersIn, respelling, ROOT, search, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
 } from '../src/index.ts';
 
 const styled = (s: string) => parseInline(s).filter((x) => !x.syntax).map((x) => [x.text, x.styles.join('+')]);
@@ -198,6 +198,24 @@ describe('rows and search', () => {
     const j = build(fromText('- the workshop notes\n- Work\n- work in progress\n- homework'));
     expect(findBullets(j, 'work').map((n) => n.text)[0]).toBe('Work');
     expect(findBullets(j, 'work').at(-1)!.text).toBe('homework');
+  });
+});
+
+describe('a search with a typo', () => {
+  const o = new Outline();
+  o.run(insertTrees(o, fromText('Trip to Norway\n  Cabin in Lofoten\n  Reykjavík, on the way back\nCall the plumber\nPlumber was here\nPlumbing tape'), ROOT, null).drafts);
+  const instead = (input: string) => finish(respelling(o, input));
+  it('finds the word that was meant', () => {
+    expect(instead('norwey')).toBe('norway');
+    expect(instead('norwey cabin')).toBe('norway cabin');
+    expect(instead('Lofotne is:open')).toBe('lofoten is:open'); // swapped
+    expect(instead('plumer')).toBe('plumber'); // missing
+    expect(instead('reykjavick')).toBe('reykjavik'); // too many, and no accent
+    expect(instead('reikyavik')).toBe('reykjavik'); // two in a long one
+    expect(instead('norwe')).toBe('norway'); // still being typed
+  });
+  it('leaves alone what is right, short, or nothing like it', () => {
+    for (const input of ['norway', 'cabin plumber', 'plumb', 'cal', 'tpir', 'dentist', 'norwey dentist', '#norwey', '"norwey"', '-norwey', '']) expect(instead(input)).toBe(null);
   });
 });
 

@@ -185,4 +185,4 @@ export async function menu(page: Page, text: string, command: string) {
 /** Opens a part of the settings. */
 export const part = (page: Page, title: string) => page.locator('.part > summary').getByRole('heading', { name: title }).click();
 
-export const inMenu = (page: Page, command: string) => page.getByRole('menu').getByLabel(command).or(page.getByRole('menuitem', { name: command })).first();
+export const inMenu = (page: Page, command: string) => page.getByRole('menuitemradio', { name: command }).or(page.getByRole('menuitem', { name: command })).first();

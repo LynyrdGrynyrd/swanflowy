@@ -1,6 +1,6 @@
 import { memo, useCallback, useSyncExternalStore } from 'react';
 import { File as FileIcon, Lightbulb, X } from 'lucide-react';
-import { checkIns, formatDate, isDay, isOnlyCheckIns, nodeLink, titleOf, type FileRef, type Node, type Row } from '@swanflowy/core';
+import { checkIns, formatDate, isDay, isOnlyCheckIns, nodeLink, NOTES, titleOf, type FileRef, type Node, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { openFile, showsInline, useFileUrl } from '../data/files.ts';
 import { DayInWords } from '../journal/CheckLine.tsx';
@@ -78,12 +78,19 @@ export function Texts({ row, node, readOnly, title }: { row: Row; node: Node; re
   return (
     <>
       <Editable field="text" value={node.text} kind={node.kind} className="text" readOnly={readOnly} day={day} placeholder={title ? 'Untitled' : undefined} />
+      {node.parent === NOTES && !title && !row.open && row.hasChildren && <FirstLine of={row.cid} />}
       {isChecks && !title && !editingNote && <DayInWords day={node.id} />}
       {((node.note && !isChecks) || editingNote) && (
         <Editable field="note" value={node.note} kind="bullet" className="note" readOnly={readOnly} day={day} placeholder="Note" />
       )}
     </>
   );
+}
+
+/** How a note goes on below its title, while it is closed. */
+function FirstLine({ of }: { of: string }) {
+  const line = useSyncExternalStore(outline.subscribe, () => titleOf(outline.content(outline.children(of)[0] ?? '')?.text ?? ''));
+  return line && <p className="hint first-line" data-act="open">{line}</p>;
 }
 
 export function Files({ node }: { node: Node }) {

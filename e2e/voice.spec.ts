@@ -23,8 +23,12 @@ const test = base.extend<{ service: { url: string; text: string | null; heard: n
 
 test('speak: set up, record, add, and nothing gets lost when the service fails', async ({ app, server, service, problems }) => {
   const box = app.getByRole('dialog', { name: 'Quick add' });
+  // Without anything that writes it down there is no microphone, unless someone came to speak.
   await app.keyboard.press('Control+j');
-  await box.getByRole('button', { name: 'Speak' }).click();
+  await expect(box.getByRole('button', { name: 'Attach file' })).toBeVisible();
+  await expect(box.getByRole('button', { name: 'Speak' })).toHaveCount(0);
+  await app.keyboard.press('Escape');
+  await app.goto(`${server.url}/#/add?voice`);
   await expect(box.getByRole('alert')).toContainText('needs a service');
   await box.getByRole('button', { name: 'Set up' }).click();
   // It brings you to the right part of the settings.

@@ -21,7 +21,8 @@ function locate(el: HTMLElement, offset: number): [Node, number] {
   let last: Text | null = null;
   while (walker.nextNode()) {
     const node = walker.currentNode as Text;
-    if (left <= node.length) return [node, left];
+    // Right behind a date is the start of what follows, and not the end of what its label hides.
+    if (left < node.length || (left === node.length && !node.parentElement!.matches('.raw'))) return [node, left];
     left -= node.length;
     last = node;
   }
@@ -39,6 +40,32 @@ export function setCaret(el: HTMLElement, start: number, end = start) {
   const sel = getSelection()!;
   sel.removeAllRanges();
   sel.addRange(rangeIn(el, start, end));
+}
+
+/**
+ * A date is a label with words like "Tomorrow", also in the text that is edited. Only where the caret or the selection
+ * is in it, such as when it is typed by hand, it is shown as it is written.
+ */
+export function openDates(el: HTMLElement) {
+  const sel = getSelection();
+  const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
+  for (const date of el.querySelectorAll('.date')) date.classList.toggle('at', !!range?.intersectsNode(date.firstChild!));
+}
+
+/** Everything, with its dates. They have to be open before the browser deletes or copies them. */
+export function selectAll(el: HTMLElement) {
+  for (let i = 0; i < 2; i++) {
+    setCaret(el, 0, (el.textContent ?? '').length);
+    openDates(el);
+  }
+}
+
+/** Where writing goes on: at the end, or in front of the label of a date when that is the last thing. */
+export function endIn(el: HTMLElement): number {
+  const text = el.textContent ?? '';
+  const last = el.lastElementChild;
+  if (!last?.matches('.date:not(.at)') || last.nextSibling?.textContent) return text.length;
+  return text.slice(0, -last.textContent!.length).trimEnd().length;
 }
 
 export function caretRect(el: HTMLElement, offset?: number): DOMRect {
@@ -74,14 +101,14 @@ export function atEdgeLine(el: HTMLElement, edge: 'first' | 'last'): boolean {
   const text = el.textContent ?? '';
   if (!text) return true;
   const caret = caretRect(el);
-  const line = caretRect(el, edge === 'first' ? 0 : text.length);
+  const line = caretRect(el, edge === 'first' ? 0 : endIn(el));
   return Math.abs(caret.top - line.top) < caret.height / 2;
 }
 
 /** Offset of the character closest to a horizontal position on the first or last line. */
 export function offsetNear(el: HTMLElement, x: number, edge: 'first' | 'last'): number {
-  const length = (el.textContent ?? '').length;
-  const line = caretRect(el, edge === 'first' ? 0 : length);
+  const end = endIn(el);
+  const line = caretRect(el, edge === 'first' ? 0 : end);
   const y = line.top + line.height / 2;
   type Legacy = Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null };
   const doc = document as Legacy;
@@ -92,9 +119,11 @@ export function offsetNear(el: HTMLElement, x: number, edge: 'first' | 'last'): 
     const r = doc.caretRangeFromPoint?.(px, y);
     return [r?.startContainer, r?.startOffset ?? 0] as const;
   })();
-  if (!node || !el.contains(node)) return edge === 'first' ? 0 : length;
+  if (!node || !el.contains(node)) return edge === 'first' ? 0 : end;
   const r = document.createRange();
   r.setStart(el, 0);
-  r.setEnd(node, offset);
+  const date = (node instanceof Element ? node : node.parentElement)!.closest('.date');
+  if (date) r.setEndBefore(date);
+  else r.setEnd(node, offset);
   return r.toString().length;
 }

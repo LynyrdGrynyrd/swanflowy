@@ -61,9 +61,11 @@ const Entry = memo(function Entry({ node, when, repeat, detail, path, done = fal
   );
 });
 
+/** Where a to-do is, unless it is still where all of them begin. */
+const listOf = (n: Node) => (n.parent === INBOX ? '' : pathOf(n.id));
 const timeOf = (t: Task) => (t.due ? describeTime(t.due.date) : '');
 const entries = (tasks: Task[], when: (t: Task) => string = timeOf) =>
-  tasks.map((t) => <Entry key={t.node.id + (t.due?.date ?? '')} node={t.node} path={pathOf(t.node.id)} when={when(t)} repeat={t.due?.repeat} />);
+  tasks.map((t) => <Entry key={t.node.id + (t.due?.date ?? '')} node={t.node} path={listOf(t.node)} when={when(t)} repeat={t.due?.repeat} />);
 /** Something that repeats is done for now. */
 const again = (n: Node) => (n.done === null ? `next ${describeDate(dueIn(n)?.date ?? formatDate(new Date()))}` : undefined);
 const AddButton = ({ label }: { label: string }) => <button className="start" onClick={() => openCapture()}><Plus size={16} />{label}</button>;
@@ -95,7 +97,6 @@ export function Today() {
   return (
     <div className="page">
       <h1>Today</h1>
-      <AboutToday day={formatDate(new Date())} />
       <RemindersOff />
       {overdue.length > 0 && (
         <section className="overdue">
@@ -113,8 +114,9 @@ export function Today() {
         )}
       </section>
       <AddButton label="Add to-do" />
+      <AboutToday day={formatDate(new Date())} />
       {finished.length > 0 && (
-        <Fold title={`Done today (${finished.length})`}>{() => finished.map((n) => <Entry key={n.id} node={n} done detail={again(n)} path={pathOf(n.id)} />)}</Fold>
+        <Fold title={`Done today (${finished.length})`}>{() => finished.map((n) => <Entry key={n.id} node={n} done detail={again(n)} path={listOf(n)} />)}</Fold>
       )}
     </div>
   );

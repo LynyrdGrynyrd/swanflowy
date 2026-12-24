@@ -9,8 +9,8 @@ import { hasMod } from '../keys.ts';
 import { attachFiles } from '../outline/actions.ts';
 import { nameOf } from '../outline/names.ts';
 import { useStore } from '../store.ts';
-import { toast, ui, type CaptureRequest } from '../ui.ts';
-import { listen, transcribe, VoiceError, type Listening } from '../voice.ts';
+import { saved, toast, ui, type CaptureRequest } from '../ui.ts';
+import { canListen, listen, transcribe, VoiceError, type Listening } from '../voice.ts';
 import { Veil } from './overlays.tsx';
 import { PLACES } from './places.ts';
 import { useHeight } from './Sheet.tsx';
@@ -19,7 +19,7 @@ import { useHeight } from './Sheet.tsx';
 let unsaved = '';
 
 const KINDS: [Capture, string, typeof FileText, string][] = [
-  ['todo', 'To-do', SquareCheck, 'Call Ana friday 3pm p1'],
+  ['todo', 'To-do', SquareCheck, 'Call Ana friday 3pm'],
   ['note', 'Note', FileText, 'The first line is the title'],
   ['idea', 'Idea', Lightbulb, 'Something to come back to'],
 ];
@@ -43,6 +43,7 @@ function Box({ request }: { request: CaptureRequest }) {
   const field = useRef<HTMLTextAreaElement>(null);
   /** Where the last one went, while the box stays open for the next. */
   const [added, setAdded] = useState('');
+  const canSpeak = useCanSpeak(request);
   const now = new Date();
   useEffect(() => field.current?.focus(), [request.to, as]);
   useHeight(field, text);
@@ -100,7 +101,7 @@ function Box({ request }: { request: CaptureRequest }) {
       <div className="dialog capture" role="dialog" aria-label="Quick add"><form onSubmit={(e) => { e.preventDefault(); save(); }}>
         <div className="kinds" role="radiogroup" aria-label="Kind">
           {KINDS.map(([kind, label, Icon]) => (
-            <button key={kind} type="button" role="radio" aria-checked={as === kind} onClick={() => setAs(kind)}><Icon size={16} />{label}</button>
+            <button key={kind} type="button" role="radio" aria-checked={as === kind} onClick={() => { setAs(kind); field.current?.focus(); }}><Icon size={16} />{label}</button>
           ))}
         </div>
         <textarea
@@ -141,10 +142,10 @@ function Box({ request }: { request: CaptureRequest }) {
           </div>
         )}
         <div className="actions">
-          <button
+          {canSpeak && <button
             type="button" className={`icon mic ${voice.state}`} disabled={voice.state === 'working'} aria-pressed={voice.state === 'listening'}
             aria-label={voice.state === 'listening' ? 'Stop' : 'Speak'} title={voice.state === 'listening' ? 'Stop' : 'Speak'} onClick={voice.toggle}
-          >{voice.state === 'listening' ? <Square size={15} fill="currentColor" /> : <Mic size={18} />}</button>
+          >{voice.state === 'listening' ? <Square size={15} fill="currentColor" /> : <Mic size={18} />}</button>}
           {voice.state !== 'off' && <span className="voice-state" role="status">{{ starting: 'Starting…', listening: <Clock />, working: 'Writing it down…' }[voice.state]}</span>}
           <button type="button" className="icon" aria-label="Attach file" title="Attach file" onClick={pick}><Paperclip size={18} /></button>
           <button type="button" className="place" title="Choose another place" onClick={() => ui.set({ picker: { mode: 'add', ids: [] } })}><span>Goes to {place}</span><ChevronDown size={15} /></button>
@@ -153,6 +154,13 @@ function Box({ request }: { request: CaptureRequest }) {
       </form></div>
     </Veil>
   );
+}
+
+/** The button is there when speech can be written down, or when someone came here to speak and has to be told what is missing. */
+function useCanSpeak(request: CaptureRequest): boolean {
+  const [can, setCan] = useState(request.voice || saved('speech') === 'yes');
+  useEffect(() => void canListen().then((yes) => setCan(request.voice || yes)), []);
+  return can;
 }
 
 function Clock() {

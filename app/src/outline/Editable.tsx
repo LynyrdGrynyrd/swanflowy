@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useRef } from 'react';
 import { dayOf, describeDue, formatDate, joinDue, parseInline, type Kind, type TextField } from '@swanflowy/core';
-import { caretIn, setCaret } from './caret.ts';
+import { caretIn, openDates, setCaret } from './caret.ts';
 
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -49,10 +49,16 @@ export const shown = new WeakMap<HTMLElement, string>();
 
 export function refreshEditable(el: HTMLElement, value: string, kind: Kind) {
   const html = toHtml(value, kind);
-  if (el.innerHTML === html) return void shown.set(el, value);
   const focused = document.activeElement === el;
-  if (focused && composition.active) return;
+  // Before a date closes, because the caret leaves it then.
   const caret = focused ? caretIn(el) : null;
+  for (const date of el.querySelectorAll('.at')) date.classList.remove('at');
+  if (el.innerHTML === html) {
+    shown.set(el, value);
+    if (caret) openDates(el);
+    return;
+  }
+  if (focused && composition.active) return;
   const before = el.textContent ?? '';
   el.innerHTML = html;
   shown.set(el, value);
@@ -66,6 +72,7 @@ export function refreshEditable(el: HTMLElement, value: string, kind: Kind) {
     if (caret.end > same) caret.end = Math.max(same, caret.end + shift);
   }
   setCaret(el, caret.start, caret.end);
+  openDates(el);
 }
 
 interface Props {

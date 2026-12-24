@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Ellipsis, X } from 'lucide-react';
-import { blankNode, compareTexts, describeDue, describeMoment, describeRepeat, findBullets, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, moveDue, parseDate, parseDue, ROOT, splitDue, titleOf, type FileRef, type Node, type Version } from '@swanflowy/core';
+import { blankNode, CHECK_INS, compareTexts, describeDue, describeMoment, describeRepeat, findBullets, finish, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, moveDue, parseDate, parseDue, respelling, ROOT, splitDue, titleOf, type FileRef, type Node, type Version } from '@swanflowy/core';
 import { go, openBullet, placeFor, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { api, outline, syncNow } from '../data/engine.ts';
@@ -148,8 +148,8 @@ export function ContextMenu() {
   const strip = (name: Command['strip'], label: string) => (
     <div className="strip" role="group" aria-label={label}>
       {commands.filter((c) => c.strip === name).map((c) => (
-        <button key={c.id} role="menuitemradio" aria-checked={c.current} className={c.id} data-command={c.id} title={c.label} aria-label={c.label}
-          onClick={() => (c.current ? close() : choose(c))}><c.icon size={18} /></button>
+        <button key={c.id} role="menuitemradio" aria-checked={c.current} className={c.id} data-command={c.id} 
+          onClick={() => (c.current ? close() : choose(c))}><c.icon size={18} /><small>{c.label}</small></button>
       ))}
     </div>
   );
@@ -184,10 +184,15 @@ export function Picker() {
     if (!request) return [];
     const typed = text.trim().toLowerCase();
     const moving = new Set(request.ids.map((id) => outline.contentId(id)));
-    const fits = (n: Node) => ![...moving].some((id) => outline.isInside(n.id, id));
+    const fits = (n: Node) => !outline.isInside(n.id, CHECK_INS) && ![...moving].some((id) => outline.isInside(n.id, id));
+    const find = (name: string) => findBullets(outline, name, 40, (n) => fits(n) && !(n.id === JOURNAL && request.mode === 'jump'));
+    const forgiving = (name: string) => {
+      const exact = find(name);
+      return exact.length ? exact : find(finish(respelling(outline, name)) ?? name);
+    };
     // For something new the lists come first; typing finds any bullet.
     const nodes = request.mode === 'add' && !typed ? outline.children(ROOT).flatMap((id) => outline.content(id) ?? []).filter((n) => n.text && n.done === null)
-      : findBullets(outline, text, 40, (n) => fits(n) && !(n.id === JOURNAL && request.mode === 'jump'));
+      : forgiving(text);
     // These can be chosen before there is anything in them.
     const lists = request.mode === 'jump' ? [] : Object.values(LIST_FOR).map((id) => outline.content(id) ?? blankNode(id, ROOT, '', { text: nameOf(id) }))
       .filter((n) => n.text.toLowerCase().startsWith(typed) && fits(n));
