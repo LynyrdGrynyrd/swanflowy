@@ -179,8 +179,32 @@ export function withDue(node: { text: string; note: string }, due: string | null
   const now = dueIn(node);
   const text = node[now?.field ?? 'text'];
   if (now && due !== null) return { field: now.field, v: `${text.slice(0, now.start)}@${due}${text.slice(now.end)}` };
-  if (now) return { field: now.field, v: `${text.slice(0, now.start).trimEnd()} ${text.slice(now.end).trimStart()}`.trim() };
+  if (now) return { field: now.field, v: around(text, now).words };
   return { field: 'text', v: due === null ? text : `${text.trimEnd()} @${due}`.trimStart() };
+}
+
+/** The words of a text that was shown without its date, typed anew: the date stays where it was between them. */
+export function withWords(text: string, shown: string, typed: string): string {
+  if (shown.trim() === text.trim()) return typed;
+  const all = datesWritten(text).filter((d) => isRealDate(d.date)).map((d) => around(text, d));
+  // With several dates, it is the one that is missing in what was shown.
+  const it = all.find((a) => a.words === shown.trim()) ?? all.find((a) => !typed.includes(a.date.trim()));
+  if (!it) return typed;
+  const { before, after, date } = it;
+  const words = typed.trimEnd();
+  const isBetween = (i: number) => i === 0 || i === words.length || /\s/.test(words.slice(i - 1, i + 1));
+  const end = words.length - after.length;
+  const at = !after ? words.length : words.endsWith(after) && isBetween(end) ? end : words.startsWith(before) && isBetween(before.length) ? before.length : words.length;
+  const left = words.slice(0, at).trimEnd();
+  return `${left}${left && !before ? ' ' : ''}${date}${words.slice(at).trimStart()}`.trim();
+}
+
+/** What is left of a text without one of its dates, and that date with the space around it. */
+function around(text: string, { start, end }: DateInText) {
+  const before = text.slice(0, start).trimEnd();
+  const after = text.slice(end).trimStart();
+  const date = text.slice(before.length, text.length - after.length);
+  return { before, after, date, words: `${before}${date.includes('\n') ? '\n' : ' '}${after}`.trim() };
 }
 
 /** What can stand behind an @, for people: "Tomorrow 9:00 AM, every week". */
