@@ -148,11 +148,17 @@ export function createApp(options: AppOptions): Server {
   async function handleAgent(req: IncomingMessage, res: ServerResponse, method: string, path: string): Promise<void> {
     res.setHeader('Cache-Control', 'no-store');
     const address = publicAddress(req);
-    if (method === 'GET' && path === '/api/v1/openapi.json') return json(req, res, 200, openApi(address, options.version));
+    const whoAsks = () => agents.find(bearerOf(req) ?? (typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'] : undefined));
+    if (method === 'GET' && path === '/api/v1/openapi.json') return json(req, res, 200, openApi(address, options.version, whoAsks()));
+    const lent = path.match(/^\/api\/v1\/files\/([\w-]+)$/)?.[1];
+    if (lent && method === 'GET') {
+      const { hash, name } = files.collect(lent);
+      return files.send(req, res, hash, name);
+    }
     // Another website has no business here. Some programs on a computer send an origin of their own, such as "vscode-file://…".
     const { origin } = req.headers;
     if (origin !== undefined && /^(https?:|null$)/i.test(origin) && origin !== address) throw new HttpError(403, 'Requests from other websites are not allowed');
-    const agent = agents.find(bearerOf(req) ?? (typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'] : undefined));
+    const agent = whoAsks();
     if (!agent) {
       const invalid = req.headers.authorization === undefined ? '' : 'error="invalid_token", ';
       throw new HttpError(401, 'A valid key is needed. Create one in Swanflowy under Settings, Agents.', {
@@ -160,7 +166,7 @@ export function createApp(options: AppOptions): Server {
       });
     }
     if (method !== 'POST') throw new HttpError(405, 'Use POST', { Allow: 'POST' });
-    const ctx = { desk, agent, address };
+    const ctx = { desk, files, agent, address };
     const body = await readJson(req, 2 * 1024 * 1024);
     if (path === '/mcp') {
       const { status, body: reply } = answer(body, req.headers, ctx, options.version);
@@ -168,7 +174,8 @@ export function createApp(options: AppOptions): Server {
       return json(req, res, status, reply);
     }
     try {
-      const { text, data } = runTool(path.slice('/api/v1/'.length), body, ctx);
+      const { text, data, file } = runTool(path.slice('/api/v1/'.length), body, ctx);
+      if (file) return await files.send(req, res, file.hash, file.name);
       return json(req, res, 200, { ...data, text: 'text' in data ? data.text : text });
     } catch (error) {
       if (error instanceof ToolError) throw new HttpError(error.status, error.message);

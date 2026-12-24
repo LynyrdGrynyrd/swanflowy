@@ -1,16 +1,21 @@
-import { DAY } from '@swanflowy/core';
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs';
+import { DAY, type FileRef } from '@swanflowy/core';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import {
+  closeSync, createReadStream, createWriteStream, existsSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, utimesSync,
+} from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { HttpError, json } from './http.ts';
 
+/** For how long a file that was lent can be fetched. */
+const LENT = 10 * 60_000;
 
 /** The attachments. Each is stored once under its hash, in a folder named after the first two characters. */
 export class Files {
   private readonly root: string;
+  private readonly lent = new Map<string, { file: FileRef; until: number }>();
 
   constructor(dataDir: string) {
     this.root = join(dataDir, 'files');
@@ -30,13 +35,49 @@ export class Files {
     return this.entries().filter((e) => e.isDirectory()).map((e) => e.name);
   }
 
-  async send(req: IncomingMessage, res: ServerResponse, hash: string): Promise<void> {
+  has(hash: string): boolean {
+    return existsSync(this.path(hash));
+  }
+
+  /** The first bytes of a file, `most` of them, and whether that is all of it. */
+  start(hash: string, most: number): { bytes: Buffer; isAll: boolean } {
+    const path = this.path(hash);
+    const { size } = statSync(path);
+    const bytes = Buffer.alloc(Math.min(size, most));
+    const fd = openSync(path, 'r');
+    try {
+      readSync(fd, bytes);
+    } finally {
+      closeSync(fd);
+    }
+    return { bytes, isAll: size <= most };
+  }
+
+  /** A key with which anyone can fetch this file, once and soon. For an agent that can't be handed the file itself. */
+  lend(file: FileRef): string {
+    for (const [key, { until }] of this.lent) if (until < Date.now()) this.lent.delete(key);
+    const key = randomBytes(32).toString('base64url');
+    this.lent.set(key, { file, until: Date.now() + LENT });
+    return key;
+  }
+
+  /** What was lent with this key, which does not work again after that. */
+  collect(key: string): FileRef {
+    const lent = this.lent.get(key);
+    this.lent.delete(key);
+    if (!lent || lent.until < Date.now()) throw new HttpError(404, 'This link was used already, or it is too old. Ask for a new one.');
+    return lent.file;
+  }
+
+  /** With a `name` it is for a program that does not know what it gets, and must not find it again without asking. */
+  async send(req: IncomingMessage, res: ServerResponse, hash: string, name?: string): Promise<void> {
     const path = this.path(hash);
     if (!existsSync(path)) throw new HttpError(404, 'This file is not on the server');
     // Always a plain download: an uploaded web page must never run as part of this site.
     res.writeHead(200, {
-      'Content-Type': 'application/octet-stream', 'Content-Length': statSync(path).size, 'Content-Disposition': 'attachment',
-      'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'private, max-age=31536000, immutable',
+      'Content-Type': 'application/octet-stream', 'Content-Length': statSync(path).size,
+      'Content-Disposition': name === undefined ? 'attachment' : `attachment; filename*=UTF-8''${inHeader(name)}`,
+      'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': name === undefined ? 'private, max-age=31536000, immutable' : 'no-store',
     });
     if (req.method === 'HEAD') return void res.end();
     await pipeline(createReadStream(path), res).catch(() => res.destroy());
@@ -95,3 +136,7 @@ export class Files {
     return removed;
   }
 }
+
+/** A name as RFC 8187 wants it. It comes from a device, so it can have anything in it. */
+const inHeader = (name: string) =>
+  encodeURIComponent(name.replace(/[/\\]|\p{Cs}/gu, '_')).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);

@@ -1,6 +1,7 @@
 import type { IncomingHttpHeaders } from 'node:http';
+import type { FileRef } from '@swanflowy/core';
 import { isObject, type Json } from './http.ts';
-import { instructions, runTool, ToolError, toolsFor, type Context } from './tools.ts';
+import { instructions, LIMIT, runTool, ToolError, toolsFor, type Context } from './tools.ts';
 
 /**
  * The Model Context Protocol over HTTP, in the two forms that are around: since
@@ -12,7 +13,8 @@ import { instructions, runTool, ToolError, toolsFor, type Context } from './tool
 const MODERN = '2026-07-28';
 const OLDER = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const META = 'io.modelcontextprotocol';
-
+/** Claude takes pictures of up to 10 MB in base64 and 8000 pixels, and makes them as small as it needs them by itself. */
+const PICTURE = { bytes: 7_000_000, pixels: 8000 };
 
 export interface Answer {
   status: number;
@@ -36,7 +38,7 @@ export function answer(message: unknown, headers: IncomingHttpHeaders, ctx: Cont
   // Version 2025-03-26 could send several at once.
   if (Array.isArray(message)) {
     if (!message.length || message.length > 50) return failure(null, new RpcError(400, -32600, 'Invalid request'));
-    const all = message.map((m) => one(m, headers, ctx, version).body).filter((b) => b !== undefined);
+    const all = message.map((m) => one(m, headers, { ...ctx, isBatch: true }, version).body).filter((b) => b !== undefined);
     return all.length ? { status: 200, body: all } : { status: 202 };
   }
   return one(message, headers, ctx, version);
@@ -122,7 +124,8 @@ function respond(method: string, params: Json, modern: boolean, ctx: Context, ve
       const tool = toolsFor(ctx.agent).find((t) => t.name === name);
       if (!tool) throw new RpcError(modern ? 400 : 200, -32602, `Unknown tool: ${name}`);
       try {
-        const { text, data } = runTool(name, params.arguments, ctx);
+        const { text, data, file } = runTool(name, params.arguments, ctx);
+        if (file) return { content: inside(file, text, ctx), isError: false };
         return { content: [{ type: 'text', text }], ...(tool.asJson ? { structuredContent: data } : {}), isError: false };
       } catch (error) {
         if (!(error instanceof ToolError)) throw error;
@@ -131,4 +134,44 @@ function respond(method: string, params: Json, modern: boolean, ctx: Context, ve
     }
   }
   throw new RpcError(modern ? 404 : 200, -32601, `Method not found: ${method}`);
+}
+
+/**
+ * A file for a model: a picture or a text as it is, and a link to anything else, or to what is too much for one answer. A
+ * whole file in base64 would fill up the conversation of a program that does not know what to do with it. What we say
+ * about the file is apart from what is in it.
+ */
+function inside(file: FileRef, about: string, { files, address, isBatch }: Context): Json[] {
+  const { bytes, isAll } = files.start(file.hash, PICTURE.bytes);
+  const say = (more: string) => ({ type: 'text', text: `${about}${more}` });
+  const link = () => `${address}/api/v1/files/${files.lend(file)} (it works once, within 10 minutes, without a key)`;
+  const mimeType = pictureType(bytes);
+  if (mimeType) {
+    if (!isAll || isBatch || Math.max(file.w ?? 0, file.h ?? 0) > PICTURE.pixels) return [say(`\nIt is too large to show here. Get it from ${link()}`)];
+    return [say(''), { type: 'image', data: bytes.toString('base64'), mimeType }];
+  }
+  const text = readText(bytes);
+  if (text === null) return [say(`\nThis kind of file can't be shown here. Get it from ${link()}`)];
+  if (!text.trim()) return [say('\nThere is nothing in it.')];
+  const part = text.slice(0, LIMIT.read).replace(/\p{Cs}$/u, '');
+  return [say(isAll && part.length === text.length ? '' : `\nThis is how it begins. Get all of it from ${link()}`), { type: 'text', text: part }];
+}
+
+/** By how it begins. The type that came with a file can be wrong, and a picture of another type than was said is refused. */
+function pictureType(bytes: Buffer): string | undefined {
+  const start = bytes.toString('latin1', 0, 12);
+  if (start.startsWith('\x89PNG')) return 'image/png';
+  if (start.startsWith('\xff\xd8\xff')) return 'image/jpeg';
+  if (start.startsWith('GIF8')) return 'image/gif';
+  return /^RIFF.{4}WEBP/s.test(start) ? 'image/webp' : undefined;
+}
+
+/** Null when it is not text. The last character may be cut in half. */
+function readText(bytes: Buffer): string | null {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true });
+    return text.includes('\0') ? null : text;
+  } catch {
+    return null;
+  }
 }

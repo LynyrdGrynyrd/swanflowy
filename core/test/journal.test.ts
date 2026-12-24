@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDays, addTo, agenda, byWeekday, CHECK_INS, checkedOn, checkIn, checkIns, clearest, fold, formatDate, fromText, GOALS, historyOf, INBOX, isDay, isMoments, isOnlyCheckIns, JOURNAL, journal, keptIn, lately, levels, merge3, MOMENTS,
-  newKey, noteOf, openList, Outline, parseQuery, purge, readCheckIn, readDay, readNumber, remove, restore, ROOT, soFar, streak, tagsIn, toText, trend, VALUES, valuesOf, weekOf, type CheckIn, type Day,
+  newKey, noteOf, openList, Outline, parseQuery, purge, readCheckIn, readDay, readNumber, remove, restore, ROOT, soFar, streak, tagsIn, toText, trend, undoCheckIns, VALUES, valuesOf, weekOf, type CheckIn, type Day,
 } from '../src/index.ts';
 import { MemoryServer } from './memory-server.ts';
 
@@ -64,6 +64,22 @@ describe('days in the journal', () => {
     expect(at(coffee, 3)).toBe('At home, #coffee:3 and #coffee-beans too');
     expect(checkIn(o, TODAY, coffee, 3)).toEqual([]);
     expect(o.undo() && o.undo() && checkedOn(o, TODAY, coffee)).toBe(2);
+  });
+
+  it('takes back an older check-in by itself, whatever was checked in after it', () => {
+    const undone = (base: string, v: string, note: string) => {
+      const o = device();
+      o.run([...openList(o, TODAY), { t: 'text', id: TODAY, f: 'note', base: '', v: note }]);
+      o.run([undoCheckIns(o, { t: 'text', id: TODAY, f: 'note', base, v })]);
+      return o.get(TODAY)!.note;
+    };
+    expect(undone('#coffee:3', '', '#coffee:3 #mood:4')).toBe('#mood:4');
+    expect(undone('#mood:2 #coffee:3', '#mood:2 #coffee:1', '#mood:2 #coffee:3 #walk')).toBe('#mood:2 #coffee:1 #walk');
+    expect(undone('#mood:2', '#mood:2 #walk', '#mood:5')).toBe('#mood:5 #walk');
+    expect(undone('#coffee:3', '#coffee:1', '#coffee:4 #walk')).toBe('#coffee:4 #walk');
+    // Words are not its business.
+    const words = { t: 'text', id: TODAY, f: 'note', base: 'Rain #walk', v: 'Sun' } as const;
+    expect(undoCheckIns(device(), words)).toBe(words);
   });
 
   it('brings a day back from the trash when something is checked in', () => {

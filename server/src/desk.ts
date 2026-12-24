@@ -1,4 +1,4 @@
-import { DAY, isShared, moveTo, Outline, type Agent, type AgentRun, type Draft, type LogEntry, type Node, type TextField, type UndoRun } from '@swanflowy/core';
+import { DAY, isShared, moveTo, Outline, undoCheckIns, type Agent, type AgentRun, type Draft, type LogEntry, type Node, type TextField, type UndoRun } from '@swanflowy/core';
 import type { Database } from './db.ts';
 import { hiddenFrom, without } from './private.ts';
 
@@ -104,7 +104,7 @@ export class Desk {
     this.sync();
     for (const { undo } of entries) {
       const drafts = JSON.parse(undo as string) as Draft[];
-      this.outline.run([...this.moveOut(drafts), ...drafts], { undo: false });
+      this.outline.run([...this.moveOut(drafts), ...drafts.map((d) => undoCheckIns(this.outline, d))], { undo: false });
     }
     this.sync();
     for (const { n } of entries) this.db.query('UPDATE agent_log SET undo = NULL WHERE n = ?').run(n as number);
