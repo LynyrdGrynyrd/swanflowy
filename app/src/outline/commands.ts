@@ -1,8 +1,8 @@
 import {
   CalendarDays, CalendarPlus, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff,
-  Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, Paperclip, Quote, Share2, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
+  Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, ListPlus, Paperclip, Quote, Share2, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
 } from 'lucide-react';
-import { dueIn, isDay, link, LISTS, nodeLink, remove, ROOT, setCollapsedDeep, YEARLY, yearToEnd, type Kind, type Row } from '@swanflowy/core';
+import { addTo, dueIn, isDay, link, LISTS, logOf, nodeLink, remove, ROOT, setCollapsedDeep, unfold, YEARLY, yearToEnd, type Kind, type Row } from '@swanflowy/core';
 import { go, linkTo, openBullet, reveal } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { connected, outline } from '../data/engine.ts';
@@ -63,6 +63,7 @@ export function commandsFor(rows: Row[]): Command[] {
     { id: 'done', icon: open ? Check : Undo2, group: 0, label: open ? 'Complete' : 'Reopen', words: 'done finish check uncomplete', keys: `${MOD}Enter`, run: toggleDoneRows },
     one && { id: 'note', icon: StickyNote, group: 0, label: node.note ? 'Edit note' : 'Add note', keys: `${SHIFT}Enter`, run: () => editNote(row) },
     one && { id: 'date', icon: CalendarDays, group: 0, label: 'Date or reminder…', words: 'time due when', keys: '@', run: () => addDate(row) },
+    one && !!dueIn(node)?.repeat && !logOf(outline, row.cid) && { id: 'log', icon: ListPlus, group: 0, label: 'Keep a log', words: 'history when done dates', run: () => keepLog(row) },
     one && { id: 'file', icon: Paperclip, group: 0, label: 'Attach file…', words: 'image picture photo upload', run: () => pickFiles(row) },
     one && { id: 'star', icon: node.starred === null ? Star : StarOff, group: 0, label: node.starred === null ? 'Star' : 'Unstar', words: 'favorite pin', run: () => toggleStar(row) },
 
@@ -130,6 +131,12 @@ export function addDate(row: Row) {
     datePicker: due ? { key: row.key, seen: node[due.field], ...due }
       : { key: row.key, field: 'text', seen: node.text, start: end, end, date: null, repeat: null },
   });
+}
+
+/** From then on, what repeats writes down when it was done. */
+function keepLog(row: Row) {
+  run([...addTo(outline, row.cid, [{ text: 'Log', children: [] }], 'last').drafts, ...(isTitle(row) ? [] : unfold(outline, row.id))]);
+  toast('Each time you finish it, the date is added to “Log”', { label: 'Undo', run: undo });
 }
 
 function deep(row: Row, collapsed: boolean) {

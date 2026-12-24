@@ -210,6 +210,34 @@ describe('tools', () => {
     expect(await me.text()).toMatch(/^- \[ \] Clean @20\d\d-\d\d-\d\d every week\n  - \[ \] kitchen$/);
   });
 
+  it('write in the log of what they complete, and undo that too', async () => {
+    const act = use(await newKey('write'));
+    const text = '- [ ] Filter @2026-01-05 every month\n  - Log';
+    const me = await new Device().write(text);
+    await act('complete', { ids: [me.id('Filter')] });
+    expect(await me.text()).toMatch(/^- \[ \] Filter @20\d\d-\d\d-05 every month\n  - Log\n    - \w{3}, \w{3} \d+, 20\d\d$/);
+    const [run] = (await asOwner('GET', '/api/agents')).body.runs;
+    expect((await asOwner('POST', '/api/agents/undo', { agent: 'Robo', from: run.from, to: run.to })).body).toEqual({ undone: 1 });
+    expect(await me.text()).toBe(text);
+  });
+
+  it('write in a log that they do not see, and are not told about it', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- [ ] Filter @2026-01-05 every month');
+    me.o.run(addTo(me.o, PRIVATE, fromText('- Log\n  - Jan 1, by hand')).drafts);
+    const log = me.id('Log');
+    me.o.run(mirror(me.o, log, me.id('Filter'), null).drafts);
+    await me.sync();
+    const answer = JSON.stringify([await act('complete', { ids: [me.id('Filter')] }), await act('fetch', { id: me.id('Filter') }), await act('search', { query: 'Log' })]);
+    expect(answer).toContain('repeats; next');
+    await me.sync();
+    const [line, ...others] = me.o.children(log);
+    expect(me.o.get(line!)!.text).toMatch(/^\w{3}, \w{3} \d+, 20\d\d$/);
+    expect(others).toHaveLength(1);
+    for (const secret of ['Log', 'by hand', log, me.o.get(line!)!.text]) expect(answer).not.toContain(secret);
+    expect(JSON.stringify((await asOwner('GET', '/api/agents')).body.runs)).not.toContain('Log');
+  });
+
   it('merge a change with what the owner typed after it was read', async () => {
     const d = new Device();
     const { ids: [id], drafts } = insertTrees(d.o, [{ text: 'Trip to Oslo', note: 'Book a hotel', children: [] }], ROOT, null);

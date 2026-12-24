@@ -10,6 +10,8 @@ outline, so it opens at once and works without a connection; edits are exchanged
   *Home* is for the lists that you make yourself, and *Move to…* in a bullet's menu brings one there
 - To-dos with dates, repeats, priorities and reminders; *Today* and *Upcoming* show them from everywhere in the outline.
   Tap one there to change it, or swipe it: to the right it is done, to the left it is for tomorrow. A phone starts on *Today*
+- A log of something that repeats, such as a filter to change: *Keep a log* in its menu puts a bullet *Log* in it. From then on,
+  each time you finish it adds the date there, and you can write behind it what it cost
 - The appointments of your calendars on *Today* and in *Upcoming*, only to look at: from Google, Outlook.com, iCloud and others
 - *Today* also asks one thing at most, such as a moment with someone you wrote nothing about for a month. When it has
   nothing to ask, it shows what you wrote on this day in earlier years. *Not today* takes it away until tomorrow
@@ -21,7 +23,7 @@ outline, so it opens at once and works without a connection; edits are exchanged
   and with a key from OpenAI also a tag and a line about the page
 - Pages for your goals, for what matters to you, and for little moments with someone, such as a child
 - Fill-ups: the car's odometer, gallons and price in ten seconds at the pump, handed on to LubeLogger if you have that
-- A private page that no agent sees, with pages ready to fill in: for a sitter, an emergency binder, and the house
+- A private page that no agent sees, with pages ready to fill in: for a sitter, an emergency binder, the house, and your plans
 - Any page as one file, for somebody who does not have Swanflowy: every browser opens it, and prints it
 - Voice notes, turned into text by the phone itself or by a service such as OpenAI
 - Agents: an MCP server and a web API, with access per agent and undo for everything they do
@@ -30,13 +32,14 @@ outline, so it opens at once and works without a connection; edits are exchanged
   several* in a bullet's menu
 - *History…* after *More…* in a bullet's menu: what it said before, for a year, to put back
 - Search as you type, also for words that are spread over a list and what is in it, and with a typo; `#tags` and `@people`, `is:done`,
-  `has:file` and more
+  `has:file` and more. *Keep this search* puts one that you need again in the menu, under a name of its own
 - Links between bullets with `[[`; an opened bullet shows what links to it
 - Mirrors: the same bullet in several places
 - Boards: show any bullet's children as columns
 - Images and files
 - Paste from web pages and documents: lists stay nested, and links and headings stay. `Ctrl` `Shift` `V` pastes only the text
-- Import from Todoist, Google Keep and WorkFlowy, and a journal from a spreadsheet; export as OPML or plain text
+- Import from Todoist, Google Keep and WorkFlowy, and a journal from a spreadsheet; export as OPML or plain text,
+  and the journal for a spreadsheet
 - A copy of everything in one file, photos included, that Swanflowy can bring back
 - Sign in with a [passkey](#passkeys) in place of the password
 - A lock for the Android app: fingerprint, face or PIN
@@ -350,8 +353,9 @@ encrypted: who can read the server's disk or its backups can read it, so passwor
 
 *Ready to fill in*, in the same place, puts a page there that asks for what is worth writing down: *For a sitter*, an
 *Emergency binder* after [Ready.gov](https://www.ready.gov/financial-preparedness), and *House*, with what is in it and what
-needs care now and then. They are ordinary bullets: change them as you like, and move one out of *Private* when an agent may
-help with it.
+needs care now and then. *Plans* has a place for this quarter and this week, and *Plan the week* with its steps, for every
+Sunday evening; tap its date for another day. They are ordinary bullets: change them as you like, and move one out of
+*Private* when an agent may help with it.
 
 *Share as a file* in the menu of any bullet makes one file of it and all that is in it. It opens in every browser, on any
 phone, without a connection, and prints well. Phone numbers in it can be tapped. Pictures are in it, made smaller and without
@@ -484,8 +488,14 @@ date,Mood,"Coffee (count, at most 3 a day)",Walk,Sleep (number in h),text
 
 Each column other than `date` and `text` is a check-in. Behind its name you can say what kind it is, in the words that
 the list *Check-ins* uses: `faces`, `yes or no`, `count` or `number`, with a goal. Otherwise the values decide, and a
-column with words is added to the text. Days that you already have only get what they miss, so the same file can be
-imported twice.
+column with words is added to the text. A question has its answers in a column such as `Thanks (words: What was good?)`.
+Days that you already have only get what they miss, so the same file can be imported twice.
+
+*Settings → Copy and export → Export the journal* makes such a file of yours, and importing it brings back every day. Not in
+it are photos, files, voice notes, stars, and when something was written or done; quotes and code become ordinary bullets, and
+what the note of a day says besides its check-ins becomes one too. In front of a cell that begins with `=`, `+`, `-` or `@`
+stands a `'`, so that no spreadsheet takes it for a formula. The import takes it off again. Dates have to stay like
+2026-12-31 when you save the file: Excel likes to change them.
 
 ## Settings of the server
 

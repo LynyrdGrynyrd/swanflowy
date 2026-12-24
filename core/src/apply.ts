@@ -1,9 +1,9 @@
-import { blankNode, isShared } from './id.ts';
+import { blankNode, isMadeAlike } from './id.ts';
 import { merge3 } from './merge.ts';
 import { NEWER, ROOT, type Node, type Op, type ScalarField } from './types.ts';
 
 /** These come back when something is put in them, even after they were deleted for good. */
-const returns = (row: Node | undefined) => row?.purged === true && isShared(row.id);
+const returns = (row: Node | undefined) => row?.purged === true && isMadeAlike(row.id);
 
 // Whatever the clocks say, each state of a bullet has later stamps than the one before it. `newest` relies on that.
 const contentChanged = (row: Node, ts: number) => Math.max(row.updated + 1, ts);

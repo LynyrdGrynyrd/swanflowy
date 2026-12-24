@@ -1,4 +1,4 @@
-import { formatDate, fromText, type Tree } from '@swanflowy/core';
+import { formatDate, fromText, parseDue, type Tree } from '@swanflowy/core';
 
 export interface Ready { name: string; page: () => Tree[] }
 
@@ -111,4 +111,22 @@ ${look('Emergency binder')}`) },
     - Heating and cooling:
   - ## Paint and parts
     - Colors, by room:`) },
+  // It is read every week, so it is in the menu from the beginning. An empty line is a place to write.
+  { name: 'Plans', page: () => fromText(`
+- Plans
+  > Write the quarter once, and plan each week from it. What is over goes to Earlier.
+  - [ ] Plan the week @${parseDue('every sunday 7pm')}
+    - [ ] Empty the inbox
+    - [ ] Look at Values, Goals and Trends
+    - [ ] Read the journal of the week
+    - [ ] Look at the plan for the quarter
+    - [ ] Move the last week to Earlier, and write the new one
+  - ## This quarter
+    - Work
+      -
+    - Life
+      -
+  - ## This week
+    -
+  - ## Earlier`).map((page) => ({ ...page, starred: Date.now() })) },
 ];

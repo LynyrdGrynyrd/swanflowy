@@ -3,7 +3,7 @@ import {
   ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, Heart, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
   Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
 } from 'lucide-react';
-import { agenda, checkIns, isDay, INBOX, LISTS, MOMENTS, nodeLink, NOTES, ROOT, type Node } from '@swanflowy/core';
+import { agenda, checkIns, isDay, INBOX, LISTS, MOMENTS, nodeLink, NOTES, ROOT, searchLink, searchOf, type Node } from '@swanflowy/core';
 import { go, linkTo, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
@@ -94,13 +94,15 @@ const onDark = (tell: () => void) => {
 };
 
 export function Sidebar() {
-  const { page, root, showDone, sidebar, theme } = useStore(ui, (s) => s);
+  const { page, root, query, showDone, sidebar, theme } = useStore(ui, (s) => s);
   const deviceIsDark = useSyncExternalStore(onDark, () => DARK.matches);
   const isDark = theme === 'auto' ? deviceIsDark : theme === 'dark';
   const look = isDark ? 'Light mode' : 'Dark mode';
   useOutlineVersion();
   const marked = [...outline.walkMarked()];
   const starred = marked.filter((n) => n.starred !== null && !n.mirrorOf).sort((a, b) => a.starred! - b.starred! || outline.compare(a.id, b.id));
+  const search = page === 'outline' && query && searchLink(query, root);
+  const kept = search && starred.find((n) => searchOf(n.text) === search);
   const has = (id: string) => outline.children(ROOT).includes(id);
   const lists: Node[] = [];
   for (const id of outline.children(ROOT)) {
@@ -119,7 +121,7 @@ export function Sidebar() {
   );
   const place = (at: Page, count = 0) => {
     const { name, to, icon: Icon } = PLACES[at];
-    const isHere = page === 'outline' && isDay(root) ? at === 'journal' : page === at && (at !== 'outline' || root === ROOT);
+    const isHere = page === 'outline' && isDay(root) ? at === 'journal' : page === at && (at !== 'outline' || (root === ROOT && !kept));
     return link(to, isHere, <Icon size={17} />, name, count);
   };
   const waiting = outline.children(INBOX).filter((id) => outline.content(id)?.done === null).length;
@@ -143,7 +145,10 @@ export function Sidebar() {
         {has(MOMENTS) && outline.children(MOMENTS).map((id) => link(nodeLink(id), page === 'outline' && root === id, <Heart size={17} />, nameOf(id)))}
         <button onClick={() => ui.set({ addPage: true })}><Plus size={17} /><span>Add a page…</span></button>
         {starred.length > 0 && <h2>Starred</h2>}
-        {starred.map((n) => link(nodeLink(n.id), root === n.id, <Star size={15} />, nameOf(n.id)))}
+        {starred.map((n) => {
+          const to = searchOf(n.text);
+          return to ? link(to, n === kept, <Search size={15} />, nameOf(n.id)) : link(nodeLink(n.id), root === n.id, <Star size={15} />, nameOf(n.id));
+        })}
         {lists.length > 0 && <h2>Lists</h2>}
         {lists.map((n) => link(nodeLink(n.id), page === 'outline' && root === n.id, <i className="dot" />, nameOf(n.id)))}
         <div className="foot">

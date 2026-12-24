@@ -228,13 +228,14 @@ function isRealDate(value: string): boolean {
   return !Number.isNaN(d.getTime()) && formatDate(d) === day && h < 24 && mi < 60;
 }
 
-// ---- links to bullets ------------------------------------------------------------
+// ---- links to bullets and searches -----------------------------------------------
 
 /** What an id is made of. The lists that Swanflowy makes itself have a hyphen in theirs: "idea-list". */
 const ID = String.raw`[\w-]{1,64}`;
 const WHOLE_ID = new RegExp(`^${ID}$`);
 const LINK = new RegExp(`^#/(${ID})$`);
-const LINKS = new RegExp(String.raw`\]\(#/(${ID})\)`, 'g');
+const LINKS = new RegExp(String.raw`\]\(#/(${ID})(?=[?)])`, 'g');
+const SEARCH = new RegExp(String.raw`^#/(?:${ID})?\?q=[^&]+$`);
 
 export const isId = (v: unknown): v is string => typeof v === 'string' && WHOLE_ID.test(v);
 
@@ -244,16 +245,29 @@ export const nodeLink = (id: string) => `#/${id === ROOT ? '' : id}`;
 /** The bullet that a link leads to; null when it leads somewhere else. */
 export const linkedId = (href: string): string | null => href.match(LINK)?.[1] ?? null;
 
+/** Where a link to a search leads: everywhere, or only in one bullet. Without a query it is a link to that bullet. */
+export const searchLink = (query: string, inside = ROOT) => nodeLink(inside) + (query && `?${new URLSearchParams({ q: query })}`);
+
+export const isSearch = (href: string) => SEARCH.test(href);
+
+/** The search that a bullet stands for: its text is a link to one, and nothing else. */
+export function searchOf(text: string): string | undefined {
+  if (!text.includes('?q=')) return undefined;
+  const [href, ...others] = new Set(parseInline(text.trim()).filter((s) => !s.syntax).map((s) => s.href));
+  return href && isSearch(href) && !others.length ? href : undefined;
+}
+
 /** Points links in a text at the new ids of bullets that got one. */
 export const relink = (text: string, renamed: ReadonlyMap<string, string>) =>
-  text.replace(LINKS, (all, id: string) => (renamed.has(id) ? `](${nodeLink(renamed.get(id)!)})` : all));
+  text.replace(LINKS, (all, id: string) => (renamed.has(id) ? `](${nodeLink(renamed.get(id)!)}` : all));
 
 /** A link as it is written in a bullet. */
 export function link(label: string, href: string): string {
   const spaceless = href.replace(/\s/g, '%20');
   // The end of the address has to be found again.
   const address = /^[^()]*(\([^()]*\)[^()]*)*$/.test(spaceless) ? spaceless : spaceless.replace(/\(/g, '%28').replace(/\)/g, '%29');
-  return `[${label.replace(/[[\]]/g, '').trim() || 'link'}](${address})`;
+  const name = label.replace(/[[\]]/g, '').trim();
+  return `[${plainText(name).trim() ? name : 'link'}](${address})`;
 }
 
 // ---- reminders ----------------------------------------------------------------

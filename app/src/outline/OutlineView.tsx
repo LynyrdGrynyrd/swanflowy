@@ -7,6 +7,7 @@ import { outline } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
 import { isApart, linger, live, peekFocus, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
 import { AboutPage } from '../panels/AboutPage.tsx';
+import { KeepSearch } from '../panels/KeepSearch.tsx';
 import { FIXED } from '../panels/places.ts';
 import { useStore } from '../store.ts';
 import { ui, UNSELECTED } from '../ui.ts';
@@ -129,8 +130,11 @@ export function OutlineView() {
   return (
     <div className={`outline${picked ? ' picking' : ''}`} ref={container}>
       {root !== ROOT && <Title id={root} />}
-      {query && from !== ROOT && (
-        <div className="chips"><button aria-pressed={root !== ROOT} onClick={() => searchIn(root === ROOT ? from : ROOT)}>Only in {nameOf(from)}</button></div>
+      {query.trim() && (
+        <div className="chips">
+          {from !== ROOT && <button aria-pressed={root !== ROOT} onClick={() => searchIn(root === ROOT ? from : ROOT)}>Only in {nameOf(from)}</button>}
+          <KeepSearch key={query} query={query} root={root} />
+        </div>
       )}
       {found?.instead && <p className="hint instead">Nothing matches “{found.query.trim()}”. This is for “{found.instead.trim()}”.</p>}
       {boardRoot ? <Board row={null} cid={root} selected={selected} /> : (

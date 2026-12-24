@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
   addressesIn, compareTexts, create, datesIn, describeDate, finish, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
-  parseDue, parseQuery, parseWhen, plainText, relink, remindersIn, respelling, ROOT, search, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
+  parseDue, parseQuery, parseWhen, plainText, relink, remindersIn, respelling, ROOT, search, searchLink, searchOf, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
 } from '../src/index.ts';
 
 const styled = (s: string) => parseInline(s).filter((x) => !x.syntax).map((x) => [x.text, x.styles.join('+')]);
@@ -32,7 +32,7 @@ describe('markup', () => {
     const text = `[a](${nodeLink(IDEAS)}) [b](#/other) [c](https://x.y)`;
     expect(relink(text, new Map([[IDEAS, 'new-1']]))).toBe('[a](#/new-1) [b](#/other) [c](https://x.y)');
     expect(parseInline(link('a [b]', nodeLink(IDEAS))).find((s) => s.href)).toMatchObject({ text: 'a b', href: '#/idea-list' });
-    expect(link('[]', '#/x')).toBe('[link](#/x)');
+    expect(['[]', '****'].map((name) => link(name, '#/x'))).toEqual(['[link](#/x)', '[link](#/x)']);
   });
   it('makes reminders from dates that have a time', () => {
     expect(remindersIn({ id: 'x', text: 'Call **Bo** @2026-12-25 09:00 or @2026-12-26', note: '' }))
@@ -47,6 +47,23 @@ it('writes links that can be read back, whatever the address', () => {
     expect(found).toMatchObject({ text: 'a label' });
     expect(decodeURIComponent(found!.href!)).toBe(href);
   }
+});
+
+it('keeps a search as a link, whatever it is looking for', async () => {
+  const bits = fc.oneof(fc.string({ unit: 'grapheme' }), fc.constantFrom('"a b"', ' -', '#mood:4', '@2026-12-25', 'https://x.y/(z)?q=1&r#s', '**', '`', '[', '](', ')', '+', '%20', ' OR '));
+  await fc.assert(fc.property(fc.array(bits, { minLength: 1, maxLength: 6 }), fc.constantFrom(ROOT, IDEAS, 'Ab12'), (parts, inside) => {
+    const query = parts.join('');
+    fc.pre(query.trim() !== '');
+    const to = searchLink(query, inside);
+    expect(new URLSearchParams(to.split('?')[1]).get('q')).toBe(query);
+    // As it was typed: a name is one line, and has no brackets.
+    const text = link(query.replace(/\s+/g, ' '), to);
+    expect(searchOf(text)).toBe(to);
+    expect(linkedId(to)).toBeNull();
+  }), { numRuns: 3000 });
+  expect(['[a](#/) b', '[a](#/Ab12)', 'see [a](#/?q=x)', '[a](#/?q=x) [b](#/?q=y)', '[a](https://x.y/?q=x)', '[a](#/today?q=)'].map(searchOf)).toEqual(Array(6).fill(undefined));
+  expect(searchOf('**[a *b*](#/?q=x)**')).toBe('#/?q=x');
+  expect(relink('[a](#/Ab12?q=x) [b](#/Ab12)', new Map([['Ab12', 'new-1']]))).toBe('[a](#/new-1?q=x) [b](#/new-1)');
 });
 
 it('marks the words that another text does not have', () => {

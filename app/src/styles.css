@@ -108,6 +108,7 @@ main:has(> .outline > .board) { max-width: 1500px; }
 /* A title starts where those of the other pages do, and the bullets below it hang to the right of that. */
 .outline > :not(.rows, .board, .add-row) { margin-left: calc(6px - var(--gutter)); }
 .outline > .board { margin-left: calc(2px - var(--gutter)); }
+.outline > .chips { margin-bottom: 8px; }
 .row { position: relative; }
 /* content-visibility clips, and the toggle sits left of the row, so rows start in the gutter. */
 .rows { margin-left: calc(-1 * (var(--gutter) + var(--reach))); }
@@ -416,6 +417,8 @@ button.danger { background: var(--danger); color: var(--bg); }
 .chips button:hover { background: var(--hover); }
 .chips button[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
 .chips svg { flex: none; }
+.chips form { display: flex; gap: 6px; }
+.chips form input { width: 220px; min-width: 0; padding: 1px 10px; border: 1px solid var(--faint); border-radius: 20px; background: var(--bg); font-size: 16px; }
 .chips small { font-weight: 400; opacity: 0.8; }
 .capture .problem { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 18px 10px; padding: 10px 14px; border-radius: 10px; background: var(--panel); font-size: 15px; }
 .capture .problem p { flex: 1 1 220px; margin: 0; }

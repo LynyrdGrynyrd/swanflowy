@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bookmark } from 'lucide-react';
-import { formatDate, fromJournalTable, fromOpml, fromText, fromTodoist, insertTrees, isDay, remove, ROOT, toOpml, toText, type TodoistData, type Tree } from '@swanflowy/core';
+import { formatDate, fromJournalTable, fromOpml, fromText, fromTodoist, insertTrees, isDay, remove, ROOT, toJournalTable, toOpml, toText, type TodoistData, type Tree } from '@swanflowy/core';
 import { go, openBullet, START } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { bringBack } from '../data/copy.ts';
@@ -129,6 +129,10 @@ export function Export() {
       <div className="buttons">
         <button onClick={() => void saveFile(`swanflowy-${day()}.opml`, new Blob([toOpml(outline, top())], { type: 'text/x-opml' })).catch(fail)}>Export OPML</button>
         <button onClick={() => void saveFile(`swanflowy-${day()}.txt`, new Blob([toText(outline, top())], { type: 'text/plain' })).catch(fail)}>Export text</button>
+      </div>
+      <p>For a spreadsheet, there is the journal, with a line for each day. Swanflowy can read that file again. Photos, files, voice notes and stars are not in it.</p>
+      <div className="buttons">
+        <button onClick={() => void saveFile(`swanflowy-journal-${day()}.csv`, new Blob([toJournalTable(outline)], { type: 'text/csv' })).catch(fail)}>Export the journal</button>
       </div>
     </>
   );
