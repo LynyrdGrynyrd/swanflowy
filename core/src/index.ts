@@ -13,6 +13,7 @@ export * from './tasks.ts';
 export * from './lists.ts';
 export * from './journal.ts';
 export * from './journal-import.ts';
+export * from './music.ts';
 export * from './formats.ts';
 export * from './copy.ts';
 export * from './page.ts';

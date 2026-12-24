@@ -7,6 +7,7 @@ import { App, Safety } from './App.tsx';
 import { watchBackups } from './backups.ts';
 import { isNative, messageOf } from './data/api.ts';
 import { openEngine, outline, sync } from './data/engine.ts';
+import { watchSounds } from './music.ts';
 import { startPhone } from './phone.ts';
 import { startReminders } from './reminders.ts';
 import { applyTheme, toast } from './ui.ts';
@@ -20,6 +21,7 @@ try {
   startNavigation();
   startReminders();
   startPhone();
+  watchSounds();
   root.render(<Safety><App /></Safety>);
   if (!isNative && import.meta.env.PROD) void startWorker();
 } catch (error) {

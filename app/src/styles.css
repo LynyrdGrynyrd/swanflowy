@@ -101,6 +101,21 @@ main:has(> .outline > .board) { max-width: 1500px; }
   .veil.side { display: none; }
 }
 
+/* Focus: only the page. What is around it is gone, except for a search that is on, and for trouble with keeping the edits. */
+.quiet > :is(aside, .veil.side), .quiet > .topbar > :not(.focus, .player, .search, .sync.error), .quiet :is(.more, .check-line, .linked, .page .start) { display: none; }
+.quiet > .topbar { justify-content: flex-end; }
+.quiet > .topbar > .player { margin-right: auto; }
+.quiet > .topbar > .search:not(:focus-within, .active) { position: absolute; opacity: 0; pointer-events: none; }
+.quiet > .topbar .icon:not(:hover) { color: var(--faint); }
+.quiet > main { max-width: 720px; }
+/* It dissolves as a whole, and what is under that can be tapped already. */
+:root:active-view-transition :is(.shell, aside) { transition: none; }
+::view-transition { pointer-events: none; }
+
+/* The music. */
+span.player { display: flex; align-items: center; flex: none; }
+.player input { width: 84px; margin: 0 8px 0 4px; accent-color: var(--soft); cursor: pointer; }
+
 /* ---- outline ---------------------------------------------------------------- */
 
 .outline { padding-left: var(--gutter); }
@@ -449,7 +464,7 @@ kbd { font: inherit; }
   .add-top { display: none; }
   .title .more { width: 44px; height: 44px; right: -9px; top: -4px; }
   .add-row { width: 44px; height: 44px; margin: 0 0 0 -12px; }
-  .search { height: 44px; }
+  .search, .player input { height: 44px; }
   .entry .more { opacity: 1; display: flex; }
   .toast { bottom: calc(64px + env(safe-area-inset-bottom)); }
   /* What is written is right above the keyboard then. */
@@ -497,6 +512,8 @@ kbd { font: inherit; }
   .search:not(:focus-within, .active) { background: none; }
   .search:not(:focus-within, .active) input { opacity: 0; }
   .column { flex-basis: min(264px, 74vw); }
+  /* Outside Focus there is only room to turn it off. */
+  .shell:not(.quiet) .player > :not(:first-child) { display: none; }
 }
 
 /* ---- pages ------------------------------------------------------------------------ */

@@ -1,5 +1,7 @@
+import { flushSync } from 'react-dom';
 import { ROOT, type Row } from '@swanflowy/core';
 import { live, TITLE } from '../screen.ts';
+import { ui } from '../ui.ts';
 
 /** Movement that shows where things come from and go to. It is only for the eye: everything is already in its place. */
 
@@ -76,6 +78,22 @@ export function leave(entry: HTMLElement, done = true) {
     ghost.animate([{ height: `${height}px` }, gone], { duration: 220, delay: done ? 260 : 0, easing: 'ease-in-out', fill: 'forwards' })
       .finished.finally(() => ghost.remove());
   });
+}
+
+/** Leaves only the page, or brings back what is around it. One dissolves into the other, and what is being read stays where it is. */
+export function setQuiet(quiet: boolean) {
+  const change = () => {
+    const topOf = (el: Element) => el.getBoundingClientRect().top;
+    // The bullet with the caret, or else the first one, if it begins on the screen.
+    const seen = scrollY > 0 && [document.activeElement?.closest('.outline [data-key]'), ...document.querySelectorAll('.outline [data-key]')]
+      .find((el) => el && topOf(el) > 50 && topOf(el) < innerHeight);
+    const top = seen && topOf(seen);
+    flushSync(() => ui.set({ quiet }));
+    if (seen) scrollBy(0, topOf(seen) - (top as number));
+  };
+  // In a hidden window it changes without being shown.
+  if (!calm() && document.startViewTransition) document.startViewTransition(change).ready.catch(() => {});
+  else change();
 }
 
 function* onScreen(all: Iterable<HTMLElement>) {
