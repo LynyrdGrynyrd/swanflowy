@@ -1,8 +1,8 @@
 import * as fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  checkIn, create, indent, insertTrees, link, mirror, moveTo, newId, nodeLink, openList, orderAfter, Outline, outdent, plainText, purge, remove, restore, ROOT, shift,
-  toggleDone, type Change, type Node, type Pending, type Snapshot,
+  checkIn, create, indent, insertTrees, link, mirror, moveTo, newId, nodeLink, openList, orderAfter, Outline, outdent, plainText, PRIVATE, purge, remove, restore, ROOT, shift,
+  toggleDone, type Change, type Node, type Op, type Pending, type Snapshot, type SyncRequest,
 } from '../src/index.ts';
 import { MemoryServer } from './memory-server.ts';
 
@@ -33,9 +33,9 @@ class Device {
     if (c.synced) Object.assign(this.disk, { cursor: c.synced.cursor, epoch: c.synced.epoch });
   }
   /** `lose`: the server got the request but the answer never came back. */
-  sync(lose = false) {
+  sync(lose = false, limit = 5) {
     for (let i = 0; i < 1000; i++) {
-      const request = this.outline.nextRequest(5);
+      const request = this.outline.nextRequest(limit);
       const response = this.server.sync(structuredClone(request));
       if (lose) return;
       this.outline.receive(request, response);
@@ -688,5 +688,305 @@ describe('sync', () => {
     b.outline = new Outline();
     b.outline.load({ rows, pending: [], cursor: 1, epoch: newId() });
     expect(performance.now() - t).toBeLessThan(2000);
+  });
+});
+
+describe('what one device still worked on when another deleted it for good', () => {
+  // The time of a deletion comes from the clock itself, so that has to go along with the devices.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: 1_000_000 }));
+  afterEach(() => void vi.useRealTimers());
+  const later = () => vi.advanceTimersByTime(10);
+  const run = (d: Device, make: (o: Outline) => Parameters<Outline['run']>[0]) => { later(); d.outline.run(make(d.outline)); };
+  const settle = (...devices: Device[]) => { for (const d of [...devices, ...devices]) { later(); d.sync(); } };
+  const add = (d: Device, text: string, parent = ROOT, init: Partial<Node> = {}) => {
+    const { draft, id } = create(parent, orderAfter(d.outline, parent, d.outline.children(parent).at(-1) ?? null), { text, ...init });
+    run(d, () => [draft]);
+    return id;
+  };
+  const type = (d: Device, id: string, v: string) => run(d, (o) => [{ t: 'text', id, f: 'text', base: o.get(id)!.text, v }]);
+  const forGood = (d: Device, id: string) => {
+    if (!d.outline.isDeleted(id)) run(d, (o) => remove(o, [id]));
+    later();
+    d.outline.run(purge(d.outline, id), { undo: false });
+  };
+  const texts = (d: Device) => [...d.outline.walk()].map((x) => x.text);
+  /** Without what tells when it was changed. */
+  const plain = (x: Node | undefined) => x && { ...x, st: {}, updated: 0, seq: 0 };
+
+  const files = [{ id: 'f', hash: 'a'.repeat(64), name: 'ticket.pdf', type: 'application/pdf', size: 5 }];
+  /** On two devices: a list, and in it a bullet that has everything a bullet can have. */
+  const begin = () => {
+    const server = new MemoryServer();
+    const [phone, laptop] = [new Device(server, Date.now), new Device(server, Date.now)];
+    const keep = add(phone, 'Keep');
+    const list = add(phone, 'Trip');
+    const other = add(phone, 'Hotel', list);
+    const bullet = add(phone, 'Flight', list, { note: 'at noon', files, done: 5 });
+    const seat = add(phone, 'Seat 12A', bullet);
+    add(phone, 'by the window', seat);
+    settle(phone, laptop);
+    const ends = (...expected: string[]) => {
+      settle(phone, laptop);
+      expect(texts(laptop)).toEqual(expected);
+      expect(shape(phone.outline)).toEqual(shape(laptop.outline));
+      expect(server.get(list)!.purged).toBe(true);
+    };
+    return { server, phone, laptop, keep, list, bullet, seat, other, ends };
+  };
+
+  it('keeps a bullet that was moved out, with all there is to it', () => {
+    const { phone, laptop, keep, list, bullet, other, ends } = begin();
+    run(phone, (o) => moveTo(o, [bullet], keep, null));
+    const before = shape(phone.outline).filter((x) => x.id !== list && x.id !== other);
+    forGood(laptop, list);
+    laptop.sync();
+    ends('Keep', 'Flight', 'Seat 12A', 'by the window');
+    expect(shape(laptop.outline).map(plain)).toEqual(before.map(plain));
+    // It is the same one: what was done with it can be undone and done again.
+    run(phone, (o) => remove(o, [bullet]));
+    phone.outline.undo();
+    ends('Keep', 'Flight', 'Seat 12A', 'by the window');
+  });
+
+  it('keeps it once when two devices moved it, where it was put last', () => {
+    const { server, phone, laptop, keep, list, bullet, ends } = begin();
+    const tablet = new Device(server, Date.now);
+    tablet.sync();
+    run(phone, (o) => moveTo(o, [bullet], ROOT, null));
+    run(tablet, (o) => moveTo(o, [bullet], keep, null));
+    forGood(laptop, list);
+    laptop.sync();
+    settle(tablet, phone);
+    ends('Keep', 'Flight', 'Seat 12A', 'by the window');
+    expect(laptop.outline.get(bullet)!.parent).toBe(keep);
+  });
+
+  it('keeps one that was written in whole, not only what was typed', () => {
+    const { phone, laptop, list, bullet, ends } = begin();
+    type(phone, bullet, 'Flight at two');
+    forGood(laptop, list);
+    laptop.sync();
+    ends('Keep', 'Flight at two', 'Seat 12A', 'by the window');
+    expect(laptop.outline.get(bullet)).toMatchObject({ note: 'at noon', files, done: 5, parent: ROOT });
+  });
+
+  it('keeps what was restored from the trash while another device emptied it', () => {
+    const { server, phone, laptop, list } = begin();
+    run(phone, (o) => remove(o, [list]));
+    settle(phone, laptop);
+    run(phone, (o) => restore(o, list));
+    forGood(laptop, list);
+    laptop.sync();
+    settle(phone, laptop);
+    expect(texts(laptop)).toEqual(['Keep', 'Trip', 'Hotel', 'Flight', 'Seat 12A', 'by the window']);
+    expect(server.get(list)!.purged).toBeUndefined();
+  });
+
+  it('brings nothing back that was not put to safety', () => {
+    const { phone, laptop, keep, list, bullet, seat, other, ends } = begin();
+    run(phone, (o) => toggleDone(o, [bullet]));
+    // It was put elsewhere, but in the same list.
+    run(phone, (o) => moveTo(o, [seat], other, null));
+    // This one was not deleted along with its list, but by itself.
+    const own = add(phone, 'Not this');
+    settle(phone);
+    settle(laptop);
+    run(phone, (o) => moveTo(o, [own], keep, null));
+    run(laptop, (o) => remove(o, [own]));
+    forGood(laptop, own);
+    forGood(laptop, list);
+    laptop.sync();
+    ends('Keep');
+  });
+
+  it('keeps what was put into it, at the top', () => {
+    const { phone, laptop, keep, list, bullet, ends } = begin();
+    add(phone, 'Passport', bullet);
+    run(phone, (o) => moveTo(o, [keep], bullet, null));
+    forGood(laptop, list);
+    laptop.sync();
+    ends('Keep', 'Passport');
+    expect(laptop.outline.children(ROOT)).toHaveLength(2);
+  });
+
+  it('does not let what is new go into the trash with what was around it', () => {
+    const { phone, laptop, keep, list, bullet, ends } = begin();
+    run(laptop, (o) => moveTo(o, [list], keep, null));
+    settle(phone, laptop);
+    add(phone, 'Passport', bullet);
+    forGood(laptop, list);
+    run(laptop, (o) => remove(o, [keep]));
+    laptop.sync();
+    ends('Keep', 'Passport');
+  });
+
+  it('keeps what was on the private page there', () => {
+    const { server, phone, laptop, keep } = begin();
+    run(phone, (o) => openList(o, PRIVATE));
+    const list = add(phone, 'Doctor', PRIVATE);
+    const bullet = add(phone, 'Results', list);
+    add(phone, 'all fine', bullet);
+    settle(phone, laptop);
+    type(phone, bullet, 'Results of May');
+    add(phone, 'Next visit', list);
+    run(phone, (o) => moveTo(o, [keep], list, null));
+    forGood(laptop, list);
+    laptop.sync();
+    settle(phone, laptop);
+    expect(server.get(list)!.purged).toBe(true);
+    expect(texts(laptop)).toEqual(expect.arrayContaining(['Private', 'Results of May', 'all fine', 'Next visit']));
+    expect(laptop.outline.children(ROOT).map((id) => laptop.outline.get(id)!.text).sort()).toEqual(['Keep', 'Private', 'Trip']);
+  });
+
+  it('puts the original of a mirror back into the trash', () => {
+    const { phone, laptop, list, bullet, ends } = begin();
+    let copy = '';
+    run(phone, (o) => {
+      const made = mirror(o, bullet, list, null);
+      copy = made.id;
+      return made.drafts;
+    });
+    settle(phone, laptop);
+    run(phone, (o) => moveTo(o, [copy], ROOT, null));
+    forGood(laptop, list);
+    laptop.sync();
+    ends('', 'Keep');
+    expect(laptop.outline.get(copy)!.mirrorOf).toBe(bullet);
+    run(laptop, (o) => restore(o, bullet));
+    ends('', 'Keep', 'Flight', 'Seat 12A', 'by the window');
+  });
+
+  it('leaves that original gone when it is deleted for good once more', () => {
+    const { phone, laptop, keep, list, bullet, ends } = begin();
+    run(phone, (o) => moveTo(o, [list], keep, null));
+    settle(phone, laptop);
+    run(phone, (o) => mirror(o, bullet, ROOT, null).drafts);
+    forGood(laptop, list);
+    laptop.sync();
+    ends('', 'Keep');
+    run(laptop, (o) => remove(o, o.mirrorsOf(bullet)));
+    forGood(laptop, bullet);
+    laptop.sync();
+    add(phone, 'New');
+    ends('Keep', 'New');
+  });
+
+  it('does so too for a mirror in a list that was restored', () => {
+    const { phone, laptop, keep, list, bullet, ends } = begin();
+    run(phone, (o) => mirror(o, bullet, keep, null).drafts);
+    run(phone, (o) => remove(o, [keep]));
+    settle(phone, laptop);
+    run(phone, (o) => restore(o, keep));
+    forGood(laptop, list);
+    laptop.sync();
+    ends('Keep', '');
+    run(laptop, (o) => restore(o, bullet));
+    ends('Keep', '', 'Flight', 'Seat 12A', 'by the window');
+  });
+
+  it('does not put what is written in it into the trash with that original', () => {
+    const { phone, laptop, keep, list, bullet } = begin();
+    run(phone, () => [{ t: 'text', id: bullet, f: 'text', base: 'Flight', v: 'Flight KL 1' }]);
+    run(phone, (o) => remove(o, [bullet]));
+    run(phone, (o) => restore(o, bullet));
+    run(phone, (o) => mirror(o, list, keep, null).drafts);
+    forGood(laptop, list);
+    laptop.sync();
+    phone.sync(false, 2);
+    settle(phone, laptop);
+    expect(texts(laptop)).toEqual(['Keep', '', 'Flight KL 1', 'Seat 12A', 'by the window']);
+    expect(shape(phone.outline)).toEqual(shape(laptop.outline));
+  });
+
+  it('ends as before with a server that does not know how to make it again', () => {
+    const { server, phone, laptop, keep, list, bullet, ends } = begin();
+    const old = server.sync.bind(server);
+    const asked: Op[] = [];
+    server.sync = (request) => {
+      asked.push(...request.ops.filter((op) => op.t === 'create' && op.again));
+      return { ...old({ ...request, ops: request.ops.filter((op) => !asked.includes(op)) }), acked: request.ops.map((op) => op.op) };
+    };
+    run(phone, (o) => moveTo(o, [bullet], keep, null));
+    forGood(laptop, list);
+    laptop.sync();
+    ends('Keep');
+    expect(asked).toHaveLength(3);
+  });
+
+  it('ends as if the trash had been emptied last, whatever was done in the meantime', async () => {
+    /** How it would have ended then: this server never deletes anything for good. */
+    class Hoarder extends MemoryServer {
+      override sync(request: SyncRequest) {
+        return super.sync({ ...request, ops: request.ops.map((op): Op => (op.t === 'purge' ? { ...op, id: 'nobody' } : op)) });
+      }
+    }
+    const work = step.filter(({ what }) => !/purge|sync|lost|look/.test(what));
+    await fc.assert(
+      fc.property(
+        fc.array(work, { minLength: 10, maxLength: 40 }), fc.array(work, { minLength: 1, maxLength: 20 }),
+        fc.array(fc.nat(1000), { minLength: 1, maxLength: 4 }), fc.nat(3),
+        (first, steps, deleted, lost) => {
+          const server = new MemoryServer(Date.now);
+          const kept = new Hoarder(Date.now);
+          const [phone, laptop] = [new Device(server, Date.now), new Device(server, Date.now)];
+          const doAll = (list: typeof steps) => { for (const s of list) { later(); act(phone, s, new Map()); } };
+          doAll(first);
+          settle(phone, laptop);
+          Object.assign(kept, { rows: structuredClone(server.rows), seq: server.seq, epoch: server.epoch });
+          doAll(steps);
+          const gone = new Set(phone.outline.trash(true).map((x) => x.id));
+          for (const nth of deleted) {
+            const all = [...laptop.outline.walk()];
+            const id = all[nth % (all.length || 1)]?.id;
+            if (!id) continue;
+            run(laptop, (o) => remove(o, [id]));
+            gone.add(id);
+          }
+          for (const { id } of laptop.outline.trash(true)) if (laptop.outline.get(id)) forGood(laptop, id);
+          const twins = [laptop, phone].map((d) => {
+            const twin = new Device(kept, Date.now);
+            twin.disk = structuredClone(d.disk);
+            twin.open();
+            return twin;
+          });
+          const kinds = [...phone.disk.ops.values()].map((x) => x.op);
+          const written = new Set(kinds.filter((op) => op.t === 'create' || op.t === 'file+' || (op.t === 'text' && op.v.trim() && op.v !== op.base)).map((op) => op.id));
+          // The server refuses to put something into a list that is gone by then, and what was done after that builds on it.
+          const purged = new Set([...laptop.disk.ops.values()].filter((x) => x.op.t === 'purge').map((x) => x.op.id));
+          const refused = kinds.some((op) => op.t === 'move' && purged.has(op.parent));
+          for (const order of [[laptop, phone], twins]) {
+            order.forEach((d, i) => { later(); d.sync(lost === i, i ? 5 : 500); });
+            settle(...order);
+          }
+
+          const [real, ideal] = [laptop.outline, twins[0]!.outline];
+          checkTree(real);
+          expect(shape(phone.outline)).toEqual(shape(real));
+          const stands = new Set([ROOT]);
+          for (const x of ideal.walk()) {
+            // Only what was put into this one would have brought it back.
+            if (gone.has(x.id) && !written.has(x.id)) continue;
+            const now = real.get(x.id);
+            if (written.has(x.id)) {
+              // Its place may be gone. It is elsewhere then.
+              expect(now).toMatchObject({ deleted: null, text: x.text, note: x.note, files: x.files, done: x.done, starred: x.starred });
+            } else if (stands.has(x.parent)) {
+              if (refused) expect(now).toMatchObject({ text: x.text, note: x.note, files: x.files });
+              else expect(plain(now)).toEqual(plain(x));
+            }
+            if (stands.has(x.parent) && now?.parent === x.parent) stands.add(x.id);
+          }
+          if (refused) return;
+          const around = new Set<string>();
+          for (const id of written) {
+            for (let p = id; server.rows.has(p); p = server.rows.get(p)!.parent) around.add(p);
+          }
+          for (const x of real.walk()) {
+            if (![x, ...real.ancestors(x.id)].some((p) => around.has(p.id))) expect(ideal.isDeleted(x.id)).toBe(false);
+          }
+        },
+      ),
+      { numRuns: Number(process.env.FC_RUNS ?? 400) },
+    );
   });
 });

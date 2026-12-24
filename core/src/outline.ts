@@ -1,3 +1,4 @@
+import { makeAgain, offers } from './again.ts';
 import { applyToRow, waitsFor } from './apply.ts';
 import { isShared, newId } from './id.ts';
 import { compareSiblings } from './order.ts';
@@ -74,6 +75,8 @@ export class Outline {
   private refused = new Set<string>();
   /** Ops of other tabs that those tabs report as confirmed; dropped after our next pull. */
   private confirmedElsewhere = new Set<string>();
+  /** The bullets that the sync that is going on has changed, as the server had them before. */
+  private was = new Map<string, Node | undefined>();
   private kids = new Map<string, string[]>();
   private mirrors = new Map<string, Set<string>>();
   private deletedIds = new Set<string>();
@@ -545,22 +548,32 @@ export class Outline {
     const refused = new Set(response.refused);
     for (const op of response.acked) if (!refused.has(op)) this.acked.add(op);
     this.keepRefused(refused, change);
-    const done = response.more ? [] : [...this.acked, ...confirmedBefore];
-    if (!response.more) this.acked.clear();
-    for (const opId of done) {
-      this.inFlight.delete(opId);
-      this.confirmedElsewhere.delete(opId);
-      const id = this.dropPending(opId);
-      if (id !== undefined) {
-        touched.add(id);
+    const sent: Op[] = [];
+    if (!response.more) {
+      for (const opId of [...this.acked, ...confirmedBefore]) {
+        this.inFlight.delete(opId);
+        this.confirmedElsewhere.delete(opId);
+        const op = this.pending.get(opId)?.op;
+        if (!op) continue;
+        this.dropPending(opId);
+        sent.push(op);
+        touched.add(op.id);
         change.delOps.push(opId);
       }
+      this.acked.clear();
     }
     for (const row of response.rows) {
+      if (!this.was.has(row.id)) this.was.set(row.id, this.base.get(row.id));
       this.base.set(row.id, row);
       this.sawRow(row);
       touched.add(row.id);
       change.putRows.push(row);
+    }
+    if (!response.more) {
+      const again = makeAgain(this.base, this.was, sent, [...this.pending.values()].map((x) => x.op));
+      this.was.clear();
+      if (again.length) this.putFirst(again, change);
+      for (const { id } of again) touched.add(id);
     }
     const from = request.cursor;
     this.cursor = response.cursor;
@@ -605,31 +618,28 @@ export class Outline {
     this.inFlight.clear();
     this.acked.clear();
     this.refused.clear();
-    const older = [...this.pending.values()];
-    this.pending.clear();
-    this.pendingById.clear();
-    const rows = [...this.base.values()].filter((r) => !r.purged);
+    this.was.clear();
+    this.putFirst(offers([...this.base.values()].filter((r) => !r.purged)), change);
     this.base.clear();
-    const known = new Map(rows.map((r) => [r.id, r]));
-    const depth = (r: Node): number => {
-      let d = 0;
-      for (let p = known.get(r.parent); p && d < 10_000; p = known.get(p.parent)) d++;
-      return d;
-    };
-    const ordered = rows.map((r) => ({ r, d: depth(r) })).sort((a, b) => a.d - b.d);
-    let n = Math.min(...older.map((e) => e.n), this.now()) - ordered.length - 1;
-    for (const { r } of ordered) {
-      const op: Op = { op: newId(), t: 'create', id: r.id, ts: r.created, node: { ...r, seq: 0 }, again: true };
-      const entry: Pending = { n: n++, op, tab: this.tab };
-      this.addPending(entry);
-      change.putOps.push(entry);
-    }
-    for (const entry of older) this.addPending(entry);
     this.cursor = 0;
     this.epoch = epoch;
     change.synced = { from: 0, cursor: 0, epoch };
     this.onChange(change);
     this.notify([]);
+  }
+
+  /** Queues edits before those that wait already, which may build on them. */
+  private putFirst(ops: Op[], change: Change) {
+    const older = [...this.pending.values()];
+    this.pending.clear();
+    this.pendingById.clear();
+    let n = Math.min(...older.map((e) => e.n), this.now()) - ops.length - 1;
+    for (const op of ops) {
+      const entry: Pending = { n: n++, op, tab: this.tab };
+      this.addPending(entry);
+      change.putOps.push(entry);
+    }
+    for (const entry of older) this.addPending(entry);
   }
 
   // ---- other tabs of the same browser -------------------------------------

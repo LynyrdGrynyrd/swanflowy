@@ -1,23 +1,28 @@
 import { blankNode, isShared } from './id.ts';
 import { merge3 } from './merge.ts';
-import { NEWER, ROOT, type Node, type Op, type ScalarField } from './types.ts';
+import { NEWER, ROOT, type AddFileOp, type CreateOp, type Node, type Op, type ScalarField, type TextOp } from './types.ts';
 
 /** These come back when something is put in them, even after they were deleted for good. */
 const returns = (row: Node | undefined) => row?.purged === true && isShared(row.id);
+/** And this one was made again by a device that knew that it was deleted for good, and was still working on it. */
+const madeAgain = (row: Node, op: CreateOp) => op.again === true && row.purged === true && op.node.updated > row.updated;
+
+/** Whether an edit has something in it that has to stay, also when it arrives after the bullet was deleted for good. */
+export const writes = (op: Op): op is TextOp | AddFileOp => op.t === 'file+' || (op.t === 'text' && op.v.trim() !== '' && op.v !== op.base);
 
 // Whatever the clocks say, each state of a bullet has later stamps than the one before it. `newest` relies on that.
 const contentChanged = (row: Node, ts: number) => Math.max(row.updated + 1, ts);
 const stamped = (row: Node, field: ScalarField | 'move', ts: number) => ({ ...row.st, [field]: Math.max((row.st[field] ?? 0) + 1, ts) });
 
+export const sameContent = (a: Node, b: Node) => a.text === b.text && a.note === b.note && JSON.stringify(a.files) === JSON.stringify(b.files);
+
 /** Of two states that one bullet has had, the newest of each part. */
-function newest(a: Node, b: Node): Node {
+export function newest(a: Node, b: Node): Node {
   const parts: Partial<Node> = {};
   const st = { ...a.st };
   // Each edit of the content makes `updated` larger, so the larger one has seen all that the other has.
   if (b.updated > a.updated) {
-    if (b.text !== a.text || b.note !== a.note || JSON.stringify(b.files) !== JSON.stringify(a.files)) {
-      Object.assign(parts, { text: b.text, note: b.note, files: b.files });
-    }
+    if (!sameContent(a, b)) Object.assign(parts, { text: b.text, note: b.note, files: b.files });
     parts.updated = b.updated;
   }
   for (const f of Object.keys(b.st) as (ScalarField | 'move')[]) {
@@ -37,16 +42,19 @@ function newest(a: Node, b: Node): Node {
  */
 export function applyToRow(row: Node | undefined, op: Op): Node | undefined {
   if (op.t === 'create') {
-    if (!row || returns(row)) return { ...op.node, id: op.id, seq: 0 };
+    if (!row || returns(row) || madeAgain(row, op)) return { ...op.node, id: op.id, seq: 0 };
     return op.again && !row.purged ? newest(row, op.node) : row;
   }
   if (!row) return row;
   if (row.purged) {
     // It was deleted for good before this edit arrived. Something was still being written here, so it comes back with that.
-    const kept = op.t === 'file+' ? { files: [op.file] } : op.t === 'text' && op.v.trim() ? { [op.f]: op.v } : null;
-    if (!kept) return row;
-    const { purged: _, ...stub } = row;
-    return { ...stub, ...kept, deleted: null, updated: contentChanged(row, op.ts), st: stamped(row, 'deleted', op.ts) };
+    if (writes(op)) {
+      const kept = op.t === 'file+' ? { files: [op.file] } : { [op.f]: op.v };
+      const { purged: _, ...stub } = row;
+      return { ...stub, ...kept, deleted: null, updated: contentChanged(row, op.ts), st: stamped(row, 'deleted', op.ts) };
+    }
+    // Then that is where it was put last.
+    if (op.t !== 'move') return row;
   }
   switch (op.t) {
     case 'set': {
@@ -120,14 +128,14 @@ export function applyOp(store: Store, op: Op): void {
 
   if (op.t === 'create') {
     if (op.id === ROOT) return;
-    if (row && !returns(row)) {
+    if (row && !returns(row) && !madeAgain(row, op)) {
       if (op.again && !row.purged) compare(store, row, op.node);
       return;
     }
-    const parentOk = op.node.parent === ROOT || isLive(store.get(op.node.parent));
-    store.put({ ...op.node, id: op.id, seq: 0, parent: parentOk ? op.node.parent : ROOT });
+    const parent = standing(store, op.node.parent);
+    store.put({ ...op.node, id: op.id, seq: 0, parent });
     // What a device offers again was already in the trash with the list around it.
-    if (op.node.deleted === null && !op.again) revive(store, op.node.parent, op.ts);
+    if (op.node.deleted === null && !op.again) revive(store, parent, op.ts);
     return;
   }
   if (!row) return;
@@ -140,7 +148,7 @@ export function applyOp(store: Store, op: Op): void {
 
   const next = applyToRow(row, op)!;
   if (next === row) return;
-  store.put(row.purged && !fits(store, op.id, next.parent) ? { ...next, parent: ROOT } : next);
+  store.put(row.purged && !next.purged ? { ...next, parent: standing(store, next.parent) } : next);
   if (op.t === 'text' || op.t === 'file+') revive(store, op.id, op.ts);
   else if (op.t === 'move' && next.deleted === null) revive(store, op.parent, op.ts);
 }
@@ -167,6 +175,13 @@ function compare(store: Store, row: Node, theirs: Node): void {
   if (!store.get(id)) store.put({ ...theirs, ...plain, id, parent: NEWER });
 }
 
+/** A place, or what was around it if it was deleted for good: what was on the private page does not get out of there. */
+function standing(store: Store, place: string): string {
+  let p = place;
+  while (p !== ROOT && !isLive(store.get(p))) p = store.get(p)?.parent ?? ROOT;
+  return p;
+}
+
 /** Whether a bullet can be put there: the place exists, and is not inside the bullet itself. */
 function fits(store: Store, id: string, parent: string): boolean {
   if (parent !== ROOT && !isLive(store.get(parent))) return false;
@@ -186,7 +201,7 @@ export function waitsFor(op: Op, missing: Set<string>, refused = false): boolean
   return waits;
 }
 
-const isLive = (row: Node | undefined): row is Node => row !== undefined && !row.purged;
+export const isLive = (row: Node | undefined): row is Node => row !== undefined && !row.purged;
 
 export function isInTrash(store: Pick<Store, 'get'>, id: string): boolean {
   for (let p = id; p !== ROOT; ) {

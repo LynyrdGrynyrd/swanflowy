@@ -1,5 +1,5 @@
 import { devices } from '@playwright/test';
-import { caretIn, expect, expectOutline, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
+import { caretIn, expect, expectOutline, menu, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
 
 test('first visit: setup code, password, and signing in again', async ({ page, server }) => {
   await page.goto(server.url);
@@ -97,6 +97,41 @@ test('works offline, starts offline, and catches up', async ({ app, device, serv
   await app.keyboard.type(' x');
   await server.start();
   await expect.poll(async () => (await outlineOf(other))[0], { timeout: 20_000 }).toBe('List x');
+});
+
+test('what was moved out of a list offline stays when another device deletes that list for good', async ({ app, device }) => {
+  const other = await device();
+  await write(app, `
+    Trip
+      Hotel
+      Flight
+        Seat 12A
+  `);
+  await synced(app);
+  await expect.poll(() => outlineOf(other)).toHaveLength(4);
+  await app.context().setOffline(true);
+  await caretIn(app, 'Flight');
+  await app.keyboard.press('Shift+Tab');
+  await expectOutline(app, `
+    Trip
+      Hotel
+    Flight
+      Seat 12A
+  `);
+  await menu(other, 'Trip', 'Delete');
+  await other.locator('aside').getByRole('link', { name: 'Trash' }).click();
+  await other.getByRole('button', { name: 'Empty trash' }).click();
+  await other.getByRole('button', { name: 'Really delete forever' }).click();
+  await synced(other);
+  await other.goto(app.url());
+  await expectOutline(other, '');
+  await app.context().setOffline(false);
+  for (const page of [app, other]) {
+    await expectOutline(page, `
+      Flight
+        Seat 12A
+    `);
+  }
 });
 
 test('two tabs of one browser stay the same, also without a connection', async ({ app }) => {
