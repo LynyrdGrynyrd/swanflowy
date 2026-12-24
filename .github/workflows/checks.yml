@@ -1,0 +1,77 @@
+name: Checks
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  code:
+    name: Types and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: browser-tests, path: test-results, if-no-files-found: ignore, retention-days: 7 }
+
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version-file: .nvmrc, cache: npm }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - run: npm run build -w app
+      - run: npx cap sync android
+        working-directory: app
+      # Without the signing key, which only the owner has: this shows that it builds, and makes nothing to install.
+      - run: ./gradlew --console=plain testDebugUnitTest assembleRelease
+        working-directory: app/android
+
+  install:
+    name: Install as in the README
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: mkdir -p data && sudo chown 1000:1000 data
+      - run: docker compose up -d --build --wait
+      - name: It shows a setup code, serves the app, and makes a backup
+        run: |
+          docker compose logs | grep -E '[[:alnum:]]{4}-[[:alnum:]]{4}-[[:alnum:]]{4}'
+          curl -fsS http://localhost:8420/ | grep -i '<title>Swanflowy'
+          docker compose exec -T swanflowy swanflowy backup
+          sudo ls data/backups | grep '\.db$'
+      - run: docker compose logs
+        if: failure()
