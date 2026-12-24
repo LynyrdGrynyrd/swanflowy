@@ -127,7 +127,9 @@ export function ContextMenu() {
   const close = () => ui.set({ menu: null });
   const choose = (c: Command) => {
     close();
-    c.run(rows);
+    if (!c.current) c.run(rows);
+    // The menu took the keyboard of a phone away. After a priority or a kind, the writing goes on.
+    if (c.strip) menu.back?.();
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
     const buttons = [...ref.current!.querySelectorAll('button')];
@@ -148,8 +150,7 @@ export function ContextMenu() {
   const strip = (name: Command['strip'], label: string) => (
     <div className="strip" role="group" aria-label={label}>
       {commands.filter((c) => c.strip === name).map((c) => (
-        <button key={c.id} role="menuitemradio" aria-checked={c.current} className={c.id} data-command={c.id} 
-          onClick={() => (c.current ? close() : choose(c))}><c.icon size={18} /><small>{c.label}</small></button>
+        <button key={c.id} role="menuitemradio" aria-checked={c.current} className={c.id} data-command={c.id} onClick={() => choose(c)}><c.icon size={18} /><small>{c.label}</small></button>
       ))}
     </div>
   );

@@ -43,8 +43,8 @@ export interface UiState {
   selection: { anchor: string; head: string } | null;
   /** The keys of the rows selected one by one, by touch; null while a tap does what it normally does. */
   picked: string[] | null;
-  /** With `all`, everything that can be done, and not only what is used most. */
-  menu: { key: string; x: number; y: number; all?: boolean } | null;
+  /** With `all`, everything that can be done, and not only what is used most. `back` goes on with writing where the caret was. */
+  menu: { key: string; x: number; y: number; all?: boolean; back?: () => void } | null;
   picker: PickerRequest | null;
   /** `seen` is the text that `start` and `end` are about; it may change while the dialog is open. */
   datePicker: { key: string; field: TextField; seen: string; start: number; end: number; date: string | null; repeat: string | null } | null;
