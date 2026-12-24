@@ -77,6 +77,10 @@ export function checkIns(o: Outline): CheckIn[] {
   return [...all.values()];
 }
 
+/** The bullets of what the server checks in by itself have an id that begins like this. */
+export const WEATHER = 'weather-';
+export const isWeather = ({ id }: Pick<CheckIn, 'id'>) => id.startsWith(WEATHER);
+
 const keyFor = (name: string) => fold(name).replace(/[^\p{L}\p{N}_]+/gu, '-').replace(/^-+|-+$/g, '') || 'check';
 
 /** A tag for a new check-in that no other one has. One that was deleted gets its days back when it is made again. */
@@ -325,9 +329,10 @@ const spread = (list: number[], mean: number) => list.reduce((a, b) => a + (b - 
 /**
  * What makes the clearest difference to a check-in: its average on days with another one, and on days without. With
  * many things to compare, some always differ by chance; so it takes enough days, and a difference that is hard to miss.
+ * Nothing makes a difference to the weather.
  */
 export function clearest(days: readonly Day[], c: CheckIn, others: readonly CheckIn[], today: string): Contrast | null {
-  if (c.kind === 'yes' || c.kind === 'words') return null;
+  if (c.kind === 'yes' || c.kind === 'words' || isWeather(c)) return null;
   const history = historyOf(days, c, today);
   let best: Contrast | null = null;
   let most = 3; // times what chance would do

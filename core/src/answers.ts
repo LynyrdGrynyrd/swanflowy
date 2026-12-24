@@ -120,6 +120,24 @@ export interface Services {
   canTag?: boolean;
   /** What went wrong with that the last time. */
   problem?: string;
+  weather?: WeatherSettings;
+}
+
+export interface WeatherSettings {
+  /** The place of which the journal gets the weather; null while that is off. */
+  place: string | null;
+  /** What went wrong the last time. */
+  problem?: string;
+}
+
+/** GET /api/services/places?name=… has a list of these, and POST /api/services takes one as `weather`, or null to turn it off. */
+export interface Place {
+  /** "Springfield, Illinois, United States" */
+  name: string;
+  latitude: number;
+  longitude: number;
+  /** "America/Chicago" */
+  timezone: string;
 }
 
 /** "Done" on a notification, while the app was closed. */

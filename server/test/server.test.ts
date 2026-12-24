@@ -140,6 +140,18 @@ describe('signing in', () => {
     expect(await (await call('/api/services', { token })).json()).toMatchObject({ titles: false });
   });
 
+  it('looks up the weather only of a place that the owner chose, next to what else it looks up', async () => {
+    const token = await setUp();
+    const place = { name: 'Springfield', latitude: 39.8, longitude: -89.6, timezone: 'America/Chicago' };
+    expect((await call('/api/services/places?name=springfield')).status).toBe(401);
+    expect(await (await call('/api/services/places?name=', { token })).json()).toEqual([]);
+    expect(await (await call('/api/services', { token })).json()).toMatchObject({ titles: true, weather: { place: null } });
+    expect((await call('/api/services', { token, json: { weather: 'Springfield' } })).status).toBe(400);
+    expect(await (await call('/api/services', { token, json: { weather: place } })).json()).toMatchObject({ titles: true, weather: { place: 'Springfield' } });
+    expect(await (await call('/api/services', { token, json: { titles: false } })).json()).toMatchObject({ titles: false, weather: { place: 'Springfield' } });
+    expect(await (await call('/api/services', { token, json: { weather: null } })).json()).toMatchObject({ titles: false, weather: { place: null } });
+  });
+
   it('stores no usable password or token', async () => {
     const token = await setUp();
     const rows = JSON.stringify([db.query('SELECT * FROM meta').all(), db.query('SELECT * FROM sessions').all()]);

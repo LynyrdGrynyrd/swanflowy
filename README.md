@@ -249,6 +249,22 @@ those days. What can be checked in is the list *Check-ins*: search for it, and m
 Agents do not see any of this until you allow it for each one under *Settings → Agents*. It is not encrypted in any
 other way than the rest of the outline. On the phone, the lock under *Settings* covers all of it.
 
+### The weather
+
+Choose a town under *Settings → Weather*, and your server adds the weather there to each day of the journal that has something
+in it, within an hour after the day is over: sun, clouds, fog, rain, snow or storm, and the highest temperature in °F. *Trends*
+then shows whether your mood goes along with it. The last three months are filled in at once, and so is a day that you write
+in later, up to 92 days back. On a trip it is still the weather at home.
+
+These are check-ins like any other, such as `#rain #daily-high:71`. What you take out of a day stays out, and a day where you
+typed the weather yourself is left as it is. Remove *Clouds* or *Daily high* on the *Journal* page, and it is not added any
+more. A check-in has no numbers below zero, so on a day that cold there is only the word.
+
+[Weather data by Open-Meteo.com](https://open-meteo.com/), which is free for personal use, under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the word is made from its numbers. The names of places are from
+[GeoNames](https://www.geonames.org/). Open-Meteo hears which place it is about and how many days back, from the address of
+your server, and [may keep that for up to 90 days](https://open-meteo.com/en/terms).
+
 ## Goals, values and moments
 
 *Add a page…* in the menu adds what not everybody wants:

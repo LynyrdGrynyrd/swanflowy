@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ChartColumn, Pencil, Plus } from 'lucide-react';
 import {
-  checkIns, clearest, describeDate, describeGoal, formatDate, historyOf, isAnswer, journal, keptIn, nodeLink, soFar, type CheckIn, type Day,
+  checkIns, clearest, describeDate, describeGoal, formatDate, historyOf, isAnswer, isWeather, journal, keptIn, nodeLink, soFar, type CheckIn, type Day,
 } from '@swanflowy/core';
 import { go } from '../address.ts';
 import { outline } from '../data/engine.ts';
@@ -15,6 +15,7 @@ import { Calendar, number, startOf, type Period } from './Calendar.tsx';
 import { saveCheckIn } from './CheckInDialog.tsx';
 import { CheckLine, Face, inside, inWords, Jot, Written } from './CheckLine.tsx';
 import { STARTERS } from './starters.ts';
+import { WeatherSource } from './WeatherSource.tsx';
 
 export function JournalPage() {
   const version = useOutlineVersion();
@@ -72,6 +73,7 @@ export function JournalPage() {
         {entries.slice(0, most).map((d) => <DayEntry key={d.day} {...d} all={all} face={face} />)}
         {entries.length > most && <div className="buttons"><button onClick={() => setMost(most + 100)}>Show more</button></div>}
       </section>
+      {all.some(isWeather) && <WeatherSource />}
     </div>
   );
 }

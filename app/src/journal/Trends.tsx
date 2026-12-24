@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  byWeekday, checkIns, describeGoal, formatDate, historyOf, isByWeek, journal, keptIn, lately, parseDate, streak, trend, type CheckIn, type Day, type Goal, type Stretch,
+  byWeekday, checkIns, describeGoal, formatDate, historyOf, isByWeek, isWeather, journal, keptIn, lately, parseDate, streak, trend, type CheckIn, type Day, type Goal, type Stretch,
 } from '@swanflowy/core';
 import { go } from '../address.ts';
 import { outline } from '../data/engine.ts';
@@ -12,6 +12,7 @@ import { number } from './Calendar.tsx';
 import { faceOf } from './CheckLine.tsx';
 import { inContrast } from './JournalPage.tsx';
 import { Plot } from './Plot.tsx';
+import { WeatherSource } from './WeatherSource.tsx';
 
 type By = 'week' | 'month';
 
@@ -48,6 +49,7 @@ export function Trends() {
         </>
       )}
       {used.map(({ c, history }) => <Trend key={c.id} c={c} history={history} by={by} today={today} difference={inContrast(days, c, all)} />)}
+      {used.some(({ c }) => isWeather(c)) && <WeatherSource />}
     </div>
   );
 }
