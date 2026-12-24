@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   addTo, agenda, captured, datesIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, isPages, layout, moveDue, nextDue, NOTES, Outline, postpone, setDone, splitDue, parseDue, parseInline, parseQuery,
   purge, readTask, remindersIn, remove, ROOT, spoken, toggleDone, toOpml, fromOpml, toText, withDue, withoutSaved, type Tree,
@@ -317,6 +317,13 @@ describe('ideas and formats', () => {
     expect(ideas(o).map((n) => n.text)).toEqual(['new', 'old']);
     expect(ideaToRevisit(o, NOW)!.text).toBe('old');
     expect(ideaToRevisit(build(fromText('- x')), NOW)).toBeNull();
+  });
+  it('keeps the order of what is added at once, also when the clock ticks in between', () => {
+    let time = NOW.getTime();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => time++);
+    const o = build(captured('https://a.com\nhttps://b.com\nhttps://c.com', 'idea'));
+    clock.mockRestore();
+    expect(ideas(o).map((n) => n.text)).toEqual(['https://a.com', 'https://b.com', 'https://c.com']);
   });
   it('writes ideas and priorities so that they read back the same', () => {
     const text = '- [?] a boat\n- [ ] !1 now\n- !3 plain\n  > note\n- [x] !2 done';
