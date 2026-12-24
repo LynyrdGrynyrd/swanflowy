@@ -53,7 +53,13 @@ export interface Tool {
 }
 
 /** Something the agent can put right itself. */
-export class ToolError extends Error {}
+export class ToolError extends Error {
+  readonly status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
 
 const LIMIT = { add: 200_000, bullets: 2000, read: 60_000 };
 const KINDS: Record<string, Kind> = { note: 'bullet', todo: 'todo', idea: 'idea', h1: 'h1', h2: 'h2', h3: 'h3', quote: 'quote', code: 'code' };
@@ -251,7 +257,7 @@ function target(o: Outline, given: string, now: Date): string {
 function checkPrivate(given: string): void {
   const id = idIn(given);
   if (id === JOURNAL || id === CHECK_INS || isDay(id)) {
-    throw new ToolError('The journal is private. The owner can show it to you in Swanflowy, under Settings, Agents.');
+    throw new ToolError('The journal is private. The owner can show it to you in Swanflowy, under Settings, Agents.', 403);
   }
 }
 
@@ -543,7 +549,7 @@ export function runTool(name: string, args: unknown, ctx: Context): Result {
   const tool = TOOLS.find((t) => t.name === name);
   if (!tool) throw new ToolError(`There is no tool called ${name}. There are: ${toolsFor(ctx.agent).map((t) => t.name).join(', ')}`);
   if (!allows(ctx.agent.access, tool.needs)) {
-    throw new ToolError(ctx.agent.access === 'read' ? 'The owner lets you read, not change anything' : 'The owner lets you read and add, not change what is there');
+    throw new ToolError(ctx.agent.access === 'read' ? 'The owner lets you read, not change anything' : 'The owner lets you read and add, not change what is there', 403);
   }
   seen = ctx.desk.seenBy(ctx.agent.id);
   try {

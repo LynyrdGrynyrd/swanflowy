@@ -5,9 +5,11 @@
 #   curl -fsSL https://raw.githubusercontent.com/lynyrdgrynyrd/swanflowy/main/install.sh | sh
 #
 # It asks for what it needs to know, unless you say it: … | sh -s -- --folder ~/swanflowy --time-zone America/New_York
+# With --behind-proxy it only answers a proxy on this machine, such as `tailscale serve`, and nobody else on the network.
 set -eu
 
 source=https://raw.githubusercontent.com/lynyrdgrynyrd/swanflowy/main
+readme=https://github.com/lynyrdgrynyrd/swanflowy
 
 say() { printf '%s\n' "$@"; }
 stop() { say "$@" >&2; exit 1; }
@@ -30,24 +32,37 @@ time_zone() {
   fi
 }
 
+setting() { sed -n "s/^$1=//p" .env | tail -n 1; }
+
 # Writes a setting into .env, in place of the one that is there.
 put() {
   settings=$(grep -v "^$1=" .env || true)
   say "$settings" "$1=$2" > .env
 }
 
+# Tries once more, to read what Docker says: the first time it went straight to the screen.
+explain() {
+  case $(docker compose up -d --no-build --pull never 2>&1 || true) in
+    *"fully subnetted"*) stop "" "Docker has no network addresses left on this machine. What to do: $readme#when-docker-has-no-networks-left" ;;
+    *"address already in use"* | *"port is already allocated"*)
+      stop "" "Another program has the port. Run this again with another one: … | sh -s -- --port 8421" ;;
+    *) stop "" "It did not start. The reason is above, or in the log: cd \"$folder\" && docker compose logs" ;;
+  esac
+}
+
 # All of it is read before anything runs, also when the connection breaks off.
 main() {
-  folder="" zone="" port="" first=""
+  folder="" zone="" port="" proxy="" first=""
   while [ $# -gt 0 ]; do
-    [ $# -gt 1 ] || stop "Nothing follows $1."
     case $1 in
-      --folder) folder=$2 ;;
-      --time-zone) zone=$2 ;;
-      --port) port=$2 ;;
-      *) stop "Unknown: $1. There are --folder, --time-zone and --port." ;;
+      --behind-proxy) proxy=yes ;;
+      --folder | --time-zone | --port)
+        case ${2:-} in "" | -*) stop "Nothing follows $1." ;; esac
+        case $1 in --folder) folder=$2 ;; --time-zone) zone=$2 ;; --port) port=$2 ;; esac
+        shift ;;
+      *) stop "Unknown: $1. There are --folder, --time-zone, --port and --behind-proxy." ;;
     esac
-    shift 2
+    shift
   done
 
   command -v docker > /dev/null || stop "This needs Docker: https://docs.docker.com/get-started/get-docker/"
@@ -62,6 +77,8 @@ main() {
   elif [ "$(id -u)" = 0 ]; then best=/opt/swanflowy owner=${SUDO_UID:-1000}:${SUDO_GID:-1000}
   else best=$HOME/swanflowy owner=$(id -u):$(id -g)
   fi
+  # Where a NAS of UGREEN or Synology has the folders of other Docker apps.
+  if [ -w /volume1/docker ]; then best=/volume1/docker/swanflowy; fi
 
   running=$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' swanflowy 2> /dev/null || true)
   [ -n "$folder" ] || folder=${running:-$(ask "Where should Swanflowy keep everything? On a disk of this machine, not on a network share." "$best")}
@@ -87,33 +104,45 @@ main() {
     stop "There is no time zone \"$zone\". They look like America/New_York."
   fi
   if [ -n "$first" ]; then
+    # Only for the server: on a NAS, other accounts can often read what is in the folders of apps.
     mkdir -p data
+    chmod 700 data
     chown "$owner" data
-    say "# Your own settings. All that there are: https://github.com/lynyrdgrynyrd/swanflowy#settings-of-the-server" > .env
+    say "# Your own settings. All that there are: $readme#settings-of-the-server" > .env
     put OWNER "$owner"
   fi
   [ -z "$zone" ] || put TZ "$zone"
-  [ -z "$port" ] || put LISTEN "$port"
+  # Another port must not open a server to the network that only listened to this machine.
+  listen=$(setting LISTEN)
+  listen=${listen:-8420}
+  case $listen in *:*) from=${listen%:*}: ;; *) from="" ;; esac
+  if [ -n "$proxy" ]; then
+    from=127.0.0.1:
+    put TRUST_PROXY true
+  fi
+  if [ -n "$port$proxy" ]; then put LISTEN "$from${port:-${listen##*:}}"; fi
 
   # PULL is for the tests, which bring a version of their own.
-  docker compose up -d --wait --no-build --pull "${PULL:-always}" ||
-    stop "" "It did not start. The reason is above, or in the log: cd \"$folder\" && docker compose logs" \
-      "When another program has the port, run this again with another one: … | sh -s -- --port 8421"
+  docker compose up -d --wait --no-build --pull "${PULL:-always}" || explain
 
-  listen=$(sed -n 's/^LISTEN=//p' .env | tail -n 1)
-  machine=$(ip route get 1.1.1.1 2> /dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' || true)
-  case $listen in 127.0.0.1:*) machine= ;; esac
+  listen=$(setting LISTEN)
   listen=${listen:-8420}
-  address=http://${machine:-localhost}:${listen##*:}
+  machine=$(ip route get 1.1.1.1 2> /dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' || true)
+  open="open http://${machine:-localhost}:${listen##*:}"
+  https="For the app on a phone or another computer it needs an https address: $readme#reach-it-with-https"
+  case $listen:$(setting TRUST_PROXY) in
+    127.0.0.1:* | *:true)
+      open="open the https address of your proxy, which passes it on to port ${listen##*:} of this machine"
+      https="No https address yet? $readme#reach-it-with-https" ;;
+  esac
   status=$(docker compose exec -T swanflowy wget -qO- http://127.0.0.1:8420/api/status)
   say ""
   case $status in
-    *'"setUp":true'*) say "Swanflowy is up to date and running: $address" ;;
-    *) say "Swanflowy is running. Open it, and choose your password with this setup code:" "" \
-      "    $address" "    $(docker compose logs --no-log-prefix | grep -oE '[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}' | tail -n 1)" ;;
+    *'"setUp":true'*) say "Swanflowy is up to date and running. To use it, $open." ;;
+    *) say "Swanflowy is running. Now $open," "and choose your password with this setup code:" "" \
+      "    $(docker compose logs --no-log-prefix | grep -oE '[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}' | tail -n 1)" ;;
   esac
-  say "" "Everything is in $folder. Run this again to update it." \
-    "For the app on a phone or another computer it needs an https address: https://github.com/lynyrdgrynyrd/swanflowy#reach-it-with-https"
+  say "" "Everything is in $folder. Run this again to update it." "$https"
 }
 
 # Next to its docker-compose.yml when it is run from a copy of the repository, and nowhere when it comes from curl.

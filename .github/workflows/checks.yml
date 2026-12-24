@@ -87,9 +87,21 @@ jobs:
           curl -fsS http://localhost:8420/api/v1/add -H "Authorization: Bearer $key" -H 'Content-Type: application/json' -d '{"text":"Hello","kind":"todo"}'
           docker compose exec -T swanflowy swanflowy backup
           sudo ls data/backups | grep '\.db$'
-      - name: The same command updates it, and keeps what is there
+          test "$(stat -c %a data)" = 700
+      - name: The same command updates it, and can put it behind a proxy
         run: |
-          ./install.sh | grep 'up to date'
+          network=http://$(hostname -I | cut -d ' ' -f 1):8420
+          ./install.sh | grep "up to date.*$network"
+          curl -fsS "$network" > /dev/null
+          ./install.sh --behind-proxy | grep 'up to date.*https address of your proxy'
+          curl -fsS http://127.0.0.1:8420 > /dev/null
+          if curl -s "$network" > /dev/null; then echo 'The network can still reach it'; exit 1; fi
+          docker rm -f swanflowy
+      - name: On a NAS it goes next to the other Docker apps
+        run: |
+          sudo mkdir -p /volume1/docker && sudo chown "$USER" /volume1/docker
+          ./install.sh
+          test -d /volume1/docker/swanflowy/data
           docker rm -f swanflowy
       - name: By hand, with the settings of a NAS, it copies its backup to the second folder
         run: |
@@ -98,6 +110,8 @@ jobs:
           docker compose up -d --wait --pull never
           curl -fsS http://127.0.0.1:8420/ | grep -i '<title>Swanflowy'
           timeout 30 sh -c "until ls /mnt/disk2/swanflowy/backups | grep '\.db$'; do sleep 1; done"
+          docker compose exec -T swanflowy swanflowy backup | grep 'second folder'
+          ls /mnt/disk2/swanflowy/backups | grep 'manual.*\.db$'
       - run: docker logs swanflowy
         if: failure()
       # What scripts/publish.sh does. Better that it fails here than there.

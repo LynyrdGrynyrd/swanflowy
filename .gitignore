@@ -2,6 +2,7 @@ node_modules/
 dist/
 /data/
 /.env
+/docker-compose.override.yml
 *.log
 .DS_Store
 # signing keys never belong in the repo

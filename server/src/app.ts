@@ -166,7 +166,7 @@ export function createApp(options: AppOptions): Server {
       const { text, data } = runTool(path.slice('/api/v1/'.length), body, ctx);
       return json(req, res, 200, { ...data, text: 'text' in data ? data.text : text });
     } catch (error) {
-      if (error instanceof ToolError) throw new HttpError(400, error.message);
+      if (error instanceof ToolError) throw new HttpError(error.status, error.message);
       throw error;
     }
   }

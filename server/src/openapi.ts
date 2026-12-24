@@ -13,7 +13,7 @@ export function openApi(address: string, version: string): object {
       post: {
         operationId: t.name, summary: t.title, description: t.description,
         requestBody: { required: true, content: { 'application/json': { schema: t.input } } },
-        responses: { 200: { description: 'Done', content: { 'application/json': { schema: { type: 'object' } } } }, 400: problem, 401: problem },
+        responses: { 200: { description: 'Done', content: { 'application/json': { schema: { type: 'object' } } } }, 400: problem, 401: problem, 403: problem },
       },
     }])),
   };

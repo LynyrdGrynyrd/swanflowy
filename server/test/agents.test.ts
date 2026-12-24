@@ -1,7 +1,8 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { Client, StreamableHTTPClientTransport, type OAuthClientProvider } from '@modelcontextprotocol/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addTo, checkIn, formatDate, fromText, IDEAS, INBOX, insertTrees, JOURNAL, mirror, moveTo, Outline, ROOT, toText, type SyncResponse, type Access } from '@swanflowy/core';
@@ -263,9 +264,9 @@ describe('tools', () => {
   it('respect what each agent may do', async () => {
     const me = await new Device().write('- a');
     const [reader, adder] = [use(await newKey('read')), use(await newKey('add', 'Adder'))];
-    expect(await reader('add', { text: 'x' })).toMatchObject({ error: expect.stringMatching(/read, not change/) });
+    expect(await reader('add', { text: 'x' })).toMatchObject({ status: 403, error: expect.stringMatching(/read, not change/) });
     expect(await adder('add', { text: 'x', to: 'top' })).toMatchObject({ added: [{ text: 'x', by: 'Adder' }] });
-    expect(await adder('delete', { ids: [me.id('a')] })).toMatchObject({ error: expect.stringMatching(/not change what is there/) });
+    expect(await adder('delete', { ids: [me.id('a')] })).toMatchObject({ status: 403, error: expect.stringMatching(/not change what is there/) });
     expect(await me.text()).toBe('- a\n- x');
   });
 
@@ -298,7 +299,7 @@ describe('tools', () => {
     for (const [tool, args] of asked) {
       const answer = await act(tool, args);
       expect(JSON.stringify(answer), `${tool} ${JSON.stringify(args)}`).not.toMatch(/secret|mood|more inside|completed, not|December|"kind":"idea"/);
-      if (!['search', 'tasks'].includes(tool) && !/Projects|Box|top/.test(JSON.stringify(answer))) expect(answer.status, `${tool} ${JSON.stringify(args)}`).toBe(400);
+      if (!['search', 'tasks'].includes(tool) && !/Projects|Box|top/.test(JSON.stringify(answer))) expect(answer.status, `${tool} ${JSON.stringify(args)}`).toBe(/is private/.test(answer.error) ? 403 : 400);
     }
     expect((await act('fetch', { id: 'journal' })).error).toMatch(/private.*Settings, Agents/);
     expect((await act('delete', { ids: [me.id('Box')] })).error).toMatch(/the journal is in it/);
@@ -342,18 +343,20 @@ describe('access', () => {
   });
 
   it('comes from a command on the server too, which starts with little', async () => {
-    const run = (...args: string[]) => execFileSync(process.execPath, [join(import.meta.dirname, '../src/main.ts'), 'add-agent', ...args],
-      { env: { ...process.env, DATA_DIR: join(dir, 'data'), LISTEN: '127.0.0.1:9000', PUBLIC_URL: '' }, encoding: 'utf8', stdio: 'pipe' });
-    const made = run('Claude Code');
+    const run = async (...args: string[]) => (await promisify(execFile)(process.execPath, [join(import.meta.dirname, '../src/main.ts'), 'add-agent', ...args],
+      { env: { ...process.env, DATA_DIR: join(dir, 'data'), LISTEN: '127.0.0.1:9000', PUBLIC_URL: '' } })).stdout;
+    const made = await run('Claude Code');
     const key = made.match(/swan_[\w-]+/)![0];
     expect(made).toContain(`claude mcp add --scope user --transport http swanflowy http://localhost:9000/mcp --header "Authorization: Bearer ${key}"`);
     expect((await post('/api/v1/add', { text: 'Hello' }, { authorization: `Bearer ${key}` })).status).toBe(200);
-    run('Claude Code', 'write');
+    await run('Claude Code', 'write');
     expect(new Agents(db).list().map((a) => [a.name, a.access, a.journal])).toEqual([['Claude Code 2', 'write', false], ['Claude Code', 'add', false]]);
-    expect(() => run()).toThrow('Makes a key');
-    expect(() => run('Robo', 'all')).toThrow('Makes a key');
+    expect(await run('Reader', 'https://nas.example.ts.net:8446/', 'read')).toContain('swanflowy https://nas.example.ts.net:8446/mcp --header');
+    expect(new Agents(db).list().map((a) => a.access)).toEqual(['read', 'write', 'add']);
+    await Promise.all([[], ['Robo', 'all'], ['Robo', 'read', 'add'], ['Robo', 'nas:8446'], ['https://nas.example.ts.net']].map((wrong) =>
+      expect(run(...wrong), wrong.join(' ')).rejects.toThrow('Makes a key')));
     new Auth(db).reset();
-    expect(() => run('Robo')).toThrow('Choose a password first');
+    await expect(run('Robo')).rejects.toThrow('Choose a password first');
     expect(new Agents(db).list()).toEqual([]);
   });
 
@@ -482,12 +485,17 @@ describe('signing in through a browser', () => {
   };
 
   it('lets the official client in, with what the owner chose', async () => {
+    const paths = new Set<string>();
+    app.on('request', (req) => paths.add(req.url!.split('?')[0]!));
     const { p } = await connectAll();
     const client = new Client({ name: 't', version: '1' }, { versionNegotiation: { mode: 'auto' } });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { authProvider: p }));
     expect((await client.listTools()).tools).toHaveLength(4);
     expect(new Agents(db).list()).toMatchObject([{ name: 'Claude <b>', access: 'add', client: 'a program on this computer' }]);
     await client.close();
+    // The README says to publish only these for agents on the web.
+    expect(paths.size).toBeGreaterThan(4);
+    for (const path of paths) expect(path).toMatch(/^\/(mcp$|oauth\/|\.well-known\/oauth-)/);
   });
 
   it('shows who asks, safely, and wants the password', async () => {

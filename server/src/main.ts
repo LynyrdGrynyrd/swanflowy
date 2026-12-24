@@ -12,6 +12,7 @@ declare const __VERSION__: string | undefined;
 const version = typeof __VERSION__ === 'string' ? __VERSION__ : 'dev';
 const here = dirname(fileURLToPath(import.meta.url));
 const dataDir = resolve(process.env.DATA_DIR ?? 'data');
+const backupDir = process.env.BACKUP_DIR ? resolve(process.env.BACKUP_DIR) : null;
 const port = Number(process.env.PORT ?? 8420);
 const [command, ...rest] = process.argv.slice(2);
 const argument = rest.find((a) => !a.startsWith('--'));
@@ -30,20 +31,26 @@ switch (command) {
     break;
   }
   case 'add-agent': {
-    const [name, access = 'add'] = rest;
-    if (!name || name.startsWith('-') || !isAccess(access) || rest.length > 2) {
+    const [name, ...more] = rest;
+    // Behind the name, in any order: what it may do, and the address at which it reaches this server.
+    const given = more.find((a) => /^https?:\/\//i.test(a) && URL.canParse(a));
+    const [access = 'add', unknown] = more.filter((a) => a !== given);
+    if (!name || /^(-|https?:)/i.test(name) || !isAccess(access) || unknown !== undefined) {
       console.error(`Makes a key for an agent, with the name that it gets in the outline:
 
-    add-agent "<name>"          it may read and add
-    add-agent "<name>" read     it may only read
-    add-agent "<name>" write    it may also change, move and delete`);
+    add-agent "<name>"            it may read and add
+    add-agent "<name>" read       it may only read
+    add-agent "<name>" write      it may also change, move and delete
+
+For an agent on another computer, put the address at which that one opens Swanflowy behind it: https://…`);
       process.exit(1);
     }
     const db = new Database(dataDir);
     const isSetUp = new Auth(db).isSetUp;
     if (isSetUp) {
       const { agent, token } = new Agents(db).create(name, access);
-      const address = process.env.PUBLIC_URL || `http://localhost:${process.env.LISTEN?.split(':').at(-1) || port}`;
+      const known = given ?? process.env.PUBLIC_URL;
+      const address = known ? new URL(known).origin : `http://localhost:${process.env.LISTEN?.split(':').at(-1) || port}`;
       console.log(`${agent.name} can connect now. Its key is not shown again:
 
     ${token}
@@ -53,8 +60,8 @@ This connects Claude Code:
     ${connectClaude(address, token)}
 
 Another program needs the address ${address}/mcp and the header "Authorization: Bearer <key>".
-On another computer, use the address there that opens Swanflowy in its browser. The agent
-does not see the journal, unless you allow it under Settings → Agents.`);
+${known ? '' : 'On another computer, use the address there that opens Swanflowy in its browser.\n'}\
+The agent does not see the journal, unless you allow it under Settings → Agents.`);
     } else console.error('Choose a password first: open Swanflowy and enter the setup code from its log.');
     db.close();
     if (!isSetUp) process.exit(1);
@@ -64,6 +71,13 @@ does not see the journal, unless you allow it under Settings → Agents.`);
     const db = new Database(dataDir);
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
     console.log(`Wrote ${makeBackup(db, `manual-${stamp}`)}`);
+    try {
+      await new Backups(db, backupDir).copy();
+      if (backupDir) console.log('Copied to the second folder, with everything else that was missing there.');
+    } catch (error) {
+      console.error(`It could not be copied to the second folder: ${error instanceof Error ? error.message : error}`);
+      process.exitCode = 1;
+    }
     db.close();
     break;
   }
@@ -112,7 +126,7 @@ or set OWNER in the file .env to the owner of the folder.`);
 function serve() {
   const db = new Database(dataDir);
   const auth = new Auth(db);
-  const backups = new Backups(db, process.env.BACKUP_DIR ? resolve(process.env.BACKUP_DIR) : null);
+  const backups = new Backups(db, backupDir);
   const app = createApp({
     db, version, backups,
     staticDir: resolve(process.env.STATIC_DIR ?? join(here, '../../app/dist')),
