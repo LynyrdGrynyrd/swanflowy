@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
-  compareTexts, create, describeDate, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
+  compareTexts, create, datesIn, describeDate, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
   parseQuery, parseWhen, plainText, relink, remindersIn, ROOT, search, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
 } from '../src/index.ts';
 
@@ -77,6 +77,25 @@ describe('dates', () => {
     expect(parseWhen('the 30th', jan)).toBe('2027-03-30');
     expect(parseWhen('this weekend', jan)).toBe('2027-01-31');
   });
+  it('has no time for "tonight" when that has passed', () => {
+    expect(parseWhen('tonight', new Date(2026, 11, 23, 18, 59))).toBe('2026-12-23 19:00');
+    expect(parseWhen('tonight', new Date(2026, 11, 23, 21, 50))).toBe('2026-12-23');
+    expect(parseWhen('8pm tonight', new Date(2026, 11, 23, 9))).toBe('2026-12-23 20:00');
+  });
+
+  it('keeps a time that the clocks skip in spring', () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      expect(new Date(2027, 2, 14, 2, 30).getHours()).toBe(3);
+      expect(datesIn('Pills @2027-03-14 02:30 every day')).toEqual(['2027-03-14 02:30']);
+      expect(datesIn('@2027-02-30 @2027-03-14 24:00 @2027-03-14 09:60')).toEqual([]);
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
   it('takes a date apart, and puts it together again', () => {
     expect(splitDue('2026-12-25 09:00 every! 2 weeks')).toEqual({ date: '2026-12-25 09:00', day: '2026-12-25', time: '09:00', repeat: 'every! 2 weeks' });
     expect(splitDue('2026-12-25 every mon, fri')).toEqual({ date: '2026-12-25', day: '2026-12-25', time: '', repeat: 'every mon, fri' });

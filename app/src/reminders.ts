@@ -3,7 +3,7 @@ import { DAY, finishReminder, parseDate, remindersIn, type Answered, type Remind
 import { reveal } from './address.ts';
 import { isNative } from './data/api.ts';
 import { api, outline, sync } from './data/engine.ts';
-import { save, saved, toast } from './ui.ts';
+import { save, saved, toast, ui } from './ui.ts';
 
 export type Permission = 'unknown' | 'granted' | 'inexact' | 'ask' | 'denied' | 'unavailable';
 
@@ -23,8 +23,8 @@ interface RemindersPlugin {
 const plugin = registerPlugin<RemindersPlugin>('Reminders');
 
 function upcoming(): Reminder[] {
-  // The phone needs the last day too: it may still have to show one, when Android delivers its alarm late.
-  const now = Date.now() - (isNative ? DAY : 0);
+  // With those of the last day: Android may deliver its alarm late, and a laptop may have been asleep.
+  const now = Date.now() - DAY;
   const out: Reminder[] = [];
   for (const node of outline.walkMarked()) {
     if (node.done !== null || node.mirrorOf) continue;
@@ -33,10 +33,19 @@ function upcoming(): Reminder[] {
   return out.sort((a, b) => (a.at < b.at ? -1 : 1)).slice(0, 200);
 }
 
-/** With the first reminder, ask once whether to notify. */
+/** What keeps this device from the reminders that there are, unless its owner said not to want them here. */
+export async function reminderProblem(): Promise<'ask' | 'denied' | null> {
+  if (saved('reminders') === 'no' || !upcoming().length) return null;
+  const state = await permissionState();
+  return state === 'ask' || state === 'denied' ? state : null;
+}
+export const declineReminders = () => save('reminders', 'no');
+
+let offered = false;
+/** Ask whether to notify. The next message replaces the question, so Today keeps asking until there is an answer. */
 async function offer() {
-  if (saved('offered') || (await permissionState()) !== 'ask') return;
-  save('offered', 'yes');
+  if (offered || ui.get().page === 'today' || (await reminderProblem()) !== 'ask') return;
+  offered = true;
   toast('Get a notification when it is time?', { label: 'Allow', run: () => void askPermission() }, 0);
 }
 
@@ -58,13 +67,16 @@ function plan() {
   }
   for (const [key, r] of wanted) {
     const wait = parseDate(r.at).getTime() - Date.now();
-    // Browsers cannot time much further ahead; this runs again every hour.
-    if (timers.has(key) || wait > DAY) continue;
-    timers.set(key, setTimeout(() => {
+    const ring = () => {
+      clearTimeout(timers.get(key));
       timers.delete(key);
       const node = outline.get(r.id);
       if (node && node.done === null && !outline.isDeleted(r.id)) void show(r);
-    }, wait));
+    };
+    // Timers stand still while a laptop sleeps. What it slept through, it shows when it wakes up.
+    if (timers.has(key)) {
+      if (wait <= 0) ring();
+    } else if (wait > 0 && wait <= DAY) timers.set(key, setTimeout(ring, wait));
   }
 }
 
@@ -83,7 +95,7 @@ export function startReminders() {
     timer = setTimeout(plan, 1500);
   };
   outline.subscribe(soon);
-  setInterval(plan, 3_600_000);
+  setInterval(plan, isNative ? 3_600_000 : 60_000);
   plan();
   if (isNative) {
     const tell = () => void plugin.connect({ url: api.url, token: api.token ?? '' }).catch(console.error);

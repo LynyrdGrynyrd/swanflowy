@@ -101,7 +101,7 @@ function Main() {
         {state === 'signed-out' && (
           <div className="banner">
             <p>This device is signed out. You can keep writing; it syncs once you sign in again.</p>
-            <ConnectForm />
+            <SignInAgain />
           </div>
         )}
         {page === 'outline' && <OutlineView key={day} />}
@@ -126,6 +126,15 @@ function Main() {
       <Toast />
     </div>
   );
+}
+
+/** The server may want a new password instead: after `reset-password`, or when it is a new one after a broken disk. */
+function SignInAgain() {
+  const [setUp, setSetUp] = useState<boolean | null>(isNative ? true : null);
+  useEffect(() => {
+    if (setUp === null) void askServer().then((s) => setSetUp(s.setUp), () => setSetUp(true));
+  }, []);
+  return setUp !== null && <ConnectForm setUp={setUp} />;
 }
 
 function WindowTitle() {

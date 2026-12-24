@@ -1,0 +1,252 @@
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { devices } from '@playwright/test';
+import { bullet, caretIn, expect, expectOutline, focusedText, outlineOf, PNG, synced, test, write } from './fixtures.ts';
+
+// What people ran into who used it for the first time, and what went wrong on a bad day.
+
+const iso = (days = 0) => new Date(Date.now() + days * 864e5).toLocaleDateString('sv');
+const search = (page: import('@playwright/test').Page) => page.locator('.search input');
+
+test('a search in one list says so, and goes on everywhere', async ({ app }) => {
+  await write(app, `
+    Groceries
+      milk
+    Trip
+      tickets
+  `);
+  await bullet(app, 'Trip').locator('.bullet').click();
+  await expect(search(app)).toHaveAttribute('placeholder', 'Search here');
+  await search(app).fill('milk');
+  await expect(app.getByText('Nothing here matches “milk”.')).toBeVisible();
+  await app.getByRole('button', { name: 'Search everywhere' }).click();
+  await expectOutline(app, `
+    Groceries
+      milk
+  `);
+  await expect(app.getByRole('button', { name: 'Search everywhere' })).toHaveCount(0);
+  // Back undoes the search in the box too, also while the caret is in it.
+  await search(app).focus();
+  await app.goBack();
+  await expect(app.locator('.title .text')).toHaveText('Trip');
+  await app.goBack();
+  await expect(search(app)).toHaveValue('');
+});
+
+test('a search that began on Today goes back there', async ({ app }) => {
+  await write(app, 'milk');
+  await app.locator('aside').getByText('Today').click();
+  await search(app).fill('mil');
+  await expectOutline(app, 'milk');
+  await app.keyboard.press('Escape');
+  await expect(app.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible();
+  await expect(search(app)).toHaveValue('');
+});
+
+test('the / list works behind a date and a person', async ({ app }) => {
+  await write(app, 'Water the plants @every friday');
+  await caretIn(app, 'Water');
+  await app.keyboard.type(' /priority 1');
+  await expect(app.getByRole('option')).toHaveText(['Priority 1']);
+  await app.keyboard.press('Enter');
+  await expect(bullet(app, 'Water').locator('> .line')).toHaveClass(/p1/);
+  await expect(bullet(app, 'Water').locator('.text')).not.toContainText('/');
+});
+
+test('an opened to-do can be checked off, and has its menu', async ({ app }) => {
+  await write(app, 'Paint the fence\n  buy paint');
+  await caretIn(app, 'Paint the fence');
+  await app.keyboard.type(' /todo');
+  await app.keyboard.press('Enter');
+  await bullet(app, 'Paint the fence').locator('> .line .bullet').click();
+  const box = app.locator('.title').getByRole('checkbox', { name: 'Paint the fence' });
+  await box.click();
+  await expect(box).toBeChecked();
+  await box.click();
+  await expect(box).not.toBeChecked();
+  await app.locator('.title').getByRole('button', { name: 'More actions' }).click();
+  await app.getByRole('menuitemradio', { name: 'Priority 2' }).click();
+  await expect(app.locator('.title').getByRole('checkbox', { name: 'Paint the fence, priority 2' })).toBeVisible();
+});
+
+test('the × on a picture that was made larger makes it small again', async ({ app }) => {
+  await write(app, 'Holiday');
+  await caretIn(app, 'Holiday');
+  await app.evaluate((bytes) => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], 'red.png', { type: 'image/png' }));
+    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, PNG.toString('base64'));
+  const picture = app.locator('.picture');
+  await picture.locator('img').click({ position: { x: 5, y: 40 } });
+  await expect(picture).toHaveClass(/large/);
+  await picture.getByRole('button', { name: 'Make it small again' }).click();
+  await expect(picture).not.toHaveClass(/large/);
+  await picture.hover();
+  await picture.getByRole('button', { name: 'Remove red.png' }).click();
+  await expect(picture).toHaveCount(0);
+});
+
+test('Tab goes into the outline, and Escape lets go of it', async ({ app }) => {
+  await write(app, `
+    One
+    Two
+  `);
+  await app.locator('.sync').focus();
+  await app.keyboard.press('Tab');
+  await expect.poll(() => focusedText(app)).toMatch(/^\|?One\|?$/);
+  await app.keyboard.press('ArrowDown');
+  await expect.poll(() => focusedText(app)).toContain('Two');
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('Tab');
+  await expect(app.getByRole('button', { name: 'Add bullet' })).toBeFocused();
+  await expectOutline(app, `
+    One
+    Two
+  `);
+});
+
+test('a card can be taken anywhere with a mouse, and a click still puts the caret in it', async ({ app }) => {
+  await write(app, `
+    Plan
+      Doing
+        write the letter
+      Done
+        old card
+  `);
+  await caretIn(app, 'Plan');
+  await app.keyboard.type(' /board');
+  await app.keyboard.press('Enter');
+  const card = app.locator('.card', { hasText: 'write the letter' }).locator('.text');
+  await card.click();
+  await expect.poll(() => focusedText(app)).not.toBeNull();
+  await app.locator('.column', { hasText: 'Done' }).last().locator('.column-title .text').click();
+  const from = (await card.boundingBox())!;
+  const to = (await app.locator('.card', { hasText: 'old card' }).boundingBox())!;
+  await app.mouse.move(from.x + 30, from.y + 8);
+  await app.mouse.down();
+  await app.mouse.move(to.x + 40, to.y + to.height - 4, { steps: 8 });
+  await app.mouse.up();
+  await expect(app.locator('.column').last().locator('.card')).toHaveText([/old card/, /write the letter/]);
+  expect(await app.evaluate(() => String(getSelection()))).toBe('');
+});
+
+test('a board moves along when a card is taken to its edge', async ({ app }) => {
+  await write(app, ['Plan', ...Array.from({ length: 8 }, (_, i) => `  Column ${i}\n    card ${i}`)].join('\n'));
+  await caretIn(app, 'Plan');
+  await app.keyboard.type(' /board');
+  await app.keyboard.press('Enter');
+  const last = app.locator('.card', { hasText: 'card 7' });
+  await expect(last).not.toBeInViewport();
+  const from = (await app.locator('.card', { hasText: 'card 0' }).boundingBox())!;
+  await app.mouse.move(from.x + 30, from.y + 12);
+  await app.mouse.down();
+  await app.mouse.move(1190, from.y + 12, { steps: 6 });
+  await expect(last).toBeInViewport({ ratio: 1 });
+  const to = (await last.boundingBox())!;
+  await app.mouse.move(to.x + 40, to.y + to.height - 4, { steps: 6 });
+  await app.mouse.up();
+  await expect(app.locator('.column').last().locator('.card')).toHaveText([/card 7/, /card 0/]);
+});
+
+test('on a phone the date dialog fits, and boxes are easy to hit', async ({ device }) => {
+  const phone = await device({ ...devices['Pixel 7'] });
+  await phone.getByRole('button', { name: 'Start writing' }).tap();
+  await phone.keyboard.type(`Call Ana @${iso(1)} 09:00 every week`);
+  const row = bullet(phone, 'Call Ana');
+  await phone.locator('h1').first().evaluate(() => (document.activeElement as HTMLElement).blur());
+  await row.locator('.date').tap();
+  const dialog = phone.getByRole('dialog', { name: 'Date' });
+  for (const name of ['Remove', 'Cancel', 'Save']) await expect(dialog.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+  await expect(dialog).toContainText('Tomorrow 9:00 AM, every');
+  await dialog.getByRole('button', { name: 'Remove' }).tap();
+  await expect(row.locator('.text')).toHaveText('Call Ana');
+
+  await caretIn(phone, 'Call Ana');
+  await phone.keyboard.type(' /todo');
+  await phone.keyboard.press('Enter');
+  const box = (await row.getByRole('checkbox').boundingBox())!;
+  await phone.touchscreen.tap(box.x - 6, box.y + box.height / 2);
+  await expect(row.getByRole('checkbox')).toBeChecked();
+  await phone.touchscreen.tap(box.x + box.width + 8, box.y + box.height / 2);
+  await expect(row.getByRole('checkbox')).not.toBeChecked();
+
+  await phone.evaluate(() => { location.hash = '#/settings'; });
+  await expect(phone.getByRole('button', { name: 'Quick add' })).toHaveCount(0);
+});
+
+test('the journal page has a place to write', async ({ app }) => {
+  await app.locator('aside').getByText('Journal').click();
+  await app.getByRole('button', { name: 'Mood' }).click();
+  await app.getByRole('button', { name: 'Mood: good' }).click();
+  await expect(app.locator('.day')).toContainText('Today');
+  await app.getByRole('button', { name: 'Write about today…' }).click();
+  await app.keyboard.type('First snow');
+  await app.keyboard.press('Control+Enter');
+  await expect(app.locator('.day')).toContainText('First snow');
+  await expect(app.getByRole('button', { name: 'Write more about today…' })).toBeVisible();
+});
+
+test('reminders that are off are asked about until there is an answer', async ({ app, device }) => {
+  // A real browser starts with "default"; the one for tests says "denied" unless it is told otherwise.
+  await app.addInitScript(() => Object.defineProperty(Notification, 'permission', { get: () => 'default' }));
+  await app.reload();
+  await write(app, `Medicine @${iso(1)} 09:00`);
+  await expect(app.locator('.toast')).toContainText('Get a notification');
+  await app.keyboard.press('Control+j');
+  await app.keyboard.type('Milk');
+  await app.keyboard.press('Enter');
+  await app.reload();
+  await expect(app.locator('.toast')).toContainText('Get a notification');
+  await app.locator('aside').getByText('Today').click();
+  await expect(app.getByText('Reminders are off on this device.')).toBeVisible();
+  await app.getByRole('button', { name: 'Not here' }).click();
+  await expect(app.getByText('Reminders are off on this device.')).toHaveCount(0);
+  await app.reload();
+  await expect(app.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible();
+  await app.waitForTimeout(1800);
+  await expect(app.locator('.toast')).toHaveCount(0);
+  // Another device has an answer of its own.
+  const other = await device();
+  await other.locator('aside').getByText('Today').click();
+  await expect(other.getByText('Reminders are off on this device.')).toBeVisible();
+});
+
+test('a laptop that slept through a reminder shows it when it wakes up', async ({ device }) => {
+  const laptop = await device();
+  await laptop.addInitScript(() => {
+    Object.defineProperty(Notification, 'permission', { get: () => 'granted' });
+    const shown: string[] = ((window as unknown as { shown: string[] }).shown = []);
+    ServiceWorkerRegistration.prototype.showNotification = async (title) => void shown.push(title);
+  });
+  // The clock can be moved without its timers going off, as during sleep.
+  await laptop.clock.install({ time: new Date(`${iso()}T08:50:00`) });
+  await laptop.reload();
+  await write(laptop, `Medicine @${iso()} 09:00`);
+  await laptop.clock.runFor(3000);
+  await laptop.clock.setSystemTime(new Date(`${iso()}T09:40:00`));
+  await laptop.clock.runFor(61_000);
+  await expect.poll(() => laptop.evaluate(() => (window as unknown as { shown: string[] }).shown)).toEqual(['Medicine']);
+  await laptop.clock.runFor(130_000);
+  expect(await laptop.evaluate(() => (window as unknown as { shown: string[] }).shown)).toEqual(['Medicine']);
+});
+
+test('after the password was reset, a browser that has the outline gets back in and keeps what it wrote', async ({ app, server }) => {
+  await write(app, 'Before');
+  await synced(app);
+  await server.stop();
+  await caretIn(app, 'Before');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('Written meanwhile');
+  const said = execFileSync(process.execPath, [fileURLToPath(new URL('../server/dist/server.js', import.meta.url)), 'reset-password'], { env: { ...process.env, DATA_DIR: server.dir } }).toString();
+  const code = said.match(/\w{4}-\w{4}-\w{4}/)![0];
+  await server.start();
+  await app.reload();
+  await app.getByLabel('Setup code').fill(code);
+  await app.getByLabel(/New password/).fill('another long password');
+  await app.getByRole('button', { name: 'Start using Swanflowy' }).click();
+  await expect(app.locator('.banner')).toHaveCount(0);
+  await synced(app);
+  expect(await outlineOf(app)).toEqual(['Before', 'Written meanwhile']);
+});

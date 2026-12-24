@@ -156,6 +156,24 @@ test('an attachment that the server did not take is not lost by signing out unaw
   await app.locator('aside').getByText('Settings').click();
   await app.getByRole('button', { name: 'Sign out here' }).click();
   await expect(app.getByRole('button', { name: 'Sign out and lose 1 attachment' })).toBeVisible();
+  // It also knows right after it was opened without a connection.
+  await app.route('**/api/sync', (r) => r.abort());
+  await app.reload();
+  await app.getByRole('button', { name: 'Sign out here' }).click();
+  await expect(app.getByRole('button', { name: 'Sign out and lose 1 attachment' })).toBeVisible();
+});
+
+test('an attachment that the server refuses does not hold up the others', async ({ app }) => {
+  await write(app, 'Photos');
+  await synced(app);
+  let first = '';
+  await app.route('**/api/files/*', (r) => (r.request().url() === (first ||= r.request().url()) ? r.fulfill({ status: 403, json: { error: 'Not today' } }) : r.fallback()));
+  await attach(app, 'Photos');
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 attachment/);
+  const others = Promise.all([app.waitForResponse((r) => r.url().includes('/api/files/') && r.ok()), attach(app, 'Photos', Buffer.from('another'))]);
+  await others;
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 attachment is only on this device so far\. Your server did not accept it\. Not today/);
+  await expect(app.locator('.sync')).toHaveClass(/error/);
 });
 
 test('cutting and pasting a bullet moves its attachments too', async ({ app }) => {

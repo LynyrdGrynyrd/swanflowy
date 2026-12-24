@@ -161,6 +161,7 @@ docker compose run --rm swanflowy swanflowy restore /data/backups/<file>.db
 docker compose start
 
 # after a broken disk: copy the second folder's `files` and `backups` into an empty data folder first
+docker compose stop
 docker compose run --rm swanflowy swanflowy restore --keep-newer /data/backups/<file>.db
 docker compose up -d
 ```

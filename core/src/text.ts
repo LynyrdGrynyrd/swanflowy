@@ -184,8 +184,11 @@ export const titleOf = (text: string) =>
   parseInline(text).map((s) => (s.syntax || s.date ? '' : s.text)).join('').replace(/\s+/g, ' ').trim();
 
 function isRealDate(value: string): boolean {
-  const d = parseDate(value);
-  return !Number.isNaN(d.getTime()) && formatDate(d, hasTime(value)) === value;
+  // Apart from the time: when the clocks change in spring, a day has an hour less, but 2:30 still is a time.
+  const [day, time = '00:00'] = value.split(' ') as [string, string?];
+  const [h, mi] = time.split(':').map(Number) as [number, number];
+  const d = parseDate(day);
+  return !Number.isNaN(d.getTime()) && formatDate(d) === day && h < 24 && mi < 60;
 }
 
 // ---- links to bullets ------------------------------------------------------------

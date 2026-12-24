@@ -488,6 +488,9 @@ describe('backups', () => {
     await sync(o, token);
     new Agents(db).remove(lost.agent.id);
     const newer = new Agents(db).create('Newer', 'read');
+    // A server that is still running would write on into the replaced file.
+    expect(() => restoreBackup(join(dir, 'data'), file)).toThrow(/still running/);
+    await sync(o, token);
     await stop();
     restoreBackup(join(dir, 'data'), file);
     await start();

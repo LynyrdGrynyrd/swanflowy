@@ -43,6 +43,7 @@ export async function openEngine(): Promise<void> {
   // Held for as long as this tab lives, so that others can tell.
   void navigator.locks?.request(`tab:${outline.tab}`, () => new Promise(() => {}));
   outline.load(await disk.load());
+  void disk.waitingUploads().then((files) => sync.set({ files: files.length }), () => {});
   outline.onChange = (change) => {
     disk.save(change);
     if (change.clearRows) void disk.reuploadAll();
