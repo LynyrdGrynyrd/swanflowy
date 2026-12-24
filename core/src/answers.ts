@@ -122,6 +122,36 @@ export interface Services {
   problem?: string;
 }
 
+/** A calendar that is read, without its address: whoever has that sees all of it. */
+export interface CalendarSource {
+  id: string;
+  name: string;
+  /** Where it is. */
+  host: string;
+  /** When it was read last; null when it was not since the server started. */
+  read: number | null;
+  /** What went wrong the last time. */
+  problem?: string;
+}
+/** GET and POST /api/calendars: `{ name, address }` adds one, `{ remove }` takes one away. */
+export type CalendarList = CalendarSource[];
+
+export interface Appointment {
+  /** The calendar it is in. */
+  calendar: string;
+  title: string;
+  place?: string;
+  /** A moment, or a day like "2026-12-25" when it has no time. One like "2026-12-25 09:00" is at that time wherever you are. */
+  start: number | string;
+  /** The first moment, or the first day, on which it is over. */
+  end: number | string;
+}
+/** GET /api/appointments?from=2026-12-25&to=2027-01-22: at least what is on from one day to the other, in any time zone, and in no order. */
+export interface Appointments {
+  calendars: CalendarList;
+  appointments: Appointment[];
+}
+
 /** "Done" on a notification, while the app was closed. */
 export interface Answered {
   /** The reminder: its bullet and its time. */

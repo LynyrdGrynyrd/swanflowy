@@ -8,6 +8,7 @@ import { askPermission, permissionState, type Permission } from '../reminders.ts
 import { useStore } from '../store.ts';
 import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
 import { Agents } from './Agents.tsx';
+import { Calendars } from './Calendars.tsx';
 import { ConnectForm, Secret } from './Connect.tsx';
 import { Links } from './Links.tsx';
 import { lastCopy } from './OnlyHere.tsx';
@@ -46,6 +47,7 @@ export function SettingsPage() {
       <Reminders />
       {isNative && <AddAnywhere />}
       {isNative && <Lock />}
+      {hasServer && <Calendars />}
       {hasServer && <Links />}
       {hasServer && <Backups />}
       <Part title="Bring things over">{() => <BringOver hasServer={hasServer} />}</Part>

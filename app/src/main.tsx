@@ -3,6 +3,7 @@ import '@fontsource-variable/figtree/wght-italic.css';
 import './styles.css';
 import { createRoot } from 'react-dom/client';
 import { startNavigation } from './address.ts';
+import { startAppointments } from './appointments.ts';
 import { App, Safety } from './App.tsx';
 import { watchBackups } from './backups.ts';
 import { isNative, messageOf } from './data/api.ts';
@@ -17,6 +18,7 @@ try {
   watchBackups();
   watchDisk();
   await openEngine();
+  await startAppointments();
   startNavigation();
   startReminders();
   startPhone();
