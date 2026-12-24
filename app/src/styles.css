@@ -308,7 +308,7 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .time input, .time select { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 5px 8px; }
 .actions { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 14px 14px; }
 /* Buttons that look like one. The rest are icons, lines of a list, and words in a text. */
-:where(.actions, .buttons, .stack, .choices, .settings section, .page-actions, .entry) > :where(button:not(.check, .what, .when, .more)) {
+:where(.actions, .buttons, .stack, .choices, .settings section, .transfer details, .page-actions, .entry, .below-heat) > :where(button:not(.check, .what, .when, .more)) {
   padding: 7px 13px; border-radius: 9px; background: var(--panel); font-weight: 550; white-space: nowrap; flex: none; transition: background 0.12s, scale 0.12s;
   &:hover { background: var(--hover); }
   &:active { scale: 0.97; }
@@ -497,7 +497,9 @@ button.pill, .pill button, label.pill { padding: 5px 14px; }
 [data-level='3'] { background: color-mix(in oklab, var(--accent) 62%, var(--bg)) !important; }
 [data-level='4'] { background: color-mix(in oklab, var(--accent) 81%, var(--bg)) !important; }
 [data-level='5'] { background: var(--accent) !important; }
-.scale { display: flex; align-items: center; justify-content: flex-end; gap: 3px; margin: 7px 0 4px; color: var(--soft); font-size: 12px; }
+.below-heat { display: flex; align-items: center; gap: 6px; min-height: 30px; margin: 5px 0 4px; }
+.below-heat button { display: inline-flex; align-items: center; gap: 3px; padding: 4px 10px; font-size: 13px; }
+.scale { display: flex; align-items: center; gap: 3px; margin-left: auto; color: var(--soft); font-size: 12px; }
 .scale i { width: 11px; height: 11px; border-radius: 3px; }
 .scale i:first-of-type { margin-left: 3px; }
 .scale i:last-of-type { margin-right: 3px; }

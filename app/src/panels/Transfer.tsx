@@ -91,7 +91,7 @@ export function Transfer({ hasServer }: { hasServer: boolean }) {
         </details>
         <details name="import">
           <summary>A journal, from a spreadsheet</summary>
-          <p>A .csv file with a line for each day. The first line names the columns: “date” (like 2026-12-31), “text” for what you wrote, and one for each check-in, such as “Walk” or “Coffee (count, at most 3 a day)”. Days you already have only get what they miss.</p>
+          <p>A .csv file with a line for each day. The first line names the columns: “date”, “text” for what you wrote, and one for each check-in, such as “Walk” or “Coffee (count, at most 3 a day)”. Dates look like 2026-12-31. Days you already have only get what they miss.</p>
           <button className="primary" onClick={() => chooseFiles(([file]) => void journal(file!).catch(fail), { accept: '.csv,text/csv,text/plain', multiple: false })}>Import a journal</button>
         </details>
       </section>

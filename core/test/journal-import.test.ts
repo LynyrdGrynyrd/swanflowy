@@ -73,6 +73,8 @@ Soup"
     expect(days(o)).toEqual([['2026-12-20', '#tea:2']]); // "1,5" makes it a number, and one is enough of those
     load(o, 'date,Water\n2026-12-20,2\n2026-12-20,3');
     expect(days(o)).toEqual([['2026-12-20', '#tea:2 #water:5']]);
+    load(o, 'date,Mood (faces),Nap,nap,☕\n2026-12-21,0,1,1,2\n2026-12-22,9,,x,1');
+    expect(days(o).slice(0, 2)).toEqual([['2026-12-22', '#mood:5 #nap #check:1'], ['2026-12-21', '#nap #check:2']]);
     expect(() => load(o, 'day,Mood\n2026-12-20,3')).toThrow('one has to be “date”');
     expect(() => load(o, '')).toThrow('date');
   });

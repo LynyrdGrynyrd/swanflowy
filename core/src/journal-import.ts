@@ -23,9 +23,8 @@ export function fromJournalTable(o: Outline, csv: string): { drafts: Draft[]; da
     if (i === at || !name) return null;
     if (TEXT.has(fold(name))) return { name: '' };
     const c = checkInFor(name, rows.map((row) => (row[i] ?? '').trim()).filter(Boolean), existing);
-    if (!c) return { name };
-    if (!existing.some((e) => e.key === c.key) && !made.has(c.key)) made.set(c.key, c);
-    return c;
+    if (!c || existing.includes(c)) return c ?? { name };
+    return made.get(c.key) ?? made.set(c.key, c).get(c.key)!;
   });
 
   const days = new Map<string, { values: Map<CheckIn, number>; text: string[] }>();
@@ -40,9 +39,11 @@ export function fromJournalTable(o: Outline, csv: string): { drafts: Draft[]; da
     columns.forEach((c, i) => {
       const cell = (row[i] ?? '').trim();
       if (!c || !cell) return;
-      if (!('kind' in c)) text.push(c.name ? `${c.name}: ${cell}` : cell);
-      else if (c.kind === 'count') values.set(c, (values.get(c) ?? 0) + read(cell)!);
-      else if (!values.has(c)) values.set(c, c.kind === 'faces' ? Math.min(5, Math.max(1, Math.round(read(cell)!))) : read(cell)!);
+      if (!('kind' in c)) return void text.push(c.name ? `${c.name}: ${cell}` : cell);
+      const value = read(cell)!;
+      if (c.kind === 'count') values.set(c, (values.get(c) ?? 0) + value);
+      else if (c.kind === 'faces' && value < 1) return; // no face
+      else if (!values.has(c)) values.set(c, c.kind === 'faces' ? Math.min(5, Math.round(value)) : value);
     });
   }
 

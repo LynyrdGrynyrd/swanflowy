@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Book, Pencil, Plus } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Book, ChevronLeft, ChevronRight, Pencil, Plus } from 'lucide-react';
 import {
   addDays, checkIns, clearest, describeDate, describeGoal, formatDate, historyOf, journal, keptIn, levels, nodeLink, parseDate, soFar, weekOf, type CheckIn, type Day,
 } from '@swanflowy/core';
@@ -23,10 +23,14 @@ export function JournalPage() {
   const version = useOutlineVersion();
   const [chosen, choose] = useState<string | null>(null);
   const [most, setMost] = useState(30);
+  const [back, setBack] = useState(0);
   const days = useMemo(() => journal(outline), [version]);
   const all = checkIns(outline);
   const shown = all.find((c) => c.id === chosen) ?? all[0];
   const face = all.find((c) => c.kind === 'faces');
+  const from = addDays(parseDate(weekOf(formatDate(new Date()), firstDayOfWeek())), -7 * (WEEKS - 1 + back * STEP));
+  const until = formatDate(addDays(from, 7 * WEEKS - 1));
+  const entries = back ? days.filter((d) => d.day <= until) : days;
   const edit = (id?: string) => ui.set({ checkIn: { id } });
   return (
     <div className="page journal">
@@ -41,7 +45,12 @@ export function JournalPage() {
           <button aria-label="New check-in" title="New check-in" onClick={() => edit()}><Plus size={16} /></button>
         </div>
       )}
-      {shown && days.length > 0 && <LookingBack key={shown.id} c={shown} days={days} all={all} />}
+      {shown && days.length > 0 && (
+        <LookingBack key={shown.id} c={shown} days={days} all={all} from={from} isNow={!back}>
+          {days.at(-1)!.day < formatDate(addDays(from, 7 * (WEEKS - ON_PHONE))) && <button onClick={() => setBack(back + 1)}><ChevronLeft size={15} />Earlier</button>}
+          {back > 0 && <button onClick={() => setBack(back - 1)}>Later<ChevronRight size={15} /></button>}
+        </LookingBack>
+      )}
       {!days.length && (
         <Empty icon={Book} title="Nothing here yet">
           {all.length ? 'Your check-ins are on the Today page now, one tap each. What you check in or write there comes together here.'
@@ -55,8 +64,8 @@ export function JournalPage() {
         </div>
       )}
       <section>
-        {days.slice(0, most).map((d) => <DayEntry key={d.day} {...d} all={all} face={face} />)}
-        {days.length > most && <div className="buttons"><button onClick={() => setMost(most + 100)}>Show more</button></div>}
+        {entries.slice(0, most).map((d) => <DayEntry key={d.day} {...d} all={all} face={face} />)}
+        {entries.length > most && <div className="buttons"><button onClick={() => setMost(most + 100)}>Show more</button></div>}
       </section>
     </div>
   );
@@ -77,17 +86,20 @@ function DayEntry({ day, values, written, all, face }: Day & { all: CheckIn[]; f
   );
 }
 
+/** How many are shown, how many of them on a phone, and how far it goes back at once. */
 const WEEKS = 26;
+const ON_PHONE = 16;
+const STEP = 13;
 const number = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 1 });
 
 /** Half a year of one check-in, a column for each week, with what stands out in words. */
-function LookingBack({ c, days, all }: { c: CheckIn; days: Day[]; all: CheckIn[] }) {
+function LookingBack({ c, days, all, from, isNow, children }: { c: CheckIn; days: Day[]; all: CheckIn[]; from: Date; isNow: boolean; children: ReactNode }) {
   const today = formatDate(new Date());
   const firstDay = firstDayOfWeek();
   const history = historyOf(days, c, today);
   const level = levels(history, c.kind);
-  const from = addDays(parseDate(weekOf(today, firstDay)), -7 * (WEEKS - 1));
   const weeks = Array.from({ length: WEEKS }, (_, w) => Array.from({ length: 7 }, (_, d) => addDays(from, w * 7 + d)));
+  const stop = isNow ? today : formatDate(weeks.at(-1)!.at(-1)!);
   const move = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const at = (e.target as HTMLElement).dataset.day;
     const step = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 }[e.key];
@@ -101,14 +113,14 @@ function LookingBack({ c, days, all }: { c: CheckIn; days: Day[]; all: CheckIn[]
         {weeks.map((week, w) => {
           const first = w > 0 && week.find((d) => d.getDate() === 1);
           return [
-            <span key={w}>{first && first.toLocaleDateString(undefined, { month: 'short' })}</span>,
+            <span key={w}>{first && first.toLocaleDateString(undefined, { month: 'short', year: first.getMonth() ? undefined : 'numeric' })}</span>,
             ...week.map((d) => {
               const day = formatDate(d);
               if (day > today) return <i key={day} />;
               const v = history.get(day);
               return (
                 <button
-                  key={day} data-day={day} data-level={v === undefined ? undefined : level(v)} className={w < WEEKS / 2 ? undefined : 'right'} tabIndex={day === today ? 0 : -1}
+                  key={day} data-day={day} data-level={v === undefined ? undefined : level(v)} className={w < WEEKS / 2 ? undefined : 'right'} tabIndex={day === stop ? 0 : -1}
                   aria-label={`${describeDate(day)}: ${v === undefined ? '–' : inWords(c, v)}`} onClick={() => openDay(day)}
                 />
               );
@@ -116,10 +128,13 @@ function LookingBack({ c, days, all }: { c: CheckIn; days: Day[]; all: CheckIn[]
           ];
         })}
       </div>
-      <div className="scale" aria-hidden>
-        {c.kind === 'yes' ? <>No <i data-level={1} /><i data-level={5} /> Yes</> : <>Low {[1, 2, 3, 4, 5].map((n) => <i key={n} data-level={n} />)} High</>}
+      <div className="below-heat">
+        {children}
+        <div className="scale" aria-hidden>
+          {c.kind === 'yes' ? <>No <i data-level={1} /><i data-level={5} /> Yes</> : <>Low {[1, 2, 3, 4, 5].map((n) => <i key={n} data-level={n} />)} High</>}
+        </div>
       </div>
-      <Findings c={c} days={days} all={all} history={history} today={today} firstDay={firstDay} />
+      {isNow && <Findings c={c} days={days} all={all} history={history} today={today} firstDay={firstDay} />}
     </section>
   );
 }
