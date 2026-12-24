@@ -20,15 +20,15 @@ export const NEWER = 'newer-versions';
 /**
  * The app's own lists, and all that is different about them. The `name` is there before there is anything in the list;
  * without one it is a list like any other, once it is made. It `takes` what is written down without saying where, the
- * newest first. A `yearly` one can begin again every year. What agents see goes for all that is in it: `ask` is only when
- * the owner lets them, and the check-ins go with the `journal` that they are in.
+ * newest first. A `yearly` one can begin again every year. What agents see goes for all that is in it, and
+ * `ask` is only when the owner lets them.
  */
-export const OWN: Record<string, { name?: string; takes?: 'todo' | 'note' | 'idea'; yearly?: true; agents: 'see' | 'ask' | 'never' | 'journal' }> = {
+export const OWN: Record<string, { name?: string; takes?: 'todo' | 'note' | 'idea'; yearly?: true; agents: 'see' | 'ask' | 'never' }> = {
   [INBOX]: { name: 'Inbox', takes: 'todo', agents: 'see' },
   [NOTES]: { name: 'Notes', takes: 'note', agents: 'see' },
   [IDEAS]: { name: 'Ideas', takes: 'idea', agents: 'see' },
   [JOURNAL]: { name: 'Journal', agents: 'ask' },
-  [CHECK_INS]: { name: 'Check-ins', agents: 'journal' },
+  [CHECK_INS]: { name: 'Check-ins', agents: 'ask' },
   [GOALS]: { name: 'Goals', yearly: true, agents: 'see' },
   [VALUES]: { name: 'Values', yearly: true, agents: 'see' },
   [MOMENTS]: { name: 'Moments', agents: 'ask' },

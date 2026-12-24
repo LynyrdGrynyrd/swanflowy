@@ -41,3 +41,41 @@ Knotted code that was looked for and untangled. A next run starts with what was 
 
 - 1: on a real Mac (tested in a browser that says it is one).
 - 13: Android's own file chooser. Also not on a real phone: speech, reminders, sharing and the widget. No Android code was changed, but the app around it was.
+
+## Run 2, December 2026 (starting from `ebcb7fc`)
+
+What was knotted this time were mostly lists that each new feature had to be added to by hand: what agents may not see, who may get in,
+which lists and pages there are. The code did not get shorter by this. But what is forgotten in one of them now fails a test or the type check.
+
+**Fixed: 14.** The first three were behind bugs.
+
+1. What agents may not see depended on each tool → tools look things up in `without()` and edit in the whole outline (`desk.change`). `private.test.ts` goes
+   through all that an outline can do. Agents could read the newer versions of private bullets after a restore.
+2. *Undo* in a message took back whatever was last → it is about what the message says.
+3. A to-do with two dates lost one of them in its sheet → one function takes the date out and puts it back.
+4. What is different about each of the app's own lists was spread over the core, the server and the app → `OWN` in `core/src/types.ts`.
+5. Who may get in was listed in three places, for a restore and for `reset-password` → `ACCESS` in `db.ts`, and a test for a new table.
+6. Whether a route is open depended on where it stood in one long function → two tables in `app.ts`, `open` and `signedIn`. The files of the app are in `static.ts`.
+7. Pages were listed in three places, and the parts of the settings were any text → `Page` from `PLACES`, `PartName` in `ui.ts`.
+8. Whether something was completed was guessed from the edits → `toggleDoneRows` looks at the bullets.
+9. The search decided twice which operator asks for completed bullets → `isDone` in `core/src/search.ts`.
+10. `Voice` also kept the keys and wrote the tags of links → `keys.ts`, and the tags are in `links.ts`. Files with secrets are written in `secrets.ts`.
+11. Each part of the settings asked the server in its own way → `useServer`, `useDevice`, `useAttempt` in `Part.tsx`.
+12. What an answer of a check-in means was worked out in many places → `isYesOrNo`, `toFace`, `questions` in `core/src/journal.ts`.
+13. The journal and the panels imported each other, and `address.ts` was in a ring with the suggestions → `Veil.tsx`, `Empty.tsx`, `places.ts`, and `suggest` in `screen.ts`.
+14. Only links were kept out of the home network → calendars are opened by the same `open` in `webpage.ts`.
+
+**Left out on purpose**
+
+- What Escape and Back close is not one list. They differ on purpose for the menu, the suggestions, a selection and a search, and a list with
+  those exceptions is as long as the code now.
+- Commands ask which page is on the screen, and `OUTLINE_ONLY` lists those that only do something in the outline. As a flag of each command it was longer.
+- `Picker` does four things: go to, move, mirror and add.
+- The jobs in the background have no common system. They differ in what they do after a failure, and when they try again.
+- Which reminders there are is decided twice, in `app/src/reminders.ts` and `server/src/db.ts`. They agree, and it takes a real phone to try a change.
+- `Outline` fills its lookups in `load` and in `setView`. A new one has to go into both.
+- “Kept 5 of the last 7” is put together in three places, and “1 day, 2 days” in many.
+
+**Still to decide by the owner**
+
+- *Overdue* is any date that has passed in a search, but only a to-do on *Today* and for agents.

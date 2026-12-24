@@ -231,9 +231,13 @@ function globalKeys() {
           return root === ROOT ? () => {} : isDay(root) || isApart(root) || isMoments(outline, root) ? goUp : () => reveal(root);
         }
       }
-      if (e.key === 'Escape' && !typing && !openBox() && ui.get().picked) return () => ui.set(UNSELECTED);
-      if (e.key === 'Escape' && !typing && !openBox() && ui.get().query && !ui.get().selection) return () => setQuery('');
-      if (e.key === 'Escape' && !typing && !e.defaultPrevented && !e.isComposing && !openBox() && ui.get().quiet) return () => setQuiet(false);
+      // It ends one thing at a time: a box has had it by now.
+      if (e.key === 'Escape' && !typing && !e.defaultPrevented && !e.isComposing && !openBox()) {
+        const { picked, query, selection, quiet } = ui.get();
+        if (picked) return () => ui.set(UNSELECTED);
+        if (query && !selection) return () => setQuery('');
+        if (quiet) return () => setQuiet(false);
+      }
       return null;
     })();
     if (!act) return;

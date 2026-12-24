@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Ellipsis, X } from 'lucide-react';
-import { blankNode, CHECK_INS, compareTexts, describeDue, describeMoment, describeRepeat, findBullets, finish, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, MOMENTS, moveDue, parseDate, parseDue, respelling, ROOT, splitDue, titleOf, type FileRef, type Node, type Version } from '@swanflowy/core';
+import { blankNode, CHECK_INS, compareTexts, describeDue, describeMoment, describeRepeat, findBullets, finish, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, MOMENTS, moveDue, parseDate, parseDue, respelling, ROOT, searchOf, splitDue, titleOf, type FileRef, type Node, type Version } from '@swanflowy/core';
 import { go, openBullet, placeFor, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { api, outline, syncNow } from '../data/engine.ts';
@@ -167,6 +167,7 @@ export function Picker() {
     else if (request.mode === 'move') moveInto(request.ids, id);
     else if (request.mode === 'mirror') mirrorTo(request.ids, id);
     else if ('to' in to) go(to.to);
+    else if (searchOf(to.text)) go(searchOf(to.text)!);
     else if (outline.children(id).length) openBullet(id);
     else reveal(id);
   };

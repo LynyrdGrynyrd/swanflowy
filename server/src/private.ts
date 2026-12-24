@@ -1,4 +1,4 @@
-import { CHECK_INS, isDay, ownLists, type Agent, type Node, type Outline } from '@swanflowy/core';
+import { isDay, ownLists, type Agent, type Node, type Outline } from '@swanflowy/core';
 
 /** What no agent sees: these, and all that is in them. After a restore, the newer versions can come from the private page or the journal. */
 export const NEVER: readonly string[] = ownLists((l) => l.agents === 'never');
@@ -10,7 +10,7 @@ export const hiddenFrom = (agent: Pick<Agent, 'journal'>): readonly string[] => 
 
 /** Whether an id says that it is hidden from the agent, before it is looked up. */
 export function isHidden(agent: Pick<Agent, 'journal'>, id: string): boolean {
-  return hiddenFrom(agent).includes(id) || (!agent.journal && (id === CHECK_INS || isDay(id)));
+  return hiddenFrom(agent).includes(id) || (!agent.journal && isDay(id));
 }
 
 const refuse = () => { throw new Error('This is only for the whole outline'); };

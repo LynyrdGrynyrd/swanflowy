@@ -102,6 +102,14 @@ test('search shows matches where they are, and tags can be clicked', async ({ ap
   await caretIn(app, 'Plant');
   await app.keyboard.type(' x');
   await expect.poll(async () => (await outlineOf(app)).at(-1)).toBe('    Plant tomatoes @sam x');
+  // Escape ends one thing at a time: the menu, and then the search.
+  await app.keyboard.press('Escape');
+  await bullet(app, 'Plant').locator('> .line').hover();
+  await bullet(app, 'Plant').locator('> .line .more').click();
+  await expect(app.getByRole('menu')).toBeVisible();
+  await app.keyboard.press('Escape');
+  await expect(app.getByRole('menu')).toHaveCount(0);
+  await expect(app.getByLabel('Search', { exact: true })).toHaveValue('tomato');
   await app.getByRole('button', { name: 'Clear search' }).click();
   await expect.poll(() => outlineOf(app)).toHaveLength(8);
   await app.keyboard.press('Escape');

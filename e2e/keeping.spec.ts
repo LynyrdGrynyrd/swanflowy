@@ -65,6 +65,13 @@ test('a search is kept in the menu under a name of its own', async ({ app }) => 
   await expect(search).toHaveValue('#outside -shed');
   await expectOutline(app, found);
   await expect(app.locator('aside [aria-current]')).toHaveText('For a dry day');
+  // And so does *Go to…*.
+  await side(app, /^Today/).click();
+  await app.keyboard.press('Control+k');
+  await app.keyboard.type('dry day');
+  await app.keyboard.press('Enter');
+  await expect(search).toHaveValue('#outside -shed');
+  await expectOutline(app, found);
 
   // It is an ordinary bullet, and its link opens the search as well.
   await app.getByRole('button', { name: 'Kept as “For a dry day”' }).click();
