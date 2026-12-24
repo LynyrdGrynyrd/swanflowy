@@ -209,3 +209,19 @@ test('Undo in a message is about what the message says', async ({ app }) => {
   await app.keyboard.type(' and eggs');
   await expect(message).toHaveCount(0);
 });
+
+test('on a phone the writing buttons do not come along to another page', async ({ device }) => {
+  const phone = await device(PHONE);
+  await write(phone, `
+    Milk
+  `);
+  await phone.evaluate(() => { location.hash = '#/today'; });
+  await expect(phone.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await phone.evaluate(() => { location.hash = '#/'; });
+  await caretIn(phone, 'Milk');
+  await expect(phone.locator('.toolbar')).toBeVisible();
+  await phone.goBack();
+  await expect(phone.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await expect(phone.locator('.toolbar')).toHaveCount(0);
+  await expect(phone.locator('.bubble')).toBeVisible();
+});

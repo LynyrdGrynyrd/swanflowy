@@ -94,12 +94,15 @@ const skipToPage = () => document.querySelector<HTMLElement>('main :is(button, a
 
 function Main() {
   const page = useStore(ui, (s) => s.page);
+  const root = useStore(ui, (s) => s.root);
   const sidebar = useStore(ui, (s) => s.sidebar);
   const state = useStore(sync, (s) => s.state);
   const day = useToday();
   useEffect(globalKeys, []);
   useEffect(backButton, []);
   useEffect(liftAboveKeyboard, []);
+  // A bullet that goes away with its page does not say that the writing in it is over.
+  useEffect(() => { if (!activeSpot()) ui.set({ editing: null }); }, [page, root]);
   return (
     <div className={`shell${sidebar ? ' with-side' : ''}`}>
       <button className="skip primary" onClick={skipToPage}>Skip to the page</button>
