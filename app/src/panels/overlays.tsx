@@ -67,7 +67,9 @@ export function Veil({ close, escape = close, clear, children }: { close: () => 
       else if (e.key === 'Tab') {
         const inside = [...me.box.querySelectorAll<HTMLElement>(FOCUSABLE)];
         const [end, start] = e.shiftKey ? [inside[0], inside.at(-1)] : [inside.at(-1), inside[0]];
-        if (me.box.contains(document.activeElement) && document.activeElement !== end) return;
+        const at = document.activeElement as HTMLElement;
+        // Before a title that only was given the focus, there is nothing but the page behind.
+        if (me.box.contains(at) && at !== end && !(e.shiftKey && at.tabIndex < 0)) return;
         start?.focus();
       } else return;
       e.preventDefault();

@@ -15,6 +15,7 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - The appointments of your calendars on *Today* and in *Upcoming*, only to look at: from Google, Outlook.com, iCloud and others
 - *Today* also asks one thing at most, such as a moment with someone you wrote nothing about for a month. When it has
   nothing to ask, it shows what you wrote on this day in earlier years. *Not today* takes it away until tomorrow
+- From 5pm it offers to [close the day](#close-the-day): what is left, and three things for tomorrow
 - *Ideas*: what you are curious about, not what you have to do. One that you left alone for long comes back with a question
 - *Journal*: check in with a tap on *Today* (a mood, a habit, a count, minutes of exercise), answer a question of your own in
   a line, and look back on it all
@@ -273,6 +274,22 @@ ANDROID_HOME=~/Android/Sdk npm run apk
 The first build makes a signing key, `app/android/swanflowy.jks` and `app/android/keystore.properties`. Git ignores both.
 **Back them up**: Android only accepts an update that is signed with the same key. Without it you have to uninstall the
 app first, which also deletes edits that were not synced. Every new APK needs a higher version, see [CLAUDE.md](CLAUDE.md).
+
+## Close the day
+
+After the shutdown ritual of Cal Newport: five minutes at the end of the day, so that the evening is free. *Today* offers it
+from 5pm, on the weekend too, and *Close the day…* below the to-dos starts it at any other time. One step comes after the
+other, and only those that have something to show:
+
+1. What is left of today: done, tomorrow, another day, or let it go. That takes only the date away. What repeats is skipped
+   until the next time
+2. A look at the newest in the inbox
+3. Three for tomorrow. They get that date and priority 1, so they come first on *Today* in the morning, after what has a time.
+   What has both already is one of the three; tap it to put something else first, and it stays for tomorrow with priority 2
+4. The check-ins and questions of the [journal](#journal) that are still open
+
+*Next* passes over a step, and *Stop here* keeps what you did until then. There is no reminder, and nobody counts the days
+that you did not close. That a day is closed is only known on the device where you did it.
 
 ## Journal
 

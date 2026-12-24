@@ -15,7 +15,7 @@ test.beforeAll(async () => {
   const event = (title: string, start: string, end: string, more = '') => `BEGIN:VEVENT\r\nUID:${title}\r\nSUMMARY:${title}\r\n${more}DTSTART:${start}\r\nDTEND:${end}\r\nEND:VEVENT\r\n`;
   const calendar = `BEGIN:VCALENDAR\r\n${[
     event('Lunch', `${day(0)}T150000`, `${day(0)}T160000`, 'LOCATION:Harbor Café\\, Pier 5\r\n'), event('Standup', `${day(-7)}T093000`, `${day(-7)}T094500`, 'RRULE:FREQ=WEEKLY;COUNT=3\r\nLOCATION:https://example.com/room\r\n'),
-    event('Vacation', day(2), day(6)), event('Breakfast', `${day(0)}T080000`, `${day(0)}T083000`),
+    event('Dentist', `${day(1)}T101500`, `${day(1)}T110000`), event('Vacation', day(2), day(6)), event('Breakfast', `${day(0)}T080000`, `${day(0)}T083000`),
   ].join('')}END:VCALENDAR\r\n`;
   feed = createServer((req, res) => (req.url === '/secret.ics' ? res.end(calendar) : res.writeHead(404).end())).listen(0, '127.0.0.1');
   await new Promise((r) => feed.once('listening', r));
@@ -42,8 +42,11 @@ test('appointments are on Today and in Upcoming, also without a connection', asy
   await expect(appointments(app).locator('.over')).toHaveText(['8:00 AMBreakfast', '9:30 AMStandup']);
   await expect(appointments(app).getByRole('link', { name: 'Open the page of Standup' })).toHaveAttribute('href', 'https://example.com/room');
   await expect(app.getByText('Nothing else for today.')).toBeVisible();
+  await app.getByRole('button', { name: 'Close the day…' }).click();
+  await expect(app.getByRole('dialog', { name: 'Close the day' })).toContainText('In your calendar: Dentist 10:15 AM.');
+  await app.getByRole('button', { name: 'Stop here' }).click();
   await open(app, 'upcoming');
-  await expect(appointments(app).getByRole('listitem')).toHaveText([/^Vacationuntil /, '9:30 AMStandup']);
+  await expect(appointments(app).getByRole('listitem')).toHaveText(['10:15 AMDentist', /^Vacationuntil /, '9:30 AMStandup']);
 
   await app.route('**/api/**', (r) => r.abort());
   await app.reload();

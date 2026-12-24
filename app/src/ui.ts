@@ -62,6 +62,8 @@ export interface UiState {
   addPage: boolean;
   /** The page with goals or values that begins again. */
   newYear: string | null;
+  /** When it began, while the day is being closed. That says which day it is, also after midnight. */
+  closing: Date | null;
   capture: CaptureRequest | null;
   /** The picture that is shown on the whole screen. */
   picture: FileRef | null;
@@ -89,7 +91,7 @@ export const save = (key: string, value: string) => {
   } catch { /* it is asked again next time */ }
 };
 
-/** The boxes that lie over the page, all closed, the lowest last. The quick box is not one of them: it stays open below the others. */
+/** The boxes that lie over the page, all closed, the lowest last. Two are not among them: the quick box stays open below the others, and the end of the day below that. */
 export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, fillUp: null, addPage: false, newYear: null, picture: null, help: false, sheet: null } satisfies Partial<UiState>;
 
 /** Nothing selected, in either way. */
@@ -97,18 +99,18 @@ export const UNSELECTED = { selection: null, picked: null } satisfies Partial<Ui
 
 export const ui = createStore<UiState>({
   ...CLOSED, ...UNSELECTED, page: 'outline', root: ROOT, query: '', from: ROOT, showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
-  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, quiet: false, capture: null, editing: null, toast: null, part: '', tick: 0,
+  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, quiet: false, capture: null, closing: null, editing: null, toast: null, part: '', tick: 0,
 });
 
 /** The box on top, if one is open. Keys are for that one then, and not for the bullets behind it. */
-export function openBox(): keyof typeof CLOSED | 'capture' | null {
+export function openBox(): keyof typeof CLOSED | 'capture' | 'closing' | null {
   const state = ui.get();
-  return (Object.keys(CLOSED) as (keyof typeof CLOSED)[]).find((box) => state[box]) ?? (state.capture && 'capture');
+  return (Object.keys(CLOSED) as (keyof typeof CLOSED)[]).find((box) => state[box]) ?? (state.capture ? 'capture' : state.closing && 'closing');
 }
 
 export function closeBox() {
   const box = openBox();
-  if (box) ui.set(box === 'capture' ? { capture: null } : { [box]: CLOSED[box] });
+  if (box) ui.set({ [box]: box === 'capture' || box === 'closing' ? null : CLOSED[box] });
 }
 
 export const redraw = () => ui.set({ tick: ui.get().tick + 1 });

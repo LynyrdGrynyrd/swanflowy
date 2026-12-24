@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
-import { addressesIn, DAY, describeDate, describeTime, formatDate, type Shown } from '@swanflowy/core';
+import { addressesIn, appointmentsOn, DAY, describeDate, describeTime, formatDate, type Shown } from '@swanflowy/core';
 import { openSettings } from '../address.ts';
 import { useAppointments } from '../appointments.ts';
 
@@ -34,6 +34,14 @@ export function AppointmentList({ day, shown, now }: { day: string; shown: Shown
       })}
     </ul>
   );
+}
+
+/** A day in one line, to plan around. */
+export function AppointmentLine({ day }: { day: string }) {
+  const shown = appointmentsOn(useAppointments()?.appointments ?? [], day);
+  if (!shown.length) return null;
+  const names = shown.slice(0, 3).map((a) => `${a.title || 'Busy'} ${timeOn(day, a)}`.trim());
+  return <p>In your calendar: {names.join(', ')}{shown.length > 3 && ` and ${shown.length - 3} more`}.</p>;
 }
 
 export function AppointmentsToday({ day, shown }: { day: string; shown: Shown[] }) {

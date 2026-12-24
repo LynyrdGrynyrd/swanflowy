@@ -23,30 +23,32 @@ import { Empty } from './Empty.tsx';
 import { OneThing } from './OneThing.tsx';
 import { swipe } from './swipe.ts';
 
+/** What can be done with one of them at once. The others close the gap. */
+export function complete(node: Node, entry: HTMLElement) {
+  leave(entry);
+  toggleDoneRows([rowOf(node.id)!]);
+}
+export function later(node: Node, entry: HTMLElement, now?: Date) {
+  leave(entry, false);
+  run([postpone(node, now)]);
+  toast(`Moved to ${inside(describeDate(dayOf(dueIn(outline.get(node.id)!)!.date)))}`, { label: 'Undo', run: undo });
+}
+
 /** One bullet outside the outline: check it off, change its date, or go to where it is. */
 const Entry = memo(function Entry({ node, when, repeat, detail, path, done = false }: { node: Node; when?: string; repeat?: string | null; detail?: string; path: string; done?: boolean }) {
   const title = titleOf(node.text) || 'Untitled';
   const canSwipe = node.kind !== 'idea' && !done;
   const isLater = dayOf(dueIn(node)?.date ?? '') > formatDate(new Date());
   const menu = (x: number, y: number) => ui.set({ menu: { key: node.id, x, y } });
-  const complete = (entry: HTMLElement) => {
-    leave(entry);
-    toggleDoneRows([rowOf(node.id)!]);
-  };
-  const later = (entry: HTMLElement) => {
-    leave(entry, false);
-    run([postpone(node)]);
-    toast(`Moved to ${inside(describeDate(dayOf(dueIn(outline.get(node.id)!)!.date)))}`, { label: 'Undo', run: undo });
-  };
   const page = node.kind === 'idea' && !done ? addressesIn(node.text)[0] : undefined;
   const small = [page && page !== title && new URL(page).hostname.replace(/^www\./, ''), detail, path, node.by && `added by ${node.by}`].filter(Boolean).join('  ·  ');
   return (
-    <div className={`entry${node.priority ? ` p${node.priority}` : ''}${done ? ' done' : ''}`} data-id={node.id} data-later={isLater ? 'A day later' : 'Tomorrow'} onPointerDown={canSwipe ? (e) => { const el = e.currentTarget; swipe(e, () => complete(el), () => later(el)); } : undefined} onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
+    <div className={`entry${node.priority ? ` p${node.priority}` : ''}${done ? ' done' : ''}`} data-id={node.id} data-later={isLater ? 'A day later' : 'Tomorrow'} onPointerDown={canSwipe ? (e) => { const el = e.currentTarget; swipe(e, () => complete(node, el), () => later(node, el)); } : undefined} onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
       {node.kind === 'idea' ? <Lightbulb className="idea" size={17} aria-label="Idea" /> : (
         <button className="check" role="checkbox" aria-checked={done} aria-label={`${done ? 'Reopen' : 'Complete'} ${title}`}
           onClick={(e) => {
             if (done) return void run(setDone(outline, [node.id], false));
-            complete(e.currentTarget.parentElement!);
+            complete(node, e.currentTarget.parentElement!);
           }}>
           <CheckMark />
         </button>
@@ -67,7 +69,7 @@ const Entry = memo(function Entry({ node, when, repeat, detail, path, done = fal
 });
 
 /** Where a to-do is, unless it is still where all of them begin. */
-const listOf = (n: Node) => (n.parent === INBOX ? '' : pathOf(n.id));
+export const listOf = (n: Node) => (n.parent === INBOX ? '' : pathOf(n.id));
 const timeOf = (t: Task) => (t.due ? describeTime(t.due.date) : '');
 const entries = (tasks: Task[], when: (t: Task) => string = timeOf) =>
   tasks.map((t) => <Entry key={t.node.id + (t.due?.date ?? '')} node={t.node} path={listOf(t.node)} when={when(t)} repeat={t.due?.repeat} />);
