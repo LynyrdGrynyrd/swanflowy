@@ -225,3 +225,23 @@ test('on a phone the writing buttons do not come along to another page', async (
   await expect(phone.locator('.toolbar')).toHaveCount(0);
   await expect(phone.locator('.bubble')).toBeVisible();
 });
+
+test('a row of Today can be tapped anywhere, and has room for large text', async ({ device }) => {
+  const phone = await device(PHONE);
+  await write(phone, `
+    Pay the insurance before it runs out @${formatDate(new Date())} 23:58
+    Water the plants @${formatDate(new Date())}
+  `);
+  await phone.evaluate(() => { location.hash = '#/today'; });
+  await phone.getByRole('checkbox', { name: 'Complete Water the plants' }).tap();
+  const [row, text] = [phone.locator('.entry').first(), phone.getByRole('button', { name: 'Pay the insurance before it runs out', exact: true })];
+  await row.tap({ position: { x: 120, y: 3 } });
+  const sheet = phone.getByRole('dialog', { name: 'To-do' });
+  await expect(sheet).toBeVisible();
+  // What was said before does not lie on it.
+  const message = (await phone.locator('.toast').boundingBox())!;
+  expect(message.y + message.height).toBeLessThan((await sheet.boundingBox())!.y);
+  await sheet.getByRole('button', { name: 'Close' }).tap();
+  await bigText(phone);
+  expect((await text.boundingBox())!.width).toBeGreaterThan((await row.boundingBox())!.width / 2);
+});
