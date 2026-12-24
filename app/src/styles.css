@@ -215,10 +215,12 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .picture { position: relative; max-width: 100%; border-radius: 8px; overflow: hidden; background: var(--panel); display: grid; place-items: center; min-width: 48px; min-height: 48px; }
 .picture img { width: 100%; height: 100%; object-fit: contain; display: block; cursor: zoom-in; }
 .picture span { padding: 12px; color: var(--soft); font-size: 0.875rem; text-align: center; }
-.picture.large { width: 100% !important; }
-.picture.large img { cursor: zoom-out; }
 .picture > button { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: #0009; color: #fff; opacity: 0; }
-.picture:hover > button, .picture > button:focus-visible, .picture.large > button { opacity: 1; }
+.picture:hover > button, .picture > button:focus-visible { opacity: 1; }
+.veil:has(> .enlarged) { padding: 0; background: #000d; }
+.enlarged { width: 100%; height: 100%; margin: 0; display: grid; place-items: center; overflow: hidden; color: #fff; cursor: zoom-out; }
+.enlarged img { max-width: 100%; max-height: 100dvh; object-fit: contain; }
+.enlarged button { position: absolute; top: max(10px, env(safe-area-inset-top)); right: 10px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #0009; color: #fff; }
 .attachment { display: inline-flex; align-items: center; max-width: 100%; border-radius: 8px; background: var(--panel); font-size: 0.875rem; }
 .attachment button { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 6px 8px 6px 10px; color: var(--soft); overflow-wrap: anywhere; text-align: left; }
 .attachment button:hover { color: var(--ink); }
@@ -385,6 +387,7 @@ kbd { font: inherit; }
   .popup kbd { display: none; }
   .toolbar button { flex: 1 0 35px; height: 46px; display: grid; place-items: center; color: var(--soft); }
   .toolbar button:active { background: var(--hover); color: var(--ink); }
+  .toolbar button[aria-pressed='true'] { color: var(--accent); }
   .toolbar [role=status] { flex: 3 0 auto; align-self: center; padding: 0 6px; font-weight: 550; }
   .bubble {
     position: fixed; z-index: 14; right: calc(18px + env(safe-area-inset-right)); bottom: calc(22px + env(safe-area-inset-bottom)); display: grid; place-items: center;
@@ -408,7 +411,7 @@ kbd { font: inherit; }
   .check { position: relative; }
   .check::after, .bullet::after { content: ''; position: absolute; inset: -8px -10px -8px -8px; }
   .bullet::after { inset: -5px 0; }
-  .topbar .icon, .faces button { width: 44px; height: 44px; }
+  .topbar .icon { width: 44px; height: 44px; }
   .picture > button { opacity: 1; }
   .popup button { padding-block: 10px; }
   /* On a phone the menu comes up from the bottom, where the thumb is. */
@@ -538,7 +541,7 @@ button.pill, .pill button, label.pill { padding: 5px 14px; }
 .part > .banner { margin: 12px 0; max-width: none; }
 .part form details { margin: 0; }
 .settings .versions { margin: 28px 0 0; font-size: 13px; color: var(--soft); }
-.stack.banner input { width: 100%; max-width: 380px; }
+.stack.banner input:not([type=radio]) { width: 100%; max-width: 380px; }
 .copy { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; margin-bottom: 10px; }
 .copy small { grid-column: 1 / -1; color: var(--soft); }
 .copy code { min-width: 0; padding: 7px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
@@ -594,3 +597,12 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
 .transfer details[open] { padding-bottom: 18px; }
 .transfer details p { max-width: 62ch; color: var(--soft); }
 .transfer details > button.primary { margin-top: 10px; }
+
+/* A finger needs more room than a mouse. */
+@media (pointer: coarse) {
+  aside a, aside button, .switch { min-height: 46px; }
+  .entry { padding-block: 9px; contain-intrinsic-size: auto 63px; }
+  .entry .when { min-height: 44px; }
+  .entry > button.more { width: 36px; height: 44px; margin-left: -6px; }
+  .faces button { width: 44px; height: 44px; }
+}

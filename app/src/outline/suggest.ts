@@ -72,7 +72,7 @@ export function updateSuggest(spot: Spot | null) {
     complete = counts.get(typed)! > 1;
     items = matchingTags(typed, counts).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(at - typed.length, tag) }));
   // Before the dates, which can have spaces in them: "@every friday 9am /priority".
-  } else if (field === 'text' && (m = before.match(/(?:^|\s)\/([a-z0-9 ]{0,16})$/i))) {
+  } else if (field === 'text' && (m = before.match(/(?:^|\s)\/([a-z0-9 -]{0,16})$/i))) {
     const typed = m[1]!.toLowerCase();
     const from = at - typed.length - 1;
     items = commandsFor([row])

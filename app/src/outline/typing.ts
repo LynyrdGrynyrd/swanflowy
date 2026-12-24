@@ -8,6 +8,9 @@ import { composition, refreshEditable, shown } from './Editable.tsx';
 import { activeSpot, rowBeside, spotOf, type Area, type Spot } from './spot.ts';
 import { suggestKey, updateSuggest } from './suggest.ts';
 
+/** Typed at the start, as in Markdown, this makes a to-do. */
+const BOX = /^\[ ?\]\s/;
+
 /** Takes over what the browser just put in a text. */
 function store({ el, row, field }: Spot) {
   const node = outline.get(row.cid);
@@ -17,6 +20,11 @@ function store({ el, row, field }: Spot) {
   const base = shown.get(el) ?? node[field];
   if (v !== base) {
     live.search?.keep.add(row.id);
+    const box = field === 'text' && node.kind === 'bullet' && !BOX.test(base) && v.match(BOX);
+    if (box) {
+      return run([{ t: 'text', id: row.cid, f: 'text', base, v: v.slice(box[0].length) }, { t: 'set', id: row.cid, f: 'kind', v: 'todo' }],
+        { id: row.id, key: row.key, at: 0 });
+    }
     outline.run([{ t: 'text', id: row.cid, f: field, base, v }], { typing: true });
     shown.set(el, v);
   }

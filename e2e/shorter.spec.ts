@@ -8,7 +8,7 @@ test('the menu of a bullet shows what is used most, and the rest after More…',
   await phone.locator('.text', { hasText: 'Piranesi' }).tap();
   await actions.tap();
   const lines = phone.locator('.menu .list span');
-  await expect(lines).toHaveText(['Complete', 'Add note', 'Date or reminder…', 'Attach file…', 'Select several', 'Move to…', 'More…', 'Delete']);
+  await expect(lines).toHaveText(['Complete', 'To-do', 'Add note', 'Date or reminder…', 'Attach file…', 'Select several', 'Move to…', 'More…', 'Delete']);
   await inMenu(phone, 'More…').tap();
   await expect(inMenu(phone, 'More…')).toHaveCount(0);
   await expect(lines.last()).toHaveText('Delete');
@@ -16,7 +16,7 @@ test('the menu of a bullet shows what is used most, and the rest after More…',
   // Each menu starts short again.
   await phone.keyboard.press('Escape');
   await actions.tap();
-  await expect(lines).toHaveCount(8);
+  await expect(lines).toHaveCount(9);
   await phone.keyboard.press('Escape');
 
   // With keys only: the last line but one, and on to what came after it.

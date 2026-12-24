@@ -42,7 +42,7 @@ export function VoiceNotes() {
           onSubmit={(e) => {
             e.preventDefault();
             const { url, model, key } = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-            void save({ url, model, ...(key ? { key } : {}) }, 'Voice notes are set up');
+            void save({ url, model, ...(key ? { key } : {}) }, 'Saved. Say something in quick add to try it.');
           }}
         >
           <label>{openai ? 'Key from OpenAI' : 'Key'}<input name="key" type="password" autoComplete="off" placeholder={settings.hasKey ? 'Saved on your server' : ''} /></label>

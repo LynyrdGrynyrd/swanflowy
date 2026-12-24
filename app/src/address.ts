@@ -74,13 +74,13 @@ export function setQuery(query: string) {
     ui.set({ query, page: 'outline', picked: null });
   } else if (query) {
     // A search shows the outline. When it is cleared, the page it began on comes back.
-    history.pushState(page === 'outline' ? null : { from: location.hash }, '', hash);
+    history.pushState({ search: true }, '', hash);
     ui.set({ query, page: 'outline', ...UNSELECTED });
+  } else if (before && (history.state as { search?: true } | null)?.search) {
+    history.back();
   } else {
-    const from = before ? (history.state as { from?: string } | null)?.from : undefined;
-    history.replaceState(null, '', from ?? hash);
-    if (from) readAddress();
-    else ui.set({ query: '', picked: null });
+    history.replaceState(null, '', hash);
+    ui.set({ query: '', picked: null });
   }
 }
 

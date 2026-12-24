@@ -37,10 +37,10 @@ export function JournalPage() {
     <div className="page journal">
       <h1>Journal</h1>
       <div className="about">
-        {!days.length && <CheckLine day={today} />}
+        <CheckLine day={today} />
         <Jot day={today} more={days.some((d) => d.day === today && d.written.length > 0)} />
       </div>
-      {all.length > 0 && (
+      {days.length > 0 && all.length > 0 && (
         <div className="chips" role="group" aria-label="Check-ins">
           {all.map((c) => (
             <button key={c.id} aria-pressed={c === shown} aria-label={c === shown ? `${c.name}, change it` : c.name} onClick={() => (c === shown ? edit(c.id) : choose(c.id))}>

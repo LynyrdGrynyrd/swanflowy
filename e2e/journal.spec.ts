@@ -9,7 +9,7 @@ const line = (page: Page) => page.locator('.check-line');
 const entries = (page: Page) => page.locator('.day').evaluateAll((all) => all.map((d) => [d.querySelector('h2')!.firstChild!.textContent, d.querySelector('small')!.textContent, ...[...d.querySelectorAll('p')].map((p) => p.textContent)]));
 /** A new check-in with the dialog. */
 async function make(page: Page, name: string, kind: string, goal?: [string, string, string?], unit?: string) {
-  await press(page, 'New check-in');
+  await press(page, /^(New check-in|Something else…)$/);
   const box = page.getByRole('dialog', { name: 'New check-in' });
   await box.getByLabel('Name').fill(name);
   await box.getByRole('radio', { name: kind }).click();
@@ -120,7 +120,7 @@ test('look back: fill in a day, colors, a goal, and changing a check-in', async 
   await expect(app.locator('.heat')).toHaveCount(1);
 });
 
-test('the quick box on the journal page, moving something there, and going to it', async ({ app }) => {
+test('writing on the journal page, moving something there, and going to it', async ({ app }) => {
   await write(app, 'An old thought');
   await bullet(app, 'An old thought').locator('.text').click();
   await app.keyboard.press('Control+Shift+m');
@@ -128,7 +128,7 @@ test('the quick box on the journal page, moving something there, and going to it
   await expect(app.locator('.results')).toContainText('No bullet has that name');
   await app.keyboard.press('Escape');
   await go(app, '#/journal');
-  await app.keyboard.press('Control+j');
+  await press(app, 'Write about today…');
   await expect(app.getByRole('dialog').getByRole('radio', { name: 'Note' })).toBeChecked();
   await app.keyboard.type('first line');
   await app.keyboard.press('Control+Enter');

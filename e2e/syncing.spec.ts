@@ -168,8 +168,10 @@ test('a phone: touch, toolbar, long texts fit', async ({ device }) => {
   await expect.poll(async () => (await outlineOf(phone)).at(-1)).toBe('  Work');
   await phone.getByRole('button', { name: 'Move up' }).tap();
   await expect.poll(async () => (await outlineOf(phone)).indexOf('  Work')).toBe(2);
-  await phone.getByRole('button', { name: 'Complete' }).tap();
+  await phone.getByRole('button', { name: 'To-do' }).tap();
+  await phone.getByRole('checkbox', { name: 'Work' }).tap();
   await expect.poll(async () => (await outlineOf(phone))[2]).toBe('  x Work');
+  await phone.locator('.text', { hasText: 'Work' }).tap();
   await phone.getByRole('button', { name: 'Undo' }).tap();
   await expect.poll(async () => (await outlineOf(phone))[2]).toBe('  Work');
   await phone.locator('.text', { hasText: 'Milk' }).evaluate((el) => el.blur());

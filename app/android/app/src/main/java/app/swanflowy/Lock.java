@@ -157,7 +157,7 @@ class Lock {
         button.setTextSize(16);
         button.setAllCaps(false);
         button.setTextColor(activity.getColor(R.color.background));
-        button.setBackgroundTintList(activity.getColorStateList(R.color.on_widget));
+        button.setBackgroundTintList(activity.getColorStateList(R.color.accent));
         button.setOnClickListener((v) -> unlock());
         LinearLayout all = new LinearLayout(activity);
         all.setOrientation(LinearLayout.VERTICAL);

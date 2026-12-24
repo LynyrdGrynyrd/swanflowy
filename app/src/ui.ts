@@ -1,4 +1,4 @@
-import { formatDate, isDay, ROOT, type Capture, type TextField } from '@swanflowy/core';
+import { isDay, ROOT, type Capture, type FileRef, type TextField } from '@swanflowy/core';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { isNative, messageOf } from './data/api.ts';
 import { createStore } from './store.ts';
@@ -48,6 +48,8 @@ export interface UiState {
   /** The check-in that is being changed, or a new one. */
   checkIn: { id?: string } | null;
   capture: CaptureRequest | null;
+  /** The picture that is shown on the whole screen. */
+  picture: FileRef | null;
   help: boolean;
   /** The text being edited. */
   editing: { key: string; field: TextField } | null;
@@ -73,7 +75,7 @@ export const save = (key: string, value: string) => {
 };
 
 /** The boxes that lie over the page, all closed. The quick box is not one of them: it stays open below the others. */
-export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, help: false } satisfies Partial<UiState>;
+export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, picture: null, help: false } satisfies Partial<UiState>;
 
 /** Nothing selected, in either way. */
 export const UNSELECTED = { selection: null, picked: null } satisfies Partial<UiState>;
@@ -128,7 +130,6 @@ let captures = 0;
 function captureFor({ page, root }: UiState): CaptureRequest {
   if (page === 'ideas') return { as: 'idea' };
   if (page === 'today') return { as: 'todo', today: true };
-  if (page === 'journal') return { as: 'note', to: formatDate(new Date()) };
   return root === ROOT ? { as: 'todo' } : { as: isDay(root) ? 'note' : 'todo', to: root };
 }
 

@@ -1,14 +1,14 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
   ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, House, Inbox, IndentDecrease, IndentIncrease, Keyboard, Menu, MoreVertical,
-  Paperclip, Plus, RefreshCw, Search, Smartphone, Star, StickyNote, Undo2, X,
+  Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Undo2, X,
 } from 'lucide-react';
 import { agenda, isDay, LISTS, nodeLink, ROOT, INBOX, type Node } from '@swanflowy/core';
 import { go, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
-import { indentRows, outdentRows, pickFiles, shiftRows, toggleDoneRows, undo } from '../outline/actions.ts';
+import { indentRows, outdentRows, pickFiles, setKind, shiftRows, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate, commandsFor, editNote } from '../outline/commands.ts';
 import { nameOf } from '../outline/names.ts';
 import { isTitle, live, rowOf, selectedRows } from '../screen.ts';
@@ -145,13 +145,15 @@ export function AddBubble() {
   return busy ? null : <button className="bubble" aria-label="Quick add" onClick={() => openCapture()}><Plus size={26} /></button>;
 }
 
-const button = (label: string, icon: React.ReactNode, act: () => void, off = false) => (
-  <button key={label} aria-label={label} title={label} disabled={off} onClick={act}>{icon}</button>
+const button = (label: string, icon: React.ReactNode, act: () => void, off = false, pressed?: boolean) => (
+  <button key={label} aria-label={label} title={label} disabled={off} aria-pressed={pressed} onClick={act}>{icon}</button>
 );
 const openMenu = (key: string) => ui.set({ menu: { key, x: innerWidth, y: (visualViewport?.height ?? innerHeight) - 60 } });
 
 /** Editing buttons above a phone's keyboard, for what a hardware keyboard has shortcuts for. */
 export function Toolbar() {
+  // Whether it can be outdented depends on where it is now.
+  useOutlineVersion();
   const editing = useStore(ui, (s) => s.editing);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -171,13 +173,14 @@ export function Toolbar() {
   const row = rowOf(editing.key);
   if (!row) return null;
   const title = isTitle(row);
+  const todo = outline.get(row.cid)?.kind === 'todo';
   return (
     <div className="toolbar" ref={ref} role="toolbar" aria-label="Edit bullet" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
       {button('Outdent', <IndentDecrease size={20} />, () => outdentRows([row]), title || !row.parent)}
       {button('Indent', <IndentIncrease size={20} />, () => indentRows([row]), title)}
       {button('Move up', <ArrowUp size={20} />, () => shiftRows([row], -1), title)}
       {button('Move down', <ArrowDown size={20} />, () => shiftRows([row], 1), title)}
-      {button('Complete', <Check size={20} />, () => toggleDoneRows([row]))}
+      {button('To-do', <SquareCheck size={20} />, () => setKind(row, todo ? 'bullet' : 'todo'), false, todo)}
       {button('Note', <StickyNote size={19} />, () => editNote(row))}
       {button('Date', <CalendarDays size={19} />, () => addDate(row))}
       {button('Attach', <Paperclip size={19} />, () => pickFiles(row))}
