@@ -559,6 +559,9 @@ npm run typecheck
 - `app/` is the web app (React), and the Android app around it (Capacitor). `app/android/.../Reminders.java` shows
   reminders without the web part; `PhonePlugin.java` has speech, sharing and the shortcuts; `Lock.java` is the lock.
 - `server/src/tools.ts` has the tools for agents; MCP, the web API and its description are all made from them.
+- `core/test/sync.test.ts` plays random stories: weeks offline, undo, an emptied trash, a backup that is put back. For a long run:
+  `FC_RUNS=20000 npx vitest run core/test/sync.test.ts -t "weeks offline"`. It names the stories in which something was lost;
+  with `FC_STORY=9` in place of `FC_RUNS` it plays one of them again, and makes it as short as it can.
 - `e2e/older.spec.ts` brings this version together with the last one that is out, and with an old one, as phones do that were
   offline for weeks. `scripts/older.sh` builds those in `~/.cache/swanflowy-older`; without a network it says `NOT CHECKED`.
 - GitHub runs all tests on every push (`.github/workflows/checks.yml`). It also builds the Android app, without the
