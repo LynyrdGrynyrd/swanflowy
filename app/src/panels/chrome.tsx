@@ -113,8 +113,8 @@ export function Sidebar() {
   const link = (to: string, on: boolean, icon: React.ReactNode, text: string, count = 0) => (
     <a key={to} href={to} aria-current={on ? 'page' : undefined} onClick={(e) => {
       e.preventDefault();
-      go(to);
       if (innerWidth <= 900) setPreference({ sidebar: false });
+      go(to);
     }}>{icon}<span>{text}</span>{count > 0 && <small>{count}</small>}</a>
   );
   const place = (at: Page, count = 0) => {

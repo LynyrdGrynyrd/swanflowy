@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { devices, type Page } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
-import { bullet, expect, expectOutline, inMenu, menu, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
+import { bullet, expect, expectOutline, focusedText, inMenu, menu, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
 
 const day = (n: number) => { const d = new Date(); return formatDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
 const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
@@ -324,4 +324,18 @@ test('on a phone', async ({ device }) => {
   await expect(inMenu(phone, 'Delete')).toBeInViewport({ ratio: 1 });
   await inMenu(phone, 'Priority 2').tap();
   await expect(phone.locator('.entry')).toHaveClass(/p2/);
+});
+
+test('from Today to where a to-do is: the caret is in front of the date, and the buttons are there', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  await phone.getByRole('button', { name: 'Quick add' }).last().tap();
+  await phone.keyboard.type('buy milk today');
+  await phone.keyboard.press('Enter');
+  await openSide(phone);
+  await side(phone, 'Today').tap();
+  await phone.locator('.entry .what').tap();
+  await expect.poll(() => focusedText(phone)).toBe(`buy milk| @${day(0)}`);
+  await expect(phone.getByRole('toolbar').getByRole('button', { name: 'Date' })).toBeVisible();
+  await phone.keyboard.type(' and bread');
+  await expectOutline(phone, `buy milk and bread @${day(0)}`);
 });

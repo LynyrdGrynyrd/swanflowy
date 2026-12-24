@@ -3,6 +3,7 @@ import { File as FileIcon, Lightbulb, X } from 'lucide-react';
 import { checkIns, formatDate, isDay, isOnlyCheckIns, nodeLink, titleOf, type FileRef, type Node, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { openFile, showsInline, useFileUrl } from '../data/files.ts';
+import { DayInWords } from '../journal/CheckLine.tsx';
 import { run } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { fail, toast, ui } from '../ui.ts';
@@ -72,12 +73,13 @@ export function RowParts({ row, count }: { row: Row; count?: boolean }) {
 export function Texts({ row, node, readOnly, title }: { row: Row; node: Node; readOnly?: boolean; title?: boolean }) {
   const editingNote = useStore(ui, (s) => s.editing?.key === row.key && s.editing.field === 'note');
   const day = formatDate(new Date());
-  // On the page of a day, what was checked in is shown as buttons.
-  const isShown = title && isDay(node.id) && isOnlyCheckIns(node.note, checkIns(outline));
+  // What was checked in on a day is shown as buttons on its page, and in words in a search.
+  const isChecks = isDay(node.id) && isOnlyCheckIns(node.note, checkIns(outline));
   return (
     <>
       <Editable field="text" value={node.text} kind={node.kind} className="text" readOnly={readOnly} day={day} placeholder={title ? 'Untitled' : undefined} />
-      {((node.note && !isShown) || editingNote) && (
+      {isChecks && !title && !editingNote && <DayInWords day={node.id} />}
+      {((node.note && !isChecks) || editingNote) && (
         <Editable field="note" value={node.note} kind="bullet" className="note" readOnly={readOnly} day={day} placeholder="Note" />
       )}
     </>

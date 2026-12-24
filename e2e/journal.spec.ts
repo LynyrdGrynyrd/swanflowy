@@ -245,3 +245,28 @@ test('an agent sees the journal only after it was allowed', async ({ app, server
   await expect(allow).not.toBeChecked();
   expect(await found()).toBe(0);
 });
+
+test('looking at a day leaves nothing behind, and writing there makes it', async ({ app, device }) => {
+  await go(app, '#/journal');
+  await press(app, 'Mood');
+  await (await cell(app, ago(3))).click();
+  await expect(app.locator('.title .text')).toBeVisible();
+  await go(app, '#/notes');
+  await expect(app.locator('.title .text')).toHaveText('Notes');
+  await go(app, '#/journal');
+  await synced(app);
+  const other = await device();
+  await go(other, '#/?q=20');
+  await expect(other.locator('.rows .row')).toHaveCount(0);
+  await (await cell(app, ago(3))).click();
+  await line(app).getByRole('button', { name: 'Mood: good' }).click();
+  await app.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
+  await app.keyboard.type('Snow all day');
+  await synced(app);
+  // In a search the check-in reads as a word.
+  await go(other, '#/?q=snow');
+  await expect(other.locator('.rows .row').filter({ hasText: 'Snow all day' })).toHaveCount(1);
+  const found = other.locator('.rows .row', { has: other.locator('.hint') });
+  await expect(found.locator('.hint')).toHaveText('good');
+  await expect(other.locator('.rows')).not.toContainText('#mood');
+});

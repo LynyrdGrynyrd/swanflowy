@@ -1,3 +1,4 @@
+import { devices } from '@playwright/test';
 import { bullet, caretIn, expect, expectOutline, focusedText, lines, menu, outlineOf, test, write } from './fixtures.ts';
 
 const HOUSE = `
@@ -326,4 +327,45 @@ test('words that were searched for are marked', async ({ app }) => {
   await expect.poll(marked).toEqual(['Paint', 'tap']);
   await app.getByRole('button', { name: 'Clear search' }).click();
   await expect.poll(marked).toEqual([]);
+});
+
+test('Back closes what lies over the page before it leaves the page', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  const box = (name: string) => phone.getByRole('dialog', { name });
+  await write(phone, HOUSE);
+  await phone.keyboard.press('Escape');
+  await phone.evaluate(() => { location.hash = '#/today'; });
+  await expect(phone.getByRole('heading', { name: 'Today' })).toBeVisible();
+  const add = phone.getByRole('button', { name: 'Quick add' }).last();
+  await add.tap();
+  await phone.goBack();
+  await expect(box('Quick add')).toHaveCount(0);
+  await expect(phone).toHaveURL(/#\/today$/);
+  // Two on top of each other go one at a time.
+  await add.tap();
+  await box('Quick add').getByRole('button', { name: /^Goes to/ }).tap();
+  await expect(phone.locator('.picker')).toBeVisible();
+  await phone.goBack();
+  await expect(phone.locator('.picker')).toHaveCount(0);
+  await expect(box('Quick add')).toBeVisible();
+  await phone.goBack();
+  await expect(box('Quick add')).toHaveCount(0);
+  await expect(phone).toHaveURL(/#\/today$/);
+  // Closed in another way, it takes no extra step to leave the page.
+  await add.tap();
+  await phone.keyboard.press('Escape');
+  await expect(box('Quick add')).toHaveCount(0);
+  await phone.goBack();
+  await expect(phone).toHaveURL(/#\/$/);
+  await expect(bullet(phone, 'House')).toBeVisible();
+  // The menu at the side, and a page that was chosen in it.
+  await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
+  await phone.goBack();
+  await expect(phone.locator('aside.open')).toHaveCount(0);
+  await expect(bullet(phone, 'House')).toBeVisible();
+  await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
+  await phone.locator('aside').getByRole('link', { name: 'Upcoming' }).tap();
+  await expect(phone.getByRole('heading', { name: 'Upcoming' })).toBeVisible();
+  await phone.goBack();
+  await expect(bullet(phone, 'House')).toBeVisible();
 });

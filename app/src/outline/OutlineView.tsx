@@ -65,6 +65,8 @@ export function OutlineView() {
   }, []);
 
   useLayoutEffect(() => arrive(root), [root]);
+  // Before the caret is placed, or the first text would be edited without the buttons for it.
+  useLayoutEffect(() => attachEditor(container.current!), []);
 
   useLayoutEffect(() => {
     const focus = takeFocus();
@@ -89,7 +91,6 @@ export function OutlineView() {
     if (first) first.tabIndex = 0;
   }, [view]);
 
-  useEffect(() => attachEditor(container.current!), []);
   useLayoutEffect(() => markWords(container.current!, found?.q.words ?? []), [view, found, drawn]);
   useEffect(() => () => markWords(document.body, []), []);
   // Paper has no scrolling: everything has to be there.

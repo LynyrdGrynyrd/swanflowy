@@ -31,6 +31,13 @@ export function inWords({ name, kind, unit }: CheckIn, value: number): string {
   return [value, unit, inside(name)].filter((part) => part !== '').join(' ');
 }
 
+/** Everything that was checked in on a day: "good, walk, 2 coffee". */
+export function DayInWords({ day }: { day: string }) {
+  const { values } = readDay(outline, day);
+  const words = checkIns(outline).filter((c) => values.has(c.key)).map((c) => inWords(c, values.get(c.key)!));
+  return words.length > 0 && <p className="hint">{words.join(', ')}</p>;
+}
+
 /** Everything that can be checked in, for one day. */
 export function CheckLine({ day }: { day: string }) {
   useOutlineVersion();
