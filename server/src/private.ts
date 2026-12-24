@@ -13,9 +13,12 @@ export function isHidden(agent: Pick<Agent, 'journal'>, id: string): boolean {
   return hiddenFrom(agent).includes(id) || (!agent.journal && (id === CHECK_INS || isDay(id)));
 }
 
+const refuse = () => { throw new Error('This is only for the whole outline'); };
+
 /**
  * The outline as if there were no such pages: nothing in them is found, listed or counted, and neither are mirrors of it
- * elsewhere. Only for reading; it follows the outline it is made from.
+ * elsewhere. Only for reading; it follows the outline it is made from. A test goes through all that an outline can do, and
+ * asks of what is not here why it tells nothing.
  */
 export function without(o: Outline, pages: readonly string[]): Outline {
   const within = (id: string) => pages.some((p) => o.isInside(o.contentId(id), p) || o.isInside(id, p));
@@ -30,6 +33,12 @@ export function without(o: Outline, pages: readonly string[]): Outline {
     *walkTagged() { yield* shown(o.walkTagged()); },
     trash: (includeEmpty) => shown(o.trash(includeEmpty)),
     deletedInside: (id) => o.deletedInside(id).filter((d) => !within(d)),
+    ancestors: (id) => (within(id) ? [] : o.ancestors(id)),
+    all: () => shown(o.all()),
+    get size() { return shown(o.all()).length; },
+    // What is stored or sent is always the whole outline.
+    snapshot: refuse,
+    nextRequest: refuse,
   } satisfies Partial<Outline>;
-  return Object.assign(Object.create(o) as Outline, open);
+  return Object.create(o, Object.getOwnPropertyDescriptors(open)) as Outline;
 }
