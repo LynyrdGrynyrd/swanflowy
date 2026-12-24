@@ -126,10 +126,10 @@ export function parseQuery(input: string, now = new Date()): Query | null {
     const raw = phrase ?? bare;
     if (!raw) return;
     let test: Test | null = null;
-    const op = phrase === undefined ? bare.match(/^([a-z]+):(.+)$/) : null;
+    const op = phrase === undefined ? bare.toLowerCase().match(/^([a-z]+):(.+)$/) : null;
     if (op) {
       test = operator(op[1]!, op[2]!, now);
-      if (test && op[1] === 'is' && /^(done|complete)/.test(op[2]!)) wantsDone = true;
+      if (test && !minus && op[1] === 'is' && /^(done|complete)/.test(op[2]!)) wantsDone = true;
     }
     const word = !test;
     if (!test && phrase === undefined && /^[#@]./.test(bare)) {

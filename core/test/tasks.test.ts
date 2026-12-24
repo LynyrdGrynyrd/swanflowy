@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   addTo, agenda, captured, datesIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, isPages, layout, moveDue, nextDue, NOTES, Outline, postpone, setDone, splitDue, parseDue, parseInline, parseQuery,
-  purge, readTask, remindersIn, remove, ROOT, spoken, toggleDone, toOpml, fromOpml, toText, withDue, withoutSaved, type Tree,
+  purge, readTask, remindersIn, remove, ROOT, spoken, toggleDone, toOpml, fromOpml, toText, withDue, withoutSaved, withWords, type Tree,
 } from '../src/index.ts';
 
 const NOW = new Date(2026, 11, 23, 10, 0); // a Wednesday
@@ -285,12 +285,34 @@ describe('what is due', () => {
     expect(hits('p:any is:todo')).toEqual(['later but urgent', 'urgent']);
     expect(hits('is:idea')).toEqual(['an idea']);
     expect(hits('is:repeating')).toEqual(['tomorrow']);
+    expect(hits('Is:Repeating')).toEqual(['tomorrow']);
+    expect(['is:done', 'Is:Done', 'is:DONE or', '-is:done', 'is:open'].map((q) => parseQuery(q, NOW)!.wantsDone)).toEqual([true, true, true, false, false]);
   });
   it('changes a date in place', () => {
     expect(withDue({ text: 'a @2026-12-20 09:00 every week b', note: '' }, '2027-01-01')).toEqual({ field: 'text', v: 'a @2027-01-01 b' });
     expect(withDue({ text: 'a @2026-12-20 b', note: '' }, null).v).toBe('a b');
     expect(withDue({ text: 'a', note: '' }, '2027-01-01').v).toBe('a @2027-01-01');
     expect(withDue({ text: 'a', note: 'by @2027-01-01' }, '2027-02-01')).toEqual({ field: 'note', v: 'by @2027-02-01' });
+  });
+  it('stays where it is while the words around it are typed', () => {
+    /** Types like in a field that shows the text without its date, one step after the other. */
+    const type = (text: string, ...steps: string[]) => {
+      let shown = withDue({ text, note: '' }, null).v;
+      for (const typed of steps) [text, shown] = [withWords(text, shown, typed), typed];
+      return text;
+    };
+    expect(type('Call @2026-12-25', 'Call ', 'Call m', 'Call mom')).toBe('Call mom @2026-12-25');
+    expect(type('Call @2026-12-25 09:00 every week the bank', 'Call the bank!', 'Calls the bank!', 'Calls the bank')).toBe('Calls @2026-12-25 09:00 every week the bank');
+    expect(type('Call @2026-12-25 the bank', 'Call the bank!')).toBe('Call @2026-12-25 the bank!');
+    expect(type('Call @2026-12-25 the bank', 'Calls the bank')).toBe('Calls @2026-12-25 the bank');
+    expect(type('Party @2026-12-25 and again @2026-12-31', 'Party and again @2026-12-31!', 'Party and again @2026-12-31!?')).toBe('Party @2026-12-25 and again @2026-12-31!?');
+    expect(type('@2026-12-25', 'C', 'Call')).toBe('Call @2026-12-25');
+    expect(type('@2026-12-25 call', 'my call', '')).toBe('@2026-12-25');
+    expect(type('Flight (@2026-12-25) home', 'Flight ( ) home now')).toBe('Flight (@2026-12-25) home now');
+    expect(type('one\nby @2026-12-25\ntwo', 'one\nby\ntwo!')).toBe('one\nby @2026-12-25\ntwo!');
+    // A date that is typed is another one, and can be taken out again.
+    expect(type('Call', 'Call @2026-12-25', 'Call @2026-12-25 mom', 'Call @2026-12-2')).toBe('Call @2026-12-2');
+    expect(type('Call @2026-12-31', 'Call @2026-12-25', 'Call @2026-12-25 mom')).toBe('Call @2026-12-25 mom @2026-12-31');
   });
 });
 

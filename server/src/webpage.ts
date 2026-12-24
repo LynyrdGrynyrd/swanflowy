@@ -129,8 +129,8 @@ function clean(written: string, host: string): string | null {
   return title.length > 200 ? `${title.slice(0, 199).trimEnd()}…` : title;
 }
 
-// eslint-disable-next-line no-control-regex
-const onOneLine = (text: string) => text.replace(/[\s\u0000-\u001f\u200b-\u200f\u2028-\u202e]+/g, ' ').trim();
+/** Without what can't be seen, such as marks that turn the order of the letters around. Two are kept: some scripts and emoji are joined with them. */
+export const onOneLine = (text: string) => text.replace(/(?![\u200c\u200d])\p{Cf}/gu, '').replace(/[\s\p{Cc}]+/gu, ' ').trim();
 
 /** What is not what the page says. */
 const AROUND = /^<(script|style|svg|nav|footer|aside|template|noscript|iframe|select|button)\b/i;

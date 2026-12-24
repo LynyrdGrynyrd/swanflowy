@@ -321,7 +321,8 @@ docker compose up -d
 Going back to a backup changes the outline, not who may get in: devices and agents that you removed since stay out.
 Your devices still have what you wrote after the backup. After a plain `restore` they put it in a list called *Newer
 versions*, so that you can compare; with `--keep-newer` they bring everything up to date again. The same happens when
-the server notices that an older copy of the `data` folder was put back.
+the server notices that an older copy of the `data` folder was put back. No agent sees that list, because some of it can
+come from the page *Private*.
 
 ## Agents
 

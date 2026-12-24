@@ -22,6 +22,8 @@ describe('the title of a page', () => {
     expect(title('<meta property="og:title" content="The A"><title>The A: news for you</title>', 'the-a.com')).toBe('The A');
     expect(title('<meta property="og:title" content="A"><title>A: news for you</title>')).toBe('A: news for you');
     expect(title(`<title>${'long '.repeat(100)}</title>`)).toHaveLength(200);
+    // What can't be seen would show the letters in another order, or say something only to agents. Emoji are joined with some of it.
+    expect(title('<title>Pay \u2066evil\u2069\u202e &#x2067;b\u061can\u00adk\u{e0041} \u{1f468}\u200d\u{1f467}</title>')).toBe('Pay evil bank \u{1f468}\u200d\u{1f467}');
   });
   it('is not there when the page says no more than its address', () => {
     for (const html of ['', '<p>hello</p>', '<title></title>', '<title>  </title>', '<title>A.com</title>', '<title>a</title>', '<title>never ends']) expect(title(html), html).toBeNull();
@@ -329,9 +331,10 @@ describe('what is written about a page', () => {
   });
   it('does nothing by itself, whatever the page made it say', () => {
     expect(read([], 'See [this](https://evil.example/x) **now** @2027-01-01 #1 @kim\n`rm` C# a@b.com ==x==').about).toBe('See this (evil.example/x) now 2027-01-01 1 kim rm C# a@b.com x');
+    expect(read([], '\u2067a\u2069 ht\u00adtps://b.example #\u200bc').about).toBe('a b.example c');
     expect(read([], 'long '.repeat(100)).about).toHaveLength(200);
     for (const odd of ['', 'null', '[]', '{"topics":null,"about":{}}', 'Sure! Here']) expect(readAnswer(odd, new Map())).toEqual({ tags: [], about: '' });
-    const bits = fc.constantFrom('[', ']', '(', ')', '](', 'https://', 'a.b', '@', '#', '2027-01-01', '=', '~', '*', '`', ' ', '_', '&', '/', 'word', '<', '>');
+    const bits = fc.constantFrom('[', ']', '(', ')', '](', 'https://', 'a.b', '@', '#', '2027-01-01', '=', '~', '*', '`', ' ', '_', '&', '/', 'word', '<', '>', '\u00ad', '\u2066');
     fc.assert(fc.property(fc.array(bits, { maxLength: 14 }), (parts) => parseInline(read([], parts.join('')).about).every((s) => !s.syntax && !s.href && !s.date && !s.tag && !s.mention)), { numRuns: 3000 });
   });
 });

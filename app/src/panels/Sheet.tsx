@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { CalendarDays, CornerDownRight, Trash2, X } from 'lucide-react';
-import { describeDue, dueIn, joinDue, oneLine, setDone, withDue, type Node, type TextField } from '@swanflowy/core';
+import { describeDue, dueIn, joinDue, oneLine, setDone, withDue, withWords, type Node, type TextField } from '@swanflowy/core';
 import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, toggleDoneRows } from '../outline/actions.ts';
@@ -72,8 +72,7 @@ function Words({ node, field, label }: { node: Node; field: TextField; label: st
     const v = field === 'text' ? oneLine(typed) : typed;
     setText(v);
     const now = outline.get(node.id)!;
-    const due = dueIn(now);
-    const next = due?.field === field ? `${v.trimEnd()} @${joinDue(due.date, due.repeat)}`.trimStart() : v;
+    const next = withWords(now[field], text, v);
     if (next !== now[field]) outline.run([{ t: 'text', id: node.id, f: field, base: now[field], v: next }], { typing: true });
   };
   return (

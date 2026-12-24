@@ -5,7 +5,7 @@ import {
 } from '@swanflowy/core';
 import { allows } from './agents.ts';
 import type { Desk, Seen } from './desk.ts';
-import { hiddenFrom, isHidden } from './private.ts';
+import { hiddenFrom, isHidden, NEVER } from './private.ts';
 
 /** What agents can do, whichever way they connect: over MCP or with plain web requests. */
 
@@ -258,7 +258,7 @@ function target(o: Outline, given: string, now: Date): string {
 function checkHidden(agent: Agent, given: string): void {
   const id = idIn(given);
   if (!isHidden(agent, id)) return;
-  if (id === PRIVATE) throw new ToolError('That page is private. No agent can see it or put something in it.', 403);
+  if (NEVER.includes(id)) throw new ToolError('That page is private. No agent can see it or put something in it.', 403);
   throw new ToolError(`The ${id === MOMENTS ? 'moments are' : 'journal is'} private. The owner can show ${id === MOMENTS ? 'them' : 'it'} to you in Swanflowy, under Settings, Agents.`, 403);
 }
 
@@ -538,7 +538,8 @@ the notes list and ideas to the ideas list, where the owner finds them; a mix go
       if (holder) throw new ToolError(`“${title(o.get(holder))}” cannot be deleted: there is something private in it`);
       const inside = ids.reduce((n, id) => n + [...o.walk(id)].length, 0);
       const what = `${quoted(o, ids.map((id) => o.contentId(id)))}${inside ? `, with ${inside} inside` : ''}`;
-      desk.change(agent.name, `Deleted ${what}`, remove(o, ids), ids[0]!);
+      // A mirror inherits what is deleted, also one on a page that the agent does not see.
+      desk.change(agent.name, `Deleted ${what}`, (whole) => remove(whole, ids), ids[0]!);
       return { text: `Moved to the trash: ${what}`, data: { deleted: ids } };
     },
   },
