@@ -6,6 +6,9 @@ import { openCapture } from './ui.ts';
 /** Something to add: from the home screen, the quick settings, or shared by another app. */
 interface Add { as: Capture; voice: boolean; text: string; files: { path: string; name: string; type: string }[] }
 
+/** What this phone lets us offer, instead of explaining how to do it by hand. */
+export interface Ways { widget: boolean; tile: boolean }
+
 export interface LockState { available: boolean; on: boolean }
 
 /** Our own Android code (see android/app/src/main/java/app/swanflowy/PhonePlugin.java). */
@@ -21,6 +24,11 @@ interface PhonePlugin {
   lock(): Promise<LockState>;
   /** Android asks first whether it is the owner. */
   setLock(options: { on: boolean }): Promise<LockState>;
+  ways(): Promise<Ways>;
+  /** Android asks where to put the bar for writing something down. */
+  addWidget(): Promise<void>;
+  /** Android asks whether to add the tile. `added`: it is there now. */
+  addTile(): Promise<{ added: boolean }>;
   addListener(event: 'words', fn: (data: { text: string }) => void): Promise<PluginListenerHandle>;
   /** `problem`: "language" when Android still has to download it, or something to show. */
   addListener(event: 'ended', fn: (data: { text: string; problem?: string }) => void): Promise<PluginListenerHandle>;

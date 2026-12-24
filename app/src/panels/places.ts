@@ -1,4 +1,5 @@
-import { Book, CalendarRange, House, Lightbulb, Settings, Sun, Trash2, type LucideIcon } from 'lucide-react';
+import { INBOX, NOTES } from '@swanflowy/core';
+import { Book, CalendarRange, House, Inbox, Lightbulb, NotebookText, Settings, Sun, Trash2, type LucideIcon } from 'lucide-react';
 import type { Page } from '../ui.ts';
 
 export interface Place {
@@ -16,4 +17,10 @@ export const PLACES: Record<Page, Place> = {
   journal: { name: 'Journal', to: '#/journal', icon: Book },
   trash: { name: 'Trash', to: '#/trash', icon: Trash2 },
   settings: { name: 'Settings', to: '#/settings', icon: Settings },
+};
+
+/** Lists with a place in the menu, also before there is anything in them. */
+export const FIXED: Record<string, { icon: LucideIcon; about: string }> = {
+  [INBOX]: { icon: Inbox, about: 'To-dos that you write down in a hurry wait here, until you move them to a list of your own.' },
+  [NOTES]: { icon: NotebookText, about: 'What you write down, say or share as a note comes here, and so do the notes of your agents.' },
 };

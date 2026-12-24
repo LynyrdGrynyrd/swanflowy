@@ -454,6 +454,7 @@ test('on a Mac: its own keys, and its own names for them', async ({ device }) =>
     A
   `);
   await bullet(mac, 'A').locator('.bullet').first().click({ button: 'right' });
+  await mac.getByRole('menuitem', { name: 'More…' }).click();
   await expect(mac.locator('[data-command=duplicate] kbd')).toHaveText('⌘D');
   await expect(mac.locator('[data-command=delete] kbd')).toHaveText('⌘⇧⌫');
 });

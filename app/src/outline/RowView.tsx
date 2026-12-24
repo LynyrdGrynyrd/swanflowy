@@ -1,4 +1,4 @@
-import { memo, useCallback, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useSyncExternalStore } from 'react';
 import { File as FileIcon, Lightbulb, X } from 'lucide-react';
 import { checkIns, formatDate, isDay, isOnlyCheckIns, nodeLink, titleOf, type FileRef, type Node, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
@@ -101,12 +101,11 @@ const open = (file: FileRef) => void openFile(file).catch((e: unknown) => fail(e
 
 function Picture({ file, id }: { file: FileRef; id: string }) {
   const { url, error } = useFileUrl(file);
-  const [large, setLarge] = useState(false);
   const ratio = file.w && file.h ? { aspectRatio: `${file.w} / ${file.h}`, width: Math.min(file.w, (320 * file.w) / file.h) } : { width: 240 };
   return (
-    <figure className={`picture${large ? ' large' : ''}`} style={ratio}>
-      {url ? <img src={url} alt={file.name} draggable={false} onClick={() => setLarge(!large)} /> : <span>{error ?? 'Loading…'}</span>}
-      <button onClick={() => (large ? setLarge(false) : removeFile(id, file))} aria-label={large ? 'Make it small again' : `Remove ${file.name}`}><X size={14} /></button>
+    <figure className="picture" style={ratio}>
+      {url ? <img src={url} alt={file.name} draggable={false} onClick={() => ui.set({ picture: file })} /> : <span>{error ?? 'Loading…'}</span>}
+      <button onClick={() => removeFile(id, file)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
     </figure>
   );
 }

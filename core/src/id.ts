@@ -1,5 +1,5 @@
 import { isDay } from './dates.ts';
-import { CHECK_INS, IDEAS, INBOX, JOURNAL, NEWER, type Node } from './types.ts';
+import { CHECK_INS, IDEAS, INBOX, JOURNAL, NEWER, NOTES, type Node } from './types.ts';
 
 const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 
@@ -15,7 +15,7 @@ export function newId(length = 16): string {
 }
 
 /** Whether every device gives this id to the same thing, so that it is one thing when they meet: a fixed list, or a day. */
-export const isShared = (id: string) => [INBOX, IDEAS, NEWER, JOURNAL, CHECK_INS].includes(id) || isDay(id);
+export const isShared = (id: string) => [INBOX, NOTES, IDEAS, NEWER, JOURNAL, CHECK_INS].includes(id) || isDay(id);
 
 export function blankNode(id: string, parent: string, order: string, init: Partial<Node> = {}): Node {
   const now = Date.now();

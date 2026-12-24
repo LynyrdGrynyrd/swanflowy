@@ -1,7 +1,11 @@
 package app.swanflowy;
 
 import android.Manifest;
+import android.app.StatusBarManager;
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
 import android.content.Intent;
+import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.RecognitionListener;
@@ -72,6 +76,39 @@ public class PhonePlugin extends Plugin {
     public void setLock(PluginCall call) {
         boolean on = Boolean.TRUE.equals(call.getBoolean("on"));
         getActivity().runOnUiThread(() -> lock().set(on, () -> call.resolve(lockNow())));
+    }
+
+    // ---- adding without opening the app -----------------------------------------------
+
+    private AppWidgetManager widgets() {
+        return AppWidgetManager.getInstance(getContext());
+    }
+
+    @PluginMethod
+    public void ways(PluginCall call) {
+        call.resolve(new JSObject().put("widget", widgets().isRequestPinAppWidgetSupported()).put("tile", Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU));
+    }
+
+    @PluginMethod
+    public void addWidget(PluginCall call) {
+        if (widgets().requestPinAppWidget(new ComponentName(getContext(), AddWidget.class), null, null)) call.resolve();
+        else call.reject("Your home screen does not allow that. Hold an empty spot on it, and choose Widgets.");
+    }
+
+    @PluginMethod
+    public void addTile(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            call.reject("This phone cannot do that by itself");
+            return;
+        }
+        getContext().getSystemService(StatusBarManager.class).requestAddTileService(
+            new ComponentName(getContext(), AddTile.class), getContext().getString(R.string.tile), Icon.createWithResource(getContext(), R.drawable.ic_add),
+            getContext().getMainExecutor(),
+            (result) -> {
+                if (result >= StatusBarManager.TILE_ADD_REQUEST_ERROR_MISMATCHED_PACKAGE) call.reject("Android did not allow that (error " + result + ")");
+                else call.resolve(new JSObject().put("added", result != StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED));
+            }
+        );
     }
 
     // ---- speech, by Android itself ---------------------------------------------------

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { bullet, caretIn, expect, expectOutline, menu, outlineOf, PASSWORD, synced, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, menu, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
 
 const attach = async (app: Page, text: string, buffer = Buffer.from('hello')) => {
   const row = bullet(app, text);
@@ -84,6 +84,7 @@ test('signing out empties the device, also with another tab open', async ({ app 
   await expectOutline(second, all);
   await synced(second);
   await app.locator('aside').getByText('Settings').click();
+  await part(app, 'Signed-in devices');
   await app.getByRole('button', { name: 'Sign out here' }).click();
   await app.getByRole('button', { name: 'Sign out', exact: true }).click();
   for (const page of [app, second]) await expect(page.locator('.welcome')).toBeVisible();
@@ -154,11 +155,13 @@ test('an attachment that the server did not take is not lost by signing out unaw
   await expect(app.locator('.attachment')).toContainText('notes.txt');
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 attachment is only on this device so far\. It is too large/);
   await app.locator('aside').getByText('Settings').click();
+  await part(app, 'Signed-in devices');
   await app.getByRole('button', { name: 'Sign out here' }).click();
   await expect(app.getByRole('button', { name: 'Sign out and lose 1 attachment' })).toBeVisible();
   // It also knows right after it was opened without a connection.
   await app.route('**/api/sync', (r) => r.abort());
   await app.reload();
+  await part(app, 'Signed-in devices');
   await app.getByRole('button', { name: 'Sign out here' }).click();
   await expect(app.getByRole('button', { name: 'Sign out and lose 1 attachment' })).toBeVisible();
 });

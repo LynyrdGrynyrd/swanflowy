@@ -1,13 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { compareTexts, describeDue, describeMoment, describeRepeat, findBullets, formatDate, indexing, joinDue, JOURNAL, moveDue, parseDate, parseDue, ROOT, splitDue, titleOf, type Node, type Version } from '@swanflowy/core';
+import { Ellipsis, X } from 'lucide-react';
+import { blankNode, compareTexts, describeDue, describeMoment, describeRepeat, findBullets, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, moveDue, parseDate, parseDue, ROOT, splitDue, titleOf, type FileRef, type Node, type Version } from '@swanflowy/core';
 import { go, openBullet, placeFor, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { api, outline, syncNow } from '../data/engine.ts';
+import { useFileUrl } from '../data/files.ts';
 import { ALT, MOD, MOVE } from '../keys.ts';
 import { firstDayOfWeek } from '../locale.ts';
 import { replaceText, undo } from '../outline/actions.ts';
 import { keepPlace } from '../outline/caret.ts';
-import { commandsFor, type Command } from '../outline/commands.ts';
+import { commandsFor, FIRST, type Command } from '../outline/commands.ts';
 import { nameOf, pathOf } from '../outline/names.ts';
 import { mirrorTo, moveInto } from '../outline/place.ts';
 import { suggest } from '../outline/suggest.ts';
@@ -119,7 +121,9 @@ export function ContextMenu() {
   const rows = selected.some((r) => r.key === row.key) ? selected : [row];
   const node = outline.get(row.cid)!;
   const commands = commandsFor(rows);
-  const plain = commands.filter((c) => !c.strip);
+  const short = rows.length === 1 && !menu.all;
+  const more: Command = { id: 'more', icon: Ellipsis, group: 3, label: 'More…', run: () => ui.set({ menu: { ...menu, all: true } }) };
+  const plain = short ? FIRST.flatMap((id) => [...commands, more].filter((c) => c.id === id && !c.current)) : commands.filter((c) => !c.strip);
   const close = () => ui.set({ menu: null });
   const choose = (c: Command) => {
     close();
@@ -154,10 +158,10 @@ export function ContextMenu() {
       <div className="popup menu" ref={ref} role="menu" aria-label="Actions" onKeyDown={onKeyDown}>
         <strong>{rows.length > 1 ? `${rows.length} bullets` : titleOf(node.text) || nameOf(row.cid)}</strong>
         {strip('priority', 'Priority')}
-        {rows.length === 1 && strip('kind', 'Kind')}
+        {menu.all && strip('kind', 'Kind')}
         <div className="list">
           {plain.map((c, i) => (
-            <button key={c.id} role="menuitem" className={i && plain[i - 1]!.group !== c.group ? 'split' : ''} data-command={c.id} onClick={() => choose(c)}>
+            <button key={c.id} role="menuitem" className={!short && i && plain[i - 1]!.group !== c.group ? 'split' : ''} data-command={c.id} onClick={() => choose(c)}>
               <c.icon size={16} /><span>{c.label}</span>{c.keys && <kbd>{c.keys}</kbd>}
             </button>
           ))}
@@ -180,10 +184,16 @@ export function Picker() {
     if (!request) return [];
     const typed = text.trim().toLowerCase();
     const moving = new Set(request.ids.map((id) => outline.contentId(id)));
-    const nodes = findBullets(outline, text, 40, (n) => ![...moving].some((id) => outline.isInside(n.id, id)) && !(n.id === JOURNAL && request.mode === 'jump'));
+    const fits = (n: Node) => ![...moving].some((id) => outline.isInside(n.id, id));
+    // For something new the lists come first; typing finds any bullet.
+    const nodes = request.mode === 'add' && !typed ? outline.children(ROOT).flatMap((id) => outline.content(id) ?? []).filter((n) => n.text && n.done === null)
+      : findBullets(outline, text, 40, (n) => fits(n) && !(n.id === JOURNAL && request.mode === 'jump'));
+    // These can be chosen before there is anything in them.
+    const lists = request.mode === 'jump' ? [] : Object.values(LIST_FOR).map((id) => outline.content(id) ?? blankNode(id, ROOT, '', { text: nameOf(id) }))
+      .filter((n) => n.text.toLowerCase().startsWith(typed) && fits(n));
     // The first two letters are more likely to be the start of a bullet.
     const places = request.mode === 'jump' && typed.length > 2 ? Object.values(PLACES) : [PLACES.outline];
-    return [...places.filter((p) => p.name.toLowerCase().startsWith(typed)), ...nodes];
+    return [...places.filter((p) => p.name.toLowerCase().startsWith(typed)), ...lists, ...nodes.filter((n) => !lists.some((l) => l.id === n.id))];
   }, [request, text]);
   useEffect(() => void list.current?.children[index]?.scrollIntoView({ block: 'nearest' }), [index]);
   if (!request) return null;
@@ -204,7 +214,7 @@ export function Picker() {
     <Veil close={close}>
       <div className="dialog picker" role="dialog" aria-label={label}>
         <input
-          autoFocus placeholder={label} value={text} aria-label={label} role="combobox" aria-expanded aria-controls="results" aria-activedescendant={`result-${index}`}
+          autoFocus placeholder={request.mode === 'add' ? 'A list, or any bullet by name' : label} value={text} aria-label={label} role="combobox" aria-expanded aria-controls="results" aria-activedescendant={`result-${index}`}
           onChange={(e) => { setText(e.target.value); setIndex(0); }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') setIndex((i) => Math.min(i + 1, found.length - 1));
@@ -226,6 +236,25 @@ export function Picker() {
           {!found.length && <p>No bullet has that name.</p>}
         </div>
       </div>
+    </Veil>
+  );
+}
+
+/** A picture over the whole screen. A tap anywhere closes it. */
+export function Enlarged() {
+  const file = useStore(ui, (s) => s.picture);
+  return file && <Large file={file} />;
+}
+
+function Large({ file }: { file: FileRef }) {
+  const { url, error } = useFileUrl(file);
+  const close = () => ui.set({ picture: null });
+  return (
+    <Veil close={close}>
+      <figure className="enlarged" role="dialog" aria-label={file.name} onClick={close}>
+        {url ? <img src={url} alt={file.name} /> : <span>{error ?? 'Loading…'}</span>}
+        <button aria-label="Close" autoFocus><X size={20} /></button>
+      </figure>
     </Veil>
   );
 }
@@ -266,6 +295,8 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
     const text = target.seen;
     const lead = target.start > 0 && !/\s$/.test(text.slice(0, target.start)) ? ' ' : '';
     replaceText(row, target.field, target.start, target.end, `${lead}@${v}`, true, text);
+    // On the other pages the bullet may go out of sight.
+    if (ui.get().page !== 'outline') toast(describeDue(v, now), { label: 'Undo', run: undo });
   };
   const clear = () => {
     ui.set({ datePicker: null });

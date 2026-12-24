@@ -144,16 +144,18 @@ export function toText(o: Source, ids: readonly string[]): string {
   return lines.join('\n');
 }
 
-/** Indented or bulleted text to a tree. Blank lines are dropped. */
-export function fromText(text: string): Tree[] {
+const DASH = /^[-*+•◦▪‣–][ \t\u00a0]+/;
+
+/** Indented or bulleted text to a tree. Blank lines are dropped. With `titled`, a line without a dash is the title of the ones with a dash below it. */
+export function fromText(text: string, titled = false): Tree[] {
   const top: Tree[] = [];
   const stack: { indent: number; tree: Tree }[] = [];
   const now = Date.now();
   for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
     if (!line.trim()) continue;
     const lead = line.match(/^[\s\u00a0]*/)![0];
-    const indent = [...lead].reduce((n, c) => n + (c === '\t' ? 4 : 1), 0);
     let rest = line.slice(lead.length).trimEnd();
+    const indent = [...lead].reduce((n, c) => n + (c === '\t' ? 4 : 1), 0) + (titled && DASH.test(rest) ? 0.5 : 0);
 
     const above = stack.at(-1);
     const quote = rest.match(/^> ?(.*)$/);
@@ -166,7 +168,7 @@ export function fromText(text: string): Tree[] {
       tree.kind = 'quote';
       rest = quote[1]!;
     } else {
-      rest = rest.replace(/^[-*+•◦▪‣–][ \t\u00a0]+/, '').replace(/^[-•]$/, '');
+      rest = rest.replace(DASH, '').replace(/^[-•]$/, '');
       const box = rest.match(/^\[( |x|X|\?|COMPLETE)\] ?/);
       if (box) {
         rest = rest.slice(box[0].length);

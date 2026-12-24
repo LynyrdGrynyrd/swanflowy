@@ -1,4 +1,4 @@
-import { formatDate, isDay, ROOT, type Capture, type TextField } from '@swanflowy/core';
+import { isDay, LIST_FOR, ROOT, type Capture, type FileRef, type TextField } from '@swanflowy/core';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { isNative, messageOf } from './data/api.ts';
 import { createStore } from './store.ts';
@@ -14,7 +14,7 @@ export interface PickerRequest {
 /** The box for writing something down quickly. */
 export interface CaptureRequest {
   as: Capture;
-  /** The bullet to put it in; the inbox or the list of ideas when absent. */
+  /** The bullet to put it in; when absent, the list for what it is. */
   to?: string;
   /** To-dos without a date of their own are for today. */
   today?: boolean;
@@ -38,7 +38,8 @@ export interface UiState {
   selection: { anchor: string; head: string } | null;
   /** The keys of the rows selected one by one, by touch; null while a tap does what it normally does. */
   picked: string[] | null;
-  menu: { key: string; x: number; y: number } | null;
+  /** With `all`, everything that can be done, and not only what is used most. */
+  menu: { key: string; x: number; y: number; all?: boolean } | null;
   picker: PickerRequest | null;
   /** `seen` is the text that `start` and `end` are about; it may change while the dialog is open. */
   datePicker: { key: string; field: TextField; seen: string; start: number; end: number; date: string | null; repeat: string | null } | null;
@@ -47,10 +48,14 @@ export interface UiState {
   /** The check-in that is being changed, or a new one. */
   checkIn: { id?: string } | null;
   capture: CaptureRequest | null;
+  /** The picture that is shown on the whole screen. */
+  picture: FileRef | null;
   help: boolean;
   /** The text being edited. */
   editing: { key: string; field: TextField } | null;
   toast: { text: string; action?: { label: string; run: () => void } } | null;
+  /** The part of the settings to open there. */
+  part: string;
   /** Bumped when something outside the outline changes what is shown. */
   tick: number;
 }
@@ -70,14 +75,14 @@ export const save = (key: string, value: string) => {
 };
 
 /** The boxes that lie over the page, all closed. The quick box is not one of them: it stays open below the others. */
-export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, help: false } satisfies Partial<UiState>;
+export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, picture: null, help: false } satisfies Partial<UiState>;
 
 /** Nothing selected, in either way. */
 export const UNSELECTED = { selection: null, picked: null } satisfies Partial<UiState>;
 
 export const ui = createStore<UiState>({
   ...CLOSED, ...UNSELECTED, page: 'outline', root: ROOT, query: '', showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
-  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, capture: null, editing: null, toast: null, tick: 0,
+  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, capture: null, editing: null, toast: null, part: '', tick: 0,
 });
 
 /** The box on top, if one is open. Keys are for that one then, and not for the bullets behind it. */
@@ -125,8 +130,8 @@ let captures = 0;
 function captureFor({ page, root }: UiState): CaptureRequest {
   if (page === 'ideas') return { as: 'idea' };
   if (page === 'today') return { as: 'todo', today: true };
-  if (page === 'journal') return { as: 'note', to: formatDate(new Date()) };
-  return root === ROOT ? { as: 'todo' } : { as: isDay(root) ? 'note' : 'todo', to: root };
+  const kind = (Object.keys(LIST_FOR) as Capture[]).find((k) => LIST_FOR[k] === root);
+  return kind || root === ROOT ? { as: kind ?? 'todo' } : { as: isDay(root) ? 'note' : 'todo', to: root };
 }
 
 /** Opens the quick box, set up for the page it is opened from. */

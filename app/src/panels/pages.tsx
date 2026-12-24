@@ -1,10 +1,10 @@
 import { memo, useEffect, useState } from 'react';
-import { CalendarDays, CalendarRange, Lightbulb, PartyPopper, Plus, Repeat, Sun, Trash2 } from 'lucide-react';
+import { CalendarDays, Lightbulb, Plus, Repeat } from 'lucide-react';
 import {
   agenda, DAY, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
   openList, purge, redate, setDone, splitDue, tagsIn, titleOf, type Node, type Task,
 } from '@swanflowy/core';
-import { go, reveal } from '../address.ts';
+import { openSettings, reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
@@ -18,7 +18,6 @@ import { rowOf, run } from '../screen.ts';
 import { openCapture, toast, ui } from '../ui.ts';
 import { useOutlineVersion } from './chrome.tsx';
 import { Empty } from './Empty.tsx';
-import { PLACES } from './places.ts';
 
 /** One bullet outside the outline: check it off, change its date, or go to where it is. */
 const Entry = memo(function Entry({ node, when, repeat, detail, path, done = false }: { node: Node; when?: string; repeat?: string | null; detail?: string; path: string; done?: boolean }) {
@@ -66,8 +65,8 @@ function RemindersOff() {
   if (!problem) return null;
   return (
     <p className="hint">Reminders are off on this device.{' '}
-      <button onClick={() => (problem === 'ask' ? void askPermission().then(look) : go(PLACES.settings.to))}>Turn on</button>{' · '}
-      <button onClick={() => { declineReminders(); look(); }}>Not here</button>
+      <button onClick={() => (problem === 'ask' ? void askPermission().then(look) : openSettings('Reminders'))}>Turn on</button>{' · '}
+      <button onClick={() => { declineReminders(); look(); }}>Leave them off</button>
     </p>
   );
 }
@@ -98,8 +97,8 @@ export function Today() {
         {entries(today)}
         {!today.length && (
           overdue.length ? <p>Nothing else for today.</p>
-          : finished.length ? <Empty icon={PartyPopper} title="All done for today">{finished.length === 1 ? 'One thing finished.' : `${finished.length} things finished.`} The rest of the day is yours.</Empty>
-          : <Empty icon={Sun} title="Nothing is due today">Type @today or @tomorrow 5pm in any bullet, and it shows up here on its day.</Empty>
+          : finished.length ? <Empty title="All done for today">{finished.length === 1 ? 'One thing finished.' : `${finished.length} things finished.`} The rest of the day is yours.</Empty>
+          : <Empty title="Nothing is due today">Write the day into a to-do, like “Call Ana friday 3pm”, and it shows up here when it is time.</Empty>
         )}
       </section>
       <AddButton label="Add to-do" />
@@ -116,7 +115,7 @@ export function Upcoming() {
   return (
     <div className="page">
       <h1>Upcoming</h1>
-      {!later.length && <Empty icon={CalendarRange} title="Nothing planned">Bullets with a date show up here. Type @ in a bullet to add one, like @tomorrow 5pm or @every monday.</Empty>}
+      {!later.length && <Empty title="Nothing planned">What has a day shows up here, like “Dentist tomorrow 5pm” or “Water the plants every monday”.</Empty>}
       {later.map(({ day, tasks }) => (
         <section key={day}>
           <h2>{describeDate(day)}</h2>
@@ -153,7 +152,7 @@ export function Ideas() {
   return (
     <div className="page">
       <h1>Ideas</h1>
-      {!all.length && <Empty icon={Lightbulb} title="No ideas yet">This is for what you are curious about, not what you have to do: things to read, try, buy, build or look into one day.</Empty>}
+      {!all.length && <Empty title="No ideas yet">This is for what you are curious about, not what you have to do: things to read, try, buy, build or look into one day.</Empty>}
       {again && (
         <section className="again">
           <h2>Still interesting?</h2>
@@ -198,7 +197,7 @@ export function Trash() {
   return (
     <div className="page">
       <h1>Trash</h1>
-      {items.length === 0 ? <Empty icon={Trash2} title="The trash is empty">Deleted bullets wait here until you restore them or delete them for good.</Empty>
+      {items.length === 0 ? <Empty title="The trash is empty">Deleted bullets wait here until you restore them or delete them for good.</Empty>
         : <div className="page-actions">{ask('all', 'Empty trash', () => forever(outline.trash(true).map((n) => n.id)))}</div>}
       {items.map((n) => {
         const shown = outline.content(n.id) ?? n;

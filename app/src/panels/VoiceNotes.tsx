@@ -25,9 +25,9 @@ export function VoiceNotes() {
     }
   };
 
+  const openai = !settings || new URL(settings.url).hostname === 'api.openai.com';
   return (
-    <section>
-      <h2>Voice notes</h2>
+    <>
       <p>The microphone in quick add turns speech into text.</p>
       {onPhone !== null && (
         <fieldset>
@@ -42,19 +42,25 @@ export function VoiceNotes() {
           onSubmit={(e) => {
             e.preventDefault();
             const { url, model, key } = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-            void save({ url, model, ...(key ? { key } : {}) }, 'Voice notes are set up');
+            void save({ url, model, ...(key ? { key } : {}) }, 'Saved. Say something in quick add to try it.');
           }}
         >
-          <label>Service<input name="url" type="url" required defaultValue={settings.url} /></label>
-          <label>Model<input name="model" required defaultValue={settings.model} autoCapitalize="none" /></label>
-          <label>API key<input name="key" type="password" autoComplete="off" placeholder={settings.hasKey ? 'Saved on your server' : ''} /></label>
-          <p>Recordings go from your server to this service, and are not kept here. OpenAI is filled in; a Whisper server of your own with the same interface works too, usually without a key.</p>
+          <label>{openai ? 'Key from OpenAI' : 'Key'}<input name="key" type="password" autoComplete="off" placeholder={settings.hasKey ? 'Saved on your server' : ''} /></label>
+          <p>{openai ? 'Make one at platform.openai.com, under API keys. ' : ''}Recordings go from your server to {openai ? 'OpenAI' : 'this service'}, and are not kept here.</p>
+          <details open={!openai}>
+            <summary>Another service</summary>
+            <div className="stack">
+              <p>A Whisper server of your own works too, usually without a key. Leave both empty to go back to OpenAI.</p>
+              <label>Address<input name="url" type="url" defaultValue={settings.url} /></label>
+              <label>Model<input name="model" defaultValue={settings.model} autoCapitalize="none" /></label>
+            </div>
+          </details>
           <div className="buttons">
             <button className="primary">Save</button>
             {settings.hasKey && <button type="button" onClick={() => void save({ url: settings.url, model: settings.model, key: '' }, 'Key removed')}>Remove key</button>}
           </div>
         </form>
       )}
-    </section>
+    </>
   );
 }

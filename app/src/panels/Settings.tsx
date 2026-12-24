@@ -3,40 +3,58 @@ import { describeMoment, MIN_PASSWORD, type BackupStatus, type SessionList } fro
 import { version } from '../../package.json';
 import { isNative, messageOf } from '../data/api.ts';
 import { api, disconnect, outline, sync } from '../data/engine.ts';
-import { phone, type LockState } from '../phone.ts';
+import { phone, type LockState, type Ways } from '../phone.ts';
 import { askPermission, permissionState, type Permission } from '../reminders.ts';
 import { useStore } from '../store.ts';
 import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
 import { Agents } from './Agents.tsx';
 import { ConnectForm, Secret } from './Connect.tsx';
-import { Transfer } from './Transfer.tsx';
+import { Part } from './Part.tsx';
+import { BringOver, Clipper, Export } from './Transfer.tsx';
 import { VoiceNotes } from './VoiceNotes.tsx';
 
 export function SettingsPage() {
   const theme = useStore(ui, (s) => s.theme);
   const state = useStore(sync, (s) => s.state);
   const hasServer = state !== 'local';
+  useEffect(() => () => ui.set({ part: '' }), []);
+  const themes: Record<Theme, string> = { auto: 'Like the device', light: 'Light', dark: 'Dark' };
   return (
     <div className="page settings">
       <h1>Settings</h1>
-      <section>
-        <h2>Appearance</h2>
-        <div className="choices" role="radiogroup" aria-label="Theme">
-          {(['auto', 'light', 'dark'] as Theme[]).map((t) => (
-            <button key={t} role="radio" aria-checked={theme === t} onClick={() => setPreference({ theme: t })}>{{ auto: 'Like the device', light: 'Light', dark: 'Dark' }[t]}</button>
-          ))}
-        </div>
-      </section>
+      {!hasServer && (
+        <Part title="Your server" now="Not connected">
+          {() => (
+            <>
+              <p>Your outline is only on this phone. Connect it to your server to reach it from other devices; what you have here is added to it.</p>
+              <ConnectForm />
+            </>
+          )}
+        </Part>
+      )}
+      <Part title="Appearance" now={themes[theme]}>
+        {() => (
+          <div className="choices" role="radiogroup" aria-label="Theme">
+            {(Object.entries(themes) as [Theme, string][]).map(([t, label]) => (
+              <button key={t} role="radio" aria-checked={theme === t} onClick={() => setPreference({ theme: t })}>{label}</button>
+            ))}
+          </div>
+        )}
+      </Part>
       <Reminders />
+      {isNative && <AddAnywhere />}
       {isNative && <Lock />}
       {hasServer && <Backups />}
-      <Transfer hasServer={hasServer} />
-      {hasServer ? <><Agents /><VoiceNotes /><Devices /><Password /></> : (
-        <section>
-          <h2>Your server</h2>
-          <p>Your outline is only on this phone. Connect it to your server to reach it from other devices; what you have here is added to it.</p>
-          <ConnectForm />
-        </section>
+      <Part title="Bring things over">{() => <BringOver hasServer={hasServer} />}</Part>
+      {!isNative && matchMedia('(pointer: fine)').matches && <Part title="Save a web page">{() => <Clipper />}</Part>}
+      <Part title="Export">{() => <Export />}</Part>
+      {hasServer && (
+        <>
+          <Part title="Agents">{() => <Agents />}</Part>
+          <Part title="Voice notes">{() => <VoiceNotes />}</Part>
+          <Part title="Signed-in devices">{() => <Devices />}</Part>
+          <Part title="Change password">{() => <Password />}</Part>
+        </>
       )}
       <Versions hasServer={hasServer} />
     </div>
@@ -66,14 +84,45 @@ function Reminders() {
     ask: 'Off. Allow notifications to be reminded of dates that have a time.', denied: `Blocked. Allow notifications for Swanflowy in your ${isNative ? 'phone' : 'browser'}’s settings.`,
     unavailable: 'This browser only allows notifications over https.',
   };
+  const now = { unknown: '', granted: 'On', inexact: 'On, may be late', ask: 'Off', denied: 'Blocked', unavailable: 'Off' }[permission];
   return (
-    <section>
-      <h2>Reminders</h2>
-      <p>{text[permission]}</p>
-      {(permission === 'ask' || permission === 'inexact' || (permission === 'denied' && isNative)) && (
-        <button onClick={() => void askPermission().then(setPermission)}>{{ ask: 'Allow notifications', inexact: 'Allow exact alarms', denied: 'Open phone settings' }[permission]}</button>
+    <Part title="Reminders" now={now}>
+      {() => (
+        <>
+          <p>{text[permission]}</p>
+          {(permission === 'ask' || permission === 'inexact' || (permission === 'denied' && isNative)) && (
+            <button onClick={() => void askPermission().then(setPermission)}>{{ ask: 'Allow notifications', inexact: 'Allow exact alarms', denied: 'Open phone settings' }[permission]}</button>
+          )}
+        </>
       )}
-    </section>
+    </Part>
+  );
+}
+
+/** What the Android app can do outside of itself, for those who would never have looked for it. */
+function AddAnywhere() {
+  const [ways, setWays] = useState<Ways | null>(null);
+  useEffect(() => void phone.ways().then(setWays, () => {}), []);
+  if (!ways) return null;
+  const addTile = () => void phone.addTile().then(({ added }) => added && toast('“Add to Swanflowy” is in your quick settings'), fail);
+  return (
+    <Part title="Add from anywhere">
+      {() => (
+        <>
+          <p>Write something down from wherever you are:</p>
+          <ul>
+            <li>From the home screen, with a bar to type or speak.{!ways.widget && ' Hold an empty spot there, choose Widgets, and look for Swanflowy.'}</li>
+            <li>From the quick settings, next to Wi-Fi and the flashlight.{!ways.tile && ' Pull them down, tap the pencil, and drag “Add to Swanflowy” to the others.'}</li>
+            <li>Hold the app’s icon, and choose Speak, Add a note or Add a to-do.</li>
+            <li>Share a link, some text or a photo from another app, and choose Swanflowy.</li>
+          </ul>
+          <div className="buttons">
+            {ways.widget && <button onClick={() => void phone.addWidget().catch(fail)}>Add the bar to the home screen</button>}
+            {ways.tile && <button onClick={addTile}>Add the tile to the quick settings</button>}
+          </div>
+        </>
+      )}
+    </Part>
   );
 }
 
@@ -87,15 +136,14 @@ function Lock() {
   }, []);
   if (!lock) return null;
   return (
-    <section>
-      <h2>Lock</h2>
-      {!lock.available ? <p>Set a screen lock on this phone first: a PIN, a fingerprint or a face.</p> : (
+    <Part title="Lock" now={lock.on ? 'On' : 'Off'}>
+      {() => (!lock.available ? <p>Set a screen lock on this phone first: a PIN, a fingerprint or a face.</p> : (
         <>
           <label className="switch"><input type="checkbox" checked={lock.on} onChange={(e) => void phone.setLock({ on: e.target.checked }).then(setLock, fail)} />Ask for a fingerprint, a face or the PIN</label>
           <p>When Swanflowy starts, and when it was away for a minute. It is for this phone only.</p>
         </>
-      )}
-    </section>
+      ))}
+    </Part>
   );
 }
 
@@ -109,8 +157,7 @@ function Devices() {
   useEffect(load, []);
   const end = (s: SessionList[number]) => void api.send(`/api/sessions/${s.id}`, { method: 'DELETE' }).then(load, fail);
   return (
-    <section>
-      <h2>Signed-in devices</h2>
+    <>
       {!list && <p>The list is available when the server can be reached.</p>}
       {list?.map((s) => (
         <div className="entry" key={s.id}>
@@ -127,7 +174,7 @@ function Devices() {
         )}
       </div>
       {sure && <p>{isNative ? 'The outline stays on this phone, but stops syncing.' : 'The copy of your outline in this browser is removed. The one on your server stays.'}</p>}
-    </section>
+    </>
   );
 }
 
@@ -135,15 +182,19 @@ function Backups() {
   const [status, setStatus] = useState<BackupStatus | null>(null);
   useEffect(() => void api.json<BackupStatus | null>('/api/backups').then(setStatus, () => {}), []);
   const when = (at: number | null) => (at === null ? 'not yet' : describeMoment(at));
-  if (!status) return null;
+  const now = status && (status.problem ? <b className="error">Need attention</b> : status.second ? 'On two disks' : 'On one disk');
   return (
-    <section>
-      <h2>Backups</h2>
-      {status.problem && <p className="error" role="alert">{status.problem}</p>}
-      <p>Your server makes one every night. Last checked: {when(status.made)}.</p>
-      <p>{status.second ? `A copy goes to the second folder. Last copied: ${when(status.second.copied)}.`
-        : 'They are on the same disk as the outline, so they do not help when that disk breaks. Set a second folder on another disk: BACKUP_FOLDER, explained in the README.'}</p>
-    </section>
+    <Part title="Backups" now={now}>
+      {() => (!status ? <p>How they are doing can be seen when the server can be reached.</p> : (
+        <>
+          {status.problem && <p className="error" role="alert">{status.problem}</p>}
+          <p>Your server makes one every night. Last checked: {when(status.made)}.</p>
+          {status.second ? <p>A copy goes to the second disk. Last copied: {when(status.second.copied)}.</p> : (
+            <p>They are on the same disk as the outline, so when that disk breaks, both are gone. <a href="https://github.com/LynyrdGrynyrd/swanflowy#backups" target="_blank" rel="noreferrer">How to add a second disk</a></p>
+          )}
+        </>
+      ))}
+    </Part>
   );
 }
 
@@ -164,15 +215,12 @@ function Password() {
     }
   };
   return (
-    <section>
-      <h2>Change password</h2>
-      <form onSubmit={submit} className="stack">
-        <label>Current password<Secret name="current" autoComplete="current-password" required /></label>
-        <label>New password<Secret name="password" autoComplete="new-password" minLength={MIN_PASSWORD} required /></label>
-        <label className="tick"><input name="agents" type="checkbox" defaultChecked />Disconnect all agents too</label>
-        {error && <p className="error" role="alert">{error}</p>}
-        <button>Change password</button>
-      </form>
-    </section>
+    <form onSubmit={submit} className="stack">
+      <label>Current password<Secret name="current" autoComplete="current-password" required /></label>
+      <label>New password<Secret name="password" autoComplete="new-password" minLength={MIN_PASSWORD} required /></label>
+      <label className="tick"><input name="agents" type="checkbox" defaultChecked />Disconnect all agents too</label>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button>Change password</button>
+    </form>
   );
 }

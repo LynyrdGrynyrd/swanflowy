@@ -98,7 +98,8 @@ export const test = base.extend<Fixtures>({
       const page = await context.newPage();
       page.on('pageerror', (e) => problems.push(String(e.stack)));
       page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) problems.push(m.text()); });
-      await page.goto(server.url);
+      // Without an address a phone starts on Today.
+      await page.goto(`${server.url}/#/`);
       await page.waitForSelector('.outline');
       return page;
     });
@@ -177,7 +178,11 @@ export async function menu(page: Page, text: string, command: string) {
   const row = bullet(page, text);
   await row.locator('> .line').hover();
   await row.locator('> .line .more').click();
+  if (!(await inMenu(page, command).isVisible())) await inMenu(page, 'More…').click();
   await inMenu(page, command).click();
 }
+
+/** Opens a part of the settings. */
+export const part = (page: Page, title: string) => page.locator('.part > summary').getByRole('heading', { name: title }).click();
 
 export const inMenu = (page: Page, command: string) => page.getByRole('menu').getByLabel(command).or(page.getByRole('menuitem', { name: command })).first();

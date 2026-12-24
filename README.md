@@ -6,7 +6,10 @@ outline, so it opens at once and works without a connection; edits are exchanged
 
 - Nest without end, zoom into any bullet, collapse, drag, undo
 - Quick add (`Ctrl` `J`, or the + on a phone): type "call Ana every friday 3pm p1" and it understands
-- To-dos with dates, repeats, priorities and reminders; *Today* and *Upcoming* show them from everywhere in the outline
+- What you write down in a hurry has its place in the menu: to-dos go to *Inbox*, notes to *Notes*, ideas to *Ideas*.
+  *Home* is for the lists that you make yourself, and *Move to…* in a bullet's menu brings one there
+- To-dos with dates, repeats, priorities and reminders; *Today* and *Upcoming* show them from everywhere in the outline.
+  A phone starts on *Today*
 - *Ideas*: what you are curious about, not what you have to do. One that you left alone for long comes back with a question
 - *Journal*: check in with a tap on *Today* (a mood, a habit, a count, hours of sleep), write a line, and look back on half a year
 - Voice notes, turned into text by the phone itself or by a service such as OpenAI
@@ -14,8 +17,9 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - Notes under bullets, hiding what is completed, stars
 - Select several bullets to move, complete or delete them together: by dragging across them, or on a phone with *Select
   several* in a bullet's menu
-- *History…* in a bullet's menu: what it said before, for a year, to put back
-- Search as you type, `#tags` and `@people`, `is:done`, `has:file` and more
+- *History…* after *More…* in a bullet's menu: what it said before, for a year, to put back
+- Search as you type, also for words that are spread over a list and what is in it; `#tags` and `@people`, `is:done`,
+  `has:file` and more
 - Links between bullets with `[[`; an opened bullet shows what links to it
 - Mirrors: the same bullet in several places
 - Boards: show any bullet's children as columns
@@ -100,9 +104,9 @@ the APK from there to the phone and open it; Android asks once whether you allow
 Android 8 or later and an up-to-date Android System WebView. The app works on its own. To connect it, enter the HTTPS
 address at the start or later under *Settings*; what is on the phone is added to what is on the server.
 
-There are several ways to write something down without opening the outline first: hold the app's icon, add the
-*Add something…* widget to the home screen, add the tile to the quick settings, or share a text, link or picture from
-another app to Swanflowy.
+There are several ways to write something down without opening the outline first: the *Add something…* widget on the home
+screen, a tile in the quick settings, holding the app's icon, or sharing a text, link or picture from another app to
+Swanflowy. *Settings → Add from anywhere* has a button for the first two.
 
 Reminders come from the phone itself, also when the app is closed. A reminder that you set on another device reaches a
 closed app within about 15 minutes, or later when Android is saving battery, so set last-minute ones on the phone.
@@ -128,14 +132,15 @@ app first, which also deletes edits that were not synced. Raise `version` in `pa
 ## Journal
 
 Open *Journal* and choose what to check in: five faces, yes or no, a count, or a number, with a goal if you like. From
-then on they are on the *Today* page, one tap each, with a place to write about the day. The *Journal* page shows half a
-year of one check-in in colors, how its goal is going, and the days in words; *Earlier* goes further back. Click a day
-there to fill it in later.
+then on they are on the *Today* page, one tap each, with a place to write about the day. The *Journal* page has a
+calendar in the colors of one check-in, by month or a whole year, with how its goal is going and the days in words. With
+a goal of *at most*, the days over it are orange.
+Click a day there to read it, or to fill it in later; a dot means that something was written.
 When a check-in is clearly higher or lower on days with another one, it says so. That is not proof that one causes the other.
 
 It is all made of ordinary bullets, so search, sync, export and backups include it. A day is a bullet in the list
 *Journal*, with its check-ins as tags in the note, such as `#mood:4 #walk #sleep:7.5`; `#mood:4` in the search box finds
-those days. What can be checked in is the list *Check-ins* at the top of it; move those bullets to change their order.
+those days. What can be checked in is the list *Check-ins*: search for it, and move its bullets to change their order.
 
 Agents do not see any of this until you allow it for each one under *Settings → Agents*. It is not encrypted in any
 other way than the rest of the outline. On the phone, the lock under *Settings* covers all of it.
@@ -175,7 +180,8 @@ the server notices that an older copy of the `data` folder was put back.
 
 Under *Settings → Agents* you give each agent access of its own: to only read, to read and add, or to change things too.
 The journal is hidden from them, unless you tick *May see the journal*. What an agent adds carries its name, and *What
-they did* in the same place can undo each change. Changing the password disconnects all agents unless you untick that;
+they did* in the same place can undo each change. Unless it names a place, its to-dos go to *Inbox*, its notes to *Notes*
+and its ideas to *Ideas*. Changing the password disconnects all agents unless you untick that;
 `reset-password` always does.
 
 **Programs on your computer or network**, such as Claude Code, Codex, Gemini CLI or a script. Make a key; the page then
@@ -214,12 +220,12 @@ The microphone in quick add turns speech into text, and dates in what you say ar
 
 - **On the phone.** Android 12 and later can do it without a connection, on phones that have on-device speech
   recognition, such as Pixels. The app uses this when it is there.
-- **With a service.** Under *Settings → Voice notes*, enter an API key. OpenAI is filled in, with `gpt-transcribe`, which
+- **With a service.** Under *Settings → Voice notes*, enter a key from OpenAI. It uses `gpt-transcribe`, which
   [costs $0.0045 a minute](https://developers.openai.com/api/docs/models/gpt-transcribe) as of December 2026. A ChatGPT
   subscription does not include the API, but some plans come with
   [monthly API credit that you have to claim](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions).
-- **With your own server.** Any Whisper server that has OpenAI's `/v1/audio/transcriptions` works, for example at
-  `http://192.168.1.10:8000/v1`.
+- **With your own server.** *Another service*, in the same place, takes the address of any Whisper server that has OpenAI's
+  `/v1/audio/transcriptions`, for example `http://192.168.1.10:8000/v1`.
 
 The key is kept in `data/voice.json`, which only the server can read and which is not part of the nightly backups.
 

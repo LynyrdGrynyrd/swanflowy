@@ -1,20 +1,20 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
-  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, House, Inbox, IndentDecrease, IndentIncrease, Keyboard, Menu, MoreVertical,
-  Paperclip, Plus, RefreshCw, Search, Smartphone, Star, StickyNote, Undo2, X,
+  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
+  Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
 } from 'lucide-react';
-import { agenda, isDay, LISTS, nodeLink, ROOT, INBOX, type Node } from '@swanflowy/core';
+import { agenda, isDay, INBOX, LISTS, nodeLink, NOTES, ROOT, type Node } from '@swanflowy/core';
 import { go, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
-import { indentRows, outdentRows, pickFiles, shiftRows, toggleDoneRows, undo } from '../outline/actions.ts';
+import { indentRows, outdentRows, pickFiles, setKind, shiftRows, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate, commandsFor, editNote } from '../outline/commands.ts';
 import { nameOf } from '../outline/names.ts';
 import { isTitle, live, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { openCapture, setPreference, toast, ui, UNSELECTED, type Page } from '../ui.ts';
-import { PLACES } from './places.ts';
+import { FIXED, PLACES } from './places.ts';
 
 export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
 
@@ -88,8 +88,17 @@ export function TopBar() {
   );
 }
 
+const DARK = matchMedia('(prefers-color-scheme: dark)');
+const onDark = (tell: () => void) => {
+  DARK.addEventListener('change', tell);
+  return () => DARK.removeEventListener('change', tell);
+};
+
 export function Sidebar() {
-  const { page, root, showDone, sidebar } = useStore(ui, (s) => s);
+  const { page, root, showDone, sidebar, theme } = useStore(ui, (s) => s);
+  const deviceIsDark = useSyncExternalStore(onDark, () => DARK.matches);
+  const isDark = theme === 'auto' ? deviceIsDark : theme === 'dark';
+  const look = isDark ? 'Light mode' : 'Dark mode';
   useOutlineVersion();
   const marked = [...outline.walkMarked()];
   const starred = marked.filter((n) => n.starred !== null && !n.mirrorOf).sort((a, b) => a.starred! - b.starred! || outline.compare(a.id, b.id));
@@ -101,7 +110,6 @@ export function Sidebar() {
   }
   // Nobody sees the numbers while the sidebar is closed.
   const { overdue, today } = sidebar ? agenda(outline, new Date(), marked) : { overdue: [], today: [] };
-  const waiting = outline.children(INBOX).filter((id) => outline.content(id)?.done === null).length;
   const link = (to: string, on: boolean, icon: React.ReactNode, text: string, count = 0) => (
     <a key={to} href={to} aria-current={on ? 'page' : undefined} onClick={(e) => {
       e.preventDefault();
@@ -114,14 +122,20 @@ export function Sidebar() {
     const isHere = page === 'outline' && isDay(root) ? at === 'journal' : page === at && (at !== 'outline' || root === ROOT);
     return link(to, isHere, <Icon size={17} />, name, count);
   };
+  const waiting = outline.children(INBOX).filter((id) => outline.content(id)?.done === null).length;
+  const list = (id: string, count = 0) => {
+    const { icon: Icon } = FIXED[id]!;
+    return link(nodeLink(id), page === 'outline' && root === id, <Icon size={17} />, nameOf(id), count);
+  };
   return (
     <>
       {sidebar && <div className="veil side" onClick={() => setPreference({ sidebar: false })} />}
       <aside className={sidebar ? 'open' : ''} inert={!sidebar}>
         {place('outline')}
-        {outline.get(INBOX) && !outline.isDeleted(INBOX) && link('#/inbox', page === 'outline' && root === INBOX, <Inbox size={17} />, 'Inbox', waiting)}
         {place('today', overdue.length + today.length)}
         {place('upcoming')}
+        {list(INBOX, waiting)}
+        {list(NOTES)}
         {place('ideas')}
         {place('journal')}
         {starred.length > 0 && <h2>Starred</h2>}
@@ -131,7 +145,13 @@ export function Sidebar() {
         <div className="foot">
           <label className="switch"><input type="checkbox" checked={showDone} onChange={(e) => setPreference({ showDone: e.target.checked })} />Show completed</label>
           {place('trash')}
-          {place('settings')}
+          <div>
+            {place('settings')}
+            {/* Back to what the device has means following the device again. */}
+            <button aria-label={look} title={look} onClick={() => setPreference({ theme: isDark !== deviceIsDark ? 'auto' : isDark ? 'light' : 'dark' })}>
+              {isDark ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+          </div>
           {!isNative && !matchMedia('(pointer: coarse)').matches && <button onClick={() => ui.set({ help: true })}><Keyboard size={17} /><span>Keyboard and search</span></button>}
         </div>
       </aside>
@@ -145,13 +165,15 @@ export function AddBubble() {
   return busy ? null : <button className="bubble" aria-label="Quick add" onClick={() => openCapture()}><Plus size={26} /></button>;
 }
 
-const button = (label: string, icon: React.ReactNode, act: () => void, off = false) => (
-  <button key={label} aria-label={label} title={label} disabled={off} onClick={act}>{icon}</button>
+const button = (label: string, icon: React.ReactNode, act: () => void, off = false, pressed?: boolean) => (
+  <button key={label} aria-label={label} title={label} disabled={off} aria-pressed={pressed} onClick={act}>{icon}</button>
 );
 const openMenu = (key: string) => ui.set({ menu: { key, x: innerWidth, y: (visualViewport?.height ?? innerHeight) - 60 } });
 
 /** Editing buttons above a phone's keyboard, for what a hardware keyboard has shortcuts for. */
 export function Toolbar() {
+  // Whether it can be outdented depends on where it is now.
+  useOutlineVersion();
   const editing = useStore(ui, (s) => s.editing);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -171,13 +193,14 @@ export function Toolbar() {
   const row = rowOf(editing.key);
   if (!row) return null;
   const title = isTitle(row);
+  const todo = outline.get(row.cid)?.kind === 'todo';
   return (
     <div className="toolbar" ref={ref} role="toolbar" aria-label="Edit bullet" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
       {button('Outdent', <IndentDecrease size={20} />, () => outdentRows([row]), title || !row.parent)}
       {button('Indent', <IndentIncrease size={20} />, () => indentRows([row]), title)}
       {button('Move up', <ArrowUp size={20} />, () => shiftRows([row], -1), title)}
       {button('Move down', <ArrowDown size={20} />, () => shiftRows([row], 1), title)}
-      {button('Complete', <Check size={20} />, () => toggleDoneRows([row]))}
+      {button('To-do', <SquareCheck size={20} />, () => setKind(row, todo ? 'bullet' : 'todo'), false, todo)}
       {button('Note', <StickyNote size={19} />, () => editNote(row))}
       {button('Date', <CalendarDays size={19} />, () => addDate(row))}
       {button('Attach', <Paperclip size={19} />, () => pickFiles(row))}

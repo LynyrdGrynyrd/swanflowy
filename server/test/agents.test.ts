@@ -98,6 +98,28 @@ describe('tools', () => {
     expect([me.o.get(IDEAS)?.text, me.o.get(INBOX)?.text]).toEqual(['Ideas', 'Inbox']);
   });
 
+  it('put a note, a to-do and an idea where the owner looks for them', async () => {
+    const act = use(await newKey('add'));
+    const me = await new Device().write('- Projects');
+    expect(await act('fetch', { id: 'notes' })).toMatchObject({ status: 400, error: expect.stringMatching(/no notes list yet/) });
+    await act('add', { text: '# Boiler\n  - made in 2009\n  - [ ] call the plumber' });
+    await act('add', { text: 'Buy salt', kind: 'todo' });
+    await act('add', { text: '- [?] A sauna\n- [ ] Measure the shed\n- 2 by 3 meters' });
+    await act('add', { text: 'Wifi code is on the router', to: 'notes', position: 'last' });
+    expect(await me.text()).toBe(`- Inbox
+  - [?] A sauna
+  - [ ] Measure the shed
+  - 2 by 3 meters
+  - [ ] Buy salt
+- Notes
+  - # Boiler
+    - made in 2009
+    - [ ] call the plumber
+  - Wifi code is on the router
+- Projects`);
+    expect((await act('fetch', { id: 'notes' })).text).toMatch(/Boiler[^]*made in 2009/);
+  });
+
   it('find and read', async () => {
     const act = use(await newKey('read'));
     const me = await new Device().write('- Projects\n  - [ ] Kitchen #home\n    > with a note\n    - tiles\n    - [x] old thing\n  - Garden');

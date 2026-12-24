@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import { Plus, Search } from 'lucide-react';
+import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, Search, SquareCheck } from 'lucide-react';
 import { layout, parseQuery, ROOT, searching, type Query, type SearchResult } from '@swanflowy/core';
 import { reveal, searchEverywhere } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { AboutDay } from '../journal/CheckLine.tsx';
 import { inPieces } from '../pieces.ts';
-import { linger, live, peekFocus, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
+import { isApart, linger, live, peekFocus, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
+import { FIXED } from '../panels/places.ts';
 import { useStore } from '../store.ts';
 import { ui, UNSELECTED } from '../ui.ts';
 import { addChild } from './actions.ts';
@@ -44,7 +45,7 @@ export function OutlineView() {
 
   const view = useMemo(() => {
     live.search = found?.result ?? null;
-    return (live.layout = layout(outline, root, { showDone: showDone || (found?.q.wantsDone ?? false), linger, search: found?.result }));
+    return (live.layout = layout(outline, root, { showDone: showDone || (found?.q.wantsDone ?? false), linger, apart: isApart, search: found?.result }));
   }, [tree, tick, root, showDone, found]);
 
   // Long lists are drawn in pieces, as they are scrolled to.
@@ -115,6 +116,7 @@ export function OutlineView() {
         </div>
       )}
       {nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && ' Completed bullets are hidden.'}</p>}
+      {!query && nothing && root in FIXED && <p className="empty">{FIXED[root]!.about}</p>}
       {found && root !== ROOT && <button className="start" onClick={searchEverywhere}><Search size={16} />Search everywhere</button>}
       {!query && !boardRoot && (
         <button className={nothing ? 'start' : 'add-row'} aria-label={nothing ? undefined : 'Add bullet'} onClick={() => addChild(null, root, 'last')}>
@@ -127,17 +129,28 @@ export function OutlineView() {
   );
 }
 
-const HINTS: [string, string, touch?: boolean][] = [
-  ['Enter', 'starts the next bullet'], ['Tab', 'puts it under the one above'], ['/', 'turns it into a to-do, a heading, a board…', true],
-  ['@', 'gives it a date, like @friday 5pm', true], ['#', 'tags it', true], ['[[', 'links to another bullet', true],
+const KEYS: [React.ReactNode, string][] = [
+  ['Enter', 'starts the next bullet'], ['Tab', 'puts it under the one above'], ['/', 'turns it into a to-do, a heading, a board…'],
+  ['@', 'gives it a date, like @friday 5pm'], ['#', 'tags it'], ['[[', 'links to another bullet'],
+];
+/** The buttons above the keyboard of a phone. */
+const BUTTONS: [React.ReactNode, string][] = [
+  [<IndentIncrease size={20} />, 'puts it under the one above'], [<SquareCheck size={20} />, 'makes it a to-do'], [<CalendarDays size={19} />, 'gives it a date'],
+  [<Paperclip size={19} />, 'adds a photo or a file'], [<MoreVertical size={20} />, 'has everything else'],
 ];
 
 /** For someone who sees an empty outline for the first time. */
-const Hints = () => (
-  <dl className="hints">
-    {HINTS.map(([key, what, touch]) => <div key={key} className={touch ? '' : 'keys'}><dt><kbd>{key}</kbd></dt><dd>{what}</dd></div>)}
-  </dl>
-);
+const Hints = () => {
+  const touch = matchMedia('(pointer: coarse)').matches;
+  return (
+    <>
+      {touch && <p className="empty">While you write, there are buttons above the keyboard:</p>}
+      <dl className={`hints${touch ? ' touch' : ''}`}>
+        {(touch ? BUTTONS : KEYS).map(([what, does]) => <div key={does}><dt>{touch ? what : <kbd>{what}</kbd>}</dt><dd>{does}</dd></div>)}
+      </dl>
+    </>
+  );
+};
 
 /** The bullets that point to the opened one. */
 function LinkedFrom({ id }: { id: string }) {

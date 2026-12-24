@@ -27,10 +27,12 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   await box.getByRole('button', { name: 'Speak' }).click();
   await expect(box.getByRole('alert')).toContainText('needs a service');
   await box.getByRole('button', { name: 'Set up' }).click();
-  await app.getByLabel('Service', { exact: true }).fill(service.url);
-  await app.getByLabel('API key').fill('k-123');
-  await app.locator('form', { has: app.getByLabel('API key') }).getByRole('button', { name: 'Save' }).click();
-  await expect(app.getByLabel('API key')).toHaveAttribute('placeholder', 'Saved on your server');
+  // It brings you to the right part of the settings.
+  await app.getByText('Another service').click();
+  await app.getByLabel('Address').fill(service.url);
+  await app.getByLabel('Key from OpenAI').fill('k-123');
+  await app.locator('form', { has: app.getByLabel('Address') }).getByRole('button', { name: 'Save' }).click();
+  await expect(app.getByLabel('Key', { exact: true })).toHaveAttribute('placeholder', 'Saved on your server');
   await app.goto(`${server.url}/#/`);
 
   service.text = 'Remind me to call Ana tomorrow at nine.';
@@ -49,10 +51,10 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   await box.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(box).toHaveCount(0);
   const tomorrow = new Date(Date.now() + 86_400_000);
+  await app.locator('.toast').getByRole('button', { name: 'Show' }).click();
   await expectOutline(app, `
-    Inbox
-      Call Ana @${formatDate(tomorrow)} 09:00
-      Buy milk`);
+    Call Ana @${formatDate(tomorrow)} 09:00
+    Buy milk`);
 
   service.text = null;
   await app.keyboard.press('Control+j');
@@ -70,6 +72,8 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   await box.getByRole('button', { name: 'Stop' }).click();
   await expect(box.getByRole('alert')).toBeVisible();
   await box.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(app.locator('.toast')).toContainText('Added to Notes');
+  await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await expect(app.locator('.files').first()).toContainText('Voice note');
 
   // Escape first ends the listening, and then closes the box.

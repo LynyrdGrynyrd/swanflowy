@@ -151,6 +151,7 @@ test('the same bullet selected in a mirror and in its original', async ({ device
     Shed
   `);
   await openMenu(phone, 'Soup');
+  await inMenu(phone, 'More…').tap();
   await inMenu(phone, 'Mirror to…').tap();
   await phone.getByRole('combobox', { name: 'Mirror to…' }).fill('Lunch');
   await phone.keyboard.press('Enter');
@@ -258,6 +259,7 @@ test('a tap only selects until that ends, and then edits again', async ({ device
   `);
   const marks = () => outlineOf(phone);
   await openMenu(phone, 'Milk');
+  await inMenu(phone, 'More…').tap();
   await inMenu(phone, 'To-do').tap();
   await pick(phone, 'Garden');
   // The checkbox, a tag and the dot are part of the bullet now.
@@ -267,7 +269,7 @@ test('a tap only selects until that ends, and then edits again', async ({ device
     await touch(phone, 'Milk');
     await expect(count(phone)).toHaveText('1 selected');
   }
-  expect(new URL(phone.url()).hash).toBe('');
+  expect(new URL(phone.url()).hash).toBe('#/');
   expect(await marks()).toEqual(['Kitchen', '  Milk #shop', '  Bread', '> Garden']);
   // What is folded away is not part of it, until it is back.
   await touch(phone, 'Bread');
@@ -319,6 +321,7 @@ test('cards of different columns, and where selecting several is not offered', a
         Dig
   `);
   await openMenu(phone, 'Plan');
+  await inMenu(phone, 'More…').tap();
   await inMenu(phone, 'Show as board').tap();
   const card = (text: string) => phone.locator('.card', { hasText: text });
   await card('Dig').locator('.text').tap();
@@ -348,11 +351,13 @@ test('with a mouse, and in lists, there is no such line in the menu', async ({ a
   await synced(app);
   await bullet(app, 'Call Ana').locator('> .line').hover();
   await bullet(app, 'Call Ana').locator('.more').click();
+  await inMenu(app, 'More…').click();
   await expect(inMenu(app, 'Copy as text')).toBeVisible();
   await expect(app.getByRole('menuitem', { name: 'Select several' })).toHaveCount(0);
   const phone = await device(devices['Pixel 7']);
   await phone.evaluate(() => { location.hash = '#/today'; });
   await phone.getByRole('button', { name: /^Actions for/ }).tap();
+  await inMenu(phone, 'More…').tap();
   await expect(inMenu(phone, 'Copy as text')).toBeVisible();
   await expect(phone.getByRole('menuitem', { name: 'Select several' })).toHaveCount(0);
 });

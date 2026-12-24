@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { FileText, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, INBOX, isDay, readTask, spoken, type Capture, type Found } from '@swanflowy/core';
-import { go, openBullet, reveal } from '../address.ts';
+import { ChevronDown, FileText, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
+import { addTo, captured, describeDate, describeDue, dueIn, formatDate, fromText, isDay, LIST_FOR, readTask, spoken, type Capture, type Found } from '@swanflowy/core';
+import { openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { outline } from '../data/engine.ts';
 import { chooseFiles } from '../data/files.ts';
@@ -54,7 +54,7 @@ function Box({ request }: { request: CaptureRequest }) {
   const usesToday = as === 'todo' && today && (!lines.length || lines.some((l) => !dueIn({ text: l.text, note: '' })));
 
   // The list that a bullet opened from the page belongs to is only right for as long as that is what is being added.
-  const to = request.to ?? (as === 'idea' ? IDEAS : INBOX);
+  const to = request.to ?? LIST_FOR[as];
   const place = isDay(to) ? describeDate(to) : nameOf(to);
 
   const save = () => {
@@ -118,7 +118,7 @@ function Box({ request }: { request: CaptureRequest }) {
         {voice.problem && (
           <div className="problem" role="alert">
             <p>{voice.problem.message}</p>
-            {voice.problem.setUp && <button type="button" onClick={() => { close(); go('#/settings'); }}>Set up</button>}
+            {voice.problem.setUp && <button type="button" onClick={() => { close(); openSettings('Voice notes'); }}>Set up</button>}
             {voice.problem.recording && <button type="button" onClick={voice.retry}>Try again</button>}
             {voice.problem.recording && <button type="button" onClick={() => { setFiles([...files, voice.problem!.recording!]); voice.forget(); }}>Attach the recording</button>}
           </div>
@@ -130,7 +130,7 @@ function Box({ request }: { request: CaptureRequest }) {
           >{voice.state === 'listening' ? <Square size={15} fill="currentColor" /> : <Mic size={18} />}</button>
           {voice.state !== 'off' && <span className="voice-state" role="status">{{ starting: 'Starting…', listening: <Clock />, working: 'Writing it down…' }[voice.state]}</span>}
           <button type="button" className="icon" aria-label="Attach file" title="Attach file" onClick={pick}><Paperclip size={18} /></button>
-          <button type="button" className="place" title="Choose another place" onClick={() => ui.set({ picker: { mode: 'add', ids: [] } })}>{place}</button>
+          <button type="button" className="place" title="Choose another place" onClick={() => ui.set({ picker: { mode: 'add', ids: [] } })}><span>Goes to {place}</span><ChevronDown size={15} /></button>
           <button className="primary" disabled={voice.state === 'working' || (voice.state === 'off' && !text.trim() && !files.length && !voice.problem?.recording)}>Add</button>
         </div>
       </form></div>

@@ -69,7 +69,7 @@ test('an opened to-do can be checked off, and has its menu', async ({ app }) => 
   await expect(app.locator('.title').getByRole('checkbox', { name: 'Paint the fence, priority 2' })).toBeVisible();
 });
 
-test('the × on a picture that was made larger makes it small again', async ({ app }) => {
+test('a picture opens on the whole screen, and a tap closes it', async ({ app }) => {
   await write(app, 'Holiday');
   await caretIn(app, 'Holiday');
   await app.evaluate((bytes) => {
@@ -79,9 +79,13 @@ test('the × on a picture that was made larger makes it small again', async ({ a
   }, PNG.toString('base64'));
   const picture = app.locator('.picture');
   await picture.locator('img').click({ position: { x: 5, y: 40 } });
-  await expect(picture).toHaveClass(/large/);
-  await picture.getByRole('button', { name: 'Make it small again' }).click();
-  await expect(picture).not.toHaveClass(/large/);
+  const large = app.getByRole('dialog', { name: 'red.png' });
+  await expect.poll(async () => (await large.boundingBox())?.height).toBe(await app.evaluate(() => innerHeight));
+  await large.locator('img').click();
+  await expect(large).toHaveCount(0);
+  await picture.locator('img').click({ position: { x: 5, y: 40 } });
+  await app.keyboard.press('Escape');
+  await expect(large).toHaveCount(0);
   await picture.hover();
   await picture.getByRole('button', { name: 'Remove red.png' }).click();
   await expect(picture).toHaveCount(0);
@@ -201,7 +205,7 @@ test('reminders that are off are asked about until there is an answer', async ({
   await expect(app.locator('.toast')).toContainText('Get a notification');
   await app.locator('aside').getByText('Today').click();
   await expect(app.getByText('Reminders are off on this device.')).toBeVisible();
-  await app.getByRole('button', { name: 'Not here' }).click();
+  await app.getByRole('button', { name: 'Leave them off' }).click();
   await expect(app.getByText('Reminders are off on this device.')).toHaveCount(0);
   await app.reload();
   await expect(app.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible();
@@ -249,4 +253,83 @@ test('after the password was reset, a browser that has the outline gets back in 
   await expect(app.locator('.banner')).toHaveCount(0);
   await synced(app);
   expect(await outlineOf(app)).toEqual(['Before', 'Written meanwhile']);
+});
+
+test('on a phone: a to-do in one tap, and outdenting what was just indented', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  await write(phone, `
+    Trip
+      Tickets
+      Bags
+  `);
+  await phone.locator('.text', { hasText: 'Bags' }).tap();
+  const todo = phone.getByRole('button', { name: 'To-do', exact: true });
+  await todo.tap();
+  await expect(bullet(phone, 'Bags').getByRole('checkbox')).toBeVisible();
+  await expect(todo).toHaveAttribute('aria-pressed', 'true');
+  await todo.tap();
+  await expect(bullet(phone, 'Bags').getByRole('checkbox')).toHaveCount(0);
+
+  const [indent, outdent] = ['Indent', 'Outdent'].map((name) => phone.getByRole('button', { name, exact: true })) as [typeof todo, typeof todo];
+  await indent.tap();
+  await expectOutline(phone, `
+    Trip
+      Tickets
+        Bags
+  `);
+  await outdent.tap();
+  await expectOutline(phone, `
+    Trip
+      Tickets
+      Bags
+  `);
+  await outdent.tap();
+  await expect(outdent).toBeDisabled();
+  await indent.tap();
+  await expect(outdent).toBeEnabled();
+});
+
+test('[ ] and /to-do make a to-do while typing', async ({ app }) => {
+  await write(app, `
+    Brushes
+    Paint
+  `);
+  await caretIn(app, 'Brushes');
+  await app.keyboard.type(' /to-do');
+  await expect(app.getByRole('option').first()).toContainText('To-do');
+  await app.keyboard.press('Enter');
+  await expect(bullet(app, 'Brushes').getByRole('checkbox')).toBeVisible();
+  await expect.poll(() => focusedText(app)).toBe('Brushes|');
+
+  await caretIn(app, 'Paint', 0);
+  await app.keyboard.type('[ ] ');
+  await expect(bullet(app, 'Paint').getByRole('checkbox')).toBeVisible();
+  await app.keyboard.type('Buy ');
+  await expect.poll(() => focusedText(app)).toBe('Buy |Paint');
+});
+
+test('one Back is enough after a search', async ({ app }) => {
+  await write(app, `
+    Trip
+      tickets
+  `);
+  await bullet(app, 'Trip').locator('.bullet').first().click();
+  await expect(app.locator('.title .text')).toHaveText('Trip');
+  await search(app).fill('tick');
+  await search(app).press('Escape');
+  await expect(search(app)).toHaveValue('');
+  await expect(app).not.toHaveURL(/q=/);
+  await app.goBack();
+  await expect(app.locator('.title')).toHaveCount(0);
+});
+
+test('a to-do that is moved to another day says so, and can come back', async ({ app }) => {
+  await write(app, `Call Ana @${iso(0)}`);
+  await app.locator('aside').getByText('Today').click();
+  await app.getByRole('button', { name: /^Date of Call Ana/ }).click();
+  await app.getByRole('button', { name: /^Tomorrow/ }).click();
+  await expect(app.locator('.entry')).toHaveCount(0);
+  await expect(app.locator('.toast')).toContainText('Tomorrow');
+  await app.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await expect(app.locator('.entry', { hasText: 'Call Ana' })).toBeVisible();
 });

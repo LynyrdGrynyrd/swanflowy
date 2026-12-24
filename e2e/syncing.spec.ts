@@ -1,5 +1,5 @@
 import { devices } from '@playwright/test';
-import { caretIn, expect, expectOutline, outlineOf, PASSWORD, synced, test, write } from './fixtures.ts';
+import { caretIn, expect, expectOutline, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
 
 test('first visit: setup code, password, and signing in again', async ({ page, server }) => {
   await page.goto(server.url);
@@ -15,6 +15,7 @@ test('first visit: setup code, password, and signing in again', async ({ page, s
   await write(page, 'Secret plan');
   await synced(page);
   await page.locator('aside').getByText('Settings').click();
+  await part(page, 'Signed-in devices');
   await page.getByRole('button', { name: 'Sign out here' }).click();
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.locator('.welcome')).toBeVisible();
@@ -167,8 +168,10 @@ test('a phone: touch, toolbar, long texts fit', async ({ device }) => {
   await expect.poll(async () => (await outlineOf(phone)).at(-1)).toBe('  Work');
   await phone.getByRole('button', { name: 'Move up' }).tap();
   await expect.poll(async () => (await outlineOf(phone)).indexOf('  Work')).toBe(2);
-  await phone.getByRole('button', { name: 'Complete' }).tap();
+  await phone.getByRole('button', { name: 'To-do' }).tap();
+  await phone.getByRole('checkbox', { name: 'Work' }).tap();
   await expect.poll(async () => (await outlineOf(phone))[2]).toBe('  x Work');
+  await phone.locator('.text', { hasText: 'Work' }).tap();
   await phone.getByRole('button', { name: 'Undo' }).tap();
   await expect.poll(async () => (await outlineOf(phone))[2]).toBe('  Work');
   await phone.locator('.text', { hasText: 'Milk' }).evaluate((el) => el.blur());

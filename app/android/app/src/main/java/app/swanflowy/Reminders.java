@@ -137,7 +137,7 @@ final class Reminders {
             number,
             new android.app.Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_reminder)
-                .setColor(context.getColor(R.color.ic_launcher_background))
+                .setColor(context.getColor(R.color.accent))
                 .setContentTitle(item.title())
                 .setContentText(DateFormat.getTimeFormat(context).format(new Date(time)))
                 .setCategory(android.app.Notification.CATEGORY_REMINDER)

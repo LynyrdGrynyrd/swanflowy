@@ -42,8 +42,7 @@ export function Agents() {
   };
 
   return (
-    <section>
-      <h2>Agents</h2>
+    <>
       <p>Let AI agents and scripts work with your outline. Each gets access of its own, puts its name on what it adds, and can be undone below. The journal stays hidden from them until you allow it.</p>
       {!state && <p>The list is available when the server can be reached.</p>}
       {state?.agents.map((a) => (
@@ -102,7 +101,7 @@ export function Agents() {
           {!all && state.log.length > 8 && <div className="buttons"><button onClick={() => setAll(true)}>Show more</button></div>}
         </>
       )}
-    </section>
+    </>
   );
 }
 
