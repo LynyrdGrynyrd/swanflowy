@@ -1,17 +1,20 @@
 import '@fontsource-variable/figtree/index.css';
 import '@fontsource-variable/figtree/wght-italic.css';
 import './styles.css';
+import { setDayFirst } from '@swanflowy/core';
 import { createRoot } from 'react-dom/client';
 import { startNavigation } from './address.ts';
 import { App, Safety } from './App.tsx';
 import { watchBackups } from './backups.ts';
 import { isNative, messageOf } from './data/api.ts';
 import { openEngine, outline, sync } from './data/engine.ts';
+import { isDayFirst } from './locale.ts';
 import { startPhone } from './phone.ts';
 import { startReminders } from './reminders.ts';
 import { applyTheme, toast } from './ui.ts';
 
 applyTheme();
+setDayFirst(isDayFirst());
 const root = createRoot(document.getElementById('app')!);
 try {
   watchBackups();

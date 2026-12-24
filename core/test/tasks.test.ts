@@ -166,6 +166,7 @@ describe('writing a task down', () => {
     ['meeting 9/11 @ 15:00', 'meeting @2027-09-11 15:00'],
     ['change the filter every two weeks', 'change the filter @2026-12-23 every 2 weeks'],
     ['party on 27/1', 'party @2027-01-27'],
+    ['pay the rent by 5/1 to Ana', 'pay the rent @2027-05-01 to Ana'], ['pay the rent by 1/2', 'pay the rent @2027-01-02'], ['call by 1/2 at noon', 'call @2027-01-02 12:00'],
   ] as [string, string | [string, number]][])('%s', (typed, expected) => {
     const got = read(typed);
     if (Array.isArray(expected) && expected[0] === '@') expect(got).toEqual(['water the plants @2026-12-23 every 3 days', 2]);
@@ -174,6 +175,7 @@ describe('writing a task down', () => {
   it.each([
     'call Tom about the sun roof', 'buy 1/2 lb of butter', 'read chapter 3 of the may issue', 'see https://x.com/today', 'try #tomorrow', 'pick size 5 a',
     'the 2nd floor light', 'watch day of the jackal', 'march in the parade', 'good morning message', 'buy 3 d batteries', 'second opinion',
+    'cut the sugar by 1/2 cup', '1/2 cup of oats', 'read part 5/1',
   ])('leaves "%s" alone', (s) => expect(read(s)).toBe(s));
   it('respects what the user said is not a date, and a date that is already there', () => {
     expect(read('watch Friday Night Lights', ['Friday Night'])).toBe('watch Friday Night Lights');

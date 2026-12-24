@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
   addressesIn, compareTexts, create, datesIn, describeDate, finish, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
-  parseQuery, parseWhen, plainText, relink, remindersIn, respelling, ROOT, search, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
+  parseDue, parseQuery, parseWhen, plainText, relink, remindersIn, respelling, ROOT, search, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
 } from '../src/index.ts';
 
 const styled = (s: string) => parseInline(s).filter((x) => !x.syntax).map((x) => [x.text, x.styles.join('+')]);
@@ -72,6 +72,16 @@ describe('dates', () => {
     ['feb 29', '2028-02-29'], ['the 5th', '2027-01-05'], ['31st', '2026-12-31'],
   ])('%s', (input, want) => expect(parseWhen(input, now)).toBe(want));
   it.each(['', 'someone', 'feb 30', '25:00', 'ma', '13/45', 'maybe', '2027-13-05', '2027-02-29', '13/13', 'in two minds'])('rejects %j', (input) => expect(parseWhen(input, now)).toBeNull());
+  it('reads 5/1 in the order that is usual where somebody lives', () => {
+    expect(['5/1', '5/1/27', '5/25', '25/5'].map((s) => parseWhen(s, now))).toEqual(['2027-05-01', '2027-05-01', '2027-05-25', '2027-05-25']);
+    setDayFirst(true);
+    try {
+      expect(['5/1', '5/1/27', '5/25', '25/5'].map((s) => parseWhen(s, now))).toEqual(['2027-01-05', '2027-01-05', '2027-05-25', '2027-05-25']);
+      expect(parseDue('5/1 every month', now)).toBe('2027-01-05 every month');
+    } finally {
+      setDayFirst(false);
+    }
+  });
   it('stays in the month it counts to, however short', () => {
     const jan = new Date(2027, 0, 31, 9);
     expect(parseWhen('in 1 month', jan)).toBe('2027-02-28');

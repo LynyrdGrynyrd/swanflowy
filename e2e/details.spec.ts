@@ -85,3 +85,20 @@ test('[x] makes a to-do that is done, and brackets work in a to-do too', async (
   await app.keyboard.press('Escape');
   await expectOutline(app, '');
 });
+
+test('5/1 is a date in the order that is usual where somebody lives', async ({ device }) => {
+  const year = new Date().getFullYear() + (new Date() > new Date(new Date().getFullYear(), 0, 6) ? 1 : 0);
+  const app = await device({ locale: 'en-GB' });
+  await write(app, 'Rent');
+  await caretIn(app, 'Rent');
+  await app.keyboard.type(' @5/1');
+  await app.getByRole('option').first().click();
+  await expect.poll(() => app.evaluate(() => document.querySelector('.rows .text')!.textContent)).toContain(`@${year}-01-05`);
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('Control+j');
+  const chips = app.locator('.chips button');
+  await app.getByLabel('What is on your mind?').fill('Pay the rent by 5/1');
+  await expect(chips).toHaveText(/5 Jan/);
+  await app.getByLabel('What is on your mind?').fill('Oats, 1/2 cup');
+  await expect(chips).toHaveCount(0);
+});
