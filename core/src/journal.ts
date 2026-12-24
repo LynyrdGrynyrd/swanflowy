@@ -133,9 +133,11 @@ export function checkIn(o: Outline, day: string, { key, kind }: Pick<CheckIn, 'k
   return [...openList(o, day), ...(v === note ? [] : [{ t: 'text', id: day, f: 'note', base: note, v } as const])];
 }
 
-/** Whether a note has nothing but these check-ins. */
-export const isOnlyCheckIns = (note: string, all: readonly CheckIn[]) =>
-  note.replace(VALUES, (tag, k: string) => (all.some((c) => c.key === fold(k)) ? '' : tag)).trim() === '';
+/** What a note says apart from these check-ins. */
+export const besides = (note: string, all: readonly CheckIn[]) =>
+  note.replace(VALUES, (tag, k: string) => (all.some((c) => c.key === fold(k)) ? '' : tag)).trim();
+
+export const isOnlyCheckIns = (note: string, all: readonly CheckIn[]) => besides(note, all) === '';
 
 /** A number that was typed: "7.5", "7,5" or "7:30". Null when there is nothing, undefined when it is something else. */
 export function readNumber(typed: string): number | null | undefined {

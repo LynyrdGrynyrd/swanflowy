@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
-import { bullet, expect, expectOutline, inMenu, menu, test, write } from './fixtures.ts';
+import { bullet, expect, expectOutline, inMenu, menu, part, test, write } from './fixtures.ts';
 
 const side = (page: Page, name: string | RegExp) => page.locator('aside').getByRole('link', { name });
 const day = (n: number) => { const d = new Date(); return formatDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
@@ -92,4 +93,23 @@ test('a page for plans comes with a to-do for every week', async ({ app }) => {
   await expect(date).toContainText('19:00 every sun');
   await date.click();
   await expect(app.getByLabel('Repeat')).toHaveValue('every sun');
+});
+
+test('the journal goes to a spreadsheet, and comes back from it', async ({ app, server }) => {
+  const settings = async (title: string) => { await app.goto(`${server.url}/#/settings`); await part(app, title); };
+  const load = async (csv: string) => {
+    await settings('Bring things over');
+    await app.locator('summary', { hasText: 'A journal, from a spreadsheet' }).click();
+    const [chooser] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('button', { name: 'Import a journal' }).click()]);
+    await chooser.setFiles({ name: 'journal.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  };
+  const csv = '\ufeffdate,Walk (yes or no),Thanks (words: What was good?),text\r\n2026-03-01,yes,Snow,"\'=1+1 is two\nSoup"\r\n2026-03-02,,,Rain\r\n';
+  await load(csv);
+  await expect(app.locator('.day p')).toHaveText(['Rain', /Snow$/, '=1+1 is two', 'Soup']);
+  await settings('Copy and export');
+  const [saved] = await Promise.all([app.waitForEvent('download'), app.getByRole('button', { name: 'Export the journal' }).click()]);
+  expect(saved.suggestedFilename()).toMatch(/^swanflowy-journal-\d{4}-\d\d-\d\d\.csv$/);
+  expect(readFileSync(await saved.path(), 'utf8')).toBe(csv);
+  await load(csv);
+  await expect(app.locator('.toast')).toContainText('There is nothing new in that file');
 });

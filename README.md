@@ -34,7 +34,8 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - Boards: show any bullet's children as columns
 - Images and files
 - Paste from web pages and documents: lists stay nested, and links and headings stay. `Ctrl` `Shift` `V` pastes only the text
-- Import from Todoist, Google Keep and WorkFlowy, and a journal from a spreadsheet; export as OPML or plain text
+- Import from Todoist, Google Keep and WorkFlowy, and a journal from a spreadsheet; export as OPML or plain text,
+  and the journal for a spreadsheet
 - A copy of everything in one file, photos included, that Swanflowy can bring back
 - A lock for the Android app: fingerprint, face or PIN
 
@@ -399,8 +400,14 @@ date,Mood,"Coffee (count, at most 3 a day)",Walk,Sleep (number in h),text
 
 Each column other than `date` and `text` is a check-in. Behind its name you can say what kind it is, in the words that
 the list *Check-ins* uses: `faces`, `yes or no`, `count` or `number`, with a goal. Otherwise the values decide, and a
-column with words is added to the text. Days that you already have only get what they miss, so the same file can be
-imported twice.
+column with words is added to the text. A question has its answers in a column such as `Thanks (words: What was good?)`.
+Days that you already have only get what they miss, so the same file can be imported twice.
+
+*Settings → Copy and export → Export the journal* makes such a file of yours, and importing it brings back every day. Not in
+it are photos, files, voice notes, stars, and when something was written or done; quotes and code become ordinary bullets, and
+what the note of a day says besides its check-ins becomes one too. In front of a cell that begins with `=`, `+`, `-` or `@`
+stands a `'`, so that no spreadsheet takes it for a formula. The import takes it off again. Dates have to stay like
+2026-12-31 when you save the file: Excel likes to change them.
 
 ## Settings of the server
 
