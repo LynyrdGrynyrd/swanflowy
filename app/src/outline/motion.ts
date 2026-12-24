@@ -58,8 +58,8 @@ export function unfolded(row: Row) {
   });
 }
 
-/** A finished entry of a list shows its tick for a moment, and then closes the gap. `entry` is about to be taken out. */
-export function leave(entry: HTMLElement) {
+/** An entry of a list closes the gap, and shows its tick for a moment before that when it is done. `entry` is about to be taken out. */
+export function leave(entry: HTMLElement, done = true) {
   if (calm()) return;
   const [parent, next, height] = [entry.parentElement!, entry.nextSibling, entry.offsetHeight];
   const ghost = entry.cloneNode(true) as HTMLElement;
@@ -69,11 +69,11 @@ export function leave(entry: HTMLElement) {
     if (entry.isConnected || !parent.isConnected) return;
     parent.insertBefore(ghost, next?.parentNode === parent ? next : null);
     ghost.offsetHeight; // so that the tick is drawn, instead of being there from the start
-    ghost.classList.add('done');
-    ghost.querySelector('.check')?.setAttribute('aria-checked', 'true');
+    ghost.classList.toggle('done', done);
+    ghost.querySelector('.check')?.setAttribute('aria-checked', String(done));
     const gone = { height: '0', paddingBlock: '0', opacity: 0, borderColor: 'transparent' };
     ghost.style.overflow = 'hidden';
-    ghost.animate([{ height: `${height}px` }, gone], { duration: 220, delay: 260, easing: 'ease-in-out', fill: 'forwards' })
+    ghost.animate([{ height: `${height}px` }, gone], { duration: 220, delay: done ? 260 : 0, easing: 'ease-in-out', fill: 'forwards' })
       .finished.finally(() => ghost.remove());
   });
 }

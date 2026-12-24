@@ -1,10 +1,10 @@
 import { memo, useEffect, useState } from 'react';
 import { CalendarDays, Lightbulb, Plus, Repeat } from 'lucide-react';
 import {
-  agenda, DAY, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
-  openList, purge, redate, setDone, splitDue, tagsIn, titleOf, type Node, type Task,
+  agenda, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
+  openList, postpone, purge, redate, setDone, splitDue, tagsIn, titleOf, type Node, type Task,
 } from '@swanflowy/core';
-import { openSettings, reveal } from '../address.ts';
+import { openBullet, openSettings, reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
@@ -12,31 +12,42 @@ import { Fold } from '../outline/Fold.tsx';
 import { leave } from '../outline/motion.ts';
 import { nameOf, pathOf } from '../outline/names.ts';
 import { CheckMark } from '../outline/RowView.tsx';
-import { AboutToday } from '../journal/CheckLine.tsx';
+import { AboutToday, inside } from '../journal/CheckLine.tsx';
 import { askPermission, declineReminders, reminderProblem } from '../reminders.ts';
 import { rowOf, run } from '../screen.ts';
 import { openCapture, toast, ui } from '../ui.ts';
 import { useOutlineVersion } from './chrome.tsx';
 import { Empty } from './Empty.tsx';
+import { swipe } from './swipe.ts';
 
 /** One bullet outside the outline: check it off, change its date, or go to where it is. */
 const Entry = memo(function Entry({ node, when, repeat, detail, path, done = false }: { node: Node; when?: string; repeat?: string | null; detail?: string; path: string; done?: boolean }) {
   const title = titleOf(node.text) || 'Untitled';
+  const canSwipe = node.kind !== 'idea' && !done;
+  const isLater = dayOf(dueIn(node)?.date ?? '') > formatDate(new Date());
   const menu = (x: number, y: number) => ui.set({ menu: { key: node.id, x, y } });
+  const complete = (entry: HTMLElement) => {
+    leave(entry);
+    toggleDoneRows([rowOf(node.id)!]);
+  };
+  const later = (entry: HTMLElement) => {
+    leave(entry, false);
+    run([postpone(node)]);
+    toast(`Moved to ${inside(describeDate(dayOf(dueIn(outline.get(node.id)!)!.date)))}`, { label: 'Undo', run: undo });
+  };
   const small = [detail, path, node.by && `added by ${node.by}`].filter(Boolean).join('  ·  ');
   return (
-    <div className={`entry${node.priority ? ` p${node.priority}` : ''}${done ? ' done' : ''}`} data-id={node.id} onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
+    <div className={`entry${node.priority ? ` p${node.priority}` : ''}${done ? ' done' : ''}`} data-id={node.id} data-later={isLater ? 'A day later' : 'Tomorrow'} onPointerDown={canSwipe ? (e) => { const el = e.currentTarget; swipe(e, () => complete(el), () => later(el)); } : undefined} onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
       {node.kind === 'idea' ? <Lightbulb className="idea" size={17} aria-label="Idea" /> : (
         <button className="check" role="checkbox" aria-checked={done} aria-label={`${done ? 'Reopen' : 'Complete'} ${title}`}
           onClick={(e) => {
             if (done) return void run(setDone(outline, [node.id], false));
-            leave(e.currentTarget.parentElement!);
-            toggleDoneRows([rowOf(node.id)!]);
+            complete(e.currentTarget.parentElement!);
           }}>
           <CheckMark />
         </button>
       )}
-      <button className="what" onClick={() => reveal(node.id)}>
+      <button className="what" onClick={() => (node.kind === 'idea' ? openBullet(node.id) : ui.set({ sheet: node.id }))}>
         <span>{title}</span>
         {small && <small>{small}</small>}
       </button>
@@ -156,7 +167,7 @@ export function Ideas() {
       {again && (
         <section className="again">
           <h2>Still interesting?</h2>
-          <button className="what" onClick={() => reveal(again.id)}><span>{titleOf(again.text)}</span></button>
+          <button className="what" onClick={() => openBullet(again.id)}><span>{titleOf(again.text)}</span></button>
           <p>You left this alone for {age(again.updated)}.</p>
           <div className="buttons">
             <button className="primary" onClick={() => toTask(again)}>Make it a to-do</button>
@@ -172,13 +183,13 @@ export function Ideas() {
           ))}
         </div>
       )}
-      <section>{shown.map((n) => <Entry key={n.id} node={n} detail={inside(n)} path={n.parent === IDEAS ? '' : pathOf(n.id)} />)}</section>
+      <section>{shown.map((n) => <Entry key={n.id} node={n} detail={size(n)} path={n.parent === IDEAS ? '' : pathOf(n.id)} />)}</section>
       <AddButton label="Add idea" />
     </div>
   );
 }
 
-const inside = (n: Node) => {
+const size = (n: Node) => {
   const kids = outline.children(n.id).length;
   return kids ? `${kids} inside` : undefined;
 };

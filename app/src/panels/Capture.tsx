@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, FileText, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, describeDate, describeDue, dueIn, formatDate, fromText, isDay, LIST_FOR, readTask, spoken, type Capture, type Found } from '@swanflowy/core';
-import { openBullet, openSettings, reveal } from '../address.ts';
+import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, FileText, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
+import { addTo, captured, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, isDay, LIST_FOR, readTask, spoken, type Capture, type Found } from '@swanflowy/core';
+import { go, openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { outline } from '../data/engine.ts';
 import { chooseFiles } from '../data/files.ts';
@@ -12,6 +12,8 @@ import { useStore } from '../store.ts';
 import { toast, ui, type CaptureRequest } from '../ui.ts';
 import { listen, transcribe, VoiceError, type Listening } from '../voice.ts';
 import { Veil } from './overlays.tsx';
+import { PLACES } from './places.ts';
+import { useHeight } from './Sheet.tsx';
 
 /** What was typed when the box got closed by accident. */
 let unsaved = '';
@@ -21,6 +23,10 @@ const KINDS: [Capture, string, typeof FileText, string][] = [
   ['note', 'Note', FileText, 'The first line is the title'],
   ['idea', 'Idea', Lightbulb, 'Something to come back to'],
 ];
+
+/** On a phone, one thing to do or idea often comes after another. What was shared or said to the phone from outside is one. */
+const staysOpen = ({ text, files, voice }: CaptureRequest, as: Capture) =>
+  as !== 'note' && text === undefined && !files && !voice && matchMedia('(pointer: coarse)').matches;
 
 export function CaptureBox() {
   const request = useStore(ui, (s) => s.capture);
@@ -35,15 +41,14 @@ function Box({ request }: { request: CaptureRequest }) {
   const [today, setToday] = useState(request.today === true);
   const [files, setFiles] = useState<File[]>(request.files ?? []);
   const field = useRef<HTMLTextAreaElement>(null);
+  /** Where the last one went, while the box stays open for the next. */
+  const [added, setAdded] = useState('');
   const now = new Date();
   useEffect(() => field.current?.focus(), [request.to, as]);
-  useLayoutEffect(() => {
-    const el = field.current!;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-  }, [text]);
+  useHeight(field, text);
 
   const change = (v: string) => {
+    if (v) setAdded('');
     unsaved = v;
     setText(v);
   };
@@ -69,9 +74,20 @@ function Box({ request }: { request: CaptureRequest }) {
     const { drafts, ids } = addTo(outline, to, trees);
     outline.run(drafts);
     if (attached.length) void attachFiles({ cid: ids[0]! }, attached);
+    // What is due today is easier to find there than in the inbox.
+    const isToday = !request.to && as === 'todo' && trees.every((t) => dayOf(dueIn({ text: t.text ?? '', note: t.note ?? '' })?.date ?? '9') <= formatDate(now));
+    const said = `Added to ${isToday ? PLACES.today.name : place}`;
     unsaved = '';
+    if (staysOpen(request, as)) {
+      setText('');
+      setKeep([]);
+      setFiles([]);
+      setAdded(said);
+      field.current?.focus();
+      return;
+    }
     close();
-    toast(`Added to ${place}`, { label: 'Show', run: () => (ids.length === 1 ? reveal(ids[0]!) : openBullet(to)) }, 4000);
+    toast(said, { label: 'Show', run: () => (isToday ? go(PLACES.today.to) : ids.length === 1 ? reveal(ids[0]!) : openBullet(to)) }, 4000);
   };
 
   const latest = useRef(save);
@@ -115,6 +131,7 @@ function Box({ request }: { request: CaptureRequest }) {
             {files.map((f, i) => <button key={i} type="button" title="Remove" onClick={() => setFiles(files.filter((x) => x !== f))}><Paperclip size={13} />{f.name}<X size={13} /></button>)}
           </div>
         )}
+        {added && <p className="added" role="status"><Check size={16} />{added}</p>}
         {voice.problem && (
           <div className="problem" role="alert">
             <p>{voice.problem.message}</p>

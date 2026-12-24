@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addTo, agenda, captured, datesIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, layout, moveDue, nextDue, NOTES, Outline, setDone, splitDue, parseDue, parseInline, parseQuery,
+  addTo, agenda, captured, datesIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, layout, moveDue, nextDue, NOTES, Outline, postpone, setDone, splitDue, parseDue, parseInline, parseQuery,
   purge, readTask, remindersIn, remove, ROOT, spoken, toggleDone, toOpml, fromOpml, toText, withDue, type Tree,
 } from '../src/index.ts';
 
@@ -71,6 +71,18 @@ describe('repeating dates', () => {
     expect(chain(moveDue(late, '2027-02-20'), 1)).toEqual(['2027-03-01 every month']);
     expect(chain(moveDue('2027-01-04 09:00 every 2 weeks', '2027-01-06 09:00'), 1)).toEqual(['2027-01-18 every 2 weeks']);
     expect(moveDue(late, '2027-02-01')).toBe('2027-02-01 every month');
+  });
+  it('puts off by a day: after today, or after the day it is for when that is later', () => {
+    const later = (text: string) => {
+      const o = build([{ text, children: [] }]);
+      o.run([postpone(find(o, ''), NOW)]);
+      return find(o, '').text;
+    };
+    expect(later('Call Ana')).toBe('Call Ana @2026-12-24');
+    expect(later('Call Ana @2026-12-01 09:00')).toBe('Call Ana @2026-12-24 09:00');
+    expect(later('Call Ana @2026-12-23')).toBe('Call Ana @2026-12-24');
+    expect(later('Call Ana @2026-12-31 09:00')).toBe('Call Ana @2027-01-01 09:00');
+    expect(later('Pay rent @2026-12-01 every month')).toBe('Pay rent @2026-12-24 every month from 2026-12-01');
   });
   it('moves without a word when the day does not matter', () => {
     expect(moveDue('2027-02-01 every day', '2027-02-04')).toBe('2027-02-04 every day');

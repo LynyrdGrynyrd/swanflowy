@@ -1,4 +1,4 @@
-import { dueIn, formatDate, INBOX, isDay, JOURNAL, nodeLink, NOTES, openList, ROOT, type Node } from '@swanflowy/core';
+import { dueIn, formatDate, IDEAS, INBOX, isDay, JOURNAL, nodeLink, NOTES, openList, ROOT, type Node } from '@swanflowy/core';
 import { isNative } from './data/api.ts';
 import { outline } from './data/engine.ts';
 import { depart } from './outline/motion.ts';
@@ -31,7 +31,7 @@ function readAddress() {
   const root = id === ROOT || outline.get(id) !== undefined ? id : ROOT;
   if (page === 'outline' && ui.get().page === 'outline') depart(ui.get().root, root);
   ui.set({
-    page, root, query: new URLSearchParams(params).get('q') ?? '', ...UNSELECTED, ...CLOSED,
+    page, root, query: new URLSearchParams(params).get('q') ?? '', from: (history.state as { from?: string } | null)?.from ?? root, ...UNSELECTED, ...CLOSED,
     ...(innerWidth <= 900 ? { sidebar: false } : {}),
   });
 }
@@ -102,9 +102,12 @@ export function openSettings(part: string) {
   go('#/settings');
 }
 
+/** The ideas have a page that shows all of them, wherever they are. */
+export const linkTo = (id: string) => (id === IDEAS ? '#/ideas' : nodeLink(id));
+
 /** Open a bullet as its own page. */
 export function openBullet(id: string, focus?: 'end') {
-  go(nodeLink(outline.contentId(id)));
+  go(linkTo(outline.contentId(id)));
   if (focus) focusLater({ id: TITLE, key: TITLE, at: focus });
 }
 
@@ -119,37 +122,41 @@ export function openDay(day: string) {
 export const placeFor = (id: string) => (id === JOURNAL ? formatDate(new Date()) : id);
 
 export function setQuery(query: string) {
-  const { page, root, query: before } = ui.get();
-  const base = page === 'outline' ? nodeLink(root) : '#/';
-  const hash = query ? found(base, query) : base;
+  const { root, query: before } = ui.get();
+  const hash = before ? found(root, query) : found(ROOT, query);
   // Typing replaces the entry instead of filling the history with every letter.
   const isOver = covered !== null;
   covered = isOver && before && query ? hash : null;
   if (before && query) {
     history.replaceState(history.state, '', hash);
-    ui.set({ query, page: 'outline', picked: null });
   } else if (query) {
-    // A search shows the outline. When it is cleared, the page it began on comes back.
-    history[isOver ? 'replaceState' : 'pushState']({ search: true }, '', hash);
-    ui.set({ query, page: 'outline', ...UNSELECTED });
+    // It looks everywhere. When it is cleared, the page it began on comes back.
+    history[isOver ? 'replaceState' : 'pushState']({ search: true, from: root }, '', hash);
   } else if (before && (history.state as { search?: true } | null)?.search) {
-    history.go(isOver ? -2 : -1);
+    return history.go(isOver ? -2 : -1);
   } else {
     history.replaceState(null, '', hash);
-    ui.set({ query: '', picked: null });
   }
+  readAddress();
 }
 
-const found = (base: string, query: string) => `${base}?${new URLSearchParams({ q: query })}`;
-/** The same search in the whole outline, instead of in the opened bullet. */
-export const searchEverywhere = () => go(found('#/', ui.get().query));
+const found = (id: string, query: string) => nodeLink(id) + (query && `?${new URLSearchParams({ q: query })}`);
+
+/** Limits the search to a bullet and what is in it, or not. */
+export function searchIn(id: string) {
+  const { from, query } = ui.get();
+  const hash = found(id, query);
+  if (covered !== null) covered = hash;
+  history.replaceState({ ...history.state, from }, '', hash);
+  readAddress();
+}
 
 /** Show a bullet where it lives, and put the caret in it. */
 export function reveal(id: string) {
   const node = outline.get(id);
   if (!node || outline.isDeleted(id)) return;
   // These have a page of their own instead of a row.
-  if (node.parent === JOURNAL || isApart(id)) return go(nodeLink(id));
+  if (node.parent === JOURNAL || node.parent === IDEAS || isApart(id)) return go(linkTo(id));
   go(nodeLink(node.parent));
   if (node.done !== null && !ui.get().showDone) setPreference({ showDone: true });
   focusLater({ id, at: endOf(node) });

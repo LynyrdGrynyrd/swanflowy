@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, Search, SquareCheck } from 'lucide-react';
+import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, SquareCheck } from 'lucide-react';
 import { layout, parseQuery, ROOT, searching, type Query, type SearchResult } from '@swanflowy/core';
-import { reveal, searchEverywhere } from '../address.ts';
+import { reveal, searchIn } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { AboutDay } from '../journal/CheckLine.tsx';
 import { inPieces } from '../pieces.ts';
@@ -27,6 +27,7 @@ const NONE: ReadonlySet<string> = new Set();
 export function OutlineView() {
   const root = useStore(ui, (s) => s.root);
   const query = useStore(ui, (s) => s.query);
+  const from = useStore(ui, (s) => s.from);
   const showDone = useStore(ui, (s) => s.showDone);
   const selection = useStore(ui, (s) => s.selection);
   const picked = useStore(ui, (s) => s.picked);
@@ -107,6 +108,9 @@ export function OutlineView() {
   return (
     <div className={`outline${picked ? ' picking' : ''}`} ref={container}>
       {root !== ROOT && <Title id={root} />}
+      {query && from !== ROOT && (
+        <div className="chips"><button aria-pressed={root !== ROOT} onClick={() => searchIn(root === ROOT ? from : ROOT)}>Only in {nameOf(from)}</button></div>
+      )}
       {boardRoot ? <Board row={null} cid={root} selected={selected} /> : (
         <div className={`rows${selected.size ? ' selecting' : ''}`}>
           {view.rows.slice(0, drawn).flatMap((row) => {
@@ -118,7 +122,6 @@ export function OutlineView() {
       )}
       {nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && ' Completed bullets are hidden.'}</p>}
       {!query && nothing && root in FIXED && <p className="empty">{FIXED[root]!.about}</p>}
-      {found && root !== ROOT && <button className="start" onClick={searchEverywhere}><Search size={16} />Search everywhere</button>}
       {!query && !boardRoot && (
         <button className={nothing ? 'start' : 'add-row'} aria-label={nothing ? undefined : 'Add bullet'} onClick={() => addChild(null, root, 'last')}>
           <Plus size={16} />{nothing && 'Start writing'}

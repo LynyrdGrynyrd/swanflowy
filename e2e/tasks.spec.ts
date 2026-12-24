@@ -7,6 +7,7 @@ import { bullet, expect, expectOutline, focusedText, inMenu, menu, outlineOf, pa
 const day = (n: number) => { const d = new Date(); return formatDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
 const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
 const field = (page: Page) => box(page).getByRole('textbox');
+const sheet = (page: Page) => page.getByRole('dialog', { name: 'To-do' });
 const side = (page: Page, name: string) => page.locator('aside').getByRole('link', { name });
 const entries = (page: Page) => page.locator('.entry .what span').allTextContents();
 const openSide = async (page: Page) => { if (!(await page.locator('aside.open').count())) await page.getByRole('button', { name: 'Menu', exact: true }).click(); };
@@ -166,7 +167,61 @@ test('today, upcoming and catching up', async ({ app }) => {
   await app.getByText('To-dos without a date (1)').click();
   await expect.poll(() => entries(app)).toEqual(['late', 'stretch', 'soon', 'whenever']);
   await app.locator('.what', { hasText: 'soon' }).click();
+  await sheet(app).getByRole('button', { name: /^Show in/ }).click();
   await expect(app.locator('.outline')).toBeVisible();
+});
+
+test('a to-do is changed without leaving Today', async ({ app }) => {
+  await write(app, `
+    House
+      Buy milk
+  `);
+  await app.keyboard.press('Control+ArrowDown');
+  await bullet(app, 'Buy milk').click();
+  await app.keyboard.press('End');
+  await app.keyboard.type(` @${day(0)} 17:00`);
+  await app.keyboard.press('Escape');
+  await side(app, 'Today').click();
+  await app.locator('.entry .what').click();
+  const text = sheet(app).getByRole('textbox', { name: 'To-do' });
+  await expect(text).toBeFocused();
+  await expect(text).toHaveValue('Buy milk');
+  await text.fill('Buy bread');
+  await sheet(app).getByRole('textbox', { name: 'Note' }).fill('two\nof them');
+  await expect(app.locator('.entry .what span')).toHaveText('Buy bread');
+  // The date lies over it, and gives it back.
+  await sheet(app).getByRole('button', { name: 'Today 5:00 PM' }).click();
+  await app.getByRole('button', { name: /^Tomorrow/ }).click();
+  await expect(sheet(app).getByRole('button', { name: 'Tomorrow 5:00 PM' })).toBeVisible();
+  await expect(app.locator('.entry')).toHaveCount(0);
+  await app.keyboard.press('Escape');
+  await expect(sheet(app)).toHaveCount(0);
+  await side(app, 'Home').click();
+  await expect.poll(() => outlineOf(app)).toEqual(['House', `  Buy bread @${day(1)} 17:00  | two\nof them`]);
+
+  await side(app, 'Upcoming').click();
+  await app.locator('.entry .what').click();
+  await sheet(app).getByRole('button', { name: 'Delete' }).click();
+  await expect(app.locator('.entry')).toHaveCount(0);
+  await app.locator('.toast button').click();
+  await expect.poll(() => entries(app)).toEqual(['Buy bread']);
+  await app.locator('.entry .what').click();
+  await sheet(app).getByRole('checkbox', { name: 'Complete' }).click();
+  await expect(sheet(app)).toHaveCount(0);
+  await expect(app.locator('.entry')).toHaveCount(0);
+});
+
+test('an idea opens as its own page, and leads back to all of them', async ({ app }) => {
+  await app.keyboard.press('Control+j');
+  await app.getByRole('radio', { name: 'Idea' }).click();
+  await app.keyboard.type('Learn to sail');
+  await app.keyboard.press('Enter');
+  await side(app, 'Ideas').click();
+  await app.locator('.entry .what').click();
+  await expect(app.locator('.title .text')).toHaveText('Learn to sail');
+  await app.locator('.trail').getByRole('link', { name: 'Ideas' }).click();
+  await expect(app).toHaveURL(/#\/ideas$/);
+  await expect(app.locator('.entry')).toHaveCount(1);
 });
 
 test('repeating: typed, chosen, completed and undone', async ({ app }) => {
@@ -292,6 +347,12 @@ test('a phone starts on Today, and says what to tap', async ({ device, server })
   await phone.getByRole('button', { name: 'Add to-do' }).tap();
   await phone.keyboard.type('Call Ana');
   await phone.keyboard.press('Enter');
+  // The box stays for the next one.
+  await expect(box(phone).getByRole('status')).toHaveText('Added to Today');
+  await expect(field(phone)).toHaveValue('');
+  await expect(field(phone)).toBeFocused();
+  await phone.goBack();
+  await expect(box(phone)).toHaveCount(0);
   await expect.poll(() => entries(phone)).toEqual(['Call Ana']);
   // A finger can miss the box a little.
   const check = (await phone.locator('.entry .check').boundingBox())!;
@@ -316,6 +377,7 @@ test('on a phone', async ({ device }) => {
   await phone.getByRole('button', { name: 'Quick add' }).tap();
   await phone.keyboard.type('buy milk today');
   await box(phone).getByRole('button', { name: 'Add', exact: true }).tap();
+  await phone.goBack();
   await openSide(phone);
   await side(phone, 'Today').tap();
   await expect.poll(() => entries(phone)).toEqual(['buy milk']);
@@ -331,11 +393,48 @@ test('from Today to where a to-do is: the caret is in front of the date, and the
   await phone.getByRole('button', { name: 'Quick add' }).last().tap();
   await phone.keyboard.type('buy milk today');
   await phone.keyboard.press('Enter');
+  await phone.goBack();
   await openSide(phone);
   await side(phone, 'Today').tap();
   await phone.locator('.entry .what').tap();
+  await sheet(phone).getByRole('button', { name: 'Show in Inbox' }).tap();
   await expect.poll(() => focusedText(phone)).toBe(`buy milk| @${day(0)}`);
   await expect(phone.getByRole('toolbar').getByRole('button', { name: 'Date' })).toBeVisible();
   await phone.keyboard.type(' and bread');
   await expectOutline(phone, `buy milk and bread @${day(0)}`);
+});
+
+test('swiping on Today: to the right it is done, to the left it is for tomorrow', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  await openSide(phone);
+  await side(phone, 'Today').tap();
+  await phone.getByRole('button', { name: 'Add to-do' }).tap();
+  for (const text of ['Buy milk 5pm', 'Call Ana']) {
+    await phone.keyboard.type(text);
+    await phone.keyboard.press('Enter');
+  }
+  await phone.goBack();
+  await expect.poll(() => entries(phone)).toEqual(['Buy milk', 'Call Ana']);
+  const finger = await phone.context().newCDPSession(phone);
+  const swipe = async (text: string, by: number) => {
+    const at = (await phone.locator('.entry', { hasText: text }).boundingBox())!;
+    const [x, y] = [at.x + at.width / 2, at.y + at.height / 2];
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', dx?: number) =>
+      finger.send('Input.dispatchTouchEvent', { type, touchPoints: dx === undefined ? [] : [{ x: x + dx, y }] });
+    await touch('touchStart', 0);
+    for (let i = 1; i <= 5; i++) await touch('touchMove', (by * i) / 5);
+    await touch('touchEnd');
+  };
+  // Not far enough is nothing, not even a tap.
+  await swipe('Buy milk', 50);
+  await expect(phone.locator('.entry[data-swipe]')).toHaveCount(0);
+  await expect(sheet(phone)).toHaveCount(0);
+  await swipe('Buy milk', -150);
+  await expect(phone.locator('.toast')).toContainText('Moved to tomorrow');
+  await expect.poll(() => entries(phone)).toEqual(['Call Ana']);
+  await phone.locator('.toast button').tap();
+  await expect.poll(() => entries(phone)).toEqual(['Buy milk', 'Call Ana']);
+  await swipe('Call Ana', 150);
+  await expect.poll(() => entries(phone)).toEqual(['Buy milk']);
+  await expect(phone.getByText('Done today (1)')).toBeVisible();
 });
