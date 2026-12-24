@@ -10,7 +10,8 @@ outline, so it opens at once and works without a connection; edits are exchanged
   *Home* is for the lists that you make yourself, and *Move to…* in a bullet's menu brings one there
 - To-dos with dates, repeats, priorities and reminders; *Today* and *Upcoming* show them from everywhere in the outline.
   Tap one there to change it, or swipe it: to the right it is done, to the left it is for tomorrow. A phone starts on *Today*
-- Below that, *Today* asks one thing at most, such as a moment with someone you wrote nothing about for a month. When it has
+- The appointments of your calendars on *Today* and in *Upcoming*, only to look at: from Google, Outlook.com, iCloud and others
+- *Today* also asks one thing at most, such as a moment with someone you wrote nothing about for a month. When it has
   nothing to ask, it shows what you wrote on this day in earlier years. *Not today* takes it away until tomorrow
 - *Ideas*: what you are curious about, not what you have to do. One that you left alone for long comes back with a question
 - *Journal*: check in with a tap on *Today* (a mood, a habit, a count, minutes of exercise), answer a question of your own in
@@ -212,6 +213,24 @@ It never sends the address, your notes or your tags: the server itself picks fro
 one new one. A page that anybody can open who knows its address, such as a shared document, is sent like any other. Links that
 have a tag or a note are left alone. In December 2026, about forty pages cost a cent. *What they did* under *Settings → Agents*
 undoes one, or all of them at once.
+
+## Calendars
+
+Under *Settings → Calendars* you enter the address of a calendar, and its appointments are on *Today*, and for the next four
+weeks in *Upcoming*. Nothing is written back. Any address of a calendar in the iCal format (`.ics`) works, also one inside your
+network:
+
+- **Google Calendar**: on a computer, open the settings, click the calendar, and copy the *Secret address in iCal format* under
+  [*Integrate calendar*](https://support.google.com/calendar/answer/37648). At work or school it may be switched off.
+- **Outlook.com**: *Settings → Calendar → Shared calendars → Publish a calendar*, and copy the ICS link.
+- **iCloud**: at icloud.com, turn on *Public Calendar* for the calendar, and copy the link.
+
+Whoever has such an address sees the calendar. So the server keeps it in `data/calendars.json`, which only the server can read
+and which is not part of the nightly backups, and never shows it again. Agents see neither the address nor the appointments.
+
+The server asks for a calendar again when it is older than 15 minutes and you have the app open. How soon a change is there also
+depends on the provider. Each device keeps the last answer, for when there is no connection. A rule for repeating that hardly
+any calendar app makes, such as "in week 20 of every year", shows only the first time.
 
 ## Android
 

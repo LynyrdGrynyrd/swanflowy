@@ -4,6 +4,7 @@ import './styles.css';
 import { setDayFirst } from '@swanflowy/core';
 import { createRoot } from 'react-dom/client';
 import { startNavigation } from './address.ts';
+import { startAppointments } from './appointments.ts';
 import { App, Safety } from './App.tsx';
 import { watchBackups } from './backups.ts';
 import { isNative, messageOf } from './data/api.ts';
@@ -20,6 +21,7 @@ try {
   watchBackups();
   watchDisk();
   await openEngine(dropUndo);
+  await startAppointments();
   startNavigation();
   startReminders();
   startPhone();

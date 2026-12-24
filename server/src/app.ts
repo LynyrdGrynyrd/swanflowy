@@ -9,6 +9,7 @@ import {
 import { Agents, isAccess } from './agents.ts';
 import { Auth } from './auth.ts';
 import type { Backups } from './backups.ts';
+import { Calendars } from './calendar.ts';
 import type { Database } from './db.ts';
 import { Desk } from './desk.ts';
 import { Files } from './files.ts';
@@ -68,6 +69,7 @@ export function createApp(options: AppOptions): Server {
   const desk = new Desk(db);
   const files = new Files(db.dir);
   const voice = new Voice(db.dir);
+  const calendars = new Calendars(db.dir);
   const links = new Links(db, desk, voice, options.links);
   const passkeys = new Passkeys(db);
   const proof: Proof = {
@@ -291,6 +293,12 @@ export function createApp(options: AppOptions): Server {
       }
       case 'GET /api/services/places':
         return json(req, res, 200, await weather.places(url.searchParams.get('name') ?? ''));
+      case 'GET /api/calendars':
+        return json(req, res, 200, calendars.list);
+      case 'POST /api/calendars':
+        return json(req, res, 200, await calendars.change(await readJson(req, 10_000)));
+      case 'GET /api/appointments':
+        return json(req, res, 200, await calendars.appointments(url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
       case 'POST /api/transcribe':
         return json(req, res, 200, { text: await voice.transcribe(await readBody(req, MAX_AUDIO), req.headers['content-type'] ?? '') });
       case 'POST /api/import/todoist':

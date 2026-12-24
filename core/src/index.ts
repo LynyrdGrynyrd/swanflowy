@@ -23,3 +23,4 @@ export * from './validate.ts';
 export * from './speech.ts';
 export * from './imports.ts';
 export * from './answers.ts';
+export * from './appointments.ts';

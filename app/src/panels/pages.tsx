@@ -1,10 +1,11 @@
 import { memo, useEffect, useState } from 'react';
 import { CalendarDays, ExternalLink, Lightbulb, Plus, Repeat } from 'lucide-react';
 import {
-  addressesIn, agenda, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
-  openList, plainText, postpone, purge, redate, setDone, splitDue, tagsIn, titleOf, type Node, type Task,
+  addressesIn, agenda, appointmentsOn, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
+  openList, plainText, postpone, purge, redate, setDone, splitDue, tagsIn, titleOf, withAppointments, type Node, type Task,
 } from '@swanflowy/core';
 import { openBullet, openSettings, reveal } from '../address.ts';
+import { useAppointments } from '../appointments.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
@@ -16,6 +17,7 @@ import { AboutToday, inside } from '../journal/CheckLine.tsx';
 import { askPermission, declineReminders, reminderProblem } from '../reminders.ts';
 import { rowOf, run } from '../screen.ts';
 import { openCapture, toast, ui } from '../ui.ts';
+import { AppointmentList, AppointmentsToday } from './Appointments.tsx';
 import { useOutlineVersion } from './chrome.tsx';
 import { Empty } from './Empty.tsx';
 import { OneThing } from './OneThing.tsx';
@@ -92,6 +94,7 @@ export function Today() {
   const marked = [...outline.walkMarked()].sort((a, b) => outline.compare(a.id, b.id));
   const { overdue, today } = agenda(outline, new Date(), marked);
   const finished = finishedToday(outline);
+  const appointments = appointmentsOn(useAppointments()?.appointments ?? [], formatDate(new Date()));
   const catchUp = () => {
     const day = formatDate(new Date());
     run(overdue.map(({ node, due }) => redate(node, moveDue(joinDue(due!.date, due!.repeat), joinDue(day, splitDue(due!.date).time)))));
@@ -109,9 +112,10 @@ export function Today() {
       )}
       <section>
         <h2>{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
+        <AppointmentsToday day={formatDate(new Date())} shown={appointments} />
         {entries(today)}
         {!today.length && (
-          overdue.length ? <p>Nothing else for today.</p>
+          overdue.length + appointments.length ? <p>Nothing else for today.</p>
           : finished.length ? <Empty title="All done for today">{finished.length === 1 ? 'One thing finished.' : `${finished.length} things finished.`} The rest of the day is yours.</Empty>
           : <Empty title="Nothing is due today">Write the day into a to-do, like “Call Ana friday 3pm”, and it shows up here when it is time.</Empty>
         )}
@@ -129,13 +133,15 @@ export function Today() {
 export function Upcoming() {
   useOutlineVersion();
   const { later, undated } = agenda(outline);
+  const days = withAppointments(later, useAppointments()?.appointments ?? []);
   return (
     <div className="page">
       <h1>Upcoming</h1>
-      {!later.length && <Empty title="Nothing planned">What has a day shows up here, like “Dentist tomorrow 5pm” or “Water the plants every monday”.</Empty>}
-      {later.map(({ day, tasks }) => (
+      {!days.length && <Empty title="Nothing planned">What has a day shows up here, like “Dentist tomorrow 5pm” or “Water the plants every monday”.</Empty>}
+      {days.map(({ day, tasks, shown }) => (
         <section key={day}>
           <h2>{describeDate(day)}</h2>
+          <AppointmentList day={day} shown={shown} />
           {entries(tasks)}
         </section>
       ))}

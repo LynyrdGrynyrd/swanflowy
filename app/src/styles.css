@@ -545,6 +545,18 @@ kbd { font: inherit; }
 .page .start { margin-top: 0; }
 .page > .chips { margin-bottom: 14px; }
 .page > .buttons + .chips { margin-top: 28px; }
+/* What is in the calendars. There is nothing to tick off or to swipe, and it looks like that. */
+.appointments { list-style: none; margin: 0 0 12px; padding: 0 0 0 14px; border-left: 3px solid var(--select); }
+.earlier { display: block; padding: 7px 14px; border-left: 3px solid var(--select); color: var(--soft); font-size: 14px; }
+.earlier:hover { color: var(--ink); }
+.earlier:not(:has(+ .appointments)) { margin-bottom: 12px; }
+.appointments li { display: flex; align-items: baseline; gap: 12px; padding: 5px 0; }
+.appointments time { flex: none; width: 66px; color: var(--soft); font-size: 14px; font-variant-numeric: tabular-nums; }
+.appointments span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.appointments small { display: block; color: var(--soft); font-size: 13px; }
+.appointments a { align-self: center; display: flex; margin: -10px -4px; padding: 10px; color: var(--soft); }
+.appointments .over, .appointments .over * { color: var(--faint); }
+
 /* Under a finger that moves it sideways: what happens when it is let go. */
 .entry { position: relative; touch-action: pan-y; }
 .entry[data-swipe] > * { translate: var(--dx) 0; }
