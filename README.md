@@ -324,6 +324,11 @@ always is. What an agent adds carries its name, and *What they did* in the same 
 agent did in one go. Unless it names a place, its to-dos go to *Inbox*, its notes to *Notes* and its ideas to *Ideas*. Changing the password disconnects all agents unless you untick that;
 `reset-password` always does.
 
+- An agent that may see the journal can check something in for a day, also when it may only add. The other check-ins of that
+  day stay as they are, and so does an answer that you wrote yourself.
+- An agent can open what is attached to a bullet that it sees. It gets pictures and text as they are, and for other files, and
+  for large ones, a link that works once, within ten minutes.
+
 **Programs on your computer or network**, such as Claude Code, Codex, Gemini CLI or a script. Make a key; the page then
 shows the command for Claude Code. On the server itself, this does the same without a browser:
 `docker compose exec swanflowy swanflowy add-agent "Claude Code" https://<your server>`. For others, give the address
@@ -342,17 +347,19 @@ agents.example.com {
 }
 ```
 
-Set `PUBLIC_URL=https://agents.example.com` for this. A proxy that asks for a sign-in of its own, such as Cloudflare Access,
+Set `PUBLIC_URL=https://agents.example.com` for this. Pass on `/api/v1/files/*` too if the links to attachments should work
+there; nobody gets a file from it without such a link. A proxy that asks for a sign-in of its own, such as Cloudflare Access,
 has to leave it out for these paths. The page that asks for your password is on the internet then.
 
-**Without MCP**, the same tools are a web API: `POST /api/v1/<tool>` with JSON. `/api/v1/openapi.json` describes it.
+**Without MCP**, the same tools are a web API: `POST /api/v1/<tool>` with JSON. `/api/v1/openapi.json` describes it;
+ask for it with the key to see all that this agent can do. `attachment` answers with the file itself.
 
 ```sh
 curl https://<your server>/api/v1/add -H "Authorization: Bearer <key>" -H "Content-Type: application/json" \
   -d '{"text": "Compare heat pumps", "kind": "idea"}'
 ```
 
-The tools are `search`, `fetch`, `tasks`, `add`, `update`, `complete`, `move` and `delete`. A date goes into `due`, in words
+The tools are `search`, `fetch`, `attachment`, `tasks`, `add`, `update`, `complete`, `move` and `delete`. A date goes into `due`, in words
 such as "every friday 3pm"; in the text it stays text. Deleted bullets go to the
 trash; agents cannot empty it. An agent that can read your outline can also be told things by it: be careful with one
 that can write here and also reads mail or web pages of strangers.
