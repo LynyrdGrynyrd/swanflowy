@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { CalendarDays, CornerDownRight, Trash2, X } from 'lucide-react';
-import { describeDue, dueIn, joinDue, oneLine, setDone, withDue, withWords, type Node, type TextField } from '@swanflowy/core';
+import { describeDue, dueIn, joinDue, oneLine, withDue, withWords, type Node, type TextField } from '@swanflowy/core';
 import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, toggleDoneRows } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
 import { nameOf } from '../outline/names.ts';
 import { CheckMark, useNode } from '../outline/RowView.tsx';
-import { rowOf, run } from '../screen.ts';
+import { rowOf } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { ui } from '../ui.ts';
 import { Veil } from './overlays.tsx';
@@ -41,8 +41,7 @@ function Open({ node }: { node: Node }) {
         <div className={`first${node.priority ? ` p${node.priority}` : ''}`}>
           <button className="check" role="checkbox" aria-checked={isDone} aria-label={isDone ? 'Reopen' : 'Complete'}
             onClick={() => {
-              if (isDone) return void run(setDone(outline, [node.id], false));
-              close();
+              if (!isDone) close();
               toggleDoneRows([row]);
             }}>
             <CheckMark />

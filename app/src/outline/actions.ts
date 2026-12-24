@@ -127,23 +127,23 @@ export function shiftRows(rows: Row[], dir: -1 | 1) {
 
 export function toggleDoneRows(rows: Row[]) {
   const real = rows.filter((r) => r.cid !== ROOT);
-  const drafts = toggleDone(outline, ids(real));
-  const finishing = drafts.some((d) => d.t === 'set' && d.f === 'done' && d.v !== null);
-  const next = drafts.filter((d) => d.t === 'text').map((d) => d.id);
-  if (finishing && !ui.get().showDone) {
-    const done = real.map((r) => r.cid);
-    for (const id of done) linger.add(id);
+  // With one open among them, all are completed. Otherwise they are opened again.
+  const open = real.filter((r) => nodeOf(r).done === null);
+  if (open.length && !ui.get().showDone) {
+    for (const r of open) linger.add(r.cid);
     setTimeout(() => {
-      for (const id of done) linger.delete(id);
+      for (const r of open) linger.delete(r.cid);
       redraw();
     }, 1400);
   }
-  run(drafts);
+  run(toggleDone(outline, ids(real)));
   ui.set({ picked: null });
-  if (finishing || next.length) navigator.vibrate?.(12);
-  const due = next.length ? dueIn(outline.get(next[0]!)!) : null;
-  if (due) toast(`Done. Next: ${describeDate(due.date)}`, { label: 'Undo', run: undo });
-  else if (finishing && ui.get().page !== 'outline') toast('Completed', { label: 'Undo', run: undo });
+  if (!open.length) return;
+  navigator.vibrate?.(12);
+  // What repeats is still open, with its next date.
+  const again = open.map(nodeOf).find((n) => n.done === null && dueIn(n)?.repeat);
+  if (again) toast(`Done. Next: ${describeDate(dueIn(again)!.date)}`, { label: 'Undo', run: undo });
+  else if (ui.get().page !== 'outline') toast('Completed', { label: 'Undo', run: undo });
 }
 
 export function removeRows(selected: Row[], focus?: Row) {

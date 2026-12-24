@@ -209,6 +209,14 @@ test('a to-do is changed without leaving Today', async ({ app }) => {
   await sheet(app).getByRole('checkbox', { name: 'Complete' }).click();
   await expect(sheet(app)).toHaveCount(0);
   await expect(app.locator('.entry')).toHaveCount(0);
+
+  // Opened again, it stays there to be changed.
+  await side(app, 'Today').click();
+  await app.getByText('Done today (1)').click();
+  await app.locator('.entry .what').click();
+  await sheet(app).getByRole('checkbox', { name: 'Reopen' }).click();
+  await expect(sheet(app).getByRole('checkbox', { name: 'Complete' })).toBeVisible();
+  await expect(app.getByText('Done today')).toHaveCount(0);
 });
 
 test('an idea opens as its own page, and leads back to all of them', async ({ app }) => {
