@@ -51,12 +51,11 @@ async function upload() {
       try {
         await api.send(`/api/files/${hash}`, { method: 'PUT', body: blob, timeout: 30 * 60_000 });
       } catch (error) {
-        // Too big for the server or the proxy: it stays on this device, but do not hold up the others.
-        if (error instanceof ApiError && error.status === 413) {
-          problem = `It is too large for the server. ${error.message}`;
-          continue;
-        }
-        return;
+        // Without a connection or a sign-in there is no use in going on. What the server or the proxy did not take stays on
+        // this device, and does not hold up the others.
+        if (!(error instanceof ApiError) || error.status === 0 || error.status === 401) return;
+        problem = `${error.status === 413 ? 'It is too large for the server.' : 'Your server did not accept it.'} ${error.message}`;
+        continue;
       }
       await disk.markUploaded(hash);
       untidy = true;

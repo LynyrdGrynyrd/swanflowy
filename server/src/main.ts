@@ -44,7 +44,13 @@ switch (command) {
     restore --keep-newer <backup.db>    after a broken disk: your devices bring everything up to date again.`);
       process.exit(1);
     }
-    const aside = restoreBackup(dataDir, argument, rest.includes('--keep-newer'));
+    let aside: string | null;
+    try {
+      aside = restoreBackup(dataDir, argument, rest.includes('--keep-newer'));
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
     console.log(`Restored ${argument}.${aside ? `\nThe outline as it was before is kept in ${aside}` : ''}`);
     break;
   }

@@ -60,7 +60,7 @@ test('notes, ideas, choosing a place, and a box closed by accident', async ({ ap
         blue tomorrow`);
   await openSide(app);
   await side(app, 'Ideas').click();
-  await expect(app.locator('.page')).toContainText('For what you are curious about');
+  await expect(app.locator('.page')).toContainText('for what you are curious about');
   await app.getByRole('button', { name: 'Add idea' }).click();
   await app.keyboard.type('a small boat #outdoors');
   await app.keyboard.press('Enter');

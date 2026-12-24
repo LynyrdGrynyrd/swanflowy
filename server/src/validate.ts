@@ -1,4 +1,4 @@
-import { isId, isKind, type Answered, type FileRef, type Kind, type Node, type Op, type Priority, type ScalarField } from '@swanflowy/core';
+import { isId, isKind, isOrder, type Answered, type FileRef, type Kind, type Node, type Op, type Priority, type ScalarField } from '@swanflowy/core';
 import { isObject } from './http.ts';
 
 /** Checks edits before they reach the database, so that a faulty client cannot store rows that break others. */
@@ -6,7 +6,6 @@ import { isObject } from './http.ts';
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const isTimeOrNull = (v: unknown): v is number | null => v === null || isTime(v);
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length <= 1_000_000;
-const isOrder = (v: unknown): v is string => typeof v === 'string' && /^[0-9A-Za-z]{1,2000}$/.test(v);
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 
 const SCALARS: Record<ScalarField, (v: unknown) => boolean> = {
@@ -26,7 +25,7 @@ function file(v: unknown): FileRef | null {
 }
 
 function node(v: unknown, id: string): Node | null {
-  if (!isObject(v) || !isId(v.parent) || v.parent === id || !isOrder(v.order) || !isText(v.text) || !isText(v.note)) return null;
+  if (!isObject(v) || !isId(v.parent) || v.parent === id || typeof v.order !== 'string' || !isOrder(v.order) || !isText(v.text) || !isText(v.note)) return null;
   if (!isTime(v.created) || !isTime(v.updated) || !(v.mirrorOf === null || (isId(v.mirrorOf) && v.mirrorOf !== id))) return null;
   for (const [field, ok] of Object.entries(SCALARS)) if (!ok(v[field])) return null;
   if (!Array.isArray(v.files) || !isObject(v.st)) return null;
@@ -63,7 +62,7 @@ export function readOp(v: unknown): Op | null {
       if ((v.f !== 'text' && v.f !== 'note') || !isText(v.base) || !isText(v.v)) return null;
       return { ...base, t: 'text', f: v.f, base: v.base, v: v.v };
     case 'move':
-      return isId(v.parent) && isOrder(v.order) ? { ...base, t: 'move', parent: v.parent, order: v.order } : null;
+      return isId(v.parent) && typeof v.order === 'string' && isOrder(v.order) ? { ...base, t: 'move', parent: v.parent, order: v.order } : null;
     case 'file+':
     case 'file-': {
       const f = file(v.file);

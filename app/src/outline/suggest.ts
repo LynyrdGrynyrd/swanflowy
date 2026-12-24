@@ -71,21 +71,7 @@ export function updateSuggest(spot: Spot | null) {
     const counts = countTags('#');
     complete = counts.get(typed)! > 1;
     items = matchingTags(typed, counts).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(at - typed.length, tag) }));
-  } else if ((m = before.match(/(?:^|[\s(])@([^\s@][^@]{0,40}|)$/))) {
-    const typed = m[1]!;
-    const from = at - typed.length - 1;
-    const now = new Date();
-    const dates = typed ? [typed] : ['today', 'tomorrow', 'next week'];
-    if (!/^\d{4}-\d{2}-\d{2}/.test(typed) || / every/.test(typed)) {
-      for (const d of dates) {
-        const value = parseDue(d, now);
-        if (value && value !== typed) items.push({ label: describeDue(value, now), detail: splitDue(value).date, pick: put(from, `@${value}`) });
-      }
-      if (!typed) items.push({ label: 'Pick a date…', pick: () => ui.set({ datePicker: { key: row.key, field, seen: outline.get(row.cid)![field], start: from, end: at, date: null, repeat: null } }) });
-    }
-    const counts = countTags('@');
-    complete = counts.get(`@${typed}`)! > 1;
-    if (!typed.includes(' ')) items.push(...matchingTags(`@${typed}`, counts).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(from, tag) })));
+  // Before the dates, which can have spaces in them: "@every friday 9am /priority".
   } else if (field === 'text' && (m = before.match(/(?:^|\s)\/([a-z0-9 ]{0,16})$/i))) {
     const typed = m[1]!.toLowerCase();
     const from = at - typed.length - 1;
@@ -101,6 +87,21 @@ export function updateSuggest(spot: Spot | null) {
           c.run([row]);
         },
       }));
+  } else if ((m = before.match(/(?:^|[\s(])@([^\s@][^@]{0,40}|)$/))) {
+    const typed = m[1]!;
+    const from = at - typed.length - 1;
+    const now = new Date();
+    const dates = typed ? [typed] : ['today', 'tomorrow', 'next week'];
+    if (!/^\d{4}-\d{2}-\d{2}/.test(typed) || / every/.test(typed)) {
+      for (const d of dates) {
+        const value = parseDue(d, now);
+        if (value && value !== typed) items.push({ label: describeDue(value, now), detail: splitDue(value).date, pick: put(from, `@${value}`) });
+      }
+      if (!typed) items.push({ label: 'Pick a date…', pick: () => ui.set({ datePicker: { key: row.key, field, seen: outline.get(row.cid)![field], start: from, end: at, date: null, repeat: null } }) });
+    }
+    const counts = countTags('@');
+    complete = counts.get(`@${typed}`)! > 1;
+    if (!typed.includes(' ')) items.push(...matchingTags(`@${typed}`, counts).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(from, tag) })));
   }
   if (!items.length) return hide();
   const rect = caretRect(el);

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import { Plus } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import { layout, parseQuery, ROOT, searching, type Query, type SearchResult } from '@swanflowy/core';
-import { reveal } from '../address.ts';
+import { reveal, searchEverywhere } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { AboutDay } from '../journal/CheckLine.tsx';
 import { inPieces } from '../pieces.ts';
@@ -17,7 +17,7 @@ import { Fold } from './Fold.tsx';
 import { markWords } from './highlight.ts';
 import { arrive } from './motion.ts';
 import { nameOf, pathOf } from './names.ts';
-import { Files, RowView, Texts, useNode } from './RowView.tsx';
+import { Check, Files, More, RowView, Texts, useNode } from './RowView.tsx';
 import { editableOf } from './spot.ts';
 
 const CHUNK = 150;
@@ -81,6 +81,13 @@ export function OutlineView() {
     el.scrollIntoView({ block: 'nearest' });
   });
 
+  // Tab goes to the first text, and the arrows from there to the others.
+  useLayoutEffect(() => {
+    const [first, ...others] = container.current!.querySelectorAll<HTMLElement>('[data-field=text]');
+    for (const el of others) if (el.tabIndex === 0) el.tabIndex = -1;
+    if (first) first.tabIndex = 0;
+  }, [view]);
+
   useEffect(() => attachEditor(container.current!), []);
   useLayoutEffect(() => markWords(container.current!, found?.q.words ?? []), [view, found, drawn]);
   useEffect(() => () => markWords(document.body, []), []);
@@ -107,9 +114,10 @@ export function OutlineView() {
           {drawn < view.rows.length && <div ref={sentinel} className="sentinel" />}
         </div>
       )}
-      {nothing && found && <p className="empty">Nothing matches “{found.query}”.{!showDone && ' Completed bullets are hidden.'}</p>}
+      {nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && ' Completed bullets are hidden.'}</p>}
+      {found && root !== ROOT && <button className="start" onClick={searchEverywhere}><Search size={16} />Search everywhere</button>}
       {!query && !boardRoot && (
-        <button className={nothing ? 'start' : 'add-row'} aria-label="Add bullet" onClick={() => addChild(null, root, 'last')}>
+        <button className={nothing ? 'start' : 'add-row'} aria-label={nothing ? undefined : 'Add bullet'} onClick={() => addChild(null, root, 'last')}>
           <Plus size={16} />{nothing && 'Start writing'}
         </button>
       )}
@@ -153,8 +161,12 @@ function Title({ id }: { id: string }) {
   const node = useNode(id);
   if (!node) return null;
   return (
-    <header className={`title${node.done !== null ? ' done' : ''}`} data-key={TITLE}>
-      <Texts row={titleRow(id)} node={node} title />
+    <header className="title" data-key={TITLE}>
+      <div className={`line${node.done !== null ? ' done' : ''}${node.priority ? ` p${node.priority}` : ''}`}>
+        {node.kind === 'todo' && <Check node={node} />}
+        <div className="body"><Texts row={titleRow(id)} node={node} title /></div>
+        <More />
+      </div>
       <Files node={node} />
       <AboutDay id={id} />
     </header>

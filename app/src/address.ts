@@ -61,19 +61,26 @@ export const placeFor = (id: string) => (id === JOURNAL ? formatDate(new Date())
 export function setQuery(query: string) {
   const { page, root, query: before } = ui.get();
   const base = page === 'outline' ? nodeLink(root) : '#/';
-  const hash = query ? `${base}?${new URLSearchParams({ q: query })}` : base;
+  const hash = query ? found(base, query) : base;
   // Typing replaces the entry instead of filling the history with every letter.
   if (before && query) {
-    history.replaceState(null, '', hash);
+    history.replaceState(history.state, '', hash);
     ui.set({ query, page: 'outline', picked: null });
   } else if (query) {
-    history.pushState(null, '', hash);
+    // A search shows the outline. When it is cleared, the page it began on comes back.
+    history.pushState(page === 'outline' ? null : { from: location.hash }, '', hash);
     ui.set({ query, page: 'outline', ...UNSELECTED });
   } else {
-    history.replaceState(null, '', hash);
-    ui.set({ query: '', picked: null });
+    const from = before ? (history.state as { from?: string } | null)?.from : undefined;
+    history.replaceState(null, '', from ?? hash);
+    if (from) readAddress();
+    else ui.set({ query: '', picked: null });
   }
 }
+
+const found = (base: string, query: string) => `${base}?${new URLSearchParams({ q: query })}`;
+/** The same search in the whole outline, instead of in the opened bullet. */
+export const searchEverywhere = () => go(found('#/', ui.get().query));
 
 /** Show a bullet where it lives, and put the caret in it. */
 export function reveal(id: string) {

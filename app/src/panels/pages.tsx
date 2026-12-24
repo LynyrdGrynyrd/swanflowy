@@ -1,10 +1,10 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { CalendarDays, CalendarRange, Lightbulb, PartyPopper, Plus, Repeat, Sun, Trash2 } from 'lucide-react';
 import {
   agenda, DAY, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
   openList, purge, redate, setDone, splitDue, tagsIn, titleOf, type Node, type Task,
 } from '@swanflowy/core';
-import { reveal } from '../address.ts';
+import { go, reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
@@ -13,10 +13,12 @@ import { leave } from '../outline/motion.ts';
 import { nameOf, pathOf } from '../outline/names.ts';
 import { CheckMark } from '../outline/RowView.tsx';
 import { AboutToday } from '../journal/CheckLine.tsx';
+import { askPermission, declineReminders, reminderProblem } from '../reminders.ts';
 import { rowOf, run } from '../screen.ts';
 import { openCapture, toast, ui } from '../ui.ts';
 import { useOutlineVersion } from './chrome.tsx';
 import { Empty } from './Empty.tsx';
+import { PLACES } from './places.ts';
 
 /** One bullet outside the outline: check it off, change its date, or go to where it is. */
 const Entry = memo(function Entry({ node, when, repeat, detail, path, done = false }: { node: Node; when?: string; repeat?: string | null; detail?: string; path: string; done?: boolean }) {
@@ -56,6 +58,20 @@ const entries = (tasks: Task[], when: (t: Task) => string = timeOf) =>
 const again = (n: Node) => (n.done === null ? `next ${describeDate(dueIn(n)?.date ?? formatDate(new Date()))}` : undefined);
 const AddButton = ({ label }: { label: string }) => <button className="start" onClick={() => openCapture()}><Plus size={16} />{label}</button>;
 
+function RemindersOff() {
+  const version = useOutlineVersion();
+  const [problem, setProblem] = useState<'ask' | 'denied' | null>(null);
+  const look = () => void reminderProblem().then(setProblem);
+  useEffect(look, [version]);
+  if (!problem) return null;
+  return (
+    <p className="hint">Reminders are off on this device.{' '}
+      <button onClick={() => (problem === 'ask' ? void askPermission().then(look) : go(PLACES.settings.to))}>Turn on</button>{' · '}
+      <button onClick={() => { declineReminders(); look(); }}>Not here</button>
+    </p>
+  );
+}
+
 export function Today() {
   useOutlineVersion();
   const marked = [...outline.walkMarked()].sort((a, b) => outline.compare(a.id, b.id));
@@ -70,6 +86,7 @@ export function Today() {
     <div className="page">
       <h1>Today</h1>
       <AboutToday day={formatDate(new Date())} />
+      <RemindersOff />
       {overdue.length > 0 && (
         <section className="overdue">
           <header><h2>Overdue</h2><button onClick={catchUp}>Move all to today</button></header>
@@ -136,7 +153,7 @@ export function Ideas() {
   return (
     <div className="page">
       <h1>Ideas</h1>
-      {!all.length && <p className="empty">For what you are curious about, not what you have to do: things to read, try, buy, build or look into one day.</p>}
+      {!all.length && <Empty icon={Lightbulb} title="No ideas yet">This is for what you are curious about, not what you have to do: things to read, try, buy, build or look into one day.</Empty>}
       {again && (
         <section className="again">
           <h2>Still interesting?</h2>

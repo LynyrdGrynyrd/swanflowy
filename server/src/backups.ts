@@ -151,6 +151,15 @@ export function restoreBackup(dir: string, backup: string, keepNewer = false): s
   if (existed) {
     const old = new DatabaseSync(live);
     try {
+      // This only works when nobody else has it open. A running server would go on writing to what is replaced below.
+      old.exec('PRAGMA journal_mode = DELETE');
+    } catch (error) {
+      if (error instanceof Error && /locked|busy/i.test(error.message)) {
+        old.close();
+        throw new Error('The server is still running. Stop it first, with "docker compose stop". Nothing was changed.');
+      }
+    }
+    try {
       makeTables(old);
       old.prepare('VACUUM INTO ?').run(aside);
     } catch {

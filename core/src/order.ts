@@ -16,6 +16,16 @@ export function orderBetween(a: string | null, b: string | null): string {
   return b === null || jittered < b ? jittered : key;
 }
 
+/** Whether something can be put next to a bullet with this key. */
+export function isOrder(key: string): boolean {
+  try {
+    generateKeyBetween(key, null);
+    return /^[0-9A-Za-z]{1,2000}$/.test(key);
+  } catch {
+    return false;
+  }
+}
+
 /** `n` ascending keys between `a` and `b`. */
 export function ordersBetween(a: string | null, b: string | null, n: number): string[] {
   const out: string[] = [];

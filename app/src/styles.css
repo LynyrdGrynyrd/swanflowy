@@ -5,7 +5,7 @@
   --raised: light-dark(#ffffff, #1f2a30);
   --ink: light-dark(#1b272d, #dbe4e8);
   --soft: light-dark(#5d6d75, #93a3ab);
-  --faint: light-dark(#84949c, #6d7e87);
+  --faint: light-dark(#6a7981, #7d8e96);
   --line: light-dark(#dfe6e9, #2a373e);
   --hover: light-dark(#e9eff1, #26333a);
   --accent: light-dark(#0d6b7e, #5cc0d3);
@@ -121,7 +121,7 @@ main:has(> .outline > .board) { max-width: 1500px; }
 .toggle svg { width: 10px; fill: none; stroke: var(--soft); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: rotate 0.12s; }
 .toggle[aria-expanded='true'] svg { rotate: 90deg; }
 .row:hover > .line > .toggle, .toggle:focus-visible, .closed > .toggle { opacity: 1; }
-.check { width: 17px; height: 17px; margin: calc((var(--lh) - 17px) / 2) 8px 0 0; border: 1.5px solid light-dark(#a5b2b8, #5a6a72); border-radius: 5px; }
+.check { width: 17px; height: 17px; margin: calc((var(--lh) - 17px) / 2) 8px 0 0; border: 1.5px solid light-dark(#80909a, #6c7c84); border-radius: 5px; }
 .check:hover { border-color: var(--accent); }
 /* The tick is drawn as if with a pen. */
 .check { transition: background 0.12s, border-color 0.12s, scale 0.3s cubic-bezier(0.3, 2.2, 0.5, 1); }
@@ -147,6 +147,7 @@ main:has(> .outline > .board) { max-width: 1500px; }
 .broken > .body > .text, .broken > .body > .note { opacity: 0.55; cursor: default; }
 .hint { font-size: 0.875rem; color: var(--soft); }
 .hint button { color: var(--accent); font-weight: 600; }
+.page > .hint { margin: 14px 0 22px; }
 .kind-h1 { --fs: 1.6rem; --leading: 1.3; padding-top: 12px; }
 .kind-h2 { --fs: 1.3rem; --leading: 1.35; padding-top: 9px; }
 .kind-h3 { --fs: 1.1rem; padding-top: 5px; }
@@ -184,15 +185,19 @@ main:has(> .outline > .board) { max-width: 1500px; }
 .lifted { opacity: 0.4; }
 
 .title { padding: 14px 0 12px; }
-.title .text { font-size: 1.75rem; line-height: 1.25; font-weight: 700; text-wrap: balance; }
+.title > .line { --fs: 1.75rem; --leading: 1.25; padding-block: 0; }
+.title .text { line-height: var(--leading); font-weight: 700; text-wrap: balance; }
+.title .check { width: 22px; height: 22px; margin: calc((var(--lh) - 22px) / 2) 11px 0 0; }
+.title .check svg { width: 16px; }
+.title .more { top: 0; opacity: 1; }
 .title .note { font-size: 1rem; padding-top: 4px; }
-.title.done .text { color: var(--faint); text-decoration: line-through; }
 .outline > .rows:first-child { padding-top: 12px; }
 
 .add-row, .start, .add { display: flex; align-items: center; gap: 8px; color: var(--soft); border-radius: 7px; }
 .add-row { margin: 4px 0 0 -2px; width: 24px; height: 28px; justify-content: center; opacity: 0.55; }
 .add-row:hover { opacity: 1; background: var(--hover); }
 .start { margin-top: 8px; padding: 8px 12px; background: var(--panel); }
+.empty + .start { margin-top: 0; }
 .start:hover { background: var(--hover); color: var(--ink); }
 .empty { color: var(--soft); padding: 18px 0; max-width: 55ch; }
 div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px; }
@@ -308,6 +313,8 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .history :is(.note, .none) { color: var(--soft); }
 .time { display: flex; align-items: center; justify-content: space-between; padding: 8px 18px; }
 .time input, .time select { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 5px 8px; }
+.chosen { padding: 6px 18px; font-weight: 550; }
+.chosen small { display: block; padding-top: 2px; font-weight: 400; line-height: 1.35; color: var(--soft); }
 .actions { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 14px 14px; }
 /* Buttons that look like one. The rest are icons, lines of a list, and words in a text. */
 :where(.actions, .buttons, .stack, .choices, .settings section, .transfer details, .page-actions, .entry, .below-heat) > :where(button:not(.check, .what, .when, .more)) {
@@ -390,11 +397,18 @@ kbd { font: inherit; }
   .hints .keys { display: none; }
   /* Nothing hovers on a phone: what is needed is always there, the rest is in the toolbar and long-press menu. */
   .toggle { opacity: 0.8; width: 30px; left: -29px; }
-  .more { display: none; }
-  .line { padding-right: 0; padding-block: 5px; }
+  .rows .more, .board .more { display: none; }
+  .rows .line, .board .line { padding-right: 0; }
+  .line { padding-block: 5px; }
   .rows > .row { contain-intrinsic-size: auto 34px; }
   .toggle, .kind-h1 > .toggle, .kind-h2 > .toggle, .kind-h3 > .toggle { top: 5px; }
   .bullet { width: 24px; margin-left: -3px; margin-right: 4px; }
+  .line > .check { width: 20px; height: 20px; margin: calc((var(--lh) - 20px) / 2) 10px 0 2px; }
+  /* A finger needs more room than the eye. */
+  .check { position: relative; }
+  .check::after, .bullet::after { content: ''; position: absolute; inset: -8px -10px -8px -8px; }
+  .bullet::after { inset: -5px 0; }
+  .topbar .icon, .faces button { width: 44px; height: 44px; }
   .picture > button { opacity: 1; }
   .popup button { padding-block: 10px; }
   /* On a phone the menu comes up from the bottom, where the thumb is. */
@@ -413,7 +427,7 @@ kbd { font: inherit; }
 @media (max-width: 640px) {
   :root { --indent: 22px; --gutter: 24px; }
   main { padding-inline: max(10px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); }
-  .search { width: 36px; padding: 0 10px; transition: width 0.15s; }
+  .search { width: 40px; padding: 0 12px; transition: width 0.15s; }
   .search:focus-within, .search.active { width: 52vw; }
   .search:not(:focus-within, .active) { background: none; }
   .search:not(:focus-within, .active) input { opacity: 0; }

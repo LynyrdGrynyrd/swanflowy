@@ -1,7 +1,7 @@
 import { bullet, caretIn, expect, expectOutline, focusedText, outlineOf, paste, test, write } from './fixtures.ts';
 
 test('type an outline with the keyboard only', async ({ app }) => {
-  await app.getByRole('button', { name: 'Add bullet' }).click();
+  await app.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
   const k = app.keyboard;
   await k.type('Groceries');
   await k.press('Enter');
@@ -30,7 +30,7 @@ test('type an outline with the keyboard only', async ({ app }) => {
 });
 
 test('fast typing loses no letters', async ({ app }) => {
-  await app.getByRole('button', { name: 'Add bullet' }).click();
+  await app.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
   const words = 'The **quick** brown #fox jumps over ==the== lazy @dog and back again `code` [x](https://example.org) end';
   await app.keyboard.type(words);
   await app.keyboard.press('Enter');
@@ -350,7 +350,7 @@ test('what other programs put on the clipboard', async ({ app }) => {
   await expectOutline(app, 'Start [the plan](https://example.org/plan) now');
   /** Pastes in a new bullet below all others. */
   const add = async (text: string, html: string) => {
-    await app.getByRole('button', { name: 'Add bullet' }).click();
+    await app.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
     await paste(app, text, html);
   };
   await add('https://example.org/x', '<a href="https://example.org/x">A title</a>');
@@ -423,7 +423,7 @@ test('to-dos, headings and the / list', async ({ app }) => {
 });
 
 test('nothing is lost when the page closes right after typing', async ({ app }) => {
-  await app.getByRole('button', { name: 'Add bullet' }).click();
+  await app.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
   for (let i = 1; i <= 5; i++) {
     await app.keyboard.type(`Line ${i}`);
     await app.keyboard.press('Enter');

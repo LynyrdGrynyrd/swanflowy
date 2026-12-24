@@ -137,7 +137,7 @@ export const paste = (page: Page, text: string, html = '') => page.evaluate(([te
 
 /** Fills an empty page with an outline, written as indented lines. */
 export async function write(page: Page, text: string) {
-  await page.getByRole('button', { name: 'Add bullet' }).click();
+  await page.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
   const all = lines(text);
   if (all.length === 1) await page.keyboard.type(all[0]!);
   else await paste(page, all.join('\n'));

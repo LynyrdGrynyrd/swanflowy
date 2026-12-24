@@ -146,6 +146,7 @@ describe('writing a task down', () => {
     ['submit report by next tuesday!', 'submit report @2026-12-29!'],
     ['p2 water the plants every 3 days', ['@', 2]],
     ['take out the trash tonight', 'take out the trash @2026-12-23 19:00'],
+    ['movie tonight 8pm', 'movie @2026-12-23 20:00'],
     ['stretch in 30 minutes', 'stretch @2026-12-23 10:30'],
     ['renew passport by the 5th', 'renew passport @2027-01-05'],
     ['book flights Dec 28 #travel', 'book flights @2026-12-28 #travel'],

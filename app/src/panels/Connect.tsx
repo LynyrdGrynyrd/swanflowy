@@ -56,7 +56,7 @@ export function ConnectForm({ setUp = true, onDone }: { setUp?: boolean; onDone?
           {isNative && <p>{found.url.replace('https://', '')} <button type="button" className="plain" onClick={() => setFound(null)}>Change</button></p>}
           {!found.setUp && (
             <>
-              <p>This server is new. Its log shows a setup code; enter it to prove the server is yours, and choose a password.</p>
+              <p>This server has no password yet. Enter the setup code from its log, to prove that it is yours, and choose a password.</p>
               <label>Setup code<input name="code" autoComplete="off" autoCapitalize="characters" placeholder="ABCD-EFGH-JKLM" required autoFocus /></label>
             </>
           )}

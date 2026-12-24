@@ -16,12 +16,14 @@ export function attachPointer({ root, on }: Area) {
     const target = e.target as Element;
     const row = rowAt(target);
     if (!row) return;
-    if (target.closest('.bullet') && !isTitle(row)) {
+    const spot = spotOf(target);
+    // A mouse can take a card anywhere, unless its text is being edited.
+    const card = e.pointerType === 'mouse' && !e.shiftKey && target.closest('.card') && !target.closest('button') && document.activeElement !== spot?.el;
+    if ((card || target.closest('.bullet')) && !isTitle(row)) {
       const rows = selectedRows();
       startDrag(e, root, rows.some((r) => r.key === row.key) ? rows : [row], () => { dragged = true; });
       return;
     }
-    const spot = spotOf(target);
     if (spot && target.closest('.tag, .date, a.link') && document.activeElement !== spot.el) e.preventDefault(); // handled on click
     if (e.shiftKey && spot && !target.closest('.syn')) {
       const from = activeSpot()?.row.key ?? ui.get().selection?.anchor;

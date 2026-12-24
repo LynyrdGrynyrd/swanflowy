@@ -6,7 +6,7 @@ import { startNavigation } from './address.ts';
 import { App, Safety } from './App.tsx';
 import { watchBackups } from './backups.ts';
 import { isNative, messageOf } from './data/api.ts';
-import { openEngine } from './data/engine.ts';
+import { openEngine, outline, sync } from './data/engine.ts';
 import { startPhone } from './phone.ts';
 import { startReminders } from './reminders.ts';
 import { applyTheme, toast } from './ui.ts';
@@ -15,6 +15,7 @@ applyTheme();
 const root = createRoot(document.getElementById('app')!);
 try {
   watchBackups();
+  watchDisk();
   await openEngine();
   startNavigation();
   startReminders();
@@ -30,6 +31,19 @@ try {
       <p className="error">{messageOf(error)}</p>
     </main>,
   );
+}
+
+/** What cannot be written to this device is gone when the page closes before the server has it. */
+function watchDisk() {
+  let told = false;
+  sync.subscribe(() => {
+    const { diskProblem } = sync.get();
+    if (diskProblem && !told) toast(`This device can’t save your edits: ${diskProblem}`, undefined, 0);
+    told = diskProblem !== '';
+  });
+  addEventListener('beforeunload', (e) => {
+    if (sync.get().diskProblem && outline.pendingCount) e.preventDefault();
+  });
 }
 
 /** The service worker makes the web app start without a connection. */

@@ -121,7 +121,7 @@ function bullet(o: Outline, given: string): Node {
     if (id !== null && id in LISTS) throw new ToolError(`There is no ${id === IDEAS ? 'ideas list' : LISTS[id]!.toLowerCase()} yet. It appears when something is added to it.`);
     throw new ToolError(`There is no bullet with the id ${given}`);
   }
-  if (o.isDeleted(node.id)) throw new ToolError(`“${title(node)}” is in the trash. Only the owner can restore it.`);
+  if (o.isDeleted(node.id)) throw new ToolError('That bullet is in the trash. Only the owner can restore it.');
   return node;
 }
 

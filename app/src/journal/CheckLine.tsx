@@ -114,10 +114,13 @@ export function AboutToday({ day }: { day: string }) {
     <div className="about">
       <CheckLine day={day} />
       {written.length > 0 && <a className="written" href={link} onClick={(e) => { e.preventDefault(); go(link); }}><Written nodes={written} most={3} /></a>}
-      <button className="jot" onClick={() => openCapture({ as: 'note', to: day })}>{written.length ? 'Write more about today…' : 'Write about today…'}</button>
+      <Jot day={day} more={written.length > 0} />
     </div>
   );
 }
+
+export const Jot = ({ day, more }: { day: string; more?: boolean }) =>
+  <button className="jot" onClick={() => openCapture({ as: 'note', to: day })}>{more ? 'Write more about today…' : 'Write about today…'}</button>;
 
 /** Below the title of an opened bullet, when that is a day. */
 export const AboutDay = ({ id }: { id: string }) => (isDay(id) ? <CheckLine day={id} /> : null);

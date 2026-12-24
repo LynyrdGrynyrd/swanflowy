@@ -74,7 +74,8 @@ export function parseWhen(input: string, now = new Date()): string | null {
     const h = Number(m[1]);
     return [h >= 1 && h <= 6 ? h + 12 : h, 0];
   });
-  s = s.replace(/\btonight\b/, 'today evening').replace(/\bthis (?=morning|afternoon|evening)/, 'today ');
+  // Once the evening has begun, "tonight" is just today.
+  s = s.replace(/\btonight\b/, time || now.getHours() >= 19 ? 'today' : 'today evening').replace(/\bthis (?=morning|afternoon|evening)/, 'today ');
   takeTime(/(?:^| )(?:in the |at )?(morning|afternoon|evening|night)\b/, (m) => [{ morning: 9, afternoon: 15, evening: 19, night: 21 }[m[1]!]!, 0]);
 
   const wait = s.match(/^in (\d{1,3}|an?|half an) (hours?|hrs?|minutes?|mins?)$/);
