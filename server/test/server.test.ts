@@ -103,12 +103,16 @@ describe('signing in', () => {
   });
 
   it('refuses everything else without signing in', async () => {
-    await setUp();
-    for (const path of ['/api/reminders', '/api/sessions', '/api/wait?cursor=0', `/api/files/${'a'.repeat(64)}`]) {
+    const token = await setUp();
+    for (const path of ['/api/reminders', '/api/sessions', '/api/wait?cursor=0', `/api/files/${'a'.repeat(64)}`, '/api/nothing']) {
       expect((await call(path)).status).toBe(401);
       expect((await call(path, { token: 'made-up' })).status).toBe(401);
     }
     expect((await call('/api/sync', { json: { ops: [] } })).status).toBe(401);
+    // Only the owner hears what is not there: another address, or another method.
+    for (const [path, method] of [['/api/nothing', 'GET'], ['/api/reminders', 'HEAD'], ['/api/status', 'DELETE'], ['/api/agents/0123', 'DELETE']] as const) {
+      expect((await call(path, { token, method })).status).toBe(404);
+    }
   });
 
   it('slows down guessing, even for the right password', async () => {
