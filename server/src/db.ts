@@ -42,6 +42,21 @@ CREATE TABLE IF NOT EXISTS agent_log (
 );
 `;
 
+/**
+ * Who may get in: tables, and keys in `meta`. A backup that is put back leaves these as they are, `reset-password` clears
+ * them out, and a new password some of them. `client_key` seals what agents that signed in through a browser show.
+ */
+export const ACCESS = {
+  tables: ['sessions', 'passkeys', 'agents'],
+  keys: ['password', 'setup_code', 'only_passkeys', 'client_key'],
+} as const;
+/** The rest is the outline and its settings, and goes back in time with a backup. A test finds a table that is in neither, and the type check a key. */
+export const OUTLINE = {
+  tables: ['meta', 'nodes', 'starts', 'applied_ops', 'versions', 'agent_log'],
+  keys: ['epoch', 'went_back', 'titles', 'tags', 'weather'],
+} as const;
+type Key = (typeof ACCESS | typeof OUTLINE)['keys'][number];
+
 /** Makes the tables that are not there yet, and adds what an earlier version did not have. */
 export function makeTables(sql: DatabaseSync): void {
   sql.exec(SCHEMA);
@@ -98,11 +113,11 @@ export class Database implements Store {
     }
   }
 
-  meta(key: string): string | undefined {
+  meta(key: Key): string | undefined {
     return this.query('SELECT value FROM meta WHERE key = ?').get(key)?.value as string | undefined;
   }
 
-  setMeta(key: string, value: string | null): void {
+  setMeta(key: Key, value: string | null): void {
     if (value === null) this.query('DELETE FROM meta WHERE key = ?').run(key);
     else this.query('INSERT INTO meta VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, value);
   }

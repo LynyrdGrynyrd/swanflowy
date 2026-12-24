@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { formatDate, type BackupStatus } from '@swanflowy/core';
 import { Agents } from './agents.ts';
 import { Auth } from './auth.ts';
-import { makeTables, type Database } from './db.ts';
+import { ACCESS, makeTables, type Database } from './db.ts';
 import { Desk } from './desk.ts';
 import { Files } from './files.ts';
 
@@ -180,16 +180,12 @@ export function restoreBackup(dir: string, backup: string, keepNewer = false): s
   if (!keepNewer) db.prepare(`INSERT INTO meta VALUES ('went_back', '1')`).run();
   if (replaced) {
     // The outline goes back in time, but not who may get in: a device, passkey or agent that was removed since has to stay out,
-    // and the others go on. `client_key` seals what agents that signed in through a browser show.
+    // and the others go on.
     makeTables(db);
     db.prepare('ATTACH ? AS replaced').run(aside);
-    db.exec(`
-      DELETE FROM main.sessions; INSERT INTO main.sessions SELECT * FROM replaced.sessions;
-      DELETE FROM main.agents; INSERT INTO main.agents SELECT * FROM replaced.agents;
-      DELETE FROM main.passkeys; INSERT INTO main.passkeys SELECT * FROM replaced.passkeys;
-      DELETE FROM main.meta WHERE key IN ('password', 'setup_code', 'only_passkeys', 'client_key');
-      INSERT INTO main.meta SELECT * FROM replaced.meta WHERE key IN ('password', 'setup_code', 'only_passkeys', 'client_key');
-    `);
+    for (const table of ACCESS.tables) db.exec(`DELETE FROM main.${table}; INSERT INTO main.${table} SELECT * FROM replaced.${table}`);
+    const keys = `key IN ('${ACCESS.keys.join("', '")}')`;
+    db.exec(`DELETE FROM main.meta WHERE ${keys}; INSERT INTO main.meta SELECT * FROM replaced.meta WHERE ${keys}`);
   }
   db.close();
   return existed ? aside : null;
