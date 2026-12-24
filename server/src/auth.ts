@@ -3,6 +3,7 @@ import { isIP } from 'node:net';
 import { DAY, type Session } from '@swanflowy/core';
 import { Agents } from './agents.ts';
 import type { Database } from './db.ts';
+import { Passkeys } from './passkeys.ts';
 
 const COST = { N: 2 ** 16, r: 8, p: 1, maxmem: 128 * 1024 * 1024 };
 const derive = (password: string, salt: Buffer) =>
@@ -87,11 +88,12 @@ export class Auth {
     return sha256(this.db.meta('password') ?? '');
   }
 
-  /** Forget the password, sign every device out and disconnect every agent. A new setup code is needed to continue. */
+  /** Forget the password and all passkeys, sign every device out and disconnect every agent. A new setup code is needed to continue. */
   reset(): string {
     this.db.setMeta('password', null);
     this.db.setMeta('setup_code', null);
     this.db.query('DELETE FROM sessions').run();
+    new Passkeys(this.db).removeAll();
     new Agents(this.db).removeAll();
     return this.setupCode();
   }

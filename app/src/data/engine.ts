@@ -220,13 +220,13 @@ async function listen() {
 
 // ---- connecting -----------------------------------------------------------------
 
-type Credentials = { password: string; code?: string };
+/** With a passkey, or with the code that the phone's browser brought. */
+type Credentials = { password: string } | { passkey: unknown } | { code: string; verifier: string };
 
-/** Signs in (or sets the first password, when a setup code is given) and starts syncing. */
-export async function connect(url: string, { password, code }: Credentials): Promise<void> {
+/** Signs in (or sets the first password, with the setup code) and starts syncing. */
+export async function connect(url: string, credentials: Credentials, path: '/api/login' | '/api/setup' = '/api/login'): Promise<void> {
   const fresh = new Api(url);
-  const path = code === undefined ? '/api/login' : '/api/setup';
-  const { token } = await fresh.json<{ token?: string }>(path, { json: { password, code, device: deviceName(), token: isNative } });
+  const { token } = await fresh.json<{ token?: string }>(path, { json: { ...credentials, device: deviceName(), token: isNative } });
   if (isNative) await disk.setMeta('server', { url, token });
   api = new Api(url, token ?? null);
   sync.set({ state: 'syncing', message: '' });

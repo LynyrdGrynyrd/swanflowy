@@ -7,9 +7,11 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -40,6 +42,19 @@ public class IncomingTest {
         assertNull(Incoming.read(new Intent(Intent.ACTION_SEND), OWN));
         assertNull(Incoming.read(Incoming.add(app, "todo", true).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY), OWN));
         assertTrue(Incoming.read(Incoming.add(app, "todo", true), OWN).voice());
+    }
+
+    /** The link of server/src/phone.ts, read as browsers do. The page gets it from Capacitor's own plugin. */
+    @Test
+    public void isOpenedByTheBrowserAfterSigningIn() throws URISyntaxException {
+        Intent back = Intent.parseUri("intent://signed-in?code=abc&state=def#Intent;scheme=app.swanflowy;package=app.swanflowy;end", Intent.URI_INTENT_SCHEME)
+            .addCategory(Intent.CATEGORY_BROWSABLE);
+        assertEquals(Intent.ACTION_VIEW, back.getAction());
+        assertEquals("app.swanflowy://signed-in?code=abc&state=def", back.getDataString());
+        assertEquals(MainActivity.class.getName(), app.getPackageManager().resolveActivity(back, PackageManager.MATCH_DEFAULT_ONLY).activityInfo.name);
+        back.setData(Uri.parse("app.swanflowy://something-else"));
+        assertNull(app.getPackageManager().resolveActivity(back, PackageManager.MATCH_DEFAULT_ONLY));
+        assertNull(Incoming.read(back, OWN));
     }
 
     @Test

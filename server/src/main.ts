@@ -27,7 +27,7 @@ switch (command) {
     const db = new Database(dataDir);
     const code = new Auth(db).reset();
     db.close();
-    console.log(`Password removed, all devices signed out and all agents disconnected. Open Swanflowy and set a new one with this code:\n\n    ${code}\n`);
+    console.log(`Password and passkeys removed, all devices signed out and all agents disconnected. Open Swanflowy and set a new one with this code:\n\n    ${code}\n`);
     break;
   }
   case 'add-agent': {

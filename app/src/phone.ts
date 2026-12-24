@@ -1,7 +1,10 @@
+import { App as NativeApp } from '@capacitor/app';
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { isPages, type Capture } from '@swanflowy/core';
 import { isNative } from './data/api.ts';
-import { openCapture } from './ui.ts';
+import { connect, disk } from './data/engine.ts';
+import { toBase64Url } from './passkey.ts';
+import { fail, openCapture } from './ui.ts';
 
 /** Something to add: from the home screen, the quick settings, or shared by another app. */
 interface Add { as: Capture; voice: boolean; text: string; files: { path: string; name: string; type: string }[] }
@@ -36,8 +39,32 @@ interface PhonePlugin {
 }
 export const phone = registerPlugin<PhonePlugin>('Phone');
 
+// ---- signing in through the phone's browser, where passkeys work ----------------
+
+/** Kept on disk: Android may close the app while the browser is in front. */
+interface Asked { url: string; state: string; verifier: string }
+
+/** Opens the server's own page for it, which gives us a code; `signedIn` goes on from there. Only we know what goes with that code. */
+export async function signInWithBrowser(url: string) {
+  const random = () => toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const asked: Asked = { url, state: random(), verifier: random() };
+  await disk.setMeta('signing-in', asked);
+  const code_challenge = toBase64Url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(asked.verifier)));
+  location.href = `${url}/api/app/sign-in?${new URLSearchParams({ code_challenge, state: asked.state })}`;
+}
+
+/** Any app can send us an address like this one. It only counts when it answers what we asked last, and once. */
+async function signedIn(link: string) {
+  const answer = new URLSearchParams(link.slice(link.indexOf('?') + 1));
+  const asked = await disk.getMeta<Asked>('signing-in');
+  if (!asked || answer.get('state') !== asked.state) return;
+  await disk.setMeta('signing-in', undefined);
+  await connect(asked.url, { code: answer.get('code') ?? '', verifier: asked.verifier });
+}
+
 export function startPhone() {
   if (!isNative) return;
+  void NativeApp.addListener('appUrlOpen', ({ url }) => void signedIn(url).catch(fail));
   void phone.addListener('add', async ({ as, voice, text, files }) => {
     const got = await Promise.all(files.map(async (f) => {
       const blob = await (await fetch(Capacitor.convertFileSrc(f.path))).blob();

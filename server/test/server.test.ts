@@ -509,6 +509,7 @@ describe('backups', () => {
     await sync(o, token);
     new Agents(db).remove(lost.agent.id);
     const newer = new Agents(db).create('Newer', 'read');
+    const browser = new Agents(db).connect('Through a browser', 'read', 'claude.ai', 'its id');
     // A server that is still running would write on into the replaced file.
     expect(() => restoreBackup(join(dir, 'data'), file)).toThrow(/still running/);
     await sync(o, token);
@@ -518,6 +519,7 @@ describe('backups', () => {
     // Going back does not let anyone in who was removed since.
     expect(new Agents(db).find(lost.token)).toBeNull();
     expect(new Agents(db).find(newer.token)).toMatchObject({ name: 'Newer' });
+    expect(new Agents(db).renew(browser.refresh, 'its id')).not.toBeNull();
     // A device that is ahead of the restored server adds what is missing and takes the restored text.
     await sync(o, token);
     expect(o.get(id)!.text).toBe('precious');

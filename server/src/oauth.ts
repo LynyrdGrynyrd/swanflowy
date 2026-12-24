@@ -66,8 +66,17 @@ export interface OAuthOptions {
   isSetUp: () => boolean;
   /** Changes when the password does. */
   passwordMark: () => string;
-  /** Throws when the password is wrong or there were too many tries. */
-  checkPassword: (req: IncomingMessage, password: string) => Promise<void>;
+  proof: Proof;
+}
+
+/** How somebody at a page of ours proves to be the owner. */
+export interface Proof {
+  /** What can be used at the address of this request. */
+  ways: (req: IncomingMessage) => { passkey: boolean; password: boolean };
+  /** For a passkey to sign, for this purpose. */
+  challenge: (purpose: string) => string;
+  /** Throws when it is not the owner, or when there were too many tries. */
+  check: (req: IncomingMessage, given: { password: unknown; passkey?: unknown }, purpose: string) => Promise<void>;
 }
 
 export class OAuth {
@@ -90,7 +99,7 @@ export class OAuth {
     if (!path.startsWith('/oauth/')) return false;
     switch (`${method} ${path}`) {
       case 'POST /oauth/register': await this.register(req, res); return true;
-      case 'GET /oauth/authorize': this.ask(res, url.searchParams, address); return true;
+      case 'GET /oauth/authorize': this.ask(req, res, url.searchParams, address); return true;
       case 'POST /oauth/authorize': await this.decide(req, res, address); return true;
       case 'POST /oauth/token': await this.token(req, res, address); return true;
     }
@@ -148,7 +157,7 @@ export class OAuth {
     return { asked };
   }
 
-  private ask(res: ServerResponse, params: URLSearchParams, address: string, problem?: { status: number; message: string; access: string }) {
+  private ask(req: IncomingMessage, res: ServerResponse, params: URLSearchParams, address: string, problem?: { status: number; message: string; access: string }) {
     if (!this.options.isSetUp()) return page(res, 409, '<h1>Not set up yet</h1><p>Open Swanflowy and choose a password first. Then connect again.</p>');
     const read = this.read(params, address);
     if ('problem' in read) return page(res, 400, `<h1>Cannot connect</h1><p>${esc(read.problem)}</p>`);
@@ -169,32 +178,25 @@ ${choice('add', 'Read everything and add new things', 'It cannot touch what is t
 ${choice('read', 'Only read', 'It cannot change anything')}
 </fieldset>
 <p class="hint">It does not see your journal, unless you allow that later under Settings, Agents.</p>
-<label class="password">Your Swanflowy password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
-${problem ? `<p class="problem" role="alert">${esc(problem.message)}</p>` : ''}
-<div><button name="answer" value="no" class="plain" formnovalidate>Cancel</button><button name="answer" value="yes">Connect</button></div>
+${proofFields(req, this.options.proof, purposeOf(asked), problem?.message)}
+<div><button name="answer" value="no" class="plain" formnovalidate>Cancel</button>${this.options.proof.ways(req).password ? '<button name="answer" value="yes">Connect</button>' : ''}</div>
 </form><p class="hint">Only continue if you just started this yourself.</p>`, formTarget(asked.redirect));
   }
 
   private async decide(req: IncomingMessage, res: ServerResponse, address: string) {
-    const form = new URLSearchParams((await readBody(req, 50_000)).toString('utf8'));
-    // Otherwise any website could make the owner's browser send wrong passwords, until the owner is kept out.
-    const site = req.headers['sec-fetch-site'];
-    if (site === undefined ? ![undefined, address].includes(req.headers.origin) : site !== 'same-origin') {
-      throw new HttpError(403, 'Requests from other websites are not allowed');
-    }
-    const password = form.get('password') ?? '';
+    const form = await readForm(req, address);
     const access = form.get('access');
     const answer = form.get('answer');
     const read = this.read(form, address);
-    if (!('asked' in read) || 'refuse' in read) return this.ask(res, form, address);
+    if (!('asked' in read) || 'refuse' in read) return this.ask(req, res, form, address);
     const { asked } = read;
     if (answer === 'no') return this.sendBack(res, asked, address, { error: 'access_denied' });
     if (!isAccess(access)) throw new HttpError(400, 'Choose what it may do');
     try {
-      await this.options.checkPassword(req, password);
+      await this.options.proof.check(req, proofIn(form), purposeOf(asked));
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;
-      return this.ask(res, form, address, { status: error.status, message: error.message, access });
+      return this.ask(req, res, form, address, { status: error.status, message: error.message, access });
     }
     const code = randomBytes(32).toString('base64url');
     for (const [key, grant] of this.grants) if (grant.expires < Date.now()) this.grants.delete(key);
@@ -247,7 +249,42 @@ function isOurs(resources: string[], address: string): boolean {
   return resources.every((r) => own.includes((URL.parse(r)?.href ?? '').replace(/\/$/, '')));
 }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** A passkey that says yes to one program says it to no other. */
+const purposeOf = (asked: Asked) => `connect ${asked.clientId} ${asked.redirect} ${asked.challenge}`;
+
+// ---- pages of ours -------------------------------------------------------------------------
+
+/** What a form of ours sent. Otherwise any website could make the owner's browser send wrong passwords, until the owner is kept out. */
+export async function readForm(req: IncomingMessage, address: string): Promise<URLSearchParams> {
+  const form = new URLSearchParams((await readBody(req, 50_000)).toString('utf8'));
+  const site = req.headers['sec-fetch-site'];
+  if (site === undefined ? ![undefined, address].includes(req.headers.origin) : site !== 'same-origin') {
+    throw new HttpError(403, 'Requests from other websites are not allowed');
+  }
+  return form;
+}
+
+/** Where a form asks for a passkey or the password; `proofIn` reads the answer. */
+export function proofFields(req: IncomingMessage, proof: Proof, purpose: string, problem = ''): string {
+  const { passkey, password } = proof.ways(req);
+  return `${passkey ? `<input type="hidden" name="passkey"><button type="button" class="passkey" data-challenge="${proof.challenge(purpose)}">Use a passkey</button>` : ''}
+${password ? '<label class="password">Your Swanflowy password<input type="password" name="password" autocomplete="current-password" required autofocus></label>' : ''}
+${passkey || password ? '' : '<p>Only passkeys are allowed here, and none of them belongs to this address.</p>'}
+<p class="problem" role="alert">${esc(problem)}</p>`;
+}
+
+export function proofIn(form: URLSearchParams): { password: string; passkey?: unknown } {
+  const password = form.get('password') ?? '';
+  const passkey = form.get('passkey');
+  if (!passkey) return { password };
+  try {
+    return { password, passkey: JSON.parse(passkey) as unknown };
+  } catch {
+    return { password, passkey: null };
+  }
+}
+
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** Browsers apply form-action to the address that the form's answer redirects to as well. */
 function formTarget(redirect: string): string {
@@ -262,16 +299,37 @@ main{width:100%;max-width:440px;background:var(--card);border:1px solid var(--li
 fieldset{border:0;padding:0;margin:0 0 16px}legend{padding:0;margin-bottom:4px;color:var(--soft)}fieldset label{display:flex;gap:10px;padding:8px 0;cursor:pointer}
 input[type=radio]{accent-color:var(--accent);width:18px;height:18px;margin:3px 0 0;flex:none}small{display:block;color:var(--soft);font-size:14px}
 .password input{display:block;width:100%;margin:4px 0 16px;padding:10px 12px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px}
-form div{display:flex;gap:8px;justify-content:flex-end}button{font:inherit;font-weight:600;padding:10px 18px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:var(--on);cursor:pointer}
-button.plain{background:none;border-color:var(--line);color:inherit;font-weight:400}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.problem{color:var(--bad)}.hint{color:var(--soft);font-size:14px;margin:16px 0 0}`;
+form div{display:flex;gap:8px;justify-content:flex-end}button,.button{font:inherit;font-weight:600;padding:10px 18px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:var(--on);cursor:pointer}
+button.plain{background:none;border-color:var(--line);color:inherit;font-weight:400}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.problem{color:var(--bad)}.problem:empty{display:none}.passkey{width:100%;margin:12px 0 16px}.button{display:block;text-align:center;text-decoration:none}.hint{color:var(--soft);font-size:14px;margin:16px 0 0}`;
 const STYLE_HASH = createHash('sha256').update(STYLE).digest('base64');
 
-function page(res: ServerResponse, status: number, body: string, form = '') {
+/** Lets a passkey sign, and sends that with the form. The same as in app/src/passkey.ts. */
+const SCRIPT = `const button = document.querySelector('[data-challenge]');
+const write = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/[+]/g, '-').replace(/[/]/g, '_').replace(/=/g, '');
+const read = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+if (button) button.onclick = async () => {
+  const { form } = button;
+  const choice = form.querySelector('[name=access]');
+  if (choice && !choice.reportValidity()) return;
+  button.disabled = true;
+  try {
+    const { rawId, response: r } = await navigator.credentials.get({ publicKey: { challenge: read(button.dataset.challenge), userVerification: 'required' } });
+    form.elements.passkey.value = JSON.stringify({ id: write(rawId), clientDataJSON: write(r.clientDataJSON),
+      authenticatorData: write(r.authenticatorData), signature: write(r.signature), userHandle: r.userHandle && write(r.userHandle) });
+    form.submit();
+  } catch {
+    form.querySelector('.problem').textContent = 'No passkey was used. Try again when you are ready.';
+    button.disabled = false;
+  }
+};`;
+const SCRIPT_HASH = createHash('sha256').update(SCRIPT).digest('base64');
+
+export function page(res: ServerResponse, status: number, body: string, form = '') {
   res.writeHead(status, {
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY',
     // With "no-referrer" browsers would leave out where the form comes from.
     'Referrer-Policy': 'same-origin',
-    'Content-Security-Policy': `default-src 'none'; style-src 'sha256-${STYLE_HASH}'; form-action 'self' ${form}; frame-ancestors 'none'; base-uri 'none'`,
+    'Content-Security-Policy': `default-src 'none'; style-src 'sha256-${STYLE_HASH}'; script-src 'sha256-${SCRIPT_HASH}'; form-action 'self' ${form}; frame-ancestors 'none'; base-uri 'none'`,
   });
-  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect to Swanflowy</title><style>${STYLE}</style></head><body><main>${body}</main></body></html>`);
+  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect to Swanflowy</title><style>${STYLE}</style></head><body><main>${body}</main><script>${SCRIPT}</script></body></html>`);
 }

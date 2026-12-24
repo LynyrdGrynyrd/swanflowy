@@ -107,7 +107,7 @@ export function Agents() {
       ) : <div className="buttons"><button onClick={() => { setMade(null); setAdding(true); }}>New key</button></div>}
       <details className="connectors">
         <summary>Claude and ChatGPT apps</summary>
-        <p>These need no key. Add a custom connector with the address below; it brings you to a page here that asks for your password.</p>
+        <p>These need no key. Add a custom connector with the address below; it brings you to a page here that asks for your password or a passkey.</p>
         <Copy label="Address" text={`${address}/mcp`} />
         {!isPublic(address) && <p>They connect from the internet, so your server first needs a public https address. {address} only works for programs on your own network.</p>}
       </details>

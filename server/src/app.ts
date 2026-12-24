@@ -15,8 +15,10 @@ import { Files } from './files.ts';
 import { bearerOf, HttpError, isSecure, json, readBody, readJson, takesGzip } from './http.ts';
 import { Links, type LinkOptions } from './links.ts';
 import { answer } from './mcp.ts';
-import { OAuth } from './oauth.ts';
+import { OAuth, type Proof } from './oauth.ts';
 import { openApi } from './openapi.ts';
+import { Passkeys } from './passkeys.ts';
+import { PhoneSignIn } from './phone.ts';
 import { readTodoist } from './todoist.ts';
 import { runTool, ToolError } from './tools.ts';
 import { MAX_AUDIO, Voice } from './voice.ts';
@@ -63,10 +65,13 @@ export function createApp(options: AppOptions): Server {
   const files = new Files(db.dir);
   const voice = new Voice(db.dir);
   const links = new Links(db, desk, voice, options.links);
-  const oauth = new OAuth({
-    agents, isSetUp: () => auth.isSetUp, passwordMark: () => auth.passwordMark,
-    checkPassword: (req, password) => guard(req, () => auth.checkPassword(password.slice(0, 1000)), 'Wrong password'),
-  });
+  const passkeys = new Passkeys(db);
+  const proof: Proof = {
+    ways: (req) => ({ passkey: passkeys.isAt(addressAsked(req)), password: !passkeys.only }), challenge: (purpose) => passkeys.challenge(purpose), check: checkOwner,
+  };
+  const signIns = { proof, isSetUp: () => auth.isSetUp, passwordMark: () => auth.passwordMark };
+  const oauth = new OAuth({ agents, ...signIns });
+  const phone = new PhoneSignIn(signIns);
   let toldAboutProxy = false;
   const statics = new Map<string, { mtime: number; body: Buffer; zipped: Buffer | null; etag: string }>();
 
@@ -93,6 +98,7 @@ export function createApp(options: AppOptions): Server {
     if (path === '/healthz') return json(req, res, 200, { ok: true });
     if (path === '/mcp' || path.startsWith('/api/v1/')) return handleAgent(req, res, method, path);
     if (await oauth.handle(req, res, method, url, publicAddress(req))) return;
+    if (await phone.handle(req, res, method, url, addressAsked(req))) return;
     if (!path.startsWith('/api/')) return serveStatic(req, res, path);
 
     res.setHeader('Cache-Control', 'no-store');
@@ -121,6 +127,7 @@ export function createApp(options: AppOptions): Server {
         // An app sends its edits only to a server with the same or a higher "sync".
         return json(req, res, 200, {
           app: 'swanflowy', version: options.version, sync: SYNC_VERSION, setUp: auth.isSetUp, signedIn: session !== null,
+          passkey: passkeys.isAt(addressAsked(req)), onlyPasskeys: passkeys.only,
         } satisfies ServerStatus);
       case 'POST /api/setup': {
         const body = await readJson(req, 10_000);
@@ -129,12 +136,17 @@ export function createApp(options: AppOptions): Server {
         await guard(req, () => auth.checkSetupCode(String(body.code ?? '')), 'That setup code is not right');
         if (auth.isSetUp) throw new HttpError(409, 'This server already has a password');
         await auth.setPassword(password);
+        // The `reset-password` of an older server leaves them.
+        passkeys.removeAll();
         return signIn(req, res, body);
       }
+      case 'GET /api/login/challenge':
+        return json(req, res, 200, { challenge: passkeys.challenge('sign-in') });
       case 'POST /api/login': {
         const body = await readJson(req, 10_000);
         if (!auth.isSetUp) throw new HttpError(409, 'This server has no password yet');
-        await guard(req, () => auth.checkPassword(String(body.password ?? '').slice(0, 1000)), 'Wrong password');
+        if (body.verifier === undefined) await checkOwner(req, body, 'sign-in');
+        else await guard(req, () => phone.redeem(body.code, body.verifier), 'That took too long. Sign in again.');
         return signIn(req, res, body);
       }
     }
@@ -219,11 +231,30 @@ export function createApp(options: AppOptions): Server {
       case 'POST /api/password': {
         const body = await readJson(req, 10_000);
         const password = goodPassword(body.password);
-        await guard(req, () => auth.checkPassword(String(body.current ?? '').slice(0, 1000)), 'Wrong password', 403);
+        await checkOwner(req, { password: body.current, passkey: body.passkey }, confirming(session), 403);
         await auth.setPassword(password);
         auth.endOtherSessions(session.id);
         if (body.keepAgents !== true) agents.removeAll();
         return json(req, res, 200, {});
+      }
+      case 'GET /api/passkeys':
+        return json(req, res, 200, passkeys.list());
+      case 'GET /api/passkeys/challenge':
+        return json(req, res, 200, { challenge: passkeys.challenge(confirming(session)) });
+      case 'POST /api/passkeys/new':
+        await checkOwner(req, await readJson(req, 10_000), confirming(session), 403);
+        return json(req, res, 200, passkeys.invite(addressAsked(req), `add ${session.id}`));
+      case 'POST /api/passkeys': {
+        const body = await readJson(req, 20_000);
+        return json(req, res, 201, passkeys.add(String(body.name ?? ''), body.passkey, addressAsked(req), `add ${session.id}`));
+      }
+      case 'POST /api/passkeys/only': {
+        const { only, passkey = null } = await readJson(req, 10_000);
+        if (typeof only !== 'boolean') throw new HttpError(400, 'Say whether only passkeys are allowed');
+        if (only && !passkeys.hasWorked()) throw new HttpError(409, 'Sign in with a passkey once first');
+        await checkOwner(req, { passkey }, confirming(session), 403);
+        passkeys.setOnly(only);
+        return json(req, res, 200, passkeys.list());
       }
       case 'GET /api/voice':
         return json(req, res, 200, voice.settings);
@@ -277,6 +308,8 @@ export function createApp(options: AppOptions): Server {
       auth.endSession(ended[1]!);
       return json(req, res, 200, {});
     }
+    const passkey = path.match(/^\/api\/passkeys\/([\w-]+)$/)?.[1];
+    if (passkey && method === 'DELETE') return json(req, res, 200, passkeys.remove(passkey));
     const bullet = path.match(/^\/api\/versions\/([^/]+)$/)?.[1];
     if (bullet && method === 'GET') return json(req, res, 200, db.versions(bullet));
     const file = path.match(/^\/api\/files\/([0-9a-f]{64})$/);
@@ -294,6 +327,18 @@ export function createApp(options: AppOptions): Server {
     if (result === true) return;
     if (result === false) throw new HttpError(status, message);
     throw new HttpError(429, `Too many tries. Wait ${result.wait} seconds.`, { 'Retry-After': String(result.wait) });
+  }
+
+  /** The one place that decides who is the owner: with a passkey that answered a challenge for this purpose, or with the password. */
+  async function checkOwner(req: IncomingMessage, given: { password?: unknown; passkey?: unknown }, purpose: string, status = 401) {
+    if (given.passkey !== undefined) return guard(req, () => passkeys.check(given.passkey, purpose), 'That passkey did not work. It may be for another address, or removed here.', status);
+    if (passkeys.only) throw new HttpError(403, 'Only passkeys are allowed. In the Android app, that needs the newest version of it.');
+    await guard(req, () => auth.checkPassword(String(given.password ?? '').slice(0, 1000)), 'Wrong password', status);
+  }
+
+  /** What a passkey is asked for in place of the password by somebody who is signed in. */
+  function confirming(session: Session): string {
+    return `confirm ${session.id}`;
   }
 
   function signIn(req: IncomingMessage, res: ServerResponse, body: Record<string, unknown>) {
@@ -319,12 +364,16 @@ export function createApp(options: AppOptions): Server {
     return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${days * 86400}${secure}`;
   }
 
-  /**
-   * The address this request came to, for links and for signing in agents. The
-   * headers can be made up, but only by whoever gets the answer.
-   */
+  /** The address for links and for signing in agents. */
   function publicAddress(req: IncomingMessage): string {
-    if (options.publicUrl) return options.publicUrl;
+    return options.publicUrl ?? addressAsked(req);
+  }
+
+  /**
+   * The address this request came to. The headers can be made up, but only by whoever gets the answer. A passkey keeps the
+   * address that its maker's browser signed, and what it signs later is compared with that one.
+   */
+  function addressAsked(req: IncomingMessage): string {
     return URL.parse(`${isSecure(req) ? 'https' : 'http'}://${req.headers.host}`)?.origin ?? 'http://localhost';
   }
 
