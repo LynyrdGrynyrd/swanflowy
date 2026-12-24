@@ -3,22 +3,21 @@ import { isDay, parseDate } from './dates.ts';
 import { blankNode } from './id.ts';
 import type { Outline } from './outline.ts';
 import type { Capture } from './tasks.ts';
-import { CHECK_INS, GOALS, IDEAS, INBOX, JOURNAL, MOMENTS, NOTES, PRIVATE, ROOT, VALUES, type Draft } from './types.ts';
+import { CHECK_INS, JOURNAL, MOMENTS, NOTES, OWN, ROOT, type Draft } from './types.ts';
 
+/** The app's own lists of which this is true. */
+export const ownLists = (is: (list: (typeof OWN)[string]) => unknown) => Object.keys(OWN).filter((id) => is(OWN[id]!));
 /** The lists that have a name before there is anything in them. */
-export const LISTS: Record<string, string> = {
-  [INBOX]: 'Inbox', [NOTES]: 'Notes', [IDEAS]: 'Ideas', [JOURNAL]: 'Journal', [CHECK_INS]: 'Check-ins', [GOALS]: 'Goals', [VALUES]: 'Values', [MOMENTS]: 'Moments',
-  [PRIVATE]: 'Private',
-};
+export const LISTS: Record<string, string> = Object.fromEntries(ownLists((l) => l.name).map((id) => [id, OWN[id]!.name!]));
 /** Whether a bullet is a page of moments with someone. */
 export const isMoments = (o: Outline, id: string) => o.get(id)?.parent === MOMENTS;
 /** Pages that can begin again every year. What was there is then in a bullet with the old year. */
-export const YEARLY: readonly string[] = [GOALS, VALUES];
+export const YEARLY: readonly string[] = ownLists((l) => l.yearly);
 export const isPastYear = (o: Outline, id: string) => YEARLY.includes(o.get(id)?.parent ?? '') && /^20\d\d$/.test(o.get(id)!.text);
 /** Where the newest comes first. */
-const goesFirst = (o: Outline, id: string) => id === INBOX || id === NOTES || id === IDEAS || isMoments(o, id);
+const goesFirst = (o: Outline, id: string) => OWN[id]?.takes !== undefined || isMoments(o, id);
 /** Where something goes when nobody says where. */
-export const LIST_FOR: Record<Capture, string> = { todo: INBOX, note: NOTES, idea: IDEAS };
+export const LIST_FOR = Object.fromEntries(ownLists((l) => l.takes).map((id) => [OWN[id]!.takes, id])) as Record<Capture, string>;
 /** What such a list, or a day in the journal, is called when it is made. */
 export const nameOfList = (id: string): string | undefined => LISTS[id] ?? (isDay(id) ? nameOfDay(id) : undefined);
 
