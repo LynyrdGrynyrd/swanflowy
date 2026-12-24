@@ -19,6 +19,12 @@ import { CHECK_INS, JOURNAL, type Draft, type Node } from './types.ts';
 export const CHECK_KINDS = ['faces', 'yes', 'count', 'number', 'words'] as const;
 export type CheckKind = (typeof CHECK_KINDS)[number];
 
+/** Whether it is only known that it was done, or not. A question is one of those: it was answered. */
+export const isYesOrNo = (kind: CheckKind) => kind === 'yes' || kind === 'words';
+
+/** The one of the five faces, from 1 to 5, that is closest to a number. An average is between two of them. */
+export const toFace = (value: number) => Math.min(5, Math.max(1, Math.round(value)));
+
 export interface Goal {
   most: boolean;
   n: number;
@@ -117,7 +123,7 @@ export const checkedOn = (o: Outline, day: string, c: CheckIn): number | null =>
 
 /** How a check-in stands in the note of a day. Nothing for a "no": that is a day without the tag. */
 export const tagOf = ({ key, kind }: Pick<CheckIn, 'key' | 'kind'>, value: number): string =>
-  kind === 'yes' || kind === 'words' ? (value ? `#${key}` : '') : `#${key}:${Math.round(Math.max(0, value) * 100) / 100}`;
+  isYesOrNo(kind) ? (value ? `#${key}` : '') : `#${key}:${Math.round(Math.max(0, value) * 100) / 100}`;
 
 /** A note with this tag in the place of the one for that check-in, or else at the end. */
 function withTag(note: string, key: string, tag: string): string {
@@ -184,7 +190,8 @@ export interface Day {
 }
 
 const NOTHING: ReadonlyMap<string, number> = new Map();
-const questions = (o: Outline) => checkIns(o).filter((c) => c.kind === 'words');
+/** What is asked every day. */
+export const questions = (o: Outline) => checkIns(o).filter((c) => c.kind === 'words');
 export function readDay(o: Outline, day: string, asked = questions(o)): Day {
   const node = o.get(day);
   if (!node || o.isDeleted(day)) return { day, values: NOTHING, written: [] };
@@ -332,7 +339,7 @@ export function byWeekday(history: ReadonlyMap<string, number>): number[] | null
 
 /** From 1 to 5, for a color. The lowest and highest that are usual are the ends; what is rare does not stretch the scale. */
 export function levels(history: ReadonlyMap<string, number>, kind: CheckKind): (v: number) => number {
-  if (kind === 'faces') return (v) => Math.min(5, Math.max(1, Math.round(v)));
+  if (kind === 'faces') return toFace;
   const all = [...history.values()].sort((a, b) => a - b);
   const at = (part: number) => all[Math.round((all.length - 1) * part)] ?? 0;
   const low = kind === 'number' ? at(0.05) : 0;
@@ -357,7 +364,7 @@ const spread = (list: number[], mean: number) => list.reduce((a, b) => a + (b - 
  * Nothing makes a difference to the weather.
  */
 export function clearest(days: readonly Day[], c: CheckIn, others: readonly CheckIn[], today: string): Contrast | null {
-  if (c.kind === 'yes' || c.kind === 'words' || isWeather(c)) return null;
+  if (isYesOrNo(c.kind) || isWeather(c)) return null;
   const history = historyOf(days, c, today);
   let best: Contrast | null = null;
   let most = 3; // times what chance would do

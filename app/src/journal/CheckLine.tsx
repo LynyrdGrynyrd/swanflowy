@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
-import { checkedOn, checkIn, checkIns, isAnswer, isWeather, nodeLink, readDay, readNumber, titleOf, type CheckIn, type Node } from '@swanflowy/core';
+import { checkedOn, checkIn, checkIns, isAnswer, isWeather, isYesOrNo, nodeLink, questions, readDay, readNumber, titleOf, toFace, type CheckIn, type Node } from '@swanflowy/core';
 import { go } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { useOutlineVersion } from '../panels/chrome.tsx';
@@ -19,7 +19,6 @@ export const Face = ({ value, size = 22, filled }: { value: number; size?: numbe
     <path d="M9 9.5h.01M15 9.5h.01" strokeWidth="2.4" />
   </svg>
 );
-const toFace = (value: number) => Math.min(5, Math.max(1, Math.round(value)));
 export const faceOf = (value: number) => FACES[toFace(value) - 1]!;
 
 /** A name in the middle of a sentence. One like "TV" stays as it is. */
@@ -28,7 +27,7 @@ export const inside = (name: string) => (/^\p{Lu}(?!\p{Lu})/u.test(name) ? name[
 /** What was checked in, in words: "good", "walk", "2 coffee", "7.5 h sleep". */
 export function inWords({ name, kind, unit }: CheckIn, value: number): string {
   if (kind === 'faces') return faceOf(value);
-  if (kind === 'yes' || kind === 'words') return value ? inside(name) : `no ${inside(name)}`;
+  if (isYesOrNo(kind)) return value ? inside(name) : `no ${inside(name)}`;
   return [value, unit, inside(name)].filter((part) => part !== '').join(' ');
 }
 
@@ -108,12 +107,9 @@ function Amount({ c, value, set }: Control) {
 
 const CONTROLS = { faces: Faces, yes: YesOrNo, count: Count, number: Amount };
 
-/** What is asked every day. */
-const questions = () => checkIns(outline).filter((c) => c.kind === 'words');
-
 /** What was written on a day, as plain lines. An answer has the name of its question above it. */
 export function Written({ nodes, most }: { nodes: readonly Node[]; most: number }) {
-  const asked = questions();
+  const asked = questions(outline);
   const names = nodes.map((n) => asked.find((c) => isAnswer(n, c))?.name);
   return (
     <>
@@ -129,7 +125,7 @@ export function Written({ nodes, most }: { nodes: readonly Node[]; most: number 
 export function Questions({ day }: { day: string }) {
   useOutlineVersion();
   const { written } = readDay(outline, day);
-  return questions().filter((c) => !written.some((n) => isAnswer(n, c)))
+  return questions(outline).filter((c) => !written.some((n) => isAnswer(n, c)))
     .map((c) => <button key={c.id} className="jot" onClick={() => openCapture({ as: 'note', to: day, answers: c })}>{c.question || c.name}</button>);
 }
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Goal } from '@swanflowy/core';
+import { toFace, type Goal } from '@swanflowy/core';
 
 interface Props {
   /** Null where nothing is known. */
@@ -44,7 +44,7 @@ export function Plot({ values, ticks, form, isTime = false, goal, isFaces = fals
             {v !== null && (
               <b
                 style={form === 'columns' ? { height: `${height(v)}%` } : { bottom: `${height(v)}%` }}
-                data-mood={isFaces ? Math.min(5, Math.max(1, Math.round(v))) : undefined} data-level={goal?.most && v > goal.n ? 'over' : undefined}
+                data-mood={isFaces ? toFace(v) : undefined} data-level={goal?.most && v > goal.n ? 'over' : undefined}
               />
             )}
           </span>
