@@ -524,6 +524,30 @@ describe('sync', () => {
     }
   });
 
+  it('writes one line in its log then, with what was added to it on both', () => {
+    const { a, b } = pair();
+    const id = add(a, 'filter @2026-12-20 every month');
+    const log = add(a, 'Log', id);
+    settle(a, b);
+    for (const [d, more] of [[a, ' $14'], [b, ' by Kim']] as const) {
+      d.outline.run(toggleDone(d.outline, [id], new Date('2026-12-23T12:00')));
+      const [line] = d.outline.children(log);
+      const { text } = d.outline.get(line!)!;
+      d.outline.run([{ t: 'text', id: line!, f: 'text', base: text, v: text + more }], { typing: true });
+    }
+    settle(b, a);
+    expect(a.outline.children(log)).toHaveLength(1);
+    expect(a.outline.get(a.outline.children(log)[0]!)!.text).toMatch(/^Wed, Dec 23, 2026(?= .*\$14)(?= .*by Kim)/);
+    expect(shape(b.outline)).toEqual(shape(a.outline));
+    // Deleted for good, it can still be written once more.
+    a.outline.run(remove(a.outline, a.outline.children(log)));
+    a.outline.run(purge(a.outline, a.outline.trash()[0]!.id), { undo: false });
+    settle(a, b);
+    b.outline.run(toggleDone(b.outline, [id], new Date('2026-12-23T13:00')));
+    settle(a, b);
+    expect(a.outline.children(log).map((k) => a.outline.get(k)!.text)).toEqual(['Wed, Dec 23, 2026']);
+  });
+
   it('does not delete for good what still shows through a mirror', () => {
     const { a, b } = pair();
     const box = add(a, 'box');

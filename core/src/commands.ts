@@ -1,8 +1,8 @@
-import { addDays, formatDate, joinDue, moveDue, nextDue, parseDate, splitDue } from './dates.ts';
-import { blankNode, newId } from './id.ts';
+import { addDays, describeDate, formatDate, joinDue, moveDue, nextDue, parseDate, splitDue } from './dates.ts';
+import { blankNode, isBlank, lineId, newId } from './id.ts';
 import { orderBetween, ordersBetween } from './order.ts';
 import type { Outline } from './outline.ts';
-import { dueIn, relink, remindersIn, withDue, type Reminder } from './text.ts';
+import { dueIn, relink, remindersIn, titleOf, withDue, type Reminder } from './text.ts';
 import { ROOT, type Draft, type Node } from './types.ts';
 
 /** Which completed bullets to skip over: moves should follow what is on screen. */
@@ -163,8 +163,9 @@ export function toggleDone(o: Outline, ids: readonly string[], now = new Date())
 }
 
 /**
- * Completing something that repeats moves it to its next date, with everything inside open again. Reopening it on the
- * same day puts it back on today. `at` is when it happens, if `now` is only what the clock on the wall says there.
+ * Completing something that repeats moves it to its next date, with everything inside open again, and adds a line to its
+ * log. Reopening it on the same day puts it back on today. `at` is when it happens, if `now` is only what the clock on
+ * the wall says there.
  */
 export function setDone(o: Outline, ids: readonly string[], done: boolean, now = new Date(), at = now.getTime()): Draft[] {
   const again = new Map<string, Draft[]>();
@@ -176,8 +177,12 @@ export function setDone(o: Outline, ids: readonly string[], done: boolean, now =
     const next = done ? nextDue(due.date, due.repeat, now)
       : finishedOn(node, now) ? moveDue(joinDue(due.date, due.repeat), joinDue(formatDate(now), splitDue(due.date).time)) : null;
     if (!next) continue;
-    const inside = done ? [...o.walk(id)].filter((n) => n.done !== null) : [];
-    again.set(id, [redate(node, next), { t: 'set', id, f: 'lastDone', v: done ? at : null }, ...inside.map((n): Draft => ({ t: 'set', id: n.id, f: 'done', v: null }))]);
+    const log = logOf(o, id);
+    const inside = done ? [...o.walk(id)].filter((n) => n.done !== null && !(log && o.isInside(n.id, log))) : [];
+    again.set(id, [
+      redate(node, next), { t: 'set', id, f: 'lastDone', v: done ? at : null }, ...inside.map((n): Draft => ({ t: 'set', id: n.id, f: 'done', v: null })),
+      ...(log ? writeLog(o, log, formatDate(now), done) : []),
+    ]);
   }
   return ids.flatMap((id): Draft[] => {
     const node = o.get(id);
@@ -186,6 +191,23 @@ export function setDone(o: Outline, ids: readonly string[], done: boolean, now =
     if (done && [...again.keys()].some((outer) => o.isInside(id, outer))) return [];
     return (node.done !== null) === done ? [] : [{ t: 'set', id, f: 'done', v: done ? at : null }];
   });
+}
+
+/** The bullet *Log* directly inside another one: what repeats writes there when it was done. */
+export const logOf = (o: Outline, id: string): string | undefined =>
+  o.children(id).map((k) => o.contentId(k)).find((k) => /^log:?$/i.test(titleOf(o.get(k)?.text ?? '')));
+
+/**
+ * Adds the line of a day to a log, with the newest on top: the question is mostly when it was done last. The date is only
+ * words, or that line would be due itself. Taken back, the line stays when something was written behind the date.
+ */
+function writeLog(o: Outline, log: string, day: string, done: boolean): Draft[] {
+  const id = lineId(log, day);
+  const line = o.get(id);
+  const text = describeDate(day, new Date(0), 'en-US');
+  if (!line) return done ? [{ t: 'create', id, node: blankNode(id, log, orderAfter(o, log, null), { text }) }] : [];
+  if (done) return line.deleted === null ? [] : [{ t: 'set', id, f: 'deleted', v: null }];
+  return isBlank({ ...line, text: line.text.replace(text, '') }) && !o.children(id).length ? remove(o, [id]) : [];
 }
 
 /** "Done" on the notification of a reminder, which can arrive much later: nothing, if the bullet has moved on since. */

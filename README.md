@@ -10,6 +10,8 @@ outline, so it opens at once and works without a connection; edits are exchanged
   *Home* is for the lists that you make yourself, and *Move to…* in a bullet's menu brings one there
 - To-dos with dates, repeats, priorities and reminders; *Today* and *Upcoming* show them from everywhere in the outline.
   Tap one there to change it, or swipe it: to the right it is done, to the left it is for tomorrow. A phone starts on *Today*
+- A log of something that repeats, such as a filter to change: *Keep a log* in its menu puts a bullet *Log* in it. From then on,
+  each time you finish it adds the date there, and you can write behind it what it cost
 - *Ideas*: what you are curious about, not what you have to do. One that you left alone for long comes back with a question
 - *Journal*: check in with a tap on *Today* (a mood, a habit, a count, minutes of exercise), answer a question of your own in
   a line, and look back on it all

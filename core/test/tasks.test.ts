@@ -144,6 +144,49 @@ describe('repeating dates', () => {
     // It was not finished today, so there is nothing to put back.
     expect(setDone(o, [rent().id], false, new Date(2026, 11, 25))).toEqual([]);
   });
+
+  describe('with a log', () => {
+    const FILTER = '- [ ] Filter @2026-12-20 every month\n  - [x] Buy one\n  - Log\n    - [x] Oct 3, by hand';
+    const inside = (o: Outline) => toText(o, o.children(find(o, 'Filter').id)).split('\n');
+    const finish = (o: Outline, day = NOW) => o.run(toggleDone(o, [find(o, 'Filter').id], day));
+
+    it('writes down each day it was done, the last one on top, and leaves the log alone otherwise', () => {
+      const o = build(fromText(FILTER));
+      finish(o);
+      expect(inside(o)).toEqual(['- [ ] Buy one', '- Log', '  - Wed, Dec 23, 2026', '  - [x] Oct 3, by hand']);
+      finish(o, new Date(2027, 0, 25, 9));
+      expect(inside(o).slice(1)).toEqual(['- Log', '  - Mon, Jan 25, 2027', '  - Wed, Dec 23, 2026', '  - [x] Oct 3, by hand']);
+      o.undo();
+      o.undo();
+      expect(toText(o, o.children(ROOT))).toBe(FILTER);
+    });
+    it('is not due on the days that are in it', () => {
+      const o = build(fromText(FILTER));
+      finish(o);
+      const { overdue, today, later, undated } = agenda(o, NOW);
+      expect([...overdue, ...today, ...undated].map((t) => t.node.text)).toEqual(['Buy one']);
+      expect(later.flatMap((d) => d.tasks)).toHaveLength(1);
+      expect([...o.walk()].filter((n) => parseQuery('date:today OR is:repeating', NOW)!.test(n)).map((n) => n.text)).toEqual(['Filter @2027-01-20 every month']);
+    });
+    it('has one line for a day, also after it was opened again, and keeps what was written behind the date', () => {
+      const o = build(fromText(FILTER));
+      const reopen = () => o.run(setDone(o, [find(o, 'Filter').id], false, NOW));
+      finish(o);
+      reopen();
+      expect(inside(o)).toHaveLength(3);
+      finish(o);
+      const line = find(o, 'Wed');
+      o.run([{ t: 'text', id: line.id, f: 'text', base: line.text, v: `${line.text} $14` }]);
+      reopen();
+      finish(o);
+      expect(inside(o)).toEqual(['- [ ] Buy one', '- Log', '  - Wed, Dec 23, 2026 $14', '  - [x] Oct 3, by hand']);
+    });
+    it('needs the log to be directly inside, and something that repeats', () => {
+      const o = build(fromText('- [ ] a @2026-12-20 every day\n  - b\n    - Log\n- [ ] c\n  - Log\n- [ ] d @2026-12-20 every day\n  - **log:**'));
+      for (const text of ['a', 'c', 'd']) o.run(toggleDone(o, [find(o, text).id], NOW));
+      expect(toText(o, o.children(ROOT))).toBe('- [ ] a @2026-12-24 every day\n  - b\n    - Log\n- [x] c\n  - Log\n- [ ] d @2026-12-24 every day\n  - **log:**\n    - Wed, Dec 23, 2026');
+    });
+  });
 });
 
 describe('writing a task down', () => {

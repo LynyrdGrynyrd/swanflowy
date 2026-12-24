@@ -293,6 +293,7 @@ describe('reminders', () => {
     const token = await setUp();
     const o = new Outline();
     const id = add(o, 'water @2026-12-23 23:30 every day');
+    const log = add(o, 'Log', id);
     const once = add(o, 'call @2026-12-23 09:00');
     const other = add(o, 'moved @2026-12-24 09:00');
     await sync(o, token);
@@ -304,6 +305,7 @@ describe('reminders', () => {
     expect(await (await call('/api/reminders', { token, json: {} })).json()).toEqual(db.reminders());
     await sync(o, token);
     expect(o.get(id)).toMatchObject({ text: 'water @2026-12-24 23:30 every day', done: null, lastDone: time });
+    expect(o.children(log).map((k) => o.get(k)!.text)).toEqual(['Wed, Dec 23, 2026']);
     expect(o.get(once)!.done).toBe(time);
     expect(o.get(other)!.done).toBeNull();
     expect(new Desk(db).log()).toEqual([]);

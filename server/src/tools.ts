@@ -483,8 +483,8 @@ the notes list and ideas to the ideas list, where the owner finds them; a mix go
     run(args, { o, desk, agent, address, now = new Date() }) {
       const ids = [...new Set((args.ids as string[]).map((id) => original(o, id).id))];
       const done = args.done !== false;
-      const drafts = setDone(o, ids, done, now);
-      desk.change(agent.name, `${done ? 'Completed' : 'Reopened'} ${quoted(o, ids)}`, drafts, ids[0]!);
+      // The log of what repeats can be on a page that the agent does not see.
+      desk.change(agent.name, `${done ? 'Completed' : 'Reopened'} ${quoted(o, ids)}`, (whole) => setDone(whole, ids, done, now), ids[0]!);
       const lines = ids.map((id) => {
         const node = o.get(id)!;
         const due = dueIn(node);

@@ -1,5 +1,5 @@
 import { applyToRow, waitsFor } from './apply.ts';
-import { isShared, newId } from './id.ts';
+import { isMadeAlike, isShared, newId } from './id.ts';
 import { compareSiblings } from './order.ts';
 import { nodeLink } from './text.ts';
 import { ROOT, type Draft, type Node, type Op, type SyncRequest, type SyncResponse } from './types.ts';
@@ -418,7 +418,7 @@ export class Outline {
       const prev = entry.op;
       let folded: Op | null = null;
       // Another device may have made the same day or list. Of two that are made one stays, so what is in it has to be an edit.
-      if (prev.t === 'create' && !isShared(op.id) && (op.t === 'text' || op.t === 'set' || op.t === 'file+' || op.t === 'file-')) {
+      if (prev.t === 'create' && !isMadeAlike(op.id) && (op.t === 'text' || op.t === 'set' || op.t === 'file+' || op.t === 'file-')) {
         folded = { ...prev, node: applyToRow(prev.node, op)! };
       } else if (prev.t === 'text' && op.t === 'text' && prev.f === op.f && prev.v === op.base) {
         // When another device's edit came in between, this one does not continue from the last, and stays separate.

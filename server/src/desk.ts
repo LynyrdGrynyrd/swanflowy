@@ -39,8 +39,9 @@ export class Desk {
     return seen;
   }
 
-  /** Makes the edits, and writes down who did what so that it can be undone. */
-  change(agent: string, what: string, drafts: Draft[], node: string | null): void {
+  /** Makes the edits, and writes down who did what so that it can be undone. Edits that depend on what the agent does not see are worked out here. */
+  change(agent: string, what: string, edits: Draft[] | ((whole: Outline) => Draft[]), node: string | null): void {
+    const drafts = typeof edits === 'function' ? edits(this.outline) : edits;
     // A list or a day stays when the first thing in it goes again: by then there is more in it.
     const undo = this.outline.run(drafts, { undo: false })
       .filter((d) => !(d.t === 'set' && d.f === 'deleted' && d.v !== null && isShared(d.id)));
