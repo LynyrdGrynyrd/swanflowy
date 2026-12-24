@@ -33,9 +33,14 @@ test('the menu of a bullet shows what is used most, and the rest after More…',
 });
 
 test('settings: one line for each part, which says how it stands', async ({ app, server }) => {
+  const asked: string[] = [];
+  app.on('request', (r) => asked.push(new URL(r.url()).pathname));
   await app.goto(`${server.url}/#/settings`);
   await expect(app.locator('.part[open], .settings input')).toHaveCount(0);
   await expect(app.locator('.part', { hasText: 'Backups' }).locator('small')).toHaveText('On one disk');
+  await expect(app.locator('.part', { hasText: 'Links' }).locator('small')).toHaveText('On');
+  // Three of the parts are about the same answer.
+  expect(asked.filter((path) => path === '/api/services')).toHaveLength(1);
   const look = app.locator('.part', { hasText: 'Appearance' });
   await part(app, 'Appearance');
   await app.getByRole('radio', { name: 'Dark' }).click();

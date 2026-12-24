@@ -1,39 +1,33 @@
-import { useEffect, useState } from 'react';
-import type { Place, Services, WeatherSettings } from '@swanflowy/core';
+import { useState } from 'react';
+import type { Place, Services } from '@swanflowy/core';
 import { api } from '../data/engine.ts';
 import { WeatherSource } from '../journal/WeatherSource.tsx';
 import { fail } from '../ui.ts';
-import { Part } from './Part.tsx';
+import { ServerPart, type OnServer } from './Part.tsx';
 
 /** The place of which the journal gets the weather. A server before version 0.14 has no such thing, and then neither has this page. */
-export function Weather() {
-  const [now, setNow] = useState<WeatherSettings>();
+export function Weather({ now, send }: OnServer<Services>) {
   const [changing, change] = useState(false);
   const [found, setFound] = useState<Place[] | null>(null);
-  useEffect(() => void api.json<Services>('/api/services').then((s) => setNow(s.weather), () => {}), []);
-  if (!now) return null;
   const done = () => {
     change(false);
     setFound(null);
   };
-  const choose = (weather: Place | null) => void api.json<Services>('/api/services', { json: { weather } }).then((s) => {
-    setNow(s.weather);
-    done();
-  }, fail);
+  const choose = (weather: Place | null) => void send({ json: { weather } }).then(done, fail);
   const find = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const name = String(new FormData(e.currentTarget).get('name'));
     void api.json<Place[]>(`/api/services/places?name=${encodeURIComponent(name)}`).then(setFound, fail);
   };
   return (
-    <Part title="Weather" now={now.place ? now.place.split(',')[0] : 'Off'}>
-      {() => (
+    <ServerPart title="Weather" value={now && (now.weather ?? false)} now={({ place }) => (place ? place.split(',')[0] : 'Off')}>
+      {({ place, problem }) => (
         <>
           <p>When a day in your journal is over, your server adds its weather: a word, such as rain, and the highest temperature in °F. <i>Trends</i> then shows whether your mood goes along with it. Days with nothing in them are left alone, and the last three months are filled in at once.</p>
           <p>It is the weather of one place, wherever you are. The weather service hears which place and how many days back, and nothing from your journal.</p>
-          {now.place && <p>The place is <b>{now.place}</b>.</p>}
-          {now.place && now.problem && <p className="error">Last time: {now.problem}</p>}
-          {now.place && !changing ? (
+          {place && <p>The place is <b>{place}</b>.</p>}
+          {place && problem && <p className="error">Last time: {problem}</p>}
+          {place && !changing ? (
             <div className="buttons"><button onClick={() => change(true)}>Another place</button><button onClick={() => choose(null)}>Turn off</button></div>
           ) : (
             <form className="stack" onSubmit={find}>
@@ -53,6 +47,6 @@ export function Weather() {
           <p className="source"><WeatherSource />{found && found.length > 0 && <small className="source">, places by <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a></small>}</p>
         </>
       )}
-    </Part>
+    </ServerPart>
   );
 }

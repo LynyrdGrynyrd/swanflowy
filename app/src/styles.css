@@ -757,20 +757,22 @@ small.asked { display: block; margin: 4px 0 0; color: var(--soft); font-size: 13
 [data-level='5'] { background: var(--accent) !important; color: var(--accent-ink); }
 /* More than the owner wants. It stands apart from all the others, also for the color-blind. */
 [data-level='over'] { background: #fba02d !important; color: #1b272d; }
-.page h3 { font-size: 1rem; margin: 22px 0 2px; }
+.settings section > h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--soft); }
 .settings select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
 .settings fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
 .settings legend { padding: 0; margin-bottom: 5px; font-size: 15px; font-weight: 550; }
 .settings fieldset label { display: flex; align-items: center; gap: 9px; font-weight: 400; }
 .settings fieldset input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
-.page > .part { margin: 0; border-bottom: 1px solid var(--line); }
-.page > .part:first-of-type { border-top: 1px solid var(--line); }
+.part { margin: 0; border-bottom: 1px solid var(--line); }
+.part:first-of-type { border-top: 1px solid var(--line); }
 .part ul { margin: 0 0 14px; padding-left: 20px; }
-.part > summary { min-height: 50px; margin: 0; }
-.part > summary h2 { margin: 0; font-size: 1rem; font-weight: 550; }
-.part > summary small { margin-left: auto; color: var(--soft); font-size: 14px; font-weight: 400; }
+.part > summary { flex-wrap: wrap; row-gap: 0; min-height: 50px; margin: 0; }
+.part h3 { max-width: calc(100% - 22px); margin: 0; font-size: 1rem; font-weight: 550; }
+/* As wide and as high before there is anything in it, so that nothing moves then. With large text it goes below. */
+.part > summary small { flex: 1 0 15ch; min-width: 0; min-height: 1lh; overflow: hidden; text-align: end; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); font-size: 14px; font-weight: 400; }
 .part[open] { padding-bottom: 18px; }
-.part[open] > summary h2 { font-weight: 700; }
+.part[open] > summary h3 { font-weight: 700; }
+.part h4 { margin: 22px 0 2px; font-size: 1rem; }
 .part > p, .transfer > p { max-width: 62ch; margin-bottom: 10px; color: var(--soft); }
 .part a { color: var(--accent); font-weight: 550; }
 .part > .banner { margin: 12px 0; max-width: none; }

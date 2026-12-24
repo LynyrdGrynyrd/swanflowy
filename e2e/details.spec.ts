@@ -164,6 +164,29 @@ test('with a keyboard it is two keys to the outline, and a screen reader hears h
   expect(await app.evaluate(() => document.activeElement!.closest('main') !== null)).toBe(true);
 });
 
+test('settings: nothing moves when the server answers, also with large text', async ({ device }) => {
+  const phone = await device(PHONE);
+  const names = ['Family and friends', 'Work', 'Soccer practice', 'Holidays'];
+  let answer = () => {};
+  for (const large of [false, true]) {
+    const waiting = new Promise<void>((done) => { answer = done; });
+    await phone.unrouteAll();
+    for (const path of ['services', 'backups', 'passkeys']) await phone.route(`**/api/${path}`, (r) => waiting.then(() => r.continue()));
+    await phone.route('**/api/calendars', (r) => waiting.then(() => r.fulfill({ json: names.map((name) => ({ id: name, name, host: 'example.com', read: 1 })) })));
+    await phone.evaluate(() => { location.hash = '#/today'; });
+    if (large) await bigText(phone);
+    await phone.evaluate(() => { location.hash = '#/settings'; });
+    const values = phone.locator('.part > summary small');
+    const rows = () => phone.locator('.part > summary').evaluateAll((all) => all.map((row) => [row.querySelector('h3')!.textContent, row.getBoundingClientRect().top]));
+    await expect(values.filter({ hasText: /./ })).toHaveText(['Like the device', 'Blocked']);
+    const before = await rows();
+    answer();
+    await expect(values).toHaveText(['Like the device', 'Blocked', names.join(', '), 'Off', 'On', 'Off', 'On one disk', 'Password']);
+    expect(await rows()).toEqual(before);
+  }
+  expect(await phone.locator('.settings').getByRole('heading', { level: 2 }).allTextContents()).toEqual(['This device', 'Other services', 'Your data', 'Who can get in']);
+});
+
 test('two fingers make a picture larger', async ({ device }) => {
   const phone = await device(PHONE);
   await write(phone, 'Holiday');

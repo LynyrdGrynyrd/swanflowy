@@ -14,7 +14,7 @@ import { leave } from '../outline/motion.ts';
 import { nameOf, pathOf } from '../outline/names.ts';
 import { CheckMark } from '../outline/RowView.tsx';
 import { AboutToday, inside } from '../journal/CheckLine.tsx';
-import { askPermission, declineReminders, reminderProblem } from '../reminders.ts';
+import { askPermission, declineReminders, permissionState, reminderProblem } from '../reminders.ts';
 import { rowOf, run } from '../screen.ts';
 import { openCapture, toast, ui } from '../ui.ts';
 import { AppointmentList, AppointmentsToday } from './Appointments.tsx';
@@ -79,8 +79,8 @@ const AddButton = ({ label }: { label: string }) => <button className="start" on
 
 function RemindersOff() {
   const version = useOutlineVersion();
-  const [problem, setProblem] = useState<'ask' | 'denied' | null>(null);
-  const look = () => void reminderProblem().then(setProblem);
+  const [problem, setProblem] = useState(reminderProblem);
+  const look = () => void permissionState().then(() => setProblem(reminderProblem()));
   useEffect(look, [version]);
   if (!problem) return null;
   return (

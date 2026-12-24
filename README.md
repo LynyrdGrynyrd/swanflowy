@@ -174,7 +174,7 @@ second factor for the password. Guessing is slowed down after five tries, for ea
 
 ## Passkeys
 
-*Settings → Passkeys → Add a passkey* lets you sign in with your fingerprint, your face or a PIN in place of the password.
+*Settings → Signing in → Add a passkey* lets you sign in with your fingerprint, your face or a PIN in place of the password.
 The passkey stays on the device, or in a password manager such as Bitwarden. It needs https, and an address with a name
 in place of numbers.
 
@@ -186,7 +186,7 @@ in place of numbers.
   Agents on the web then need a passkey at the address that you gave them. When that is an address of their own, which has
   none, allow the password for the moment that you connect one. Have a second passkey on another device, or in a password
   manager.
-- **When a phone is lost**, remove it under *Signed-in devices*, and its passkey under *Passkeys*. Changing the password
+- **When a phone is lost**, remove it under *Signed-in devices*, and its passkey under *Signing in*. Changing the password
   signs out every other device, but passkeys go on working.
 - **When you can't get in**, `reset-password` on the server removes the password and all passkeys, and prints a new setup
   code. See [Backups](#backups) for the command.

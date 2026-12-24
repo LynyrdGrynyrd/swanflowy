@@ -18,7 +18,7 @@ async function withPasskeys(page: Page) {
 
 async function openPasskeys(page: Page, server: TestServer) {
   await page.goto(`${server.url}/#/settings`);
-  await part(page, 'Passkeys');
+  await part(page, 'Signing in');
 }
 
 async function add(page: Page, name = 'My laptop') {
@@ -87,13 +87,13 @@ test('only passkeys are allowed: the password is refused, and the passkey takes 
   await laptop.verified(true);
   await only.click();
   await expect(only).toBeChecked();
-  await expect(app.locator('.part > summary', { hasText: 'Passkeys' })).toContainText('Nothing else allowed');
+  await expect(app.locator('.part > summary', { hasText: 'Signing in' })).toContainText('Only passkeys');
 
   // The last way in can't be taken away.
   await app.getByRole('button', { name: 'Remove' }).click();
   await expect(app.getByText('Allow the password again first')).toBeVisible();
   // Changing the password asks for the passkey.
-  await part(app, 'Change password');
+  await app.getByRole('button', { name: 'Change password' }).click();
   await expect(app.getByLabel('Current password')).toHaveCount(0);
   await app.getByLabel('New password').fill('another long password');
   await app.getByRole('button', { name: 'Change password' }).click();
