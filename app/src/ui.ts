@@ -134,6 +134,9 @@ export function toast(text: string, action?: { label: string; run: () => void },
   if (ms) toastTimer = setTimeout(() => ui.set({ toast: null }), ms);
 }
 
+/** Undo takes back the last edit. After another one, that is not what the message says any more. */
+export const dropUndo = () => void (ui.get().toast?.action?.label === 'Undo' && ui.set({ toast: null }));
+
 export const fail = (error: unknown, otherwise?: string) => toast(messageOf(error, otherwise));
 
 // ---- the quick box --------------------------------------------------------------

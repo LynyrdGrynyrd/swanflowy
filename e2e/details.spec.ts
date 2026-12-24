@@ -1,4 +1,5 @@
 import { devices, type Page } from '@playwright/test';
+import { formatDate } from '@swanflowy/core';
 import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, outlineOf, PNG, test, write } from './fixtures.ts';
 
 const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
@@ -35,7 +36,12 @@ test('a bullet that was dragged with a finger can be put back', async ({ device 
     Groceries
       Milk
   `);
-  await phone.locator('.toast').getByRole('button', { name: 'Undo' }).tap();
+  // Right after a drag, Chromium swallows a tap, on any page.
+  const message = phone.locator('.toast');
+  await expect(async () => {
+    if (await message.count()) await message.getByRole('button', { name: 'Undo' }).tap();
+    expect(await message.count()).toBe(0);
+  }).toPass();
   await expectOutline(phone, before);
 });
 
@@ -185,4 +191,21 @@ test('two fingers make a picture larger', async ({ device }) => {
   await expect.poll(async () => (await picture()).width).toBe(small.width);
   await large.locator('img').tap();
   await expect(large).toHaveCount(0);
+});
+
+test('Undo in a message is about what the message says', async ({ app }) => {
+  await write(app, `
+    Pay the rent @${formatDate(new Date())}
+    Milk
+  `);
+  await app.getByRole('link', { name: 'Today' }).click();
+  await app.getByRole('checkbox', { name: 'Complete Pay the rent' }).click();
+  const message = app.locator('.toast');
+  await expect(message).toContainText('Completed');
+  await app.getByRole('link', { name: 'Home' }).click();
+  await caretIn(app, 'Milk');
+  await expect(message).toBeVisible();
+  // Undo would delete this now, and not open the to-do again.
+  await app.keyboard.type(' and eggs');
+  await expect(message).toHaveCount(0);
 });
