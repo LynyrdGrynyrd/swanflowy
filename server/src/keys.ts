@@ -1,7 +1,8 @@
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { newId, type VoiceSettings } from '@swanflowy/core';
 import { HttpError } from './http.ts';
+import { keepSecret } from './secrets.ts';
 
 const OPENAI = 'https://api.openai.com/v1';
 const MODEL = 'gpt-transcribe';
@@ -69,15 +70,8 @@ export class Keys {
 
   /** The first one is where an older version of the server looks for it. */
   #keep(services: Service[]) {
-    if (!services.length) {
-      rmSync(this.#file, { force: true });
-    } else {
-      const fresh = `${this.#file}.new`;
-      rmSync(fresh, { force: true });
-      const [first, ...more] = services;
-      writeFileSync(fresh, JSON.stringify({ ...first, ...(more.length ? { more } : {}) }), { mode: 0o600 });
-      renameSync(fresh, this.#file);
-    }
+    const [first, ...more] = services;
+    keepSecret(this.#file, first ? { ...first, ...(more.length ? { more } : {}) } : null);
     this.#services = services;
     return this.settings;
   }

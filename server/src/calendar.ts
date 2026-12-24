@@ -1,8 +1,9 @@
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DAY, isDay, newId, type Appointment, type Appointments, type CalendarList } from '@swanflowy/core';
 import { HttpError } from './http.ts';
 import { appointmentsIn, readCalendar, type Event } from './ical.ts';
+import { keepSecret } from './secrets.ts';
 
 /** Many years of meetings, with everybody who was invited, are a few megabytes. */
 const MOST = 20 * 1024 * 1024;
@@ -73,13 +74,7 @@ export class Calendars {
   }
 
   #keep(sources: Source[]): CalendarList {
-    if (!sources.length) rmSync(this.#file, { force: true });
-    else {
-      const fresh = `${this.#file}.new`;
-      rmSync(fresh, { force: true });
-      writeFileSync(fresh, JSON.stringify(sources), { mode: 0o600 });
-      renameSync(fresh, this.#file);
-    }
+    keepSecret(this.#file, sources.length ? sources : null);
     this.#sources = sources;
     return this.list;
   }
