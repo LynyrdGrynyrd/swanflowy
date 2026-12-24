@@ -4,7 +4,7 @@ import {
 } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { chooseFiles, storeFile } from '../data/files.ts';
-import { focusLater, isCard, isTitle, linger, live, run, visible } from '../screen.ts';
+import { focusLater, isCard, isTitle, linger, live, outermost, run, visible } from '../screen.ts';
 import { fail, redraw, toast, ui, UNSELECTED } from '../ui.ts';
 import { unfolded } from './motion.ts';
 
@@ -141,16 +141,18 @@ export function toggleDoneRows(rows: Row[]) {
   else if (finishing && ui.get().page !== 'outline') toast('Completed', { label: 'Undo', run: undo });
 }
 
-export function removeRows(rows: Row[], focus?: Row) {
-  if (rows.some(isTitle)) return;
+export function removeRows(selected: Row[], focus?: Row) {
+  if (selected.some(isTitle)) return;
+  const rows = outermost(selected);
   const count = rows.reduce((n, r) => n + 1 + (r.id === r.cid ? [...outline.walk(r.id)].length : 0), 0);
   run(remove(outline, ids(rows)), focus && { id: focus.id, key: focus.key, at: 'end' });
   if (!focus) ui.set(UNSELECTED);
   if (count > 1) toast(`Deleted ${count} bullets`, { label: 'Undo', run: undo });
 }
 
-export function duplicateRows(rows: Row[]) {
-  if (rows.some(isTitle)) return;
+export function duplicateRows(selected: Row[]) {
+  if (selected.some(isTitle)) return;
+  const rows = outermost(selected);
   const last = rows.at(-1)!;
   const { drafts, ids: made } = insertTrees(outline, rows.map((r) => toTree(outline, r.id)), parentId(last), last.id);
   run(drafts, newRowFocus(made[0]!, last.parent));
@@ -198,7 +200,7 @@ export function restoreFromTrash(id: string) {
 }
 
 export function textOf(rows: Row[]): string {
-  return toText(outline, ids(rows));
+  return toText(outline, ids(outermost(rows)));
 }
 
 /** Put a parsed tree where the caret is. An empty bullet is replaced. */

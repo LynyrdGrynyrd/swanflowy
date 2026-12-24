@@ -90,7 +90,7 @@ test('bullets that are apart move together, in the order of the page, and one un
   await expectOutline(phone, HOUSE);
 });
 
-test('a bullet and what is in it, both selected, count as the outer one', async ({ device }) => {
+test('a bullet and what is in it, both selected, move and go as one', async ({ device }) => {
   const phone = await device(devices['Pixel 7']);
   await write(phone, HOUSE);
   await pick(phone, 'Rye', 'Bread', 'Soil');
@@ -122,6 +122,24 @@ test('a bullet and what is in it, both selected, count as the outer one', async 
   `);
   await phone.locator('.toast').getByRole('button', { name: 'Undo' }).tap();
   await expectOutline(phone, HOUSE);
+  // What does nothing to the bullets inside is done to each one that is selected.
+  await pick(phone, 'Rye', 'Bread', 'Soil');
+  await act(phone, 'More');
+  await expect(phone.getByRole('menu').locator('strong')).toHaveText('3 bullets');
+  await inMenu(phone, 'Priority 1').tap();
+  await expect(phone.locator('.line.p1')).toHaveCount(3);
+  await act(phone, 'Complete');
+  await expectOutline(phone, `
+    Kitchen
+      Milk
+      x Bread
+        x Rye
+      Salt
+    Garden
+      x Soil
+      Seeds
+    Shed
+  `);
 });
 
 test('the same bullet selected in a mirror and in its original', async ({ device }) => {

@@ -6,7 +6,7 @@ import { dueIn, link, nodeLink, setCollapsedDeep, type Kind, type Row } from '@s
 import { openBullet, reveal } from '../address.ts';
 import { connected, outline } from '../data/engine.ts';
 import { ALT, MOD, SHIFT } from '../keys.ts';
-import { focusLater, isTitle } from '../screen.ts';
+import { focusLater, isTitle, outermost } from '../screen.ts';
 import { toast, ui } from '../ui.ts';
 import {
   duplicateRows, pickFiles, removeRows, setKind, setPriority, textOf, toggleBoard, toggleDoneRows, toggleStar,
@@ -45,9 +45,10 @@ export function commandsFor(rows: Row[]): Command[] {
   const title = isTitle(row);
   const node = outline.get(row.cid);
   if (!node) return [];
-  const ids = rows.map((r) => r.id);
+  const outer = outermost(rows);
+  const ids = outer.map((r) => r.id);
   const open = rows.some((r) => outline.get(r.cid)?.done === null);
-  const together = rows.every((r) => r.parent?.key === row.parent?.key);
+  const together = outer.every((r) => r.parent?.key === outer[0]!.parent?.key);
   const list: (Command | false)[] = [
     { id: 'done', icon: open ? Check : Undo2, group: 0, label: open ? 'Complete' : 'Uncomplete', words: 'done finish check', keys: `${MOD}Enter`, run: toggleDoneRows },
     one && { id: 'note', icon: StickyNote, group: 0, label: node.note ? 'Edit note' : 'Add note', keys: `${SHIFT}Enter`, run: () => editNote(row) },

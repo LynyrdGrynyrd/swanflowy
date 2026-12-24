@@ -167,18 +167,23 @@ export function toggleDone(o: Outline, ids: readonly string[], now = new Date())
  * same day puts it back on today. `at` is when it happens, if `now` is only what the clock on the wall says there.
  */
 export function setDone(o: Outline, ids: readonly string[], done: boolean, now = new Date(), at = now.getTime()): Draft[] {
+  const again = new Map<string, Draft[]>();
+  for (const id of ids) {
+    const node = o.get(id);
+    if (!node || node.done !== null) continue;
+    const due = dueIn(node);
+    if (!due?.repeat) continue;
+    const next = done ? nextDue(due.date, due.repeat, now)
+      : finishedOn(node, now) ? moveDue(joinDue(due.date, due.repeat), joinDue(formatDate(now), splitDue(due.date).time)) : null;
+    if (!next) continue;
+    const inside = done ? [...o.walk(id)].filter((n) => n.done !== null) : [];
+    again.set(id, [redate(node, next), { t: 'set', id, f: 'lastDone', v: done ? at : null }, ...inside.map((n): Draft => ({ t: 'set', id: n.id, f: 'done', v: null }))]);
+  }
   return ids.flatMap((id): Draft[] => {
     const node = o.get(id);
-    if (!node) return [];
-    const due = dueIn(node);
-    if (due?.repeat && node.done === null) {
-      const next = done ? nextDue(due.date, due.repeat, now)
-        : finishedOn(node, now) ? moveDue(joinDue(due.date, due.repeat), joinDue(formatDate(now), splitDue(due.date).time)) : null;
-      if (next) {
-        const inside = done ? [...o.walk(id)].filter((n) => n.done !== null) : [];
-        return [redate(node, next), { t: 'set', id, f: 'lastDone', v: done ? at : null }, ...inside.map((n): Draft => ({ t: 'set', id: n.id, f: 'done', v: null }))];
-      }
-    }
+    if (!node || again.has(id)) return again.get(id) ?? [];
+    // Completed together with something around it that repeats: it is open again, for the next time.
+    if (done && [...again.keys()].some((outer) => o.isInside(id, outer))) return [];
     return (node.done !== null) === done ? [] : [{ t: 'set', id, f: 'done', v: done ? at : null }];
   });
 }

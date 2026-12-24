@@ -33,6 +33,7 @@ elif ! grep -qx "$(basename "$apk")" <<< "$files"; then
   zip=$(mktemp)
   base64 -d <<< "$SIGNING_KEY" > "$zip"
   unzip -qo "$zip" swanflowy.jks keystore.properties -d app/android
+  rm "$zip"
   unset SIGNING_KEY
   npm run apk
   signer=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner

@@ -148,6 +148,14 @@ describe('tools', () => {
     expect((await asOwner('POST', `/api/agents/log/${log[0].n}/undo`)).status).toBe(409);
   });
 
+  it('complete something that repeats together with its steps', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- [ ] Clean @2026-01-05 every week\n  - [ ] kitchen');
+    const { text } = await act('complete', { ids: [me.id('Clean'), me.id('kitchen')] });
+    expect(text).toMatch(/Clean .*\(repeats; next 20\d\d-\d\d-\d\d\)\n.*kitchen.*\(open again, with what repeats around it\)$/);
+    expect(await me.text()).toMatch(/^- \[ \] Clean @20\d\d-\d\d-\d\d every week\n  - \[ \] kitchen$/);
+  });
+
   it('merge a change with what the owner typed after it was read', async () => {
     const d = new Device();
     const { ids: [id], drafts } = insertTrees(d.o, [{ text: 'Trip to Oslo', note: 'Book a hotel', children: [] }], ROOT, null);

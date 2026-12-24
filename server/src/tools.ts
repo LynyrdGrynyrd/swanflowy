@@ -480,7 +480,9 @@ ideas list, where the owner sorts through them. Search first when it could alrea
       desk.change(agent.name, `${done ? 'Completed' : 'Reopened'} ${quoted(o, ids)}`, drafts, ids[0]!);
       const lines = ids.map((id) => {
         const node = o.get(id)!;
-        return `${tagged(node)}${done && node.done === null ? ` (repeats; next ${dueIn(node)!.date})` : ''}`;
+        const due = dueIn(node);
+        const open = due?.repeat ? `repeats; next ${due.date}` : 'open again, with what repeats around it';
+        return `${tagged(node)}${done && node.done === null ? ` (${open})` : ''}`;
       });
       return { text: `${done ? 'Completed' : 'Reopened'}:\n${lines.join('\n')}`, data: { updated: ids.map((id) => details(o, o.get(id)!, address)) } };
     },

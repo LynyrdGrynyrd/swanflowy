@@ -12,6 +12,8 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - Voice notes, turned into text by the phone itself or by a service such as OpenAI
 - Agents: an MCP server and a web API, with access per agent and undo for everything they do
 - Notes under bullets, hiding what is completed, stars
+- Select several bullets to move, complete or delete them together: by dragging across them, or on a phone with *Select
+  several* in a bullet's menu
 - *History…* in a bullet's menu: what it said before, for a year, to put back
 - Search as you type, `#tags` and `@people`, `is:done`, `has:file` and more
 - Links between bullets with `[[`; an opened bullet shows what links to it

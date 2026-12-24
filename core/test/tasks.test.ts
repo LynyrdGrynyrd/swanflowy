@@ -107,6 +107,15 @@ describe('repeating dates', () => {
     o.run(toggleDone(o, [find(o, 'once').id], NOW));
     expect(find(o, 'once').done).toBe(NOW.getTime());
   });
+  it('completed together with its steps, these are open for the next time', () => {
+    const o = build(fromText('- [ ] Clean @2026-12-22 every week\n  - [ ] kitchen\n    - [ ] sink\n  - [ ] filter @2026-12-22 every month\n- [ ] once'));
+    const ids = ['sink', 'once', 'kitchen', 'filter', 'Clean'].map((text) => find(o, text).id);
+    for (const order of [ids, [...ids].reverse()]) {
+      o.run(toggleDone(o, order, NOW));
+      expect(toText(o, o.children(ROOT))).toBe('- [ ] Clean @2026-12-29 every week\n  - [ ] kitchen\n    - [ ] sink\n  - [ ] filter @2027-01-22 every month\n- [x] once');
+      o.undo();
+    }
+  });
   it('is among what was finished today, and can be put back from there', () => {
     const o = build(fromText('- [ ] Rent @2026-12-20 09:00 every month'));
     const rent = () => find(o, 'Rent');
