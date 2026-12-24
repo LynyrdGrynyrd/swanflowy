@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { Client, StreamableHTTPClientTransport, type OAuthClientProvider } from '@modelcontextprotocol/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { addTo, checkIn, formatDate, fromText, IDEAS, INBOX, insertTrees, JOURNAL, MOMENTS, mirror, moveTo, nodeLink, Outline, PRIVATE, ROOT, toText, type SyncResponse, type Access } from '@swanflowy/core';
+import { addTo, checkIn, formatDate, fromText, IDEAS, INBOX, insertTrees, JOURNAL, MOMENTS, mirror, moveTo, NEWER, nodeLink, Outline, PRIVATE, ROOT, toText, type SyncResponse, type Access } from '@swanflowy/core';
 import { Agents } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
@@ -370,6 +370,45 @@ describe('tools', () => {
     me.o.run(moveTo(me.o, [secret], ROOT, null));
     await me.sync();
     expect((await act('search', { query: 'secret account' })).total).toBe(1);
+  });
+
+  it('never see what a restore set aside: it can come from the private page', async () => {
+    const me = await new Device().write('- Projects');
+    me.o.run(addTo(me.o, PRIVATE, fromText('secret plan')).drafts);
+    await me.sync();
+    const secret = me.id('secret plan');
+    // As after going back to a backup: the server has the old text, and a device a newer one.
+    db.sql.prepare("UPDATE nodes SET data = json_set(data, '$.text', 'old', '$.updated', 1) WHERE id = ?").run(secret);
+    db.setMeta('epoch', 'another');
+    db.setMeta('went_back', '1');
+    await me.sync();
+    expect(me.o.children(NEWER)).toHaveLength(1);
+    const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Robo', access: 'write' })).body;
+    await asOwner('POST', `/api/agents/${agent.id}`, { journal: true });
+    const act = use(token);
+    expect((await act('search', { query: 'secret' })).total).toBe(0);
+    expect((await act('fetch', { id: 'top', depth: 9 })).text).not.toMatch(/secret|Newer/);
+    expect((await act('fetch', { id: NEWER })).error).toMatch(/No agent can see it/);
+  });
+
+  it('delete a bullet, and a mirror that they cannot see takes its place', async () => {
+    const me = await new Device().write('- Plan\n  - step one');
+    const plan = me.id('Plan');
+    me.o.run(addTo(me.o, PRIVATE, fromText('Mine')).drafts);
+    me.o.run(mirror(me.o, plan, PRIVATE, null).drafts);
+    await me.sync();
+    const act = use(await newKey('write'));
+    expect((await act('delete', { ids: [plan] })).deleted).toEqual([plan]);
+    await me.sync();
+    expect(me.o.isDeleted(plan)).toBe(false);
+    expect(me.o.isInside(plan, PRIVATE)).toBe(true);
+    expect(me.o.children(plan)).toHaveLength(1);
+    expect((await act('search', { query: 'step one' })).total).toBe(0);
+    const { log } = (await asOwner('GET', '/api/agents')).body;
+    await asOwner('POST', `/api/agents/log/${log[0].n}/undo`);
+    await me.sync();
+    expect(me.o.get(plan)!.parent).toBe(ROOT);
+    expect(me.o.contentId(me.o.children(PRIVATE)[0]!)).toBe(plan);
   });
 });
 
