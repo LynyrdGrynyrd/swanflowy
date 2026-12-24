@@ -30,6 +30,13 @@ Knotted code that was looked for and untangled. A next run starts with what was 
 - `server/src/tools.ts` writes names and paths in its own way. Agents see those, so it is a public interface.
 - `core`: `commands.ts`, `apply.ts` and `outline.ts` import types from each other, and so do `search.ts` and `rows.ts`. Nothing happens at run time.
 
+**Known limits, left alone**
+
+- The first search in a huge outline takes about a second on a slow phone.
+- On a phone without a server every edit is kept, so starting takes longer over time. Better needs a change to how unsent
+  edits are stored.
+- Undoing the first check-in of a day leaves that day, empty: another device may have written in it.
+
 **Could not be checked here**
 
 - 1: on a real Mac (tested in a browser that says it is one).

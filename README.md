@@ -262,5 +262,6 @@ npm run typecheck
 - `app/` is the web app (React), and the Android app around it (Capacitor). `app/android/.../Reminders.java` shows
   reminders without the web part; `PhonePlugin.java` has speech, sharing and the shortcuts; `Lock.java` is the lock.
 - `server/src/tools.ts` has the tools for agents; MCP, the web API and its description are all made from them.
-- `docs/plan.md` has what is still open, in phases.
+- GitHub runs all tests on every push (`.github/workflows/checks.yml`). It also builds the Android app, without the
+  signing key, and installs the server with Docker Compose as described above.
 - `docs/knots.md` lists the knots that were untangled in the code, and the ones left as they are.
