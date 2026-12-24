@@ -41,8 +41,8 @@ test('check in on Today, write about it, and read it back in the journal', async
   await go(app, '#/today');
   await expect(line(app)).toHaveText('awfulbadokaygoodgreatWalk0 of 3 coffeeSleep');
   await press(app, 'Mood: good');
-  await press(app, /^One more: Coffee/);
-  await press(app, /^One more: Coffee/);
+  await press(app, /^One more: .*coffee$/);
+  await press(app, /^One more: .*coffee$/);
   await press(app, 'One less: Coffee');
   await press(app, 'Walk');
   await press(app, 'Sleep');
@@ -92,13 +92,13 @@ test('look back: fill in a day, colors, a goal, and changing a check-in', async 
   // It can be changed before there is any day.
   await expect(app.getByRole('button', { name: 'Drinks, change it' })).toBeVisible();
   await go(app, '#/today');
-  await press(app, /^One more: Drinks/);
+  await press(app, /^One more: .*drinks$/i);
   await go(app, '#/journal');
   await expect(await cell(app, ago(0))).toHaveAttribute('data-level', '5');
   await expect(app.locator('.calendar p')).toHaveText('1 in all, on 1 of 1 day.');
   await (await cell(app, ago(3))).click();
-  await press(app, /^One more: Drinks/);
-  await press(app, /^One more: Drinks/);
+  await press(app, /^One more: .*drinks$/i);
+  await press(app, /^One more: .*drinks$/i);
   await press(app, /^(Add bullet|Start writing)$/);
   await app.keyboard.type('Rain all day');
   await app.keyboard.press('Alt+ArrowLeft');
