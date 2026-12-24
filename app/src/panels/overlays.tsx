@@ -18,6 +18,7 @@ import { permissionState, type Permission } from '../reminders.ts';
 import { focusLater, isTitle, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { toast, ui } from '../ui.ts';
+import { pinch } from './pinch.ts';
 import { PLACES, type Place } from './places.ts';
 
 /**
@@ -127,7 +128,9 @@ export function ContextMenu() {
   const close = () => ui.set({ menu: null });
   const choose = (c: Command) => {
     close();
-    c.run(rows);
+    if (!c.current) c.run(rows);
+    // The menu took the keyboard of a phone away. After a priority or a kind, the writing goes on.
+    if (c.strip) menu.back?.();
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
     const buttons = [...ref.current!.querySelectorAll('button')];
@@ -148,8 +151,7 @@ export function ContextMenu() {
   const strip = (name: Command['strip'], label: string) => (
     <div className="strip" role="group" aria-label={label}>
       {commands.filter((c) => c.strip === name).map((c) => (
-        <button key={c.id} role="menuitemradio" aria-checked={c.current} className={c.id} data-command={c.id} 
-          onClick={() => (c.current ? close() : choose(c))}><c.icon size={18} /><small>{c.label}</small></button>
+        <button key={c.id} role="menuitemradio" aria-checked={c.current} className={c.id} data-command={c.id} onClick={() => choose(c)}><c.icon size={18} /><small>{c.label}</small></button>
       ))}
     </div>
   );
@@ -246,7 +248,7 @@ export function Picker() {
   );
 }
 
-/** A picture over the whole screen. A tap anywhere closes it. */
+/** A picture over the whole screen. Two fingers make it larger, and a tap anywhere closes it. */
 export function Enlarged() {
   const file = useStore(ui, (s) => s.picture);
   return file && <Large file={file} />;
@@ -257,7 +259,7 @@ function Large({ file }: { file: FileRef }) {
   const close = () => ui.set({ picture: null });
   return (
     <Veil close={close}>
-      <figure className="enlarged" role="dialog" aria-label={file.name} onClick={close}>
+      <figure className="enlarged" ref={pinch} role="dialog" aria-label={file.name} onClick={close}>
         {url ? <img src={url} alt={file.name} /> : <span>{error ?? 'Loading…'}</span>}
         <button aria-label="Close" autoFocus><X size={20} /></button>
       </figure>

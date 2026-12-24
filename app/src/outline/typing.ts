@@ -1,15 +1,34 @@
-import { datesWritten, oneLine } from '@swanflowy/core';
+import { datesWritten, oneLine, setDone, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
-import { focusLater, isTitle, live, run } from '../screen.ts';
-import { ui, UNSELECTED } from '../ui.ts';
+import { focusLater, isTitle, linger, live, run } from '../screen.ts';
+import { redraw, ui, UNSELECTED } from '../ui.ts';
 import { enter, joinUp, redo, undo } from './actions.ts';
 import { caretIn, endIn, openDates } from './caret.ts';
 import { composition, refreshEditable, shown } from './Editable.tsx';
 import { activeSpot, rowBeside, spotOf, type Area, type Spot } from './spot.ts';
 import { suggestKey, updateSuggest } from './suggest.ts';
 
-/** Typed at the start, as in Markdown, this makes a to-do. */
-const BOX = /^\[ ?\]\s/;
+/** Typed at the start, as in Markdown, this makes a to-do; with an x, one that is done. */
+const BOX = /^\[([ x]?)\]\s/i;
+
+function makeTodo(row: Row, v: string, [box, x]: RegExpMatchArray) {
+  const node = outline.get(row.cid)!;
+  const done = x?.toLowerCase() === 'x';
+  if (done) {
+    // Where completed ones are hidden, it stays until the writing in it is over.
+    linger.add(row.cid);
+    const off = ui.subscribe(() => {
+      if (ui.get().editing?.key === row.key) return;
+      off();
+      linger.delete(row.cid);
+      redraw();
+    });
+  }
+  run([
+    { t: 'text', id: row.cid, f: 'text', base: v, v: v.slice(box.length) }, { t: 'set', id: row.cid, f: 'kind', v: 'todo' },
+    ...(done === (node.done !== null) ? [] : setDone(outline, [row.cid], done)),
+  ], { id: row.id, key: row.key, at: 0 });
+}
 
 /** A date is a label, so what is typed or deleted right in front of it does not become part of it. */
 const apart = (v: string, base: string) =>
@@ -25,13 +44,11 @@ function store({ el, row, field }: Spot) {
   if (node.kind !== 'code') v = apart(v, base);
   if (v !== base) {
     live.search?.keep.add(row.id);
-    const box = field === 'text' && node.kind === 'bullet' && !BOX.test(base) && v.match(BOX);
-    if (box) {
-      return run([{ t: 'text', id: row.cid, f: 'text', base, v: v.slice(box[0].length) }, { t: 'set', id: row.cid, f: 'kind', v: 'todo' }],
-        { id: row.id, key: row.key, at: 0 });
-    }
     outline.run([{ t: 'text', id: row.cid, f: field, base, v }], { typing: true });
     shown.set(el, v);
+    // On its own, so that Undo gives back what was typed.
+    const box = field === 'text' && (node.kind === 'bullet' || node.kind === 'todo') && !BOX.test(base) && v.match(BOX);
+    if (box) return makeTodo(row, v, box);
   }
   refreshEditable(el, outline.get(row.cid)![field], node.kind === 'code' && field === 'text' ? 'code' : 'bullet');
 }

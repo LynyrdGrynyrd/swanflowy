@@ -2,6 +2,7 @@ import { canMove, moveTo, unfold, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { isColumn, live, run } from '../screen.ts';
 import { toast, ui } from '../ui.ts';
+import { undo } from './actions.ts';
 import { nameOf } from './names.ts';
 
 interface Drop {
@@ -78,8 +79,11 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
     if (!apply || !drop) return;
     const drafts = moveTo(outline, rows.map((r) => r.id), drop.parent, drop.after);
     if (drop.holder) drafts.push(...unfold(outline, drop.holder.id));
-    if (live.search) toast('Moved');
+    const before = outline.children(drop.parent).join();
     run(drafts);
+    // A finger slips more easily than a mouse, and has no Ctrl Z.
+    const moved = outline.children(drop.parent).join() !== before;
+    if (moved && (live.search || down.pointerType !== 'mouse')) toast('Moved', { label: 'Undo', run: undo });
     ui.set({ selection: null });
   };
 

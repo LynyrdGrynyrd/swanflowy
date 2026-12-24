@@ -8,7 +8,7 @@ import { RowParts } from './RowView.tsx';
 export function Board({ row, cid, selected }: { row: Row | null; cid: string; selected: ReadonlySet<string> }) {
   const columns = live.layout.boards.get(row?.key ?? '') ?? [];
   return (
-    <div className="board" style={{ '--depth': row?.depth ?? -1 } as React.CSSProperties}>
+    <div className="board" {...(row && { role: 'listitem', 'aria-level': row.depth + 2 })} style={{ '--depth': row?.depth ?? -1 } as React.CSSProperties}>
       {columns.map(({ row: column, cards }) => (
         <section className="column" key={column.key} data-column={column.key}>
           <div className={`row column-title${selected.has(column.key) ? ' selected' : ''}`} data-key={column.key}>

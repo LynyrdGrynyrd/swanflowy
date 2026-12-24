@@ -91,6 +91,9 @@ export function takeFocus(): FocusTarget | null {
 
 export const peekFocus = () => wanted;
 
+/** Where the caret is, to come back to. */
+export const caretNow = () => outline.focusProbe() as FocusTarget | null;
+
 /** Makes an edit, and then puts the caret where it belongs. */
 export function run(drafts: Draft[], focus?: FocusTarget): boolean {
   if (!drafts.length) return false;

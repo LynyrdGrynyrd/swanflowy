@@ -43,8 +43,8 @@ export interface UiState {
   selection: { anchor: string; head: string } | null;
   /** The keys of the rows selected one by one, by touch; null while a tap does what it normally does. */
   picked: string[] | null;
-  /** With `all`, everything that can be done, and not only what is used most. */
-  menu: { key: string; x: number; y: number; all?: boolean } | null;
+  /** With `all`, everything that can be done, and not only what is used most. `back` goes on with writing where the caret was. */
+  menu: { key: string; x: number; y: number; all?: boolean; back?: () => void } | null;
   picker: PickerRequest | null;
   /** `seen` is the text that `start` and `end` are about; it may change while the dialog is open. */
   datePicker: { key: string; field: TextField; seen: string; start: number; end: number; date: string | null; repeat: string | null } | null;
@@ -137,6 +137,9 @@ export function toast(text: string, action?: { label: string; run: () => void },
   ui.set({ toast: { text, action } });
   if (ms) toastTimer = setTimeout(() => ui.set({ toast: null }), ms);
 }
+
+/** Undo takes back the last edit. After another one, that is not what the message says any more. */
+export const dropUndo = () => void (ui.get().toast?.action?.label === 'Undo' && ui.set({ toast: null }));
 
 export const fail = (error: unknown, otherwise?: string) => toast(messageOf(error, otherwise));
 

@@ -132,7 +132,7 @@ export function lineOf(node: Node): string {
   return `- ${box}${urgent}${head}${node.text}`;
 }
 
-/** Bullets with everything inside them as indented text. The lines of a note start with "> ". */
+/** Bullets with everything inside them as indented text. The lines of a note start with "> ", and a quote with "- > ". */
 export function toText(o: Source, ids: readonly string[]): string {
   const lines: string[] = [];
   const write = (id: string, depth: number, seen: readonly string[]) => {
@@ -140,7 +140,7 @@ export function toText(o: Source, ids: readonly string[]): string {
     const shown = node?.mirrorOf ? o.get(node.mirrorOf) : node;
     if (!shown) return;
     const pad = '  '.repeat(depth);
-    lines.push(pad + lineOf(shown));
+    lines.push(pad + lineOf(shown.kind === 'quote' ? { ...shown, text: `> ${shown.text}` } : shown));
     if (shown.note) for (const line of shown.note.split('\n')) lines.push(`${pad}  > ${line}`);
     if (!seen.includes(shown.id)) for (const kid of o.children(shown.id)) write(kid, depth + 1, [...seen, shown.id]);
   };
@@ -188,6 +188,11 @@ export function fromText(text: string, titled = false): Tree[] {
       if (head) {
         rest = rest.slice(head[0].length);
         tree.kind = `h${head[1]!.length}` as Kind;
+      }
+      // As toText writes it. An agent that adds this may mean the character.
+      if (titled && rest.startsWith('> ')) {
+        rest = rest.slice(2);
+        tree.kind = 'quote';
       }
     }
     tree.text = rest;

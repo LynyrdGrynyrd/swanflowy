@@ -11,7 +11,7 @@ import { MOD } from '../keys.ts';
 import { indentRows, outdentRows, pickFiles, setKind, shiftRows, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate, commandsFor, editNote } from '../outline/commands.ts';
 import { nameOf } from '../outline/names.ts';
-import { isTitle, live, rowOf, selectedRows } from '../screen.ts';
+import { caretNow, focusLater, isTitle, live, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { openCapture, setPreference, toast, ui, UNSELECTED, type Page } from '../ui.ts';
 import { ADDED, FIXED, PLACES } from './places.ts';
@@ -182,7 +182,10 @@ export function liftAboveKeyboard() {
 const button = (label: string, icon: React.ReactNode, act: () => void, off = false, pressed?: boolean) => (
   <button key={label} aria-label={label} title={label} disabled={off} aria-pressed={pressed} onClick={act}>{icon}</button>
 );
-const openMenu = (key: string) => ui.set({ menu: { key, x: innerWidth, y: (visualViewport?.height ?? innerHeight) - 60 } });
+const openMenu = (key: string) => {
+  const caret = caretNow();
+  ui.set({ menu: { key, x: innerWidth, y: (visualViewport?.height ?? innerHeight) - 60, back: () => caret && focusLater(caret) } });
+};
 
 /** Editing buttons above a phone's keyboard, for what a hardware keyboard has shortcuts for. */
 export function Toolbar() {

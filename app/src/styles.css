@@ -4,8 +4,8 @@
   --panel: light-dark(#f3f6f7, #182126);
   --raised: light-dark(#ffffff, #1f2a30);
   --ink: light-dark(#1b272d, #dbe4e8);
-  --soft: light-dark(#5d6d75, #93a3ab);
-  --faint: light-dark(#6a7981, #7d8e96);
+  --soft: light-dark(#596971, #97a7af);
+  --faint: light-dark(#63727a, #82939b);
   --line: light-dark(#dfe6e9, #2a373e);
   --hover: light-dark(#e9eff1, #26333a);
   --accent: light-dark(#0d6b7e, #5cc0d3);
@@ -42,8 +42,9 @@ button, input, select { font: inherit; color: inherit; }
 h1, h2, p, dl, dd, figure { margin: 0; }
 a { color: inherit; text-decoration: none; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
-/* Only for those who have the page read to them. */
-.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Only for those who have the page read to them, or who press Tab. */
+.unseen, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: fixed; z-index: 40; top: 10px; left: 10px; padding: 9px 14px; border-radius: 9px; box-shadow: var(--shadow); font-weight: 550; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 
 /* ---- frame ---------------------------------------------------------------- */
@@ -178,6 +179,8 @@ main:has(> .outline > .board) { max-width: 1500px; }
 .date { cursor: pointer; border-radius: 5px; background: var(--panel); color: var(--soft); padding: 1px 6px; font-size: 0.9em; }
 .date.now { background: var(--select); color: var(--accent); }
 .date.past { color: var(--danger); }
+/* A box of its own ends the line through the text, and what is done is not too late. */
+.done > .body > .text .date { display: inline-block; background: var(--panel); color: var(--soft); }
 .date::before { content: attr(data-label); }
 .date .raw { display: none; }
 [data-field]:focus .date.at::before { content: none; }
@@ -228,7 +231,7 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .picture > button { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: #0009; color: #fff; opacity: 0; }
 .picture:hover > button, .picture > button:focus-visible { opacity: 1; }
 .veil:has(> .enlarged) { padding: 0; background: #000d; }
-.enlarged { width: 100%; height: 100%; margin: 0; display: grid; place-items: center; overflow: hidden; color: #fff; cursor: zoom-out; }
+.enlarged { width: 100%; height: 100%; margin: 0; display: grid; place-items: center; overflow: hidden; color: #fff; cursor: zoom-out; touch-action: none; }
 .enlarged img { max-width: 100%; max-height: 100dvh; object-fit: contain; }
 .enlarged button { position: absolute; top: max(10px, env(safe-area-inset-top)); right: 10px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #0009; color: #fff; }
 .attachment { display: inline-flex; align-items: center; max-width: 100%; border-radius: 8px; background: var(--panel); font-size: 0.875rem; }
@@ -303,8 +306,8 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .struck { text-decoration: line-through; color: var(--soft); }
 
 .dates { width: min(344px, 100%); }
-.soon { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 12px 12px 4px; }
-.soon button { padding: 6px 0; border-radius: 9px; background: var(--panel); font-size: 13px; font-weight: 550; line-height: 1.3; white-space: nowrap; }
+.soon { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 12px 4px; }
+.soon button { flex: 1 0 calc(25% - 5px); padding: 6px 0; border-radius: 9px; background: var(--panel); font-size: 13px; font-weight: 550; line-height: 1.3; white-space: nowrap; }
 .soon button:hover { background: var(--hover); }
 .soon button[aria-pressed='true'] { background: var(--select); color: var(--accent); }
 .soon small { display: block; color: var(--soft); font-weight: 400; }
@@ -327,14 +330,14 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .history .note { font-size: 0.93em; }
 .history mark { border-radius: 3px; background: var(--mark); color: var(--ink); }
 .history :is(.note, .none) { color: var(--soft); }
-.time { display: flex; align-items: center; justify-content: space-between; padding: 8px 18px; }
-.time :is(input, select) { min-height: 38px; padding: 5px 12px; border: 0; border-radius: 9px; background: var(--panel); font-weight: 550; text-align: right; }
+.time { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 8px 18px; }
+.time :is(input, select) { max-width: 100%; min-height: 38px; padding: 5px 12px; border: 0; border-radius: 9px; background: var(--panel); font-weight: 550; text-align: right; }
 .time :is(input, select):hover { background: var(--hover); }
 .time .none { color: var(--soft); font-weight: 400; }
 .time ::-webkit-calendar-picker-indicator { opacity: 0.55; margin-left: 8px; }
 .chosen { padding: 6px 18px; font-weight: 550; }
 .chosen small { display: block; padding-top: 2px; font-weight: 400; line-height: 1.35; color: var(--soft); }
-.actions { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 14px 14px; }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding: 8px 14px 14px; }
 /* Buttons that look like one. The rest are icons, lines of a list, and words in a text. */
 :where(.actions, .buttons, .stack, .choices, .part, .transfer details, .page-actions, .entry) > :where(button:not(.check, .what, .when, .more)) {
   padding: 7px 13px; border-radius: 9px; background: var(--panel); font-weight: 550; white-space: nowrap; flex: none; transition: background 0.12s, scale 0.12s;
@@ -348,7 +351,7 @@ button.danger { background: var(--danger); color: var(--bg); }
 
 .capture { width: min(560px, 100%); }
 .kinds { display: flex; gap: 4px; padding: 12px 12px 0; }
-.kinds button { display: flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 9px; color: var(--soft); font-weight: 550; }
+.kinds button { display: flex; white-space: nowrap; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 9px; color: var(--soft); font-weight: 550; }
 .kinds button:hover { background: var(--hover); }
 .kinds button[aria-checked='true'] { background: var(--select); color: var(--accent); }
 .capture .kinds { flex-wrap: wrap; white-space: nowrap; }
@@ -356,7 +359,7 @@ button.danger { background: var(--danger); color: var(--bg); }
 @media (max-width: 400px) { .capture .kinds:has(> :nth-child(4)) svg { display: none; } }
 .capture textarea { display: block; width: 100%; max-height: 50vh; resize: none; border: 0; outline: none; background: none; color: inherit; font: inherit; font-size: 17px; padding: 12px 18px 8px; }
 .capture textarea::placeholder { color: var(--faint); }
-.capture .actions { align-items: center; padding-top: 4px; }
+.capture .actions { flex-wrap: nowrap; align-items: center; padding-top: 4px; }
 .capture .actions .icon { padding: 0; background: none; }
 .capture .place { display: flex; align-items: center; gap: 4px; margin-left: auto; min-width: 0; flex-shrink: 1; background: none; color: var(--soft); font-weight: 400; }
 .capture .place:hover { background: var(--hover); }
@@ -462,9 +465,9 @@ kbd { font: inherit; }
   .search { height: 44px; }
   .entry .more { opacity: 1; display: flex; }
   .toast { bottom: calc(64px + env(safe-area-inset-bottom)); }
-  /* What is written is right above the keyboard then. */
-  .shell:has(> .toolbar) > .toast { bottom: auto; top: calc(62px + env(safe-area-inset-top)); }
   .shell:has(> .bubble) > .toast { bottom: calc(94px + env(safe-area-inset-bottom)); }
+  /* What is written, or what was opened, is at the bottom then. */
+  .shell:has(> .toolbar, .sheet, .menu) > .toast { bottom: auto; top: calc(62px + env(safe-area-inset-top)); }
   /* Nothing hovers on a phone: what is needed is always there, the rest is in the toolbar and long-press menu. */
   .toggle { opacity: 0.8; width: 38px; left: -36px; padding-left: 4px; }
   .rows .more, .board .more { display: none; }
@@ -517,9 +520,11 @@ kbd { font: inherit; }
 .page h2 { font-size: 1.05rem; margin-bottom: 6px; }
 .page section > p { color: var(--soft); max-width: 62ch; margin-bottom: 10px; }
 .overdue h2 { color: var(--danger); }
-.entry { content-visibility: auto; contain-intrinsic-size: auto 47px; display: flex; align-items: center; gap: 10px; margin-inline: -6px; padding: 7px 6px; border-bottom: 1px solid var(--line); }
+.entry { content-visibility: auto; contain-intrinsic-size: auto 47px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin-inline: -6px; padding: 7px 6px; border-bottom: 1px solid var(--line); }
 .entry .check { margin: 0 2px 0 0; }
 .entry .what { flex: 1; min-width: 0; text-align: left; }
+/* The whole height of the row. With large text the date goes below: "ch" grows with the text, also on Android. */
+.entry button.what { flex-basis: 15ch; align-self: stretch; margin-block: -7px; padding-block: 7px; }
 .entry .what span { display: block; overflow-wrap: anywhere; }
 .entry .what label { display: inline-flex; align-items: center; gap: 7px; margin-top: 4px; font-size: 14px; }
 .entry .what label input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
@@ -530,12 +535,12 @@ kbd { font: inherit; }
 .entry .when > svg:only-child { color: var(--faint); }
 .entry.done .what span { color: var(--faint); text-decoration: line-through; }
 .page > details { margin-top: 26px; }
-.entry .when { display: flex; align-items: center; gap: 5px; min-height: 30px; padding: 3px 9px; border-radius: 8px; background: none; color: var(--soft); font-size: 14px; font-weight: 400; }
+.entry .when { display: flex; align-items: center; margin-left: auto; gap: 5px; min-height: 30px; padding: 3px 9px; border-radius: 8px; background: none; color: var(--soft); font-size: 14px; font-weight: 400; }
 .overdue .when { color: var(--danger); }
 .entry .idea { margin: 0 2px 0 0; }
 .entry > button.more { position: static; padding: 0; background: none; height: 30px; }
 .entry:hover > .more { opacity: 1; }
-.page header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.page header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; }
 .page header button { color: var(--accent); font-weight: 550; font-size: 15px; }
 .page .start { margin-top: 0; }
 .page > .chips { margin-bottom: 14px; }
@@ -772,7 +777,9 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
 /* A finger needs more room than a mouse. */
 @media (pointer: coarse) {
   aside a, aside button, .switch { min-height: 46px; }
+  summary { min-height: 44px; }
   .entry { padding-block: 9px; contain-intrinsic-size: auto 63px; }
+  .entry button.what { margin-block: -9px; padding-block: 9px; }
   .entry .check { margin-left: 2px; }
   .entry .when { min-height: 44px; }
   .entry > button.more { width: 44px; height: 44px; margin: 0 -6px 0 -8px; }
@@ -780,6 +787,7 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
   .entry .when { min-width: 44px; justify-content: flex-end; }
   :is(.start, .jot, .add, .grid button, .keep button, .kinds button, .trail > .home, .time select, .time input, .actions > button, .buttons > button, .choices > button) { min-height: 44px; }
   .chips button { min-height: 40px; padding-inline: 14px; }
+  .pill, .pill button { min-height: 40px; }
   /* Words that are buttons: there is room around them. */
   :is(.hint, .page header) button:not(.icon) { position: relative; }
   :is(.hint, .page header) button:not(.icon)::after { content: ''; position: absolute; inset: -12px -5px; }

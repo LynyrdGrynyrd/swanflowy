@@ -72,11 +72,11 @@ export function SettingsPage() {
 
 /** Which versions are at work here, to name when something is odd. */
 function Versions({ hasServer }: { hasServer: boolean }) {
-  const [server, setServer] = useState('');
+  const [server, setServer] = useState<string | null>(null);
   useEffect(() => {
     if (hasServer) api.status().then((status) => setServer(status.version), () => setServer(''));
   }, [hasServer]);
-  return <p className="versions">Swanflowy {version}{hasServer && (server ? `, on a server with ${server}` : ', no connection to the server')}</p>;
+  return <p className="versions">Swanflowy {version}{hasServer && server !== null && (server ? `, on a server with ${server}` : ', no connection to the server')}</p>;
 }
 
 function Reminders() {

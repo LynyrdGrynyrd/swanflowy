@@ -44,10 +44,16 @@ const toDigits = (_: string, before: string, n: string) => `${before} ${NUMBERS.
 const lookup = (names: string[], word: string) =>
   word.length >= 3 ? names.findIndex((n) => n === word || (word.length <= 4 && n.startsWith(word))) : -1;
 
+let dayFirst = false;
+/** The app says how its owner writes dates. For agents the month always comes first. */
+export function setDayFirst(is: boolean) {
+  dayFirst = is;
+}
+
 /**
  * Understands "today", "tomorrow 5pm", "fri", "next tue 9:30", "in 3 days",
  * "2w", "dec 25", "25 dec 2027", "12/25", "2026-12-25 14:00" and "tonight".
- * Of "12/25" and "25/12" only one can be a date, so both are read; "5/6" is in May.
+ * Of "12/25" and "25/12" only one can be a date, so both are read; "5/6" is in May, or in June where the day comes first.
  */
 export function parseWhen(input: string, now = new Date()): string | null {
   let s = input.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -130,8 +136,10 @@ export function parseWhen(input: string, now = new Date()): string | null {
     else if (m[2]!.startsWith('w')) day = plus(n * 7);
     else day = addMonths(today, m[2]!.startsWith('y') ? 12 * n : n);
   } else if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) day = exact(+m[1]!, +m[2]! - 1, +m[3]!);
-  else if ((m = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/)))
-    day = coming(...(+m[1]! > 12 ? [+m[2]! - 1, +m[1]!] as const : [+m[1]! - 1, +m[2]!] as const), m[3] ? +m[3] : undefined);
+  else if ((m = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/))) {
+    const [a, b] = [+m[1]!, +m[2]!];
+    day = coming(...((dayFirst ? b <= 12 : a > 12) ? [b - 1, a] as const : [a - 1, b] as const), m[3] ? +m[3] : undefined);
+  }
   else if ((m = s.match(/^([a-z]+)\.? (\d{1,2})(?:st|nd|rd|th)?(?:,? (\d{4}))?$/)) && lookup(MONTHS, m[1]!) >= 0)
     day = coming(lookup(MONTHS, m[1]!), +m[2]!, m[3] ? +m[3] : undefined);
   else if ((m = s.match(/^(\d{1,2})(?:st|nd|rd|th)? ([a-z]+)\.?(?:,? (\d{4}))?$/)) && lookup(MONTHS, m[2]!) >= 0)

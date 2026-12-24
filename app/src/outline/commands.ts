@@ -60,7 +60,7 @@ export function commandsFor(rows: Row[]): Command[] {
   const open = rows.some((r) => outline.get(r.cid)?.done === null);
   const together = outer.every((r) => r.parent?.key === outer[0]!.parent?.key);
   const list: (Command | false)[] = [
-    { id: 'done', icon: open ? Check : Undo2, group: 0, label: open ? 'Complete' : 'Uncomplete', words: 'done finish check', keys: `${MOD}Enter`, run: toggleDoneRows },
+    { id: 'done', icon: open ? Check : Undo2, group: 0, label: open ? 'Complete' : 'Reopen', words: 'done finish check uncomplete', keys: `${MOD}Enter`, run: toggleDoneRows },
     one && { id: 'note', icon: StickyNote, group: 0, label: node.note ? 'Edit note' : 'Add note', keys: `${SHIFT}Enter`, run: () => editNote(row) },
     one && { id: 'date', icon: CalendarDays, group: 0, label: 'Date or reminder…', words: 'time due when', keys: '@', run: () => addDate(row) },
     one && { id: 'file', icon: Paperclip, group: 0, label: 'Attach file…', words: 'image picture photo upload', run: () => pickFiles(row) },

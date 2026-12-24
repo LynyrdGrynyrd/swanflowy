@@ -30,7 +30,8 @@ export const sync = createStore({
 type TabMessage = { ops: Pending[]; confirmed: string[] } | { ask: 'who' } | { tab: string } | { signedOut: true };
 const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('swanflowy') : null;
 
-export async function openEngine(): Promise<void> {
+/** `onEdit` is called for what is edited in this tab, and not for what comes from elsewhere. */
+export async function openEngine(onEdit: () => void): Promise<void> {
   disk = await Disk.open();
   disk.onError = (error) => {
     const newer = error instanceof Error && error.name === 'VersionError';
@@ -50,7 +51,9 @@ export async function openEngine(): Promise<void> {
     if (change.putOps.length || change.delOps.length) {
       channel?.postMessage({ ops: change.putOps, confirmed: change.delOps } satisfies TabMessage);
     }
-    if (change.putOps.length) schedule();
+    if (!change.putOps.length) return;
+    onEdit();
+    schedule();
   };
   if (channel) {
     channel.onmessage = ({ data }: MessageEvent<TabMessage>) => {
