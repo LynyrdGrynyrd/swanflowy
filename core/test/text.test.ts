@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
-  compareTexts, create, datesIn, describeDate, finish, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
+  addressesIn, compareTexts, create, datesIn, describeDate, finish, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
   parseQuery, parseWhen, plainText, relink, remindersIn, respelling, ROOT, search, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
 } from '../src/index.ts';
 
@@ -21,6 +21,7 @@ describe('markup', () => {
     expect(plainText('see [the **docs**](https://a.b/c_(d)) `x*y*z`')).toBe('see the docs x*y*z');
   });
   it('finds tags but not in urls, addresses or numbers', () => {
+    expect(addressesIn('https://a.b/x [c](https://c.d) mailto:e@f.g [h](#/abcdefgh) https://a.b/x, [i](https://) [j](https://[)')).toEqual(['https://a.b/x', 'https://c.d']);
     expect(tagsIn('#work a#b me@x.com https://a.b/#frag @Ann (#two) &#39;')).toEqual(['#work', '@Ann', '#two']);
   });
   it('leaves trailing punctuation out of links', () => {

@@ -1,6 +1,6 @@
 import { addDays, formatDate } from '@swanflowy/core';
 import { devices, type Page } from '@playwright/test';
-import { bullet, expect, expectOutline, menu, outlineOf, synced, test, write } from './fixtures.ts';
+import { bullet, expect, expectOutline, menu, outlineOf, PNG, synced, test, write } from './fixtures.ts';
 
 const go = (page: Page, where: string) => page.evaluate((to) => { location.hash = to; }, where);
 const press = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true }).click();
@@ -186,4 +186,87 @@ test('trends and goals: by the week and the month, in a row, and how it is going
   await go(phone, '#/trends');
   await expect(phone.locator('.trend')).toHaveCount(2);
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('the private page: hidden from agents that see everything else, with pages ready to fill in', async ({ app, device, server }) => {
+  await write(app, 'House rules');
+  await press(app, 'Add a page…');
+  await press(app, 'For a sitter');
+  await expect(app.locator('.title .text')).toHaveText('For a sitter');
+  await expect(app.locator('.outline')).toContainText('Allergies:');
+  await inMenu(app, 'Private').click();
+  await expect(app.locator('.title .text')).toHaveText('Private');
+  await expect(app.locator('.outline .kind-todo .text')).toContainText('Read “For a sitter” again');
+  // What is written down here goes here.
+  await app.keyboard.press('Control+j');
+  await expect(box(app)).toContainText('Goes to Private');
+  await app.keyboard.type('Where the spare key is');
+  await app.keyboard.press('Control+Enter');
+  await expect(bullet(app, 'Where the spare key is')).toBeVisible();
+
+  const headers = { 'x-swanflowy': '1' };
+  const { token, agent } = await (await app.request.post(`${server.url}/api/agents`, { data: { name: 'Robo', access: 'read' }, headers })).json();
+  await app.request.post(`${server.url}/api/agents/${agent.id}`, { data: { journal: true }, headers });
+  const total = async (query: string) => (await (await app.request.post(`${server.url}/api/v1/search`, { data: { query }, headers: { authorization: `Bearer ${token}` } })).json()).total;
+  await synced(app);
+  await expect.poll(() => total('house')).toBe(1);
+  expect(await total('spare key')).toBe(0);
+  expect(await total('allergies')).toBe(0);
+
+  // The dialog fits a phone, and does not offer the page that is there.
+  const phone = await device(devices['Pixel 7']);
+  await phone.getByRole('button', { name: 'Menu' }).click();
+  await inMenu(phone, 'Private').click();
+  await expect(bullet(phone, 'Where the spare key is')).toBeVisible();
+  await phone.getByRole('button', { name: 'Menu' }).click();
+  await press(phone, 'Add a page…');
+  const dialog = phone.getByRole('dialog', { name: 'Add a page' });
+  await expect(dialog.getByRole('button', { name: /^Goals/ })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /^Private/ })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'House' }).tap();
+  await expect(phone.locator('.outline')).toContainText('Change the furnace filter');
+  await synced(phone);
+});
+
+test('a page as one file, for somebody without Swanflowy', async ({ app, browser }, info) => {
+  await write(app, `
+    Weekend
+      Call Kim at 555-010-9999
+      Pack
+        Tent
+      See [the site](https://example.com/camp)`);
+  await menu(app, 'Pack', 'To-do');
+  const [chooser] = await Promise.all([app.waitForEvent('filechooser'), menu(app, 'Pack', 'Attach file…')]);
+  await chooser.setFiles([
+    { name: 'map.png', mimeType: 'image/png', buffer: PNG }, { name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 plan') },
+  ]);
+  await expect(bullet(app, 'Pack').locator('img')).toBeVisible();
+  await menu(app, 'Pack', 'Collapse all');
+  await bullet(app, 'Weekend').locator('.bullet').click();
+  await app.locator('.title .more').click();
+  const [saved] = await Promise.all([app.waitForEvent('download'), app.getByRole('menuitem', { name: 'Share as a file' }).click()]);
+  expect(saved.suggestedFilename()).toBe('Weekend.html');
+  await expect(app.locator('.toast')).toContainText('Any browser opens it');
+
+  const file = info.outputPath(saved.suggestedFilename());
+  await saved.saveAs(file);
+
+  // Somebody else, without a connection or a sign-in.
+  const other = await browser.newContext({ ...devices['Pixel 7'], offline: true });
+  const page = await other.newPage();
+  const problems: string[] = [];
+  page.on('console', (m) => problems.push(m.text()));
+  await page.goto(`file://${file}`);
+  await expect(page).toHaveTitle('Weekend');
+  await expect(page.getByRole('heading', { name: 'Weekend' })).toBeVisible();
+  await expect(page.getByText('Tent')).toBeVisible();
+  await expect(page.getByRole('link', { name: '555-010-9999' })).toHaveAttribute('href', 'tel:5550109999');
+  await expect(page.getByRole('link', { name: 'the site' })).toHaveAttribute('href', 'https://example.com/camp');
+  await expect(page.getByRole('checkbox', { name: 'Pack' })).not.toBeChecked();
+  expect(await page.getByRole('img', { name: 'map.png' }).evaluate((img: HTMLImageElement) => [img.naturalWidth, img.src.slice(0, 22)])).toEqual([10, 'data:image/jpeg;base64']);
+  const [plan] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'plan.pdf' }).tap()]);
+  expect(plan.suggestedFilename()).toBe('plan.pdf');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(problems).toEqual([]);
+  await other.close();
 });

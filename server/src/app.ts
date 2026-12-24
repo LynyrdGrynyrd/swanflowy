@@ -17,6 +17,7 @@ import { answer } from './mcp.ts';
 import { OAuth } from './oauth.ts';
 import { openApi } from './openapi.ts';
 import { readTodoist } from './todoist.ts';
+import { Titles, type TitleOptions } from './titles.ts';
 import { runTool, ToolError } from './tools.ts';
 import { MAX_AUDIO, Voice } from './voice.ts';
 
@@ -34,6 +35,7 @@ export interface AppOptions {
   publicUrl?: string;
   /** For tests. */
   todoist?: string;
+  titles?: TitleOptions;
 }
 
 /** Where the Android app's pages run. They sign in with a token, never with cookies. */
@@ -60,6 +62,7 @@ export function createApp(options: AppOptions): Server {
   const desk = new Desk(db);
   const files = new Files(db.dir);
   const voice = new Voice(db.dir);
+  const titles = new Titles(db, desk, options.titles);
   const oauth = new OAuth({
     agents, isSetUp: () => auth.isSetUp, passwordMark: () => auth.passwordMark,
     checkPassword: (req, password) => guard(req, () => auth.checkPassword(password.slice(0, 1000)), 'Wrong password'),
@@ -77,6 +80,8 @@ export function createApp(options: AppOptions): Server {
   });
   // Slow uploads over a phone connection are fine; the default would cut them off after 5 minutes.
   server.requestTimeout = 60 * 60 * 1000;
+  server.on('listening', () => void titles.run().catch((error: unknown) => console.error('Looking up titles stopped:', error)));
+  server.on('close', () => titles.stop());
   return server;
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -224,6 +229,10 @@ export function createApp(options: AppOptions): Server {
         return json(req, res, 200, voice.settings);
       case 'POST /api/voice':
         return json(req, res, 200, voice.change(await readJson(req, 10_000)));
+      case 'GET /api/services':
+        return json(req, res, 200, titles.settings);
+      case 'POST /api/services':
+        return json(req, res, 200, titles.change(await readJson(req, 10_000)));
       case 'POST /api/transcribe':
         return json(req, res, 200, { text: await voice.transcribe(await readBody(req, MAX_AUDIO), req.headers['content-type'] ?? '') });
       case 'POST /api/import/todoist':

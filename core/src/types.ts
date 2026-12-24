@@ -12,6 +12,8 @@ export const CHECK_INS = 'check-ins';
 export const GOALS = 'goals';
 export const VALUES = 'values';
 export const MOMENTS = 'moments';
+/** What no agent ever sees, whatever else it may see. */
+export const PRIVATE = 'private';
 /** Where the newer versions of bullets go when the owner puts an old backup back. */
 export const NEWER = 'newer-versions';
 

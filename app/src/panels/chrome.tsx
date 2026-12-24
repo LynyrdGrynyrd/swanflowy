@@ -3,7 +3,7 @@ import {
   ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, Heart, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
   Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
 } from 'lucide-react';
-import { agenda, checkIns, GOALS, isDay, INBOX, LISTS, MOMENTS, nodeLink, NOTES, ROOT, VALUES, type Node } from '@swanflowy/core';
+import { agenda, checkIns, isDay, INBOX, LISTS, MOMENTS, nodeLink, NOTES, ROOT, type Node } from '@swanflowy/core';
 import { go, linkTo, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
@@ -14,7 +14,7 @@ import { nameOf } from '../outline/names.ts';
 import { isTitle, live, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { openCapture, setPreference, toast, ui, UNSELECTED, type Page } from '../ui.ts';
-import { FIXED, PLACES } from './places.ts';
+import { ADDED, FIXED, PLACES } from './places.ts';
 
 export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
 
@@ -139,7 +139,7 @@ export function Sidebar() {
         {place('ideas')}
         {place('journal')}
         {checkIns(outline).length > 0 && place('trends')}
-        {[GOALS, VALUES].filter(has).map((id) => list(id))}
+        {ADDED.filter(has).map((id) => list(id))}
         {has(MOMENTS) && outline.children(MOMENTS).map((id) => link(nodeLink(id), page === 'outline' && root === id, <Heart size={17} />, nameOf(id)))}
         <button onClick={() => ui.set({ addPage: true })}><Plus size={17} /><span>Add a page…</span></button>
         {starred.length > 0 && <h2>Starred</h2>}

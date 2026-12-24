@@ -1,11 +1,11 @@
 import {
   addDays, addTo, agenda, blankNode, canMove, CHECK_INS, dueIn, fold, formatDate, fromText, GOALS, IDEAS, INBOX, isDay, JOURNAL, lineOf, LIST_FOR, LISTS, MOMENTS, moveTo,
-  nameOfList, nodeLink, oneLine, NOTES, openList, parseDate, parseDue, parseQuery, plainText, remove, ROOT, setDone, titleOf, VALUES, withDue, type Access, type Agent, type Capture, type Draft, type Kind, type Node,
+  nameOfList, nodeLink, oneLine, NOTES, openList, parseDate, parseDue, parseQuery, plainText, PRIVATE, remove, ROOT, setDone, titleOf, VALUES, withDue, type Access, type Agent, type Capture, type Draft, type Kind, type Node,
   type Outline, type Priority, type Task, type TextField, type Tree,
 } from '@swanflowy/core';
 import { allows } from './agents.ts';
 import type { Desk, Seen } from './desk.ts';
-import { isPrivate, PRIVATE } from './private.ts';
+import { hiddenFrom, isHidden } from './private.ts';
 
 /** What agents can do, whichever way they connect: over MCP or with plain web requests. */
 
@@ -85,7 +85,7 @@ function shown(node: Node, ...fields: TextField[]) {
   if (seen.size > 20_000) seen.delete(seen.keys().next().value!);
 }
 
-const NAMES: Record<string, string> = { root: ROOT, top: ROOT, home: ROOT, inbox: INBOX, notes: NOTES, ideas: IDEAS, journal: JOURNAL, 'check-ins': CHECK_INS, goals: GOALS, values: VALUES, moments: MOMENTS };
+const NAMES: Record<string, string> = { root: ROOT, top: ROOT, home: ROOT, inbox: INBOX, notes: NOTES, ideas: IDEAS, journal: JOURNAL, 'check-ins': CHECK_INS, goals: GOALS, values: VALUES, moments: MOMENTS, private: PRIVATE };
 
 /** The ids by how they begin, for as long as no bullet comes, goes or moves. */
 const byStart = new WeakMap<Outline, { tree: number; ids: Map<string, string[]> }>();
@@ -255,9 +255,11 @@ function target(o: Outline, given: string, now: Date): string {
 }
 
 /** Says why something private is not there for an agent that asks for it. The outline it gets does not have it, whatever it asks for. */
-function checkPrivate(given: string): void {
+function checkHidden(agent: Agent, given: string): void {
   const id = idIn(given);
-  if (isPrivate(id)) throw new ToolError(`The ${id === MOMENTS ? 'moments are' : 'journal is'} private. The owner can show ${id === MOMENTS ? 'them' : 'it'} to you in Swanflowy, under Settings, Agents.`, 403);
+  if (!isHidden(agent, id)) return;
+  if (id === PRIVATE) throw new ToolError('That page is private. No agent can see it or put something in it.', 403);
+  throw new ToolError(`The ${id === MOMENTS ? 'moments are' : 'journal is'} private. The owner can show ${id === MOMENTS ? 'them' : 'it'} to you in Swanflowy, under Settings, Agents.`, 403);
 }
 
 /** Without those that are inside another one of them. */
@@ -532,8 +534,8 @@ the notes list and ideas to the ideas list, where the owner finds them; a mix go
     run(args, { o, desk, agent }) {
       const ids = topmost(o, (args.ids as string[]).map((id) => bullet(o, id).id));
       if (ids.some((id) => id in LISTS)) throw new ToolError('The inbox, the journal and the other lists of Swanflowy itself cannot be deleted, only what is in them');
-      const holder = agent.journal ? undefined : ids.find((id) => PRIVATE.some((p) => o.isInside(p, id)));
-      if (holder) throw new ToolError(`“${title(o.get(holder))}” cannot be deleted: the journal is in it, or something else that is private`);
+      const holder = ids.find((id) => hiddenFrom(agent).some((p) => o.isInside(p, id)));
+      if (holder) throw new ToolError(`“${title(o.get(holder))}” cannot be deleted: there is something private in it`);
       const inside = ids.reduce((n, id) => n + [...o.walk(id)].length, 0);
       const what = `${quoted(o, ids.map((id) => o.contentId(id)))}${inside ? `, with ${inside} inside` : ''}`;
       desk.change(agent.name, `Deleted ${what}`, remove(o, ids), ids[0]!);
@@ -553,7 +555,7 @@ export function runTool(name: string, args: unknown, ctx: Context): Result {
   seen = ctx.desk.seenBy(ctx.agent.id);
   try {
     const given = readArgs(tool.input, args);
-    if (!ctx.agent.journal) for (const id of [given.id, given.ids, given.to, given.after].flat()) if (typeof id === 'string') checkPrivate(id);
+    for (const id of [given.id, given.ids, given.to, given.after].flat()) if (typeof id === 'string') checkHidden(ctx.agent, id);
     return tool.run(given, { ...ctx, o: ctx.desk.readFor(ctx.agent) });
   } finally {
     seen = null;

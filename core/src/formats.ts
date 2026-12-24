@@ -6,7 +6,7 @@ import { isKind, type Kind, type Node, type Priority } from './types.ts';
 /** What export needs; lets the server export straight from its database. */
 export type Source = Pick<Outline, 'get' | 'children'>;
 
-const escapeXml = (s: string) =>
+export const escapeXml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
     .replace(/\n/g, '&#10;').replace(/\t/g, '&#9;')
     // eslint-disable-next-line no-control-regex
@@ -46,8 +46,10 @@ export function toOpml(o: Source, ids: readonly string[]): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head><title>Swanflowy</title></head>\n  <body>\n${lines.join('\n')}\n  </body>\n</opml>\n`;
 }
 
-const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-const unescapeXml = (s: string) =>
+const NAMED: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', hellip: '…', middot: '·', bull: '•',
+};
+export const unescapeXml = (s: string) =>
   s.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (all, dec, hex, name) =>
     dec ? String.fromCodePoint(Number(dec)) : hex ? String.fromCodePoint(parseInt(hex, 16)) : (NAMED[name] ?? all));
 

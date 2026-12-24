@@ -1,13 +1,16 @@
 import {
   CalendarDays, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff,
-  Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, Paperclip, Quote, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
+  Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, Paperclip, Quote, Share2, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
 } from 'lucide-react';
-import { dueIn, GOALS, isDay, link, LISTS, nodeLink, remove, ROOT, setCollapsedDeep, VALUES, type Kind, type Row } from '@swanflowy/core';
+import { dueIn, isDay, link, LISTS, nodeLink, remove, ROOT, setCollapsedDeep, type Kind, type Row } from '@swanflowy/core';
 import { go, linkTo, openBullet, reveal } from '../address.ts';
+import { isNative } from '../data/api.ts';
 import { connected, outline } from '../data/engine.ts';
+import { sharePage } from '../data/page.ts';
 import { ALT, MOD, SHIFT } from '../keys.ts';
+import { ADDED } from '../panels/places.ts';
 import { focusLater, isTitle, outermost, run } from '../screen.ts';
-import { toast, ui } from '../ui.ts';
+import { fail, toast, ui } from '../ui.ts';
 import {
   duplicateRows, pickFiles, removeRows, setKind, setPriority, textOf, toggleBoard, toggleDoneRows, toggleStar, undo,
 } from './actions.ts';
@@ -32,8 +35,8 @@ export interface Command {
 /** These need the bullet to be in its place in the outline. */
 const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'expand', 'collapse', 'several', 'duplicate']);
 
-/** What the menu of a bullet shows at first, in this order. *More…* shows everything. */
-export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'several', 'move', 'more', 'delete'];
+/** What the menu of a bullet shows at first, in this order; `share` only on its own page. *More…* shows everything. */
+export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'several', 'move', 'share', 'more', 'delete'];
 
 const KINDS: [Kind, string, LucideIcon, string][] = [
   ['bullet', 'Plain bullet', Dot, 'text normal'], ['todo', 'To-do', SquareCheck, 'todo checkbox task'], ['idea', 'Idea', Lightbulb, 'interesting someday maybe'],
@@ -50,8 +53,8 @@ export function commandsFor(rows: Row[]): Command[] {
   if (!node) return [];
   // The app's own lists and the days stay where they are.
   const canGo = !title || !(row.cid === ROOT || row.cid in LISTS || isDay(row.cid));
-  // These two were added to the menu, and can be taken out again.
-  const canDelete = canGo || row.cid === GOALS || row.cid === VALUES;
+  // These were added to the menu, and can be taken out again.
+  const canDelete = canGo || ADDED.includes(row.cid);
   const outer = outermost(rows);
   const ids = outer.map((r) => r.id);
   const open = rows.some((r) => outline.get(r.cid)?.done === null);
@@ -85,11 +88,23 @@ export function commandsFor(rows: Row[]): Command[] {
     !title && together && { id: 'duplicate', icon: Copy, group: 3, label: 'Duplicate', words: 'copy', keys: `${MOD}D`, run: duplicateRows },
     one && { id: 'link', icon: Link, group: 3, label: 'Copy link', words: 'url reference', run: () => copyLink(row) },
     { id: 'copy', icon: ClipboardCopy, group: 3, label: 'Copy as text', words: 'export clipboard', run: (r) => write(textOf(r), 'Copied') },
+    one && { id: 'share', icon: Share2, group: 3, label: 'Share as a file', words: 'export html web page send print pdf', run: () => void share(row.cid) },
     one && connected() && { id: 'history', icon: History, group: 3, label: 'History…', words: 'versions earlier restore', run: () => ui.set({ history: row.cid }) },
     canDelete && { id: 'delete', icon: Trash2, group: 4, label: 'Delete', words: 'remove trash', keys: title ? undefined : `${MOD}${SHIFT}⌫`, run: title ? () => removeOpened(row) : (r) => removeRows(r) },
   ];
   const inOutline = ui.get().page === 'outline';
   return list.filter((c) => c !== false && (inOutline || !OUTLINE_ONLY.has(c.id))) as Command[];
+}
+
+async function share(id: string) {
+  try {
+    const { saved, missing } = await sharePage(id, ui.get().showDone);
+    if (!saved) return;
+    const without = missing && ` ${missing} ${missing > 1 ? 'files are' : 'file is'} not in it: too large, or not on this device.`;
+    toast(`${isNative ? 'Done' : 'Saved to your downloads'}. Any browser opens it, and prints it.${without || ''}`);
+  } catch (error) {
+    fail(error, 'Could not make the file');
+  }
 }
 
 /** Deletes the opened bullet, and shows what it was in. */

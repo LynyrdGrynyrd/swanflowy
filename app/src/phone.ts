@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
-import type { Capture } from '@swanflowy/core';
+import { isPages, type Capture } from '@swanflowy/core';
 import { isNative } from './data/api.ts';
 import { openCapture } from './ui.ts';
 
@@ -43,6 +43,6 @@ export function startPhone() {
       const blob = await (await fetch(Capacitor.convertFileSrc(f.path))).blob();
       return new File([blob], f.name, { type: f.type || blob.type });
     }));
-    openCapture({ as, voice, text, files: got });
+    openCapture({ as: isPages(text) ? 'idea' : as, voice, text, files: got });
   });
 }

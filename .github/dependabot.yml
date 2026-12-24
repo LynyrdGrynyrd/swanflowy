@@ -1,0 +1,20 @@
+# Newer versions of what this is made with, as pull requests: all small steps together, and each large one by itself. The
+# checks run on them, and the owner merges. Node itself and the system in the image come with the monthly run of checks.yml.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      small-steps: { patterns: ['*'], update-types: [minor, patch] }
+      # These only work with each other.
+      capacitor: { patterns: ['@capacitor/*'] }
+      react: { patterns: [react, react-dom, '@types/react*'] }
+    ignore:
+      # Follows the version in .nvmrc.
+      - { dependency-name: '@types/node', update-types: ['version-update:semver-major'] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ['*'] }

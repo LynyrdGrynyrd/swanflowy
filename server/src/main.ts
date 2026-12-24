@@ -61,7 +61,7 @@ This connects Claude Code:
 
 Another program needs the address ${address}/mcp and the header "Authorization: Bearer <key>".
 ${known ? '' : 'On another computer, use the address there that opens Swanflowy in its browser.\n'}\
-The agent does not see the journal, unless you allow it under Settings → Agents.`);
+The agent does not see the journal, unless you allow it under Settings → Agents. It never sees the page Private.`);
     } else console.error('Choose a password first: open Swanflowy and enter the setup code from its log.');
     db.close();
     if (!isSetUp) process.exit(1);

@@ -3,11 +3,12 @@ import { isDay, parseDate } from './dates.ts';
 import { blankNode } from './id.ts';
 import type { Outline } from './outline.ts';
 import type { Capture } from './tasks.ts';
-import { CHECK_INS, GOALS, IDEAS, INBOX, JOURNAL, MOMENTS, NOTES, ROOT, VALUES, type Draft } from './types.ts';
+import { CHECK_INS, GOALS, IDEAS, INBOX, JOURNAL, MOMENTS, NOTES, PRIVATE, ROOT, VALUES, type Draft } from './types.ts';
 
 /** The lists that have a name before there is anything in them. */
 export const LISTS: Record<string, string> = {
   [INBOX]: 'Inbox', [NOTES]: 'Notes', [IDEAS]: 'Ideas', [JOURNAL]: 'Journal', [CHECK_INS]: 'Check-ins', [GOALS]: 'Goals', [VALUES]: 'Values', [MOMENTS]: 'Moments',
+  [PRIVATE]: 'Private',
 };
 /** Whether a bullet is a page of moments with someone. */
 export const isMoments = (o: Outline, id: string) => o.get(id)?.parent === MOMENTS;

@@ -1,7 +1,7 @@
 import { memo, useEffect, useState } from 'react';
-import { CalendarDays, Lightbulb, Plus, Repeat } from 'lucide-react';
+import { CalendarDays, ExternalLink, Lightbulb, Plus, Repeat } from 'lucide-react';
 import {
-  agenda, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
+  addressesIn, agenda, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
   openList, postpone, purge, redate, setDone, splitDue, tagsIn, titleOf, type Node, type Task,
 } from '@swanflowy/core';
 import { openBullet, openSettings, reveal } from '../address.ts';
@@ -35,7 +35,8 @@ const Entry = memo(function Entry({ node, when, repeat, detail, path, done = fal
     run([postpone(node)]);
     toast(`Moved to ${inside(describeDate(dayOf(dueIn(outline.get(node.id)!)!.date)))}`, { label: 'Undo', run: undo });
   };
-  const small = [detail, path, node.by && `added by ${node.by}`].filter(Boolean).join('  ·  ');
+  const page = node.kind === 'idea' && !done ? addressesIn(node.text)[0] : undefined;
+  const small = [page && page !== title && new URL(page).hostname.replace(/^www\./, ''), detail, path, node.by && `added by ${node.by}`].filter(Boolean).join('  ·  ');
   return (
     <div className={`entry${node.priority ? ` p${node.priority}` : ''}${done ? ' done' : ''}`} data-id={node.id} data-later={isLater ? 'A day later' : 'Tomorrow'} onPointerDown={canSwipe ? (e) => { const el = e.currentTarget; swipe(e, () => complete(el), () => later(el)); } : undefined} onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
       {node.kind === 'idea' ? <Lightbulb className="idea" size={17} aria-label="Idea" /> : (
@@ -56,6 +57,7 @@ const Entry = memo(function Entry({ node, when, repeat, detail, path, done = fal
           {repeat && <Repeat size={13} aria-label={describeRepeat(repeat)} />}{when || (!repeat && <CalendarDays size={16} />)}
         </button>
       )}
+      {page && <a className="when" href={page} target="_blank" rel="noreferrer" title="Open the page" aria-label={`Open the page of ${title}`}><ExternalLink size={16} /></a>}
       <button className="more" aria-label={`Actions for ${title}`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right, r.bottom); }}><i /><i /><i /></button>
     </div>
   );
@@ -149,13 +151,18 @@ const age = (ms: number) => {
   return n === 1 ? `a ${unit}` : `${n} ${unit}s`;
 };
 
+/** Next to the tags, which all begin with # or @. */
+const LINKS = 'Links';
+
 export function Ideas() {
   useOutlineVersion();
   const [tag, setTag] = useState<string | null>(null);
   const all = ideas(outline);
   const counts = new Map<string, number>();
   for (const n of all) for (const t of new Set(tagsIn(n.text))) counts.set(t, (counts.get(t) ?? 0) + 1);
-  const shown = tag && counts.has(tag) ? all.filter((n) => tagsIn(n.text).includes(tag)) : all;
+  const pages = all.filter((n) => addressesIn(n.text).length);
+  const shown = tag === LINKS && pages.length ? pages : tag && counts.has(tag) ? all.filter((n) => tagsIn(n.text).includes(tag)) : all;
+  const chip = (t: string, n: number) => <button key={t} aria-pressed={tag === t} onClick={() => setTag(tag === t ? null : t)}>{t} <small>{n}</small></button>;
   const again = ideaToRevisit(outline);
   const toTask = (n: Node) => {
     const move = n.parent === IDEAS ? [...openList(outline, INBOX), ...moveTo(outline, [n.id], INBOX, null)] : [];
@@ -178,11 +185,10 @@ export function Ideas() {
           </div>
         </section>
       )}
-      {counts.size > 0 && (
+      {counts.size + pages.length > 0 && (
         <div className="chips" role="group" aria-label="Tags">
-          {[...counts].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([t, n]) => (
-            <button key={t} aria-pressed={tag === t} onClick={() => setTag(tag === t ? null : t)}>{t} <small>{n}</small></button>
-          ))}
+          {pages.length > 0 && chip(LINKS, pages.length)}
+          {[...counts].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([t, n]) => chip(t, n))}
         </div>
       )}
       <section>{shown.map((n) => <Entry key={n.id} node={n} detail={size(n)} path={n.parent === IDEAS ? '' : pathOf(n.id)} />)}</section>

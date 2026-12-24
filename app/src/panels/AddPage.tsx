@@ -1,5 +1,5 @@
-import { Heart } from 'lucide-react';
-import { addTo, GOALS, MOMENTS, nodeLink, openList, ROOT, VALUES } from '@swanflowy/core';
+import { Heart, ListTodo } from 'lucide-react';
+import { addTo, MOMENTS, nodeLink, openList, PRIVATE, ROOT, type Tree } from '@swanflowy/core';
 import { go } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { run } from '../screen.ts';
@@ -7,7 +7,8 @@ import { useStore } from '../store.ts';
 import { ui } from '../ui.ts';
 import { nameOf } from '../outline/names.ts';
 import { Veil } from './overlays.tsx';
-import { FIXED } from './places.ts';
+import { ADDED, FIXED } from './places.ts';
+import { READY } from './ready.ts';
 
 const close = () => ui.set({ addPage: false });
 
@@ -16,19 +17,22 @@ const BEGINNING = ['Mine', 'Ours'].map((text) => ({ text, kind: 'h2' as const, c
 
 function addList(id: string) {
   // One that was deleted comes back with what was in it.
-  run(outline.get(id) ? openList(outline, id) : addTo(outline, id, BEGINNING).drafts);
+  run(outline.get(id) || id === PRIVATE ? openList(outline, id) : addTo(outline, id, BEGINNING).drafts);
   close();
   go(nodeLink(id));
+}
+
+function addIn(list: string, page: Tree[]) {
+  const { drafts, ids } = addTo(outline, list, page);
+  run(drafts);
+  close();
+  go(nodeLink(ids[0]!));
 }
 
 function addMoments(e: React.FormEvent<HTMLFormElement>) {
   e.preventDefault();
   const name = String(new FormData(e.currentTarget).get('name')).trim();
-  if (!name) return;
-  const { drafts, ids } = addTo(outline, MOMENTS, [{ text: name, children: [] }]);
-  run(drafts);
-  close();
-  go(nodeLink(ids[0]!));
+  if (name) addIn(MOMENTS, [{ text: name, children: [] }]);
 }
 
 /** Pages that not everybody wants. */
@@ -38,7 +42,7 @@ export function AddPage() {
   return (
     <Veil close={close}>
       <div className="dialog add-page" role="dialog" aria-label="Add a page" tabIndex={-1} ref={(el) => el?.focus()}>
-        {[GOALS, VALUES].filter((id) => !outline.children(ROOT).includes(id)).map((id) => {
+        {ADDED.filter((id) => !outline.children(ROOT).includes(id)).map((id) => {
           const { icon: Icon, about } = FIXED[id]!;
           return <button key={id} onClick={() => addList(id)}><Icon size={20} /><span><b>{nameOf(id)}</b><small>{about}</small></span></button>;
         })}
@@ -48,6 +52,12 @@ export function AddPage() {
             <span><input name="name" required maxLength={60} autoComplete="off" autoCapitalize="words" placeholder="Their name" /><button className="primary">Add</button></span>
           </label>
         </form>
+        <div>
+          <ListTodo size={20} />
+          <span><b>Ready to fill in</b><small>Pages that ask what is worth writing down. They go into {nameOf(PRIVATE)}. To give one to somebody, choose <i>Share as a file</i> in its menu.</small>
+            <span className="chips">{READY.map(({ name, page }) => <button key={name} onClick={() => addIn(PRIVATE, page())}>{name}</button>)}</span>
+          </span>
+        </div>
       </div>
     </Veil>
   );
