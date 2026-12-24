@@ -15,7 +15,7 @@ import { mirrorTo, moveInto } from '../outline/place.ts';
 import { suggest } from '../outline/suggest.ts';
 import { inPieces } from '../pieces.ts';
 import { permissionState, type Permission } from '../reminders.ts';
-import { focusLater, rowOf, selectedRows } from '../screen.ts';
+import { focusLater, isTitle, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { toast, ui } from '../ui.ts';
 import { PLACES, type Place } from './places.ts';
@@ -123,7 +123,7 @@ export function ContextMenu() {
   const commands = commandsFor(rows);
   const short = rows.length === 1 && !menu.all;
   const more: Command = { id: 'more', icon: Ellipsis, group: 3, label: 'More…', run: () => ui.set({ menu: { ...menu, all: true } }) };
-  const plain = short ? FIRST.flatMap((id) => [...commands, more].filter((c) => c.id === id && !c.current)) : commands.filter((c) => !c.strip);
+  const plain = short ? FIRST.flatMap((id) => [...commands, more].filter((c) => c.id === id && !c.current && (id !== 'share' || isTitle(row)))) : commands.filter((c) => !c.strip);
   const close = () => ui.set({ menu: null });
   const choose = (c: Command) => {
     close();

@@ -123,6 +123,19 @@ export function plainText(text: string): string {
   return parseInline(text).map((s) => (s.syntax ? '' : s.text)).join('');
 }
 
+/** The web addresses in a text, each once. */
+export const addressesIn = (text: string): string[] =>
+  (isAddress(text) ? [text] : /:\/\//.test(text) ? [...new Set(parseInline(text).flatMap((s) => (s.href && isAddress(s.href) ? [s.href] : [])))] : []);
+
+/** The web address, when a text is nothing but that, or nothing but a link to it. */
+export function addressOf(text: string): string | undefined {
+  const all = addressesIn(text);
+  return all[0] === text || (all.length === 1 && parseInline(text).every((s) => s.syntax || s.href)) ? all[0] : undefined;
+}
+
+/** Whether it is a web address and nothing else. */
+export const isAddress = (text: string) => /^https?:\/\/\S+$/i.test(text) && URL.canParse(text);
+
 export function tagsIn(text: string): string[] {
   if (!text.includes('#') && !text.includes('@')) return [];
   return parseInline(text).flatMap((s) => s.tag ?? s.mention ?? []);

@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
-  addTo, agenda, captured, datesIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, layout, moveDue, nextDue, NOTES, Outline, postpone, setDone, splitDue, parseDue, parseInline, parseQuery,
-  purge, readTask, remindersIn, remove, ROOT, spoken, toggleDone, toOpml, fromOpml, toText, withDue, type Tree,
+  addTo, agenda, captured, datesIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, isPages, layout, moveDue, nextDue, NOTES, Outline, postpone, setDone, splitDue, parseDue, parseInline, parseQuery,
+  purge, readTask, remindersIn, remove, ROOT, spoken, toggleDone, toOpml, fromOpml, toText, withDue, withoutSaved, type Tree,
 } from '../src/index.ts';
 
 const NOW = new Date(2026, 11, 23, 10, 0); // a Wednesday
@@ -188,6 +188,29 @@ describe('writing a task down', () => {
     expect(captured('  \n ', 'note')).toEqual([]);
   });
 
+  it('makes an idea of every address, and a link of a page with its title', () => {
+    const texts = (s: string, as: 'todo' | 'note' | 'idea' = 'idea') => captured(s, as, { now: NOW }).map((t) => [t.kind, t.text, ...t.children.map((k) => k.text)].join(' / '));
+    // This is how Chrome shares several tabs at once.
+    expect(texts('1. https://a.com/x\n2. https://b.org/?q=1\n3. https://a.com/x')).toEqual(['idea / https://a.com/x', 'idea / https://b.org/?q=1']);
+    expect(texts('https://a.com/tomorrow\n\n- https://b.org', 'todo')).toEqual(['todo / https://a.com/tomorrow', 'todo / https://b.org']);
+    expect(texts('Heat pumps [2026]\nhttps://a.com/x_(y)\nThey are quiet.', 'note')).toEqual(['bullet / [Heat pumps 2026](https://a.com/x_(y)) / They are quiet.']);
+    expect(texts('https://a.com\nis nice')).toEqual(['idea / https://a.com / is nice']);
+    expect(texts('Call Kim tomorrow\nhttps://a.com', 'todo')).toEqual(['todo / [Call Kim tomorrow](https://a.com)']);
+    for (const s of ['https://a.com', ' 1. https://a.com\n2. https://b.org\n', 'Heat pumps\nhttps://a.com', 'Look at this: https://a.com']) expect(isPages(s), s).toBe(true);
+    for (const s of ['', 'milk', 'https://a.com is nice', 'one\ntwo\nhttps://a.com', 'mailto:kim@a.com', 'https://']) expect(isPages(s), s).toBe(false);
+  });
+
+  it('leaves out pages that are an open idea already', () => {
+    const o = build(fromText('- [?] [Heat pumps](https://a.com/x)\n- [?] https://b.org\n- [?] https://c.net\n- https://d.io'));
+    o.run(setDone(o, [find(o, 'https://b.org').id], true));
+    o.run(remove(o, [find(o, 'https://c.net').id]));
+    const { fresh, known } = withoutSaved(o, captured('https://a.com/x\nhttps://b.org\nhttps://c.net\nhttps://d.io', 'idea'));
+    expect(fresh.map((t) => t.text)).toEqual(['https://b.org', 'https://c.net', 'https://d.io']);
+    expect(known.map((id) => o.get(id)!.text)).toEqual(['[Heat pumps](https://a.com/x)']);
+    // What it says about the page is new.
+    expect(withoutSaved(o, captured('ask Kim about https://a.com/x', 'idea')).known).toEqual([]);
+  });
+
   it('makes the inbox when needed, puts the newest on top, and brings it back from the trash', () => {
     const o = build(fromText('- existing'));
     const add = (s: string) => o.run(addTo(o, INBOX, captured(s, 'note')).drafts);
@@ -294,6 +317,13 @@ describe('ideas and formats', () => {
     expect(ideas(o).map((n) => n.text)).toEqual(['new', 'old']);
     expect(ideaToRevisit(o, NOW)!.text).toBe('old');
     expect(ideaToRevisit(build(fromText('- x')), NOW)).toBeNull();
+  });
+  it('keeps the order of what is added at once, also when the clock ticks in between', () => {
+    let time = NOW.getTime();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => time++);
+    const o = build(captured('https://a.com\nhttps://b.com\nhttps://c.com', 'idea'));
+    clock.mockRestore();
+    expect(ideas(o).map((n) => n.text)).toEqual(['https://a.com', 'https://b.com', 'https://c.com']);
   });
   it('writes ideas and priorities so that they read back the same', () => {
     const text = '- [?] a boat\n- [ ] !1 now\n- !3 plain\n  > note\n- [x] !2 done';

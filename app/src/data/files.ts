@@ -30,19 +30,35 @@ export async function uploadNew() {
   void upload();
 }
 
-async function measure(file: Blob): Promise<{ w: number; h: number } | null> {
+/** Opens a picture for as long as it is used; null when it can't be shown. */
+async function withPicture<T>(file: Blob, use: (img: HTMLImageElement) => T | Promise<T>): Promise<T | null> {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
     img.src = url;
     await img.decode();
-    return img.naturalWidth ? { w: img.naturalWidth, h: img.naturalHeight } : null;
+    return img.naturalWidth ? await use(img) : null;
   } catch {
     return null;
   } finally {
     URL.revokeObjectURL(url);
   }
 }
+
+const measure = (file: Blob) => withPicture(file, (img) => ({ w: img.naturalWidth, h: img.naturalHeight }));
+
+/** A picture to give away: not larger than a screen shows, and without what cameras add to it, such as the place. */
+export const lighter = (file: Blob, most = 1600) => withPicture(file, async (img) => {
+  const scale = Math.min(1, most / Math.max(img.naturalWidth, img.naturalHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  const paint = canvas.getContext('2d')!;
+  paint.fillStyle = '#fff';
+  paint.fillRect(0, 0, canvas.width, canvas.height);
+  paint.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.85));
+});
 
 let uploading = false;
 /** Whether something was stored, or can be dropped, since the last look at what takes up space. */
@@ -165,7 +181,7 @@ export async function saveFile(name: string, blob: Blob): Promise<boolean> {
   return true;
 }
 
-const base64 = (blob: Blob) => new Promise<string>((resolve, reject) => {
+export const base64 = (blob: Blob) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => resolve((reader.result as string).split(',')[1] ?? '');
   reader.onerror = () => reject(reader.error);

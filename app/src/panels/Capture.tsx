@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, FileText, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, isDay, isMoments, LIST_FOR, readTask, spoken, type Capture, type Found } from '@swanflowy/core';
+import { addTo, captured, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, LIST_FOR, readTask, spoken, withoutSaved, type Capture, type Found } from '@swanflowy/core';
 import { go, openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { outline } from '../data/engine.ts';
@@ -71,7 +71,14 @@ function Box({ request }: { request: CaptureRequest }) {
     if (voice.finish()) return;
     const attached = voice.problem?.recording ? [...files, voice.problem.recording] : files;
     // In the journal there are no titles: each line is a bullet of that day.
-    const trees = as === 'note' && isDay(to) ? fromText(text) : captured(text, as, { now, keep });
+    const written = as === 'note' && isDay(to) ? fromText(text) : captured(text, as, { now, keep });
+    // Among many open tabs there are often some that were saved before.
+    const { fresh: trees, known } = to === IDEAS && !attached.length ? withoutSaved(outline, written) : { fresh: written, known: [] };
+    if (known.length && !trees.length) {
+      change('');
+      close();
+      return toast(known.length > 1 ? 'They are all in Ideas already' : 'That is in Ideas already', { label: 'Show', run: () => (known.length > 1 ? openBullet(to) : openBullet(known[0]!)) });
+    }
     if (!trees.length && attached.length) trees.push({ text: isMoment && attached[0]!.type.startsWith('audio/') ? 'Voice note' : attached[0]!.name, kind: as === 'note' ? 'bullet' : as, children: [] });
     if (!trees.length) return close();
     if (request.answers) for (const t of trees) t.note = [t.note, `#${request.answers.key}`].filter(Boolean).join(' ');
@@ -81,7 +88,9 @@ function Box({ request }: { request: CaptureRequest }) {
     if (attached.length) void attachFiles({ cid: ids[0]! }, attached);
     // What is due today is easier to find there than in the inbox.
     const isToday = !request.to && as === 'todo' && trees.every((t) => dayOf(dueIn({ text: t.text ?? '', note: t.note ?? '' })?.date ?? '9') <= formatDate(now));
-    const said = `Added to ${isToday ? PLACES.today.name : place}`;
+    const count = as === 'idea' && trees.length > 1 ? `${trees.length} ` : '';
+    const left = known.length ? `. ${known.length} ${known.length > 1 ? 'were' : 'was'} there already` : '';
+    const said = `Added ${count}to ${isToday ? PLACES.today.name : place}${left}`;
     unsaved = '';
     if (staysOpen(request, as)) {
       setText('');

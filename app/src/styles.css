@@ -388,6 +388,7 @@ button.danger { background: var(--danger); color: var(--bg); }
 .add-page b { font-weight: 600; }
 .add-page small { margin-top: 2px; color: var(--soft); font-size: 15px; }
 .add-page label { flex: 1; }
+.add-page .chips { margin-top: 12px; }
 .add-page label > span { display: flex; gap: 8px; margin-top: 12px; }
 .add-page input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--faint); border-radius: 9px; background: var(--bg); font-size: 16px; }
 .add-page button.primary { padding: 7px 16px; border-radius: 9px; font-weight: 550; }
@@ -514,6 +515,8 @@ kbd { font: inherit; }
 .entry .what label input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .entry .what small { display: block; color: var(--soft); font-size: 13px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .part .entry .what small { white-space: pre-wrap; }
+/* The line about a saved page is there to be read. */
+.entry .idea + .what small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: pre-wrap; }
 .entry .when > svg:only-child { color: var(--faint); }
 .entry.done .what span { color: var(--faint); text-decoration: line-through; }
 .page > details { margin-top: 26px; }

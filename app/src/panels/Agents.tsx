@@ -69,7 +69,7 @@ export function Agents() {
 
   return (
     <>
-      <p>Let AI agents and scripts work with your outline. Each gets access of its own, puts its name on what it adds, and can be undone below. The journal and the moments you keep stay hidden from them until you allow it.</p>
+      <p>Let AI agents and scripts work with your outline. Each gets access of its own, puts its name on what it adds, and can be undone below. The journal and the moments you keep stay hidden from them until you allow it, and the page <i>Private</i> always does.</p>
       {!state && <p>The list is available when the server can be reached.</p>}
       {state?.agents.map((a) => (
         <div className="entry" key={a.id}>

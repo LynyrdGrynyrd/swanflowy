@@ -3,6 +3,9 @@ name: Checks
 on:
   push:
   workflow_dispatch:
+  # Once a month everything is checked again, and the image made again: that brings what was repaired in Node and Linux.
+  schedule:
+    - cron: '23 14 4 * *'
 
 permissions:
   contents: read
@@ -140,4 +143,4 @@ jobs:
       - run: docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
         env: { GH_TOKEN: "${{ github.token }}" }
       - run: scripts/publish.sh
-        env: { GH_TOKEN: "${{ github.token }}", SIGNING_KEY: "${{ secrets.SIGNING_KEY }}" }
+        env: { GH_TOKEN: "${{ github.token }}", SIGNING_KEY: "${{ secrets.SIGNING_KEY }}", AGAIN: "${{ github.event_name == 'schedule' && 'yes' || 'no' }}" }

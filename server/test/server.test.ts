@@ -131,6 +131,15 @@ describe('signing in', () => {
     expect((await call('/api/sessions', { token: first })).status).toBe(200);
   });
 
+  it('looks up titles unless the owner turns that off, and nobody else can', async () => {
+    const token = await setUp();
+    expect((await call('/api/services')).status).toBe(401);
+    expect((await call('/api/services', { json: { titles: false } })).status).toBe(401);
+    expect(await (await call('/api/services', { token })).json()).toMatchObject({ titles: true, tags: false, canTag: false });
+    expect(await (await call('/api/services', { token, json: { titles: false } })).json()).toMatchObject({ titles: false });
+    expect(await (await call('/api/services', { token })).json()).toMatchObject({ titles: false });
+  });
+
   it('stores no usable password or token', async () => {
     const token = await setUp();
     const rows = JSON.stringify([db.query('SELECT * FROM meta').all(), db.query('SELECT * FROM sessions').all()]);

@@ -1,7 +1,10 @@
 // What the server tells the app, besides the outline itself. Both sides use these, so they cannot drift apart.
 
-/** Which edits this version knows. Goes up when an older server would not understand a new one. */
-export const SYNC_VERSION = 4;
+/**
+ * Which edits this version knows. Goes up when an older server would not understand a new one, or would show agents what
+ * they are not to see: version 4 knows no private page.
+ */
+export const SYNC_VERSION = 5;
 
 export const MIN_PASSWORD = 10;
 
@@ -106,6 +109,17 @@ export interface VoiceSettings {
   /** Whether there is one that can be used. */
   ready: boolean;
   services?: VoiceService[];
+}
+
+/** GET and POST /api/services: what the server may open that is not its own. */
+export interface Services {
+  /** Whether it looks up what the pages are called that are saved as ideas. */
+  titles: boolean;
+  /** Whether it then has OpenAI write a tag and a line about the page, and whether there is a key for that. */
+  tags?: boolean;
+  canTag?: boolean;
+  /** What went wrong with that the last time. */
+  problem?: string;
 }
 
 /** "Done" on a notification, while the app was closed. */

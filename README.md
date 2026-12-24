@@ -14,7 +14,11 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - *Journal*: check in with a tap on *Today* (a mood, a habit, a count, minutes of exercise), answer a question of your own in
   a line, and look back on it all
 - *Trends*: every check-in by the week or the month, and how your goals are going
+- Links: save the page you are reading, or twenty open tabs at once. They get their titles by themselves,
+  and with a key from OpenAI also a tag and a line about the page
 - Pages for your goals, for what matters to you, and for little moments with someone, such as a child
+- A private page that no agent sees, with pages ready to fill in: for a sitter, an emergency binder, and the house
+- Any page as one file, for somebody who does not have Swanflowy: every browser opens it, and prints it
 - Voice notes, turned into text by the phone itself or by a service such as OpenAI
 - Agents: an MCP server and a web API, with access per agent and undo for everything they do
 - Notes under bullets, hiding what is completed, stars
@@ -51,7 +55,9 @@ Open the address, enter the code and choose a password. When it says that Docker
 `sh -s -- --behind-proxy` instead. The server only answers this machine then, never your whole network. Now
 [make the https address](#reach-it-with-https), and choose the password there.
 
-**To update, run it again**, without anything behind `sh`. It keeps your notes and settings.
+**To update, run it again**, without anything behind `sh`. It keeps your notes and settings. Do that once a month, also
+when there is no new version: the ready-made server is made again every month, on a Node and Linux that are up to date.
+Update the server before the app: an app that is ahead of it may wait with syncing until the server is updated too.
 
 Everything is in the one folder that you chose: what you write in `data`, which only the server can read, and your settings
 in `.env`. Keep it on a local disk or pool: SQLite is not safe on a network share. For a script or an agent, there are also
@@ -161,6 +167,27 @@ Open the HTTPS address in Chrome or Edge and choose *Install* in the address bar
 To save the web page you are reading, drag *Save to Swanflowy* from *Settings → Save a web page* to your bookmarks bar
 once. It opens quick add with the title, the link, and the text you selected on that page.
 
+## Links
+
+What you share with the app goes to *Ideas* when it is nothing but links, and each link becomes an idea of its own. So you can
+clear out a phone full of tabs: in Chrome, open the tabs, choose *Select tabs* in the menu, then *Share tabs*, and pick
+Swanflowy. A list of links that you paste into quick add as an idea works the same. A page that is an open idea already is not
+added twice. *Links* at the top of *Ideas* shows only these.
+
+An idea that is only an address gets the title of its page. Your server opens the page once for that, a few seconds after it
+got the idea; the site sees a visit from the server's address, and nothing about you. It only goes to addresses on the
+internet, never to one inside your network, and it leaves out what is in the journal, the moments and the private page. Some
+sites do not tell their title to a server; an idea for one of those keeps the address. Sharing the page itself, from its own
+app or with the bookmark, brings the title along. *Settings → Links* turns this off.
+
+With a key from OpenAI, the same one as for [voice notes](#voice-notes), each link can also get a tag and a line about the
+page. This is off until you turn it on in the same place. Then your server sends the title and the first words of the page to
+OpenAI, which [does not train on them, but may keep them for up to 30 days](https://developers.openai.com/api/docs/guides/your-data).
+It never sends the address, your notes or your tags: the server itself picks from the answer the tags that you use already, or
+one new one. A page that anybody can open who knows its address, such as a shared document, is sent like any other. Links that
+have a tag or a note are left alone. In December 2026, about forty pages cost a cent. *What they did* under *Settings → Agents*
+undoes one, or all of them at once.
+
 ## Android
 
 Install [Obtainium](https://github.com/ImranR98/Obtainium) and add the address of this repository in it. It gets the app
@@ -236,6 +263,21 @@ other way than the rest of the outline. On the phone, the lock under *Settings* 
 the menu behind their title. *Goals* and *Values* come back as they were when you add them again, for as long as they are in
 the *Trash*. Agents do not see the moments, unless you allow them to see the journal.
 
+## The private page, and pages to give away
+
+*Private*, also under *Add a page…*, is for what no agent is to see. There is no setting that shows it to one. It is not
+encrypted: who can read the server's disk or its backups can read it, so passwords belong in a password manager.
+
+*Ready to fill in*, in the same place, puts a page there that asks for what is worth writing down: *For a sitter*, an
+*Emergency binder* after [Ready.gov](https://www.ready.gov/financial-preparedness), and *House*, with what is in it and what
+needs care now and then. They are ordinary bullets: change them as you like, and move one out of *Private* when an agent may
+help with it.
+
+*Share as a file* in the menu of any bullet makes one file of it and all that is in it. It opens in every browser, on any
+phone, without a connection, and prints well. Phone numbers in it can be tapped. Pictures are in it, made smaller and without
+the place where they were taken, and other files up to 18 MB together. It is a copy: what you change later is not in it, and
+you can't take it back.
+
 ## Backups
 
 Every night the server writes the outline to `data/backups`, both as a database and as OPML. It keeps the last 14 days
@@ -277,9 +319,9 @@ the server notices that an older copy of the `data` folder was put back.
 ## Agents
 
 Under *Settings → Agents* you give each agent access of its own: to only read, to read and add, or to change things too.
-The journal and the moments are hidden from them, unless you tick *May see the journal and moments*. What an agent adds carries its name, and *What
-they did* in the same place can undo each change, or all that an agent did in one go. Unless it names a place, its to-dos go to *Inbox*, its notes to *Notes*
-and its ideas to *Ideas*. Changing the password disconnects all agents unless you untick that;
+The journal and the moments are hidden from them, unless you tick *May see the journal and moments*. The page *Private*
+always is. What an agent adds carries its name, and *What they did* in the same place can undo each change, or all that an
+agent did in one go. Unless it names a place, its to-dos go to *Inbox*, its notes to *Notes* and its ideas to *Ideas*. Changing the password disconnects all agents unless you untick that;
 `reset-password` always does.
 
 **Programs on your computer or network**, such as Claude Code, Codex, Gemini CLI or a script. Make a key; the page then
@@ -393,6 +435,14 @@ npm run typecheck
 - GitHub runs all tests on every push (`.github/workflows/checks.yml`). It also builds the Android app, without the
   signing key, and installs the server with Docker Compose as described above.
 - `docs/knots.md` lists the knots that were untangled in the code, and the ones left as they are.
+
+### Updates of what it is made with
+
+Once a week, Dependabot opens a pull request with newer versions of the packages and of the GitHub actions, when there are
+any (`.github/dependabot.yml`). The checks run on it, and merging it is up to the owner. Once a month, *Checks* also runs by
+itself on `main`. When everything passes, it publishes the image again under the same version, with the newest Node and Linux,
+and with what was merged since. The Android app only changes with a new version. GitHub stops monthly runs when nothing has
+happened in a repository for 60 days, and tells the owner; *Actions → Checks* turns them on again.
 
 ### Publishing
 

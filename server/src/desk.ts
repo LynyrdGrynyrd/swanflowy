@@ -1,6 +1,6 @@
 import { DAY, isShared, moveTo, Outline, type Agent, type AgentRun, type Draft, type LogEntry, type Node, type TextField, type UndoRun } from '@swanflowy/core';
 import type { Database } from './db.ts';
-import { withoutPrivate } from './private.ts';
+import { hiddenFrom, without } from './private.ts';
 
 /** An agent that did nothing for this long has begun something new. */
 const PAUSE = 10 * 60_000;
@@ -15,7 +15,8 @@ export type Seen = Map<string, Partial<Record<TextField, string>>>;
 export class Desk {
   private db: Database;
   private outline = new Outline({ tab: 'server' });
-  private open = withoutPrivate(this.outline);
+  private withJournal = without(this.outline, hiddenFrom({ journal: true }));
+  private withoutJournal = without(this.outline, hiddenFrom({ journal: false }));
   private seen = new Map<string, Seen>();
 
   constructor(db: Database) {
@@ -23,9 +24,9 @@ export class Desk {
   }
 
   /** The outline as it is now, as far as this agent may see it. */
-  readFor(agent: Agent): Outline {
+  readFor(agent: Pick<Agent, 'journal'>): Outline {
     this.sync();
-    return agent.journal ? this.outline : this.open;
+    return agent.journal ? this.withJournal : this.withoutJournal;
   }
 
   /**
@@ -47,6 +48,11 @@ export class Desk {
     if (!undo.length) return;
     this.db.query('INSERT INTO agent_log (at, agent, what, node, undo) VALUES (?, ?, ?, ?, ?)')
       .run(Date.now(), agent, what.slice(0, 300), node, JSON.stringify(undo));
+  }
+
+  /** Whether it changed this before, also when that was undone. */
+  hasChanged(agent: string, node: string): boolean {
+    return this.db.query('SELECT 1 FROM agent_log WHERE agent = ? AND node = ? LIMIT 1').get(agent, node) !== undefined;
   }
 
   /** Makes edits for the owner. */

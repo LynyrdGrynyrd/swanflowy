@@ -1,4 +1,4 @@
-import { dueIn, formatDate, IDEAS, INBOX, isDay, JOURNAL, MOMENTS, nodeLink, NOTES, openList, ROOT, type Node } from '@swanflowy/core';
+import { dueIn, formatDate, IDEAS, INBOX, isDay, isPages, JOURNAL, MOMENTS, nodeLink, NOTES, openList, ROOT, type Node } from '@swanflowy/core';
 import { isNative } from './data/api.ts';
 import { outline } from './data/engine.ts';
 import { depart } from './outline/motion.ts';
@@ -19,10 +19,11 @@ function readAddress() {
   if (path === 'add') {
     // For shortcuts and other programs: "#/add?as=idea&text=…"
     const given = new URLSearchParams(params);
-    const as = given.get('as');
+    const text = given.get('text') ?? undefined;
+    const as = text && isPages(text) ? 'idea' : given.get('as');
     history.replaceState(null, '', START);
     [path, params] = [START.slice(2), undefined];
-    openCapture({ as: as === 'note' || as === 'idea' ? as : 'todo', text: given.get('text') ?? undefined, voice: given.has('voice') });
+    openCapture({ as: as === 'note' || as === 'idea' ? as : 'todo', text, voice: given.has('voice') });
   }
   // They are in the menu or the calendar from the beginning, and made when something is put in them.
   outline.preview(() => (path === INBOX || path === NOTES || (isDay(path) && !outline.get(path)) ? openList(outline, path) : []));

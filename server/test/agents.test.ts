@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { Client, StreamableHTTPClientTransport, type OAuthClientProvider } from '@modelcontextprotocol/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { addTo, checkIn, formatDate, fromText, IDEAS, INBOX, insertTrees, JOURNAL, MOMENTS, mirror, moveTo, Outline, ROOT, toText, type SyncResponse, type Access } from '@swanflowy/core';
+import { addTo, checkIn, formatDate, fromText, IDEAS, INBOX, insertTrees, JOURNAL, MOMENTS, mirror, moveTo, nodeLink, Outline, PRIVATE, ROOT, toText, type SyncResponse, type Access } from '@swanflowy/core';
 import { Agents } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
@@ -305,7 +305,7 @@ describe('tools', () => {
     }
     expect((await act('fetch', { id: 'journal' })).error).toMatch(/private.*Settings, Agents/);
     expect((await act('fetch', { id: 'moments' })).error).toMatch(/moments are private/);
-    expect((await act('delete', { ids: [me.id('Box')] })).error).toMatch(/the journal is in it/);
+    expect((await act('delete', { ids: [me.id('Box')] })).error).toMatch(/something private in it/);
     expect((await act('search', { query: 'public' })).total).toBe(1);
     expect(await me.text()).toBe(before);
 
@@ -328,6 +328,48 @@ describe('tools', () => {
 
     await asOwner('POST', `/api/agents/${agent.id}`, { journal: false });
     expect((await act('search', { query: 'secret' })).total).toBe(0);
+  });
+
+  it('never see the private page, also when they may see the journal', async () => {
+    const me = await new Device().write('- Projects\n  - Kitchen\n- Public thing');
+    const made = addTo(me.o, PRIVATE, fromText('secret binder #kim\n  secret account @2026-12-25\n  - [?] secret idea'));
+    me.o.run(made.drafts);
+    const secret = made.ids[0]!;
+    me.o.run(mirror(me.o, secret, me.id('Projects'), null).drafts);
+    me.o.run(mirror(me.o, me.id('Public thing'), PRIVATE, null).drafts);
+    const before = await me.text();
+    expect(before).toContain('secret account');
+
+    const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Robo', access: 'write' })).body;
+    await asOwner('POST', `/api/agents/${agent.id}`, { journal: true });
+    const act = use(token);
+    const ids = ['private', 'Private', '#/private', `${base}/#/private`, secret, secret.slice(0, 7), nodeLink(secret), me.o.mirrorsOf(secret)[0]!, me.id('secret account')];
+    const answered: [string, unknown][] = [
+      ...['secret', '#kim', 'is:idea', 'has:date', 'changed:1d'].map((query): [string, unknown] => ['search', { query }]),
+      ['fetch', { id: 'top', depth: 9 }], ['fetch', { id: me.id('Projects'), depth: 9 }], ['tasks', {}],
+    ];
+    for (const [tool, args] of answered) expect(JSON.stringify(await act(tool, args)), `${tool} ${JSON.stringify(args)}`).not.toMatch(/secret|more inside|error/);
+    const refused = ids.flatMap((id): [string, unknown][] => [
+      ['fetch', { id }], ['update', { id, note: 'mine' }], ['complete', { ids: [id] }], ['delete', { ids: [id] }], ['add', { text: 'x', to: id }],
+      ['move', { ids: [id], to: 'top' }], ['move', { ids: [me.id('Kitchen')], to: id }], ['move', { ids: [me.id('Kitchen')], to: 'top', after: id }],
+    ]);
+    for (const [tool, args] of refused) {
+      const { status, error } = await act(tool, args);
+      expect([400, 403], `${tool} ${JSON.stringify(args)}`).toContain(status);
+      expect(error).not.toMatch(/secret (binder|account|idea)/);
+    }
+    expect((await act('fetch', { id: 'private' })).error).toMatch(/No agent can see it/);
+    expect((await act('search', { query: 'public' })).total).toBe(1);
+    expect(await me.text()).toBe(before);
+
+    // Neither in the trash, nor when it is inside of something else; what is taken out of it can be seen.
+    me.o.run(moveTo(me.o, [PRIVATE], me.id('Projects'), null));
+    await me.sync();
+    expect((await act('search', { query: 'secret' })).total).toBe(0);
+    expect((await act('delete', { ids: [me.id('Projects')] })).error).toMatch(/something private in it/);
+    me.o.run(moveTo(me.o, [secret], ROOT, null));
+    await me.sync();
+    expect((await act('search', { query: 'secret account' })).total).toBe(1);
   });
 });
 

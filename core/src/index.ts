@@ -15,6 +15,7 @@ export * from './journal.ts';
 export * from './journal-import.ts';
 export * from './formats.ts';
 export * from './copy.ts';
+export * from './page.ts';
 export * from './validate.ts';
 export * from './speech.ts';
 export * from './imports.ts';

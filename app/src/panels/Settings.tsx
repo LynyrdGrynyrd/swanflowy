@@ -9,6 +9,7 @@ import { useStore } from '../store.ts';
 import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
 import { Agents } from './Agents.tsx';
 import { ConnectForm, Secret } from './Connect.tsx';
+import { Links } from './Links.tsx';
 import { lastCopy } from './OnlyHere.tsx';
 import { Part } from './Part.tsx';
 import { BringOver, Clipper, Export } from './Transfer.tsx';
@@ -45,6 +46,7 @@ export function SettingsPage() {
       <Reminders />
       {isNative && <AddAnywhere />}
       {isNative && <Lock />}
+      {hasServer && <Links />}
       {hasServer && <Backups />}
       <Part title="Bring things over">{() => <BringOver hasServer={hasServer} />}</Part>
       {!isNative && matchMedia('(pointer: fine)').matches && <Part title="Save a web page">{() => <Clipper />}</Part>}

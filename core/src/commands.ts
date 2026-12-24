@@ -235,6 +235,8 @@ export function insertTrees(
   o: Outline, trees: Tree[], parent: string, after: string | null,
 ): { drafts: Draft[]; ids: string[] } {
   const drafts: Draft[] = [];
+  // One time for all, or lists by time would show them in another order.
+  const now = Date.now();
   const renamed = new Map<string, string>();
   const assign = (list: Tree[]) => {
     for (const t of list) {
@@ -247,7 +249,7 @@ export function insertTrees(
     list.map(({ children, ref, mirrorRef, ...init }, i) => {
       const id = (ref && renamed.get(ref)) || newId();
       const source = mirrorRef && renamed.get(mirrorRef);
-      const node = blankNode(id, under, orders[i]!, init);
+      const node = blankNode(id, under, orders[i]!, { created: now, updated: now, ...init });
       if (renamed.size) {
         node.text = relink(node.text, renamed);
         node.note = relink(node.note, renamed);
