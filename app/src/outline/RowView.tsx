@@ -21,7 +21,7 @@ const same = (a: { row: Row; selected?: boolean }, b: { row: Row; selected?: boo
 /** Bullet dot, toggle, text, note and files of one row. Events are handled by the outline as a whole. */
 export const RowView = memo(function RowView({ row, selected }: { row: Row; selected?: boolean }) {
   return (
-    <div className={`row${selected ? ' selected' : ''}`} data-key={row.key} style={{ '--depth': row.depth } as React.CSSProperties}>
+    <div className={`row${selected ? ' selected' : ''}`} role="listitem" aria-level={row.depth + 1} data-key={row.key} style={{ '--depth': row.depth } as React.CSSProperties}>
       <RowParts row={row} />
     </div>
   );

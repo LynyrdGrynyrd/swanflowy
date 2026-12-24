@@ -134,7 +134,8 @@ export function OutlineView() {
       )}
       {found?.instead && <p className="hint instead">Nothing matches “{found.query.trim()}”. This is for “{found.instead.trim()}”.</p>}
       {boardRoot ? <Board row={null} cid={root} selected={selected} /> : (
-        <div className={`rows${selected.size ? ' selecting' : ''}`}>
+        // A list with levels, and not a tree: in a tree the arrows open and close, here they move the caret.
+        <div className={`rows${selected.size ? ' selecting' : ''}`} role="list">
           {view.rows.slice(0, drawn).flatMap((row) => {
             const line = <RowView key={row.key} row={row} selected={selected.has(row.key)} />;
             return row.board ? [line, <Board key={`${row.key} board`} row={row} cid={row.cid} selected={selected} />] : [line];

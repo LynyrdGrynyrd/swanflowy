@@ -89,6 +89,9 @@ export function App() {
   return <Welcome setUp={gate !== 'set-up'} onDone={() => setGate('open')} onSkip={gate === 'welcome' ? skip : undefined} />;
 }
 
+/** With only a keyboard: from the start of the window to what the page is about. */
+const skipToPage = () => document.querySelector<HTMLElement>('main :is(button, a[href], input, select, summary, [data-field]):not([tabindex="-1"])')?.focus();
+
 function Main() {
   const page = useStore(ui, (s) => s.page);
   const sidebar = useStore(ui, (s) => s.sidebar);
@@ -99,6 +102,7 @@ function Main() {
   useEffect(liftAboveKeyboard, []);
   return (
     <div className={`shell${sidebar ? ' with-side' : ''}`}>
+      <button className="skip primary" onClick={skipToPage}>Skip to the page</button>
       <Sidebar />
       <TopBar />
       <main>

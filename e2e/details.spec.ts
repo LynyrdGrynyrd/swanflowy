@@ -133,3 +133,27 @@ test('the date box fits with text at 200%, and a finished to-do has no line thro
   // Lines through a text do not go on in a box inside it.
   await expect(bullet(phone, 'Paint').locator('.date')).toHaveCSS('display', 'inline-block');
 });
+
+test('with a keyboard it is two keys to the outline, and a screen reader hears how deep a bullet is', async ({ app }) => {
+  await write(app, `
+    House
+      Kitchen
+        Paint
+    Work
+  `);
+  await app.reload();
+  await app.locator('.rows').waitFor();
+  await app.keyboard.press('Tab');
+  await expect(app.getByRole('button', { name: 'Skip to the page' })).toBeInViewport({ ratio: 1 });
+  await app.keyboard.press('Enter');
+  await expect.poll(() => focusedText(app)).toMatch(/^\|?House\|?$/);
+  const level = (n: number) => app.getByRole('list').getByRole('listitem').and(app.locator(`[aria-level="${n}"]`)).locator('.text').allTextContents();
+  expect([await level(1), await level(2), await level(3)]).toEqual([['House', 'Work'], ['Kitchen'], ['Paint']]);
+  // On the other pages it leads to the first thing on them.
+  await app.locator('aside').getByText('Settings').click();
+  await app.reload();
+  await app.locator('.part').first().waitFor();
+  await app.keyboard.press('Tab');
+  await app.keyboard.press('Enter');
+  expect(await app.evaluate(() => document.activeElement!.closest('main') !== null)).toBe(true);
+});
