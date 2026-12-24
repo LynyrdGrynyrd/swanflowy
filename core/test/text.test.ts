@@ -280,8 +280,11 @@ describe('import and export', () => {
     expect(shape(fromText('-5 degrees\n#tag stays'))).toEqual(['-5 degrees', '#tag stays']);
   });
   it('writes text that reads back the same', () => {
-    const text = '- [ ] a\n  > note\n  - ## b\n- [x] c';
-    const o = build(fromText(text));
+    const text = '- [ ] a\n  > note\n  - ## b\n- [x] c\n- > said\n  > by whom\n  - > more';
+    const trees = fromText(text, true);
+    const o = build(trees);
     expect(toText(o, o.children(ROOT))).toBe(text);
+    expect([trees[2]!.kind, trees[2]!.text, trees[2]!.note]).toEqual(['quote', 'said', 'by whom']);
+    expect(fromText('- > said')[0]).toMatchObject({ text: '> said' });
   });
 });
