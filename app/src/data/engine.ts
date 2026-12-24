@@ -246,7 +246,7 @@ export async function disconnect(): Promise<void> {
     api = new Api();
     sync.set({ state: 'local', message: '' });
   } else {
-    sync.set({ state: 'signed-out' });
+    // The page itself stays as it is until it loads again: a form to sign in would lose what is typed there meanwhile.
     disk.stop();
     // Other tabs show the same outline; let them stop writing before everything is removed.
     channel?.postMessage({ signedOut: true } satisfies TabMessage);
