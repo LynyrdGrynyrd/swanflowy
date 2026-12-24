@@ -9,7 +9,7 @@ import { connected, outline } from '../data/engine.ts';
 import { sharePage } from '../data/page.ts';
 import { ALT, MOD, SHIFT } from '../keys.ts';
 import { chooseMusic, music } from '../music.ts';
-import { ADDED } from '../panels/places.ts';
+import { ADDED } from '../places.ts';
 import { focusLater, isTitle, outermost, run } from '../screen.ts';
 import { fail, toast, ui } from '../ui.ts';
 import {

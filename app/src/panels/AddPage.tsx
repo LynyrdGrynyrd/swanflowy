@@ -2,12 +2,12 @@ import { Fuel, Heart, ListTodo } from 'lucide-react';
 import { addTo, cars, MOMENTS, nodeLink, openList, PRIVATE, ROOT, type Tree } from '@swanflowy/core';
 import { go } from '../address.ts';
 import { outline } from '../data/engine.ts';
+import { ADDED, FIXED } from '../places.ts';
 import { run } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { ui } from '../ui.ts';
 import { nameOf } from '../outline/names.ts';
-import { Veil } from './overlays.tsx';
-import { ADDED, FIXED } from './places.ts';
+import { Veil } from '../Veil.tsx';
 import { READY } from './ready.ts';
 
 const close = () => ui.set({ addPage: false });

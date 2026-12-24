@@ -2,7 +2,7 @@ import { isDay, isMoments, OWN, ROOT, type Capture, type CheckIn, type FileRef, 
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { isNative, messageOf } from './data/api.ts';
 import { outline } from './data/engine.ts';
-import { ADDED, type Page } from './panels/places.ts';
+import { ADDED, type Page } from './places.ts';
 import { createStore } from './store.ts';
 
 export type Theme = 'auto' | 'light' | 'dark';

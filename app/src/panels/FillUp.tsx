@@ -6,7 +6,7 @@ import { nameOf } from '../outline/names.ts';
 import { run } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { toast, ui } from '../ui.ts';
-import { Veil } from './overlays.tsx';
+import { Veil } from '../Veil.tsx';
 
 const close = () => ui.set({ fillUp: null });
 const miles = (n: number) => `${n.toLocaleString()} mi`;

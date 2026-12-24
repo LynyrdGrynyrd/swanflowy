@@ -5,10 +5,10 @@ import { isMoments, layout, parseQuery, respelling, ROOT, searching, type Query,
 import { reveal, searchIn } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
+import { FIXED } from '../places.ts';
 import { isApart, linger, live, peekFocus, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
 import { AboutPage } from '../panels/AboutPage.tsx';
 import { KeepSearch } from '../panels/KeepSearch.tsx';
-import { FIXED } from '../panels/places.ts';
 import { useStore } from '../store.ts';
 import { ui, UNSELECTED } from '../ui.ts';
 import { addChild } from './actions.ts';

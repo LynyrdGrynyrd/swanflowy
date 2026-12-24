@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { addTo, cars, connectCar, JOURNAL, listNamed, MOMENTS, PRIVATE, ROOT, vehicleLink, type LubeLoggerSettings, type Services } from '@swanflowy/core';
-import { outline } from '../data/engine.ts';
+import { outline, useOutlineVersion } from '../data/engine.ts';
 import { run } from '../screen.ts';
 import { fail, toast } from '../ui.ts';
-import { useOutlineVersion } from './chrome.tsx';
 import { ServerPart, type OnServer } from './Part.tsx';
 
 type Vehicle = LubeLoggerSettings['vehicles'][number];

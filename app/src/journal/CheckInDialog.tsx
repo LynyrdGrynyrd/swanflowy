@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { addTo, CHECK_INS, checkIns, isYesOrNo, newKey, noteOf, remove, type CheckIn, type CheckKind, type Draft, type Goal } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { undo } from '../outline/actions.ts';
-import { Veil } from '../panels/overlays.tsx';
 import { run } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { toast, ui } from '../ui.ts';
+import { Veil } from '../Veil.tsx';
 import { STARTERS, type Starter } from './starters.ts';
 
 const KINDS: { kind: CheckKind; label: string; about: string; such: string }[] = [

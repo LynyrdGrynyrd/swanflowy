@@ -2,9 +2,8 @@ import { dueIn, formatDate, IDEAS, INBOX, isDay, isPages, JOURNAL, MOMENTS, node
 import { isNative } from './data/api.ts';
 import { outline } from './data/engine.ts';
 import { depart, setQuiet } from './outline/motion.ts';
-import { suggest } from './outline/suggest.ts';
-import { PLACES, type Page } from './panels/places.ts';
-import { focusLater, isApart, TITLE } from './screen.ts';
+import { PLACES, type Page } from './places.ts';
+import { focusLater, isApart, suggest, TITLE } from './screen.ts';
 import { CLOSED, closeBox, openBox, openCapture, setPreference, ui, UNSELECTED, type PartName } from './ui.ts';
 
 // Where we are is kept in the address, so that Back works.

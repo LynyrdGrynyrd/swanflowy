@@ -1,11 +1,22 @@
+import type { LucideIcon } from 'lucide-react';
 import { LISTS, ROOT, siblingsBetween, type Draft, type Layout, type Row, type SearchResult, type TextField } from '@swanflowy/core';
 import { outline } from './data/engine.ts';
+import { createStore } from './store.ts';
 import { redraw, ui } from './ui.ts';
 
 /** What is on screen right now. Set by the outline view; read by keyboard and pointer handlers. */
 export const live: { layout: Layout; search: SearchResult | null } = {
   layout: { rows: [], boards: new Map(), byKey: new Map() }, search: null,
 };
+
+export interface Suggestion {
+  label: string;
+  icon?: LucideIcon;
+  detail?: string;
+  pick: () => void;
+}
+/** The little list that appears while typing # @ / [[ or ((. */
+export const suggest = createStore({ items: [] as Suggestion[], index: 0, x: 0, y: 0, top: 0 });
 
 /** Bullets checked off a moment ago: shown a little longer, so that they do not vanish under the finger. */
 export const linger = new Set<string>();
