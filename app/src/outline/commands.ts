@@ -1,6 +1,6 @@
 import {
   CalendarDays, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff,
-  Heading1, Heading2, Heading3, History, Lightbulb, Link, List, Paperclip, Quote, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
+  Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, Paperclip, Quote, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
 } from 'lucide-react';
 import { dueIn, link, nodeLink, setCollapsedDeep, type Kind, type Row } from '@swanflowy/core';
 import { openBullet, reveal } from '../address.ts';
@@ -12,6 +12,7 @@ import {
   duplicateRows, pickFiles, removeRows, setKind, setPriority, textOf, toggleBoard, toggleDoneRows, toggleStar,
 } from './actions.ts';
 import { nameOf } from './names.ts';
+import { pick } from './spot.ts';
 
 export interface Command {
   id: string;
@@ -29,7 +30,7 @@ export interface Command {
 }
 
 /** These need the bullet to be in its place in the outline. */
-const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'expand', 'collapse', 'duplicate']);
+const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'expand', 'collapse', 'several', 'duplicate']);
 
 const KINDS: [Kind, string, LucideIcon, string][] = [
   ['bullet', 'Plain bullet', Dot, 'text normal'], ['todo', 'To-do', SquareCheck, 'todo checkbox task'], ['idea', 'Idea', Lightbulb, 'interesting someday maybe'],
@@ -37,7 +38,7 @@ const KINDS: [Kind, string, LucideIcon, string][] = [
   ['quote', 'Quote', Quote, ''], ['code', 'Code', Code, 'monospace'],
 ];
 
-/** Everything that can be done to the given sibling rows; used by the menu, the / list and the phone toolbar. */
+/** Everything that can be done to the given rows; used by the menu, the / list and the bar for selected bullets. */
 export function commandsFor(rows: Row[]): Command[] {
   const row = rows[0]!;
   const one = rows.length === 1;
@@ -45,8 +46,10 @@ export function commandsFor(rows: Row[]): Command[] {
   const node = outline.get(row.cid);
   if (!node) return [];
   const ids = rows.map((r) => r.id);
+  const open = rows.some((r) => outline.get(r.cid)?.done === null);
+  const together = rows.every((r) => r.parent?.key === row.parent?.key);
   const list: (Command | false)[] = [
-    { id: 'done', icon: node.done === null ? Check : Undo2, group: 0, label: node.done === null ? 'Complete' : 'Uncomplete', words: 'done finish check', keys: `${MOD}Enter`, run: toggleDoneRows },
+    { id: 'done', icon: open ? Check : Undo2, group: 0, label: open ? 'Complete' : 'Uncomplete', words: 'done finish check', keys: `${MOD}Enter`, run: toggleDoneRows },
     one && { id: 'note', icon: StickyNote, group: 0, label: node.note ? 'Edit note' : 'Add note', keys: `${SHIFT}Enter`, run: () => editNote(row) },
     one && { id: 'date', icon: CalendarDays, group: 0, label: 'Date or reminder…', words: 'time due when', keys: '@', run: () => addDate(row) },
     one && { id: 'file', icon: Paperclip, group: 0, label: 'Attach file…', words: 'image picture photo upload', run: () => pickFiles(row) },
@@ -66,9 +69,12 @@ export function commandsFor(rows: Row[]): Command[] {
     one && outline.children(row.cid).length > 0 && { id: 'expand', icon: ChevronsUpDown, group: 2, label: 'Expand all', run: () => deep(row, false) },
     one && outline.children(row.cid).length > 0 && { id: 'collapse', icon: ChevronsDownUp, group: 2, label: 'Collapse all', run: () => deep(row, true) },
 
+    // A mouse drags across bullets to select them.
+    one && !title && !ui.get().picked && matchMedia('(pointer: coarse)').matches && { id: 'several', icon: ListChecks, group: 3, label: 'Select several', words: 'mark choose', run: () => pick(row) },
     !title && { id: 'move', icon: CornerDownRight, group: 3, label: 'Move to…', keys: `${MOD}${SHIFT}M`, run: () => ui.set({ picker: { mode: 'move', ids } }) },
     { id: 'mirror', icon: Diamond, group: 3, label: 'Mirror to…', words: 'reference copy', run: () => ui.set({ picker: { mode: 'mirror', ids } }) },
-    !title && { id: 'duplicate', icon: Copy, group: 3, label: 'Duplicate', words: 'copy', keys: `${MOD}D`, run: duplicateRows },
+    // The copies go below the last one, which is no place for those from elsewhere.
+    !title && together && { id: 'duplicate', icon: Copy, group: 3, label: 'Duplicate', words: 'copy', keys: `${MOD}D`, run: duplicateRows },
     one && { id: 'link', icon: Link, group: 3, label: 'Copy link', words: 'url reference', run: () => copyLink(row) },
     { id: 'copy', icon: ClipboardCopy, group: 3, label: 'Copy as text', words: 'export clipboard', run: (r) => write(textOf(r), 'Copied') },
     one && connected() && { id: 'history', icon: History, group: 3, label: 'History…', words: 'versions earlier restore', run: () => ui.set({ history: row.cid }) },

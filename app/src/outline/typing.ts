@@ -1,7 +1,7 @@
 import { oneLine } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { focusLater, isTitle, live, run } from '../screen.ts';
-import { ui } from '../ui.ts';
+import { ui, UNSELECTED } from '../ui.ts';
 import { enter, joinUp, redo, undo } from './actions.ts';
 import { caretIn } from './caret.ts';
 import { composition, refreshEditable, shown } from './Editable.tsx';
@@ -90,7 +90,7 @@ export function attachTyping({ root, on }: Area) {
 
   on('focusin', (e) => {
     const spot = spotOf(e.target);
-    if (spot) ui.set({ editing: { key: spot.row.key, field: spot.field }, selection: null });
+    if (spot) ui.set({ editing: { key: spot.row.key, field: spot.field }, ...UNSELECTED });
   });
   on('focusout', () => {
     composition.active = false;

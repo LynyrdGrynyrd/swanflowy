@@ -178,7 +178,9 @@ main:has(> .outline > .board) { max-width: 1500px; }
 .row:hover > .line > .more, .more:focus-visible { opacity: 1; }
 .more:hover { background: var(--hover); }
 .selected > .line { background: var(--select); border-radius: 6px; }
-.selecting { user-select: none; }
+.selecting, .picking { user-select: none; }
+/* A tap is for the whole bullet then, whatever is under the finger. Only what unfolds it keeps working. */
+.picking :is(.title, .add-row, .add, .line > :not(.toggle)) { pointer-events: none; }
 .lifted { opacity: 0.4; }
 
 .title { padding: 14px 0 12px; }
@@ -376,6 +378,7 @@ kbd { font: inherit; }
   .popup kbd { display: none; }
   .toolbar button { flex: 1 0 35px; height: 46px; display: grid; place-items: center; color: var(--soft); }
   .toolbar button:active { background: var(--hover); color: var(--ink); }
+  .toolbar [role=status] { flex: 3 0 auto; align-self: center; padding: 0 6px; font-weight: 550; }
   .bubble {
     position: fixed; z-index: 14; right: calc(18px + env(safe-area-inset-right)); bottom: calc(22px + env(safe-area-inset-bottom)); display: grid; place-items: center;
     width: 58px; height: 58px; border-radius: 18px; background: var(--accent); color: var(--accent-ink); box-shadow: var(--shadow);

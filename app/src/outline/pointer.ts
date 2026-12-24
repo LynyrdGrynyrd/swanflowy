@@ -5,7 +5,7 @@ import { isTitle, selectedRows, TITLE } from '../screen.ts';
 import { toast, ui } from '../ui.ts';
 import { dateAt, isBroken, restoreFromTrash, toggleCollapsed, toggleDoneRows } from './actions.ts';
 import { startDrag } from './drag.ts';
-import { activeSpot, rowAt, selectBetween, spotOf, type Area } from './spot.ts';
+import { activeSpot, pick, rowAt, selectBetween, spotOf, type Area } from './spot.ts';
 
 /** Clicks, the menu, dragging bullets, and dragging across them to select. */
 export function attachPointer({ root, on }: Area) {
@@ -66,6 +66,11 @@ export function attachPointer({ root, on }: Area) {
     const row = rowAt(target);
     if (!row) return;
     const act = target.closest<HTMLElement>('[data-act]')?.dataset.act;
+    if (ui.get().picked && act !== 'toggle') {
+      e.preventDefault();
+      if (!isTitle(row)) pick(row);
+      return;
+    }
     if (act) {
       if (act === 'open' && (e.metaKey || e.ctrlKey || e.shiftKey)) return; // let the browser open a new tab
       e.preventDefault();

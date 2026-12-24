@@ -13,7 +13,7 @@ import { OutlineView } from './outline/OutlineView.tsx';
 import { activeSpot } from './outline/spot.ts';
 import { suggest } from './outline/suggest.ts';
 import { CaptureBox } from './panels/Capture.tsx';
-import { AddBubble, Sidebar, Toolbar, TopBar, useOutlineVersion } from './panels/chrome.tsx';
+import { AddBubble, PickBar, Sidebar, Toolbar, TopBar, useOutlineVersion } from './panels/chrome.tsx';
 import { ConnectForm, Welcome } from './panels/Connect.tsx';
 import { ContextMenu, DatePicker, Help, History, Picker, SuggestList, Toast } from './panels/overlays.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
@@ -21,7 +21,7 @@ import { PLACES } from './panels/places.ts';
 import { SettingsPage } from './panels/Settings.tsx';
 import { isTitle, selectedRows } from './screen.ts';
 import { useStore } from './store.ts';
-import { CLOSED, closeBox, openBox, openCapture, setPreference, ui } from './ui.ts';
+import { CLOSED, closeBox, openBox, openCapture, setPreference, ui, UNSELECTED } from './ui.ts';
 
 type Gate = 'checking' | 'sign-in' | 'set-up' | 'welcome' | 'open';
 
@@ -113,6 +113,7 @@ function Main() {
         {page === 'settings' && <SettingsPage />}
       </main>
       <Toolbar />
+      <PickBar />
       <SuggestList />
       <AddBubble />
       <ContextMenu />
@@ -186,6 +187,7 @@ function globalKeys() {
           return root === ROOT ? () => {} : isDay(root) ? goUp : () => reveal(root);
         }
       }
+      if (e.key === 'Escape' && !typing && !openBox() && ui.get().picked) return () => ui.set(UNSELECTED);
       if (e.key === 'Escape' && !typing && !openBox() && ui.get().query && !ui.get().selection) return () => setQuery('');
       return null;
     })();
@@ -205,7 +207,7 @@ function backButton() {
     if (suggest.get().items.length) suggest.set({ items: [] });
     else if (openBox()) closeBox();
     else if (s.sidebar) setPreference({ sidebar: false });
-    else if (s.selection) ui.set({ selection: null });
+    else if (s.selection || s.picked) ui.set(UNSELECTED);
     else if (s.query) setQuery('');
     else if (s.page !== 'outline') go('#/');
     else if (s.root !== ROOT) goUp();

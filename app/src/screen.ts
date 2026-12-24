@@ -35,9 +35,22 @@ export function rowOf(key: string): Row | undefined {
 export const isColumn = (row: Row) => live.layout.boards.get(row.parent?.key ?? '')?.some((c) => c.row.key === row.key) ?? false;
 export const isCard = (row: Row) => row.parent !== null && isColumn(row.parent);
 
-/** The bullets that are selected as a whole. */
+/**
+ * What is picked, in the order of the page: `byKey` has all children of a bullet before what is in them. What is inside
+ * another one goes along with that one, and what a mirror shows once more is there only once.
+ */
+function pickedRows(picked: ReadonlySet<string>): Row[] {
+  const { rows, boards } = live.layout;
+  const onBoard = (key: string) => (boards.get(key) ?? []).flatMap((c) => [c.row, ...c.cards]);
+  const isInside = ({ parent }: Row): boolean => parent !== null && (picked.has(parent.key) || isInside(parent));
+  const found = [...onBoard(''), ...rows.flatMap((r) => [r, ...onBoard(r.key)])].filter((r) => picked.has(r.key) && !isInside(r));
+  return found.filter((r, i) => found.findIndex((other) => other.id === r.id) === i);
+}
+
+/** The bullets that are selected as a whole. Those that were picked can be anywhere on the page. */
 export function selectedRows(): Row[] {
-  const { selection } = ui.get();
+  const { selection, picked } = ui.get();
+  if (picked) return pickedRows(new Set(picked));
   const a = selection && live.layout.byKey.get(selection.anchor);
   const b = selection && live.layout.byKey.get(selection.head);
   return a && b ? siblingsBetween(live.layout.byKey.values(), a, b) : [];

@@ -36,6 +36,8 @@ export interface UiState {
   sidebar: boolean;
   /** First and last selected row; null while editing text normally. */
   selection: { anchor: string; head: string } | null;
+  /** The keys of the rows selected one by one, by touch; null while a tap does what it normally does. */
+  picked: string[] | null;
   menu: { key: string; x: number; y: number } | null;
   picker: PickerRequest | null;
   /** `seen` is the text that `start` and `end` are about; it may change while the dialog is open. */
@@ -70,9 +72,12 @@ export const save = (key: string, value: string) => {
 /** The boxes that lie over the page, all closed. The quick box is not one of them: it stays open below the others. */
 export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, help: false } satisfies Partial<UiState>;
 
+/** Nothing selected, in either way. */
+export const UNSELECTED = { selection: null, picked: null } satisfies Partial<UiState>;
+
 export const ui = createStore<UiState>({
-  ...CLOSED, page: 'outline', root: ROOT, query: '', showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
-  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, selection: null, capture: null, editing: null, toast: null, tick: 0,
+  ...CLOSED, ...UNSELECTED, page: 'outline', root: ROOT, query: '', showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
+  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, capture: null, editing: null, toast: null, tick: 0,
 });
 
 /** The box on top, if one is open. Keys are for that one then, and not for the bullets behind it. */

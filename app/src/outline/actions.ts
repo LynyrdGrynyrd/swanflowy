@@ -5,7 +5,7 @@ import {
 import { outline } from '../data/engine.ts';
 import { chooseFiles, storeFile } from '../data/files.ts';
 import { focusLater, isCard, isTitle, linger, live, run, visible } from '../screen.ts';
-import { fail, redraw, toast, ui } from '../ui.ts';
+import { fail, redraw, toast, ui, UNSELECTED } from '../ui.ts';
 import { unfolded } from './motion.ts';
 
 const nodeOf = (row: Row) => outline.get(row.cid)!;
@@ -92,7 +92,8 @@ export function joinUp(row: Row, above: Row | undefined): boolean {
   return run(drafts, { id: above.id, key: above.key, at: target.text.length });
 }
 
-// ---- actions on one or more sibling rows ------------------------------------------------
+// ---- actions on one or more rows --------------------------------------------------------
+// Indenting, moving up and down, and duplicating are for siblings. The others also get rows from all over the page.
 // The title of the page can come in here as well. What it cannot do is refused here, and not by everyone who asks.
 
 const ids = (rows: Row[]) => rows.map((r) => r.id);
@@ -133,6 +134,7 @@ export function toggleDoneRows(rows: Row[]) {
     }, 1400);
   }
   run(drafts);
+  ui.set({ picked: null });
   if (finishing || next.length) navigator.vibrate?.(12);
   const due = next.length ? dueIn(outline.get(next[0]!)!) : null;
   if (due) toast(`Done. Next: ${describeDate(due.date)}`, { label: 'Undo', run: undo });
@@ -143,7 +145,7 @@ export function removeRows(rows: Row[], focus?: Row) {
   if (rows.some(isTitle)) return;
   const count = rows.reduce((n, r) => n + 1 + (r.id === r.cid ? [...outline.walk(r.id)].length : 0), 0);
   run(remove(outline, ids(rows)), focus && { id: focus.id, key: focus.key, at: 'end' });
-  if (!focus) ui.set({ selection: null });
+  if (!focus) ui.set(UNSELECTED);
   if (count > 1) toast(`Deleted ${count} bullets`, { label: 'Undo', run: undo });
 }
 
@@ -152,7 +154,7 @@ export function duplicateRows(rows: Row[]) {
   const last = rows.at(-1)!;
   const { drafts, ids: made } = insertTrees(outline, rows.map((r) => toTree(outline, r.id)), parentId(last), last.id);
   run(drafts, newRowFocus(made[0]!, last.parent));
-  ui.set({ selection: null });
+  ui.set(UNSELECTED);
 }
 
 export function toggleCollapsed(row: Row, open = !row.open) {

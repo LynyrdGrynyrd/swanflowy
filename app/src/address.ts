@@ -2,7 +2,7 @@ import { formatDate, JOURNAL, nodeLink, openList, ROOT } from '@swanflowy/core';
 import { outline } from './data/engine.ts';
 import { depart } from './outline/motion.ts';
 import { focusLater, TITLE } from './screen.ts';
-import { CLOSED, openCapture, setPreference, ui, type Page } from './ui.ts';
+import { CLOSED, openCapture, setPreference, ui, UNSELECTED, type Page } from './ui.ts';
 
 // Where we are is kept in the address, so that Back works.
 
@@ -24,7 +24,7 @@ function readAddress() {
   const root = id === ROOT || outline.get(id) !== undefined ? id : ROOT;
   if (page === 'outline' && ui.get().page === 'outline') depart(ui.get().root, root);
   ui.set({
-    page, root, query: new URLSearchParams(params).get('q') ?? '', selection: null, ...CLOSED,
+    page, root, query: new URLSearchParams(params).get('q') ?? '', ...UNSELECTED, ...CLOSED,
     ...(innerWidth <= 900 ? { sidebar: false } : {}),
   });
 }
@@ -65,13 +65,13 @@ export function setQuery(query: string) {
   // Typing replaces the entry instead of filling the history with every letter.
   if (before && query) {
     history.replaceState(null, '', hash);
-    ui.set({ query, page: 'outline' });
+    ui.set({ query, page: 'outline', picked: null });
   } else if (query) {
     history.pushState(null, '', hash);
-    ui.set({ query, page: 'outline', selection: null });
+    ui.set({ query, page: 'outline', ...UNSELECTED });
   } else {
     history.replaceState(null, '', hash);
-    ui.set({ query: '' });
+    ui.set({ query: '', picked: null });
   }
 }
 

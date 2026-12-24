@@ -2,7 +2,7 @@ import { insertTrees, mirror, moveTo, openList, remove, type Draft, type Row } f
 import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { isTitle, run } from '../screen.ts';
-import { toast, ui } from '../ui.ts';
+import { toast, ui, UNSELECTED } from '../ui.ts';
 import { nameOf } from './names.ts';
 
 /** Turn the row into a mirror of `source`, or put the mirror below it when the row has text of its own. */
@@ -19,11 +19,11 @@ export function mirrorInto(row: Row, text: string, source: string) {
 
 /** Put mirrors of the bullets at the top of another list. */
 export function mirrorTo(ids: string[], target: string) {
-  const sources = ids.map((id) => outline.contentId(id));
+  const sources = [...new Set(ids.map((id) => outline.contentId(id)))];
   if (sources.some((id) => outline.isInside(target, id))) return toast('A bullet can’t be mirrored inside itself');
   const { drafts, ids: made } = insertTrees(outline, sources.map((mirrorOf) => ({ mirrorOf, collapsed: true, children: [] })), target, null);
   run([...openList(outline, target), ...drafts]);
-  ui.set({ selection: null });
+  ui.set(UNSELECTED);
   toast(`Mirrored to ${nameOf(target)}`, { label: 'Show', run: () => reveal(made[0]!) });
 }
 
@@ -31,6 +31,6 @@ export function moveInto(ids: string[], target: string) {
   const drafts = moveTo(outline, ids, target, null);
   if (!drafts.length) return toast('A bullet can’t be moved inside itself');
   run([...openList(outline, target), ...drafts]);
-  ui.set({ selection: null });
+  ui.set(UNSELECTED);
   toast(`Moved to ${nameOf(target)}`, { label: 'Show', run: () => reveal(ids[0]!) });
 }

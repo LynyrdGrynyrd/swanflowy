@@ -9,11 +9,11 @@ import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
 import { indentRows, outdentRows, pickFiles, shiftRows, toggleDoneRows, undo } from '../outline/actions.ts';
-import { addDate, editNote } from '../outline/commands.ts';
+import { addDate, commandsFor, editNote } from '../outline/commands.ts';
 import { nameOf } from '../outline/names.ts';
-import { isTitle, rowOf } from '../screen.ts';
+import { isTitle, live, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
-import { openCapture, setPreference, toast, ui, type Page } from '../ui.ts';
+import { openCapture, setPreference, toast, ui, UNSELECTED, type Page } from '../ui.ts';
 import { PLACES } from './places.ts';
 
 export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
@@ -140,9 +140,14 @@ export function Sidebar() {
 
 /** On a phone, writing something down is one tap away on every page. */
 export function AddBubble() {
-  const busy = useStore(ui, (s) => s.editing !== null || s.selection !== null || s.sidebar);
+  const busy = useStore(ui, (s) => s.editing !== null || s.selection !== null || s.picked !== null || s.sidebar);
   return busy ? null : <button className="bubble" aria-label="Quick add" onClick={() => openCapture()}><Plus size={26} /></button>;
 }
+
+const button = (label: string, icon: React.ReactNode, act: () => void, off = false) => (
+  <button key={label} aria-label={label} title={label} disabled={off} onClick={act}>{icon}</button>
+);
+const openMenu = (key: string) => ui.set({ menu: { key, x: innerWidth, y: (visualViewport?.height ?? innerHeight) - 60 } });
 
 /** Editing buttons above a phone's keyboard, for what a hardware keyboard has shortcuts for. */
 export function Toolbar() {
@@ -165,9 +170,6 @@ export function Toolbar() {
   const row = rowOf(editing.key);
   if (!row) return null;
   const title = isTitle(row);
-  const button = (label: string, icon: React.ReactNode, act: () => void, off = false) => (
-    <button aria-label={label} title={label} disabled={off} onClick={act}>{icon}</button>
-  );
   return (
     <div className="toolbar" ref={ref} role="toolbar" aria-label="Edit bullet" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
       {button('Outdent', <IndentDecrease size={20} />, () => outdentRows([row]), title || !row.parent)}
@@ -179,7 +181,27 @@ export function Toolbar() {
       {button('Date', <CalendarDays size={19} />, () => addDate(row))}
       {button('Attach', <Paperclip size={19} />, () => pickFiles(row))}
       {button('Undo', <Undo2 size={20} />, undo)}
-      {button('More', <MoreVertical size={20} />, () => ui.set({ menu: { key: row.key, x: innerWidth, y: (visualViewport?.height ?? innerHeight) - 60 } }))}
+      {button('More', <MoreVertical size={20} />, () => openMenu(row.key))}
+    </div>
+  );
+}
+
+/** What can be done with the bullets that were picked by touch, in the place of the editing buttons. */
+export function PickBar() {
+  // Which rows there are depends on more than what is picked.
+  const { picked } = useStore(ui, (s) => s);
+  useOutlineVersion();
+  if (!picked) return null;
+  // Those in a bullet that was folded since are left alone until they are back in sight.
+  const count = picked.filter((key) => live.layout.byKey.has(key)).length;
+  const rows = selectedRows();
+  const commands = count ? commandsFor(rows) : [];
+  return (
+    <div className="toolbar" role="toolbar" aria-label="Selected bullets">
+      {button('Stop selecting', <X size={20} />, () => ui.set(UNSELECTED))}
+      <span role="status">{count} selected</span>
+      {['move', 'done', 'delete'].map((id) => commands.find((c) => c.id === id)).map((c) => c && button(c.label, <c.icon size={20} />, () => c.run(rows)))}
+      {count > 0 && button('More', <MoreVertical size={20} />, () => openMenu(rows[0]!.key))}
     </div>
   );
 }

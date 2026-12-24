@@ -8,7 +8,7 @@ import { AboutDay } from '../journal/CheckLine.tsx';
 import { inPieces } from '../pieces.ts';
 import { linger, live, peekFocus, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
 import { useStore } from '../store.ts';
-import { ui } from '../ui.ts';
+import { ui, UNSELECTED } from '../ui.ts';
 import { addChild } from './actions.ts';
 import { Board } from './Board.tsx';
 import { setCaret } from './caret.ts';
@@ -28,6 +28,7 @@ export function OutlineView() {
   const query = useStore(ui, (s) => s.query);
   const showDone = useStore(ui, (s) => s.showDone);
   const selection = useStore(ui, (s) => s.selection);
+  const picked = useStore(ui, (s) => s.picked);
   const tick = useStore(ui, (s) => s.tick);
   const tree = useSyncExternalStore(outline.subscribe, () => outline.treeVersion);
   const container = useRef<HTMLDivElement>(null);
@@ -74,7 +75,7 @@ export function OutlineView() {
     let el = editableOf(container.current!, key, field);
     if (!el && field === 'note') el = editableOf(container.current!, key, 'text');
     if (!el) return;
-    if (ui.get().selection) ui.set({ selection: null });
+    ui.set(UNSELECTED);
     if (document.activeElement !== el) el.focus({ preventScroll: true });
     setCaret(el, focus.at === undefined || focus.at === 'end' ? (el.textContent ?? '').length : focus.at);
     el.scrollIntoView({ block: 'nearest' });
@@ -90,12 +91,12 @@ export function OutlineView() {
     return () => removeEventListener('beforeprint', all);
   }, []);
 
-  const selected = useMemo(() => (selection ? new Set(selectedRows().map((r) => r.key)) : NONE), [selection, view]);
+  const selected = useMemo(() => (picked ? new Set(picked) : selection ? new Set(selectedRows().map((r) => r.key)) : NONE), [picked, selection, view]);
   const boardRoot = view.boards.has('');
   const nothing = !view.rows.length && !boardRoot;
 
   return (
-    <div className="outline" ref={container}>
+    <div className={`outline${picked ? ' picking' : ''}`} ref={container}>
       {root !== ROOT && <Title id={root} />}
       {boardRoot ? <Board row={null} cid={root} selected={selected} /> : (
         <div className={`rows${selected.size ? ' selecting' : ''}`}>

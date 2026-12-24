@@ -1,5 +1,5 @@
 import type { Row, TextField } from '@swanflowy/core';
-import { rowOf, TITLE } from '../screen.ts';
+import { rowOf, takeFocus, TITLE } from '../screen.ts';
 import { ui } from '../ui.ts';
 
 /** The part of the page with the outline in it, and how to listen to it for as long as it is there. */
@@ -46,4 +46,17 @@ export function selectBetween(root: HTMLElement, anchor: string, head: string) {
   getSelection()?.removeAllRanges();
   ui.set({ selection: { anchor, head } });
   root.querySelector(`[data-key="${CSS.escape(head)}"]`)?.scrollIntoView({ block: 'nearest' });
+}
+
+/** Selects one more bullet by touch, wherever it is, or takes it out again. The first one starts this, without the last it ends. */
+export function pick({ key }: Row) {
+  const { picked } = ui.get();
+  if (!picked) {
+    // The keyboard goes away, and does not come back for a caret that was still to be placed.
+    (document.activeElement as HTMLElement | null)?.blur();
+    takeFocus();
+  }
+  const keys = new Set(picked);
+  if (!keys.delete(key)) keys.add(key);
+  ui.set({ selection: null, picked: keys.size ? [...keys] : null });
 }
