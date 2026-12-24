@@ -1,0 +1,233 @@
+# How to use Swanflowy
+
+Each part stands on its own: read what you need. How to install it is in the [README](../README.md).
+
+## The outline
+
+- `Enter` makes a bullet, `Tab` puts it inside the one above. Click its dot to open it as a page of its own
+- *Home* is for the lists that you make yourself. What you write down in a hurry has its place in the menu: to-dos go to
+  *Inbox*, notes to *Notes*, ideas to *Ideas*. *Move to…* in a bullet's menu brings one into a list
+- Select several bullets to move, complete or delete them together: by dragging across them, or on a phone with *Select
+  several* in a bullet's menu
+- `[[` links to another bullet; an opened bullet shows what links to it. In a bullet's menu, *Mirror to…* shows the same bullet
+  in a second place, and *Show as board* shows what is in it as columns
+- *History…* after *More…* in a bullet's menu has what it said before, for a year, to put back
+- Search as you type, also for words that are spread over a list and what is in it, and with a typo; `#tags` and `@people`,
+  `is:done`, `has:file` and more. *Keep this search* puts one that you need again in the menu, under a name of its own
+- Paste from web pages and documents: lists stay nested, and links and headings stay. `Ctrl` `Shift` `V` pastes only the text
+
+## To-dos
+
+Quick add is `Ctrl` `J`, or the + on a phone. It understands a date, a time, a repeat and a priority: "call Ana every friday
+3pm p1". *Today* and *Upcoming* show to-dos with a date from everywhere in the outline. Tap one there to change it, or swipe
+it: to the right it is done, to the left it is for tomorrow. A phone starts on *Today*.
+
+Below the to-dos, *Today* asks one thing at most, such as a moment with someone you wrote nothing about for a month. When it
+has nothing to ask, it shows what you wrote on this day in earlier years. *Not today* takes it away until tomorrow. An idea
+that you left alone for long comes back with a question on *Ideas*.
+
+**A log** of something that repeats, such as a filter to change: *Keep a log* in its menu puts a bullet *Log* in it. From then
+on, each time you finish it adds the date there, and you can write behind it what it cost.
+
+## Close the day
+
+After the shutdown ritual of Cal Newport: five minutes at the end of the day, so that the evening is free. *Today* offers it
+from 5pm, on the weekend too, and *Close the day…* below the to-dos starts it at any other time. One step comes after the
+other, and only those that have something to show:
+
+1. What is left of today: done, tomorrow, another day, or let it go. That takes only the date away. What repeats is skipped
+   until the next time
+2. A look at the newest in the inbox
+3. Three for tomorrow. They get that date and priority 1, so they come first on *Today* in the morning, after what has a time.
+   What has both already is one of the three; tap it to put something else first, and it stays for tomorrow with priority 2
+4. The check-ins and questions of the [journal](#journal) that are still open
+
+*Next* passes over a step, and *Stop here* keeps what you did until then. There is no reminder, and nobody counts the days
+that you did not close. That a day is closed is only known on the device where you did it.
+
+## Journal
+
+Open *Journal* and choose what to check in: that you did it, how many, how much, how it was (five faces), or an answer in
+words, with a goal if you like. From then on they are on the *Today* page, one tap each, with a place to write about the
+day. The *Journal* page has a calendar in the colors of one check-in, by month or a whole year, with how its goal is going
+and the days in words. With a goal of *at most*, the days over it are orange.
+Click a day there to read it, or to fill it in later; a dot means that something was written.
+When a check-in is clearly higher or lower on days with another one, it says so. That is not proof that one causes the other.
+
+A check-in *in words* is a question that you answer in a line, such as "What are you grateful for today?". One of those to
+begin with is after *Homework for Life* by Matthew Dicks: if you had to tell a five-minute story about today, what moment
+would you choose? Choose a question on the *Journal* page to read only its answers, one day after the other.
+
+*Trends* has a chart for each check-in, over twelve weeks or twelve months and by day of the week, with how often you kept
+its goal, for how long in a row, and the last four weeks next to the four before.
+
+It is all made of ordinary bullets, so search, sync, export and backups include it. A day is a bullet in the list
+*Journal*, with its check-ins as tags in the note, such as `#mood:4 #walk #sleep:7.5`; `#mood:4` in the search box finds
+those days. What can be checked in is the list *Check-ins*: search for it, and move its bullets to change their order.
+
+Agents do not see any of this until you allow it for each one under *Settings → Agents*. It is not encrypted in any
+other way than the rest of the outline. On the phone, the lock under *Settings* covers all of it.
+
+### The weather
+
+Choose a town under *Settings → Weather*, and your server adds the weather there to each day of the journal that has something
+in it, within an hour after the day is over: sun, clouds, fog, rain, snow or storm, and the highest temperature in °F. *Trends*
+then shows whether your mood goes along with it. The last three months are filled in at once, and so is a day that you write
+in later, up to 92 days back. On a trip it is still the weather at home.
+
+These are check-ins like any other, such as `#rain #daily-high:71`. What you take out of a day stays out, and a day where you
+typed the weather yourself is left as it is. A check-in has no numbers below zero, so on a day that cold there is only the word.
+
+[Weather data by Open-Meteo.com](https://open-meteo.com/), which is free for personal use, under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the word is made from its numbers. The names of places are from
+[GeoNames](https://www.geonames.org/). Open-Meteo hears which place it is about and how many days back, from the address of
+your server, and [may keep that for up to 90 days](https://open-meteo.com/en/terms).
+
+## Goals, values and moments
+
+*Add a page…* in the menu adds what not everybody wants:
+
+- **Goals**: what you want to get done, with the goals of your check-ins on top
+- **Values**: what matters to you
+- **Moments**: a page for each person, for the little things that you want to keep: a line, a photo, your voice. Each has its
+  date. The microphone there keeps the recording itself, and adds what you said in words when
+  [a service](#voice-notes) can write it down
+
+*Goals* and *Values* begin with *Mine* and *Ours*, which you can change like any other bullet. All of these can be deleted in
+the menu behind their title. *Goals* and *Values* come back as they were when you add them again, for as long as they are in
+the *Trash*. Agents do not see the moments, unless you allow them to see the journal.
+
+**A new year.** From December 26 until the end of January, *Today* offers to begin again with your goals and your values. *Start
+a new year* in the menu behind their title does it at another time, once a year. What is there goes under the old year, folded,
+with all that is in it. You begin with only the headings, or with a copy to change; dates, and what is done already, stay with
+the old year. The goals of your check-ins go on as they were.
+
+## Fill-ups
+
+*Add a page… → Fill-ups* makes a list for your car, with a line for each time at the pump, such as
+`41,200 mi · 11.3 gal · $38.00 · Dec 24, 2026`. From then on *Fill-up* is in quick add, and a button for it is on the page of
+the car. It takes the car of last time, asks when the odometer went back, and works without a connection. The lines are
+ordinary bullets. One that you change by hand still counts for as long as it has this form.
+
+Do you run [LubeLogger](https://lubelogger.com)? Enter its address and a key under *Settings → LubeLogger*, and choose the
+list of each car. Your server then hands on every fill-up in it, also those from before, and adds *In LubeLogger* to the line.
+It sends each one once, however often the line is changed, moved or copied after that, and what you change here later does not
+change it there. A copy says *In LubeLogger* too: take that out if you made it to write down another fill-up. LubeLogger may be
+at home, over `http`. Fill-ups in *Private* are not sent. What connects a list with a car is the link in its note.
+
+The key is kept in `data/lubelogger.json`, which only the server can read and which is not part of the nightly backups. This
+was tried with LubeLogger 1.7.5.
+
+## The private page, and pages to give away
+
+*Private*, also under *Add a page…*, is for what no agent is to see. There is no setting that shows it to one. It is not
+encrypted: who can read the server's disk or its backups can read it, so passwords belong in a password manager.
+
+*Ready to fill in*, in the same place, puts a page there that asks for what is worth writing down: *For a sitter*, an
+*Emergency binder* after [Ready.gov](https://www.ready.gov/financial-preparedness), and *House*, with what is in it and what
+needs care now and then. *Plans* has a place for this quarter and this week, and *Plan the week* with its steps, for every
+Sunday evening; tap its date for another day. They are ordinary bullets: change them as you like, and move one out of
+*Private* when an agent may help with it.
+
+*Share as a file* in the menu of any bullet makes one file of it and all that is in it. It opens in every browser, on any
+phone, without a connection, and prints well. Phone numbers in it can be tapped. Pictures are in it, made smaller and without
+the place where they were taken, and other files up to 18 MB together. It is a copy: what you change later is not in it, and
+you can't take it back.
+
+## Links
+
+What you share with the app goes to *Ideas* when it is nothing but links, and each link becomes an idea of its own. So you can
+clear out a phone full of tabs: in Chrome, open the tabs, choose *Select tabs* in the menu, then *Share tabs*, and pick
+Swanflowy. A list of links that you paste into quick add as an idea works the same. A page that is an open idea already is not
+added twice. *Links* at the top of *Ideas* shows only these.
+
+An idea that is only an address gets the title of its page. Your server opens the page once for that, a few seconds after it
+got the idea; the site sees a visit from the server's address, and nothing about you. It only goes to addresses on the
+internet, never to one inside your network, and it leaves out what is in the journal, the moments and the private page. Some
+sites do not tell their title to a server; an idea for one of those keeps the address. Sharing the page itself, from its own
+app or with the bookmark, brings the title along. *Settings → Links* turns this off.
+
+With a key from OpenAI, the same one as for [voice notes](#voice-notes), each link can also get a tag and a line about the
+page. This is off until you turn it on in the same place. Then your server sends the title and the first words of the page to
+OpenAI, which [does not train on them, but may keep them for up to 30 days](https://developers.openai.com/api/docs/guides/your-data).
+It never sends the address, your notes or your tags: the server itself picks from the answer the tags that you use already, or
+one new one. A page that anybody can open who knows its address, such as a shared document, is sent like any other. Links that
+have a tag or a note are left alone. In December 2026, about forty pages cost a cent. *What they did* under *Settings → Agents*
+undoes one, or all of them at once.
+
+## Calendars
+
+Under *Settings → Calendars* you enter the address of a calendar, and its appointments are on *Today*, and for the next four
+weeks in *Upcoming*. Nothing is written back. Any address of a calendar in the iCal format (`.ics`) works, also one inside your
+network:
+
+- **Google Calendar**: on a computer, open the settings, click the calendar, and copy the *Secret address in iCal format* under
+  [*Integrate calendar*](https://support.google.com/calendar/answer/37648). At work or school it may be switched off.
+- **Outlook.com**: *Settings → Calendar → Shared calendars → Publish a calendar*, and copy the ICS link.
+- **iCloud**: at icloud.com, turn on *Public Calendar* for the calendar, and copy the link.
+
+Whoever has such an address sees the calendar. So the server keeps it in `data/calendars.json`, which only the server can read
+and which is not part of the nightly backups, and never shows it again. Agents see neither the address nor the appointments.
+
+The server asks for a calendar again when it is older than 15 minutes and you have the app open. How soon a change is there also
+depends on the provider. Each device keeps the last answer, for when there is no connection. A rule for repeating that hardly
+any calendar app makes, such as "in week 20 of every year", shows only the first time.
+
+## Voice notes
+
+The microphone in quick add turns speech into text, and dates in what you say are understood as if you had typed them.
+It is there once one of these can do it:
+
+- **On the phone.** Android 12 and later can do it without a connection, on phones that have on-device speech
+  recognition, such as Pixels. The app uses this when it is there.
+- **With a service.** Under *Settings → Voice notes*, enter a key from OpenAI. It uses `gpt-transcribe`, which
+  [costs $0.0045 a minute](https://developers.openai.com/api/docs/models/gpt-transcribe) as of December 2026. A ChatGPT
+  subscription does not include the API, but some plans come with
+  [monthly API credit that you have to claim](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions).
+- **With your own server.** *Another service*, in the same place, takes the address of any Whisper server that has OpenAI's
+  `/v1/audio/transcriptions`, for example `http://192.168.1.10:8000/v1`.
+
+You can add several keys and services. The first one is used, and the next one when that does not work, for example because
+its credit is used up; the settings show what went wrong last time.
+
+The keys are kept in `data/voice.json`, which only the server can read and which is not part of the nightly backups.
+
+## Focus
+
+The button at the top right leaves only the page, for writing in peace. `Esc`, Back on a phone, or the × in the same corner
+ends it.
+
+Music goes with it when you have chosen some: attach songs to a bullet, or to several inside one, and choose *Play as music*
+in its menu. From then on Focus plays them on that device, in a random order, until you pause it. It goes on when you open
+another page or end Focus, and waits while you speak or play a recording. Songs that were played before also play without a
+connection, for as long as there is room for them. The buttons of a lock screen or a headset work in a browser, but not in
+the Android app. The lock of the app covers the page, not the music.
+
+## Bring things over
+
+*Settings → Bring things over* imports into one new bullet, and changes nothing in the other app. A copy that Swanflowy
+made goes back to where everything was.
+
+- **Todoist**: open tasks with projects, sections, subtasks, dates, repeats, priorities, labels and comments. Not
+  completed tasks, attachments (they become links) and reminders at another time than the task itself.
+- **Google Keep**: the .zip from Google Takeout, with checklists, labels and pictures. Google leaves out reminders.
+- **WorkFlowy**: its OPML export, with notes and completed items. Files, mirrors and sharing are not in it.
+
+A **journal** goes into the days of yours. It is a .csv file with a line for each day, from any spreadsheet:
+
+```csv
+date,Mood,"Coffee (count, at most 3 a day)",Walk,Sleep (number in h),text
+2026-12-20,4,2,yes,7.5,First snow
+2026-12-21,3,0,no,,
+```
+
+Each column other than `date` and `text` is a check-in. Behind its name you can say what kind it is, in the words that
+the list *Check-ins* uses: `faces`, `yes or no`, `count` or `number`, with a goal. Otherwise the values decide, and a
+column with words is added to the text. A question has its answers in a column such as `Thanks (words: What was good?)`.
+Days that you already have only get what they miss, so the same file can be imported twice.
+
+*Settings → Copy and export → Export the journal* makes such a file of yours, and importing it brings back every day. Not in
+it are photos, files, voice notes, stars, and when something was written or done; quotes and code become ordinary bullets, and
+what the note of a day says besides its check-ins becomes one too. In front of a cell that begins with `=`, `+`, `-` or `@`
+stands a `'`, so that no spreadsheet takes it for a formula. The import takes it off again. Dates have to stay like
+2026-12-31 when you save the file: Excel likes to change them.

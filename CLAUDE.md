@@ -1,8 +1,8 @@
 # Working on Swanflowy
 
-A self-hosted outliner for one person. The [README](README.md) says what it does, how it is installed, and what is in
-each folder; [docs/knots.md](docs/knots.md) lists what was untangled in the code, and what was left as it is on purpose. This page has what
-neither of them says.
+A self-hosted outliner for one person. The [README](README.md) says what it is, how to run it, and what is in each folder;
+[docs/guide.md](docs/guide.md) how each part is used; and [docs/knots.md](docs/knots.md) what was untangled in the code, and
+what was left as it is on purpose. This page has what none of them says.
 
 ## The plan
 
