@@ -578,7 +578,8 @@ describe('signing in through a browser', () => {
     expect(await works(later.access_token)).toBe(true);
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 5 * 60_000 });
     const said = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect((await renew(`${kept.tokens.refresh_token.slice(0, -1)}_`)).error).toBe('invalid_grant'); // made up
+    const madeUp = kept.tokens.refresh_token.replace(/.$/, (last: string) => (last === '_' ? '-' : '_'));
+    expect((await renew(madeUp)).error).toBe('invalid_grant');
     expect(await works(later.access_token)).toBe(true);
     expect((await renew(kept.tokens.refresh_token)).error).toBe('invalid_grant');
     expect(await works(later.access_token)).toBe(false);
