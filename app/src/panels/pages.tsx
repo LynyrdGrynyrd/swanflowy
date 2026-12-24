@@ -6,7 +6,8 @@ import {
 } from '@swanflowy/core';
 import { openBullet, openSettings, reveal } from '../address.ts';
 import { useAppointments } from '../appointments.ts';
-import { outline } from '../data/engine.ts';
+import { outline, useOutlineVersion } from '../data/engine.ts';
+import { Empty } from '../Empty.tsx';
 import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
 import { Fold } from '../outline/Fold.tsx';
@@ -18,8 +19,6 @@ import { askPermission, declineReminders, permissionState, reminderProblem } fro
 import { rowOf, run } from '../screen.ts';
 import { openCapture, toast, ui } from '../ui.ts';
 import { AppointmentList, AppointmentsToday } from './Appointments.tsx';
-import { useOutlineVersion } from './chrome.tsx';
-import { Empty } from './Empty.tsx';
 import { OneThing } from './OneThing.tsx';
 import { swipe } from './swipe.ts';
 

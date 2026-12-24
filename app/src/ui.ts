@@ -1,11 +1,14 @@
-import { GOALS, isDay, isMoments, LIST_FOR, PRIVATE, ROOT, VALUES, type Capture, type CheckIn, type FileRef, type TextField } from '@swanflowy/core';
+import { isDay, isMoments, OWN, ROOT, type Capture, type CheckIn, type FileRef, type TextField } from '@swanflowy/core';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { isNative, messageOf } from './data/api.ts';
 import { outline } from './data/engine.ts';
+import { ADDED, type Page } from './places.ts';
 import { createStore } from './store.ts';
 
-export type Page = 'outline' | 'today' | 'upcoming' | 'ideas' | 'journal' | 'trends' | 'trash' | 'settings';
 export type Theme = 'auto' | 'light' | 'dark';
+/** The parts of the settings, by their titles. */
+export type PartName = 'Your server' | 'Appearance' | 'Reminders' | 'Add from anywhere' | 'Lock' | 'Save a web page' | 'Calendars' | 'Weather' | 'Links' | 'Voice notes'
+  | 'LubeLogger' | 'Backups' | 'Copy and export' | 'Bring things over' | 'Signing in' | 'Signed-in devices' | 'Agents';
 
 export interface PickerRequest {
   mode: 'jump' | 'move' | 'mirror' | 'add';
@@ -72,7 +75,7 @@ export interface UiState {
   editing: { key: string; field: TextField } | null;
   toast: { text: string; action?: { label: string; run: () => void } } | null;
   /** The part of the settings to open there. */
-  part: string;
+  part: PartName | '';
   /** Bumped when something outside the outline changes what is shown. */
   tick: number;
 }
@@ -153,8 +156,8 @@ let captures = 0;
 function captureFor({ page, root }: UiState): CaptureRequest {
   if (page === 'ideas') return { as: 'idea' };
   if (page === 'today') return { as: 'todo', today: true };
-  const kind = (Object.keys(LIST_FOR) as Capture[]).find((k) => LIST_FOR[k] === root);
-  return kind || root === ROOT ? { as: kind ?? 'todo' } : { as: isDay(root) || [GOALS, VALUES, PRIVATE].includes(root) || isMoments(outline, root) ? 'note' : 'todo', to: root };
+  const kind = OWN[root]?.takes;
+  return kind || root === ROOT ? { as: kind ?? 'todo' } : { as: isDay(root) || ADDED.includes(root) || isMoments(outline, root) ? 'note' : 'todo', to: root };
 }
 
 /** Opens the quick box, set up for the page it is opened from. */

@@ -10,7 +10,7 @@ import { CheckMark, useNode } from '../outline/RowView.tsx';
 import { rowOf } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { ui } from '../ui.ts';
-import { Veil } from './overlays.tsx';
+import { Veil } from '../Veil.tsx';
 
 /** Makes a text field as high as what is in it. */
 export function useHeight(field: RefObject<HTMLTextAreaElement | null>, text: string) {

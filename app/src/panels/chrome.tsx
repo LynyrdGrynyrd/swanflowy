@@ -6,20 +6,18 @@ import {
 import { agenda, checkIns, isDay, INBOX, LISTS, MOMENTS, nodeLink, NOTES, ROOT, searchLink, searchOf, type Node } from '@swanflowy/core';
 import { go, linkTo, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
-import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
+import { outline, sync, syncNow, useOutlineVersion, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
 import { play } from '../music.ts';
 import { indentRows, outdentRows, pickFiles, setKind, shiftRows, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate, commandsFor, editNote } from '../outline/commands.ts';
 import { setQuiet } from '../outline/motion.ts';
 import { nameOf } from '../outline/names.ts';
+import { ADDED, FIXED, PLACES, type Page } from '../places.ts';
 import { caretNow, focusLater, isTitle, live, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
-import { openCapture, setPreference, toast, ui, UNSELECTED, type Page } from '../ui.ts';
+import { openCapture, setPreference, toast, ui, UNSELECTED } from '../ui.ts';
 import { keepCaret, Music } from './Music.tsx';
-import { ADDED, FIXED, PLACES } from './places.ts';
-
-export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
 
 const SYNC: Record<SyncState, [typeof CloudCheck, string]> = {
   local: [Smartphone, 'Kept on this phone only'], syncing: [RefreshCw, 'Syncing…'], synced: [CloudCheck, 'Everything is synced'],

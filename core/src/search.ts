@@ -29,6 +29,8 @@ function indexed(node: Node): Indexed {
 }
 
 type Test = (node: Node, ix: Indexed) => boolean;
+/** What is completed can be hidden. Who asks for it with this gets it all the same. */
+const isDone: Test = (n) => n.done !== null;
 
 /** One of the things that are asked for: any of its terms will do. */
 type Part = { test: Test; /** A word or a tag, and not something like is:todo. */ word: boolean; minus: boolean }[];
@@ -54,7 +56,7 @@ function operator(name: string, value: string, now: Date): Test | null {
   const today = formatDate(now);
   switch (name) {
     case 'is':
-      if (/^(done|complete|completed)$/.test(v)) return (n) => n.done !== null;
+      if (/^(done|complete|completed)$/.test(v)) return isDone;
       if (/^(open|incomplete|active)$/.test(v)) return (n) => n.done === null;
       if (/^(todo|task)s?$/.test(v)) return (n) => n.kind === 'todo';
       if (/^ideas?$/.test(v)) return (n) => n.kind === 'idea';
@@ -125,12 +127,9 @@ export function parseQuery(input: string, now = new Date()): Query | null {
     }
     const raw = phrase ?? bare;
     if (!raw) return;
-    let test: Test | null = null;
     const op = phrase === undefined ? bare.toLowerCase().match(/^([a-z]+):(.+)$/) : null;
-    if (op) {
-      test = operator(op[1]!, op[2]!, now);
-      if (test && !minus && op[1] === 'is' && /^(done|complete)/.test(op[2]!)) wantsDone = true;
-    }
+    let test = op && operator(op[1]!, op[2]!, now);
+    if (test === isDone && !minus) wantsDone = true;
     const word = !test;
     if (!test && phrase === undefined && /^[#@]./.test(bare)) {
       const tag = fold(bare);

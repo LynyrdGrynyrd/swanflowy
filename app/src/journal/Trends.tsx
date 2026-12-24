@@ -3,11 +3,10 @@ import {
   byWeekday, checkIns, describeGoal, formatDate, historyOf, isByWeek, isWeather, isYesOrNo, journal, keptIn, lately, parseDate, streak, trend, type CheckIn, type Day, type Goal, type Stretch,
 } from '@swanflowy/core';
 import { go } from '../address.ts';
-import { outline } from '../data/engine.ts';
+import { outline, useOutlineVersion } from '../data/engine.ts';
+import { Empty } from '../Empty.tsx';
 import { firstDayOfWeek } from '../locale.ts';
-import { useOutlineVersion } from '../panels/chrome.tsx';
-import { Empty } from '../panels/Empty.tsx';
-import { PLACES } from '../panels/places.ts';
+import { PLACES } from '../places.ts';
 import { number, withUnit } from './Calendar.tsx';
 import { faceOf } from './CheckLine.tsx';
 import { inContrast } from './JournalPage.tsx';

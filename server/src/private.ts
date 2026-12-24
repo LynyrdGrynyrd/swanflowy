@@ -1,9 +1,9 @@
-import { CHECK_INS, isDay, JOURNAL, MOMENTS, NEWER, PRIVATE, type Agent, type Node, type Outline } from '@swanflowy/core';
+import { CHECK_INS, isDay, ownLists, type Agent, type Node, type Outline } from '@swanflowy/core';
 
 /** What no agent sees: these, and all that is in them. After a restore, the newer versions can come from the private page or the journal. */
-export const NEVER: readonly string[] = [PRIVATE, NEWER];
+export const NEVER: readonly string[] = ownLists((l) => l.agents === 'never');
 /** What they only see when the owner lets them. */
-const ON_REQUEST: readonly string[] = [JOURNAL, MOMENTS];
+const ON_REQUEST: readonly string[] = ownLists((l) => l.agents === 'ask');
 
 /** The pages that an agent does not see. */
 export const hiddenFrom = (agent: Pick<Agent, 'journal'>): readonly string[] => (agent.journal ? NEVER : [...NEVER, ...ON_REQUEST]);

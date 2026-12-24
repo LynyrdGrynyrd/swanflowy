@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { formatDate, isDay, nodeLink, toAsk, type Ask, type Past } from '@swanflowy/core';
 import { go } from '../address.ts';
-import { outline } from '../data/engine.ts';
+import { outline, useOutlineVersion } from '../data/engine.ts';
 import { DayInWords, Written } from '../journal/CheckLine.tsx';
 import { nameOf } from '../outline/names.ts';
 import { useStore } from '../store.ts';
 import { CLOSED, openCapture, redraw, save, saved, toast, ui } from '../ui.ts';
-import { useOutlineVersion } from './chrome.tsx';
 import { Beginnings } from './NewYear.tsx';
 
 /** What this device was told not to ask any more: the ids of people, a page with its year, and the evening. */

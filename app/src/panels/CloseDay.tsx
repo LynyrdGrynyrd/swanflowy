@@ -3,7 +3,7 @@ import { Flag } from 'lucide-react';
 import {
   addDays, addTo, describeDate, describeDue, dueIn, formatDate, INBOX, isFirst, joinDue, letGo, newFirst, putFirst, takeBack, titleOf, toClose, type Node,
 } from '@swanflowy/core';
-import { outline } from '../data/engine.ts';
+import { outline, useOutlineVersion } from '../data/engine.ts';
 import { AboutToday } from '../journal/CheckLine.tsx';
 import { undo } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
@@ -13,10 +13,9 @@ import { CheckMark } from '../outline/RowView.tsx';
 import { rowOf, run } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { redraw, save, toast, ui } from '../ui.ts';
+import { Veil } from '../Veil.tsx';
 import { AppointmentLine } from './Appointments.tsx';
-import { useOutlineVersion } from './chrome.tsx';
 import { isOff, setOff } from './OneThing.tsx';
-import { Veil } from './overlays.tsx';
 import { complete, later, listOf } from './pages.tsx';
 import { swipe } from './swipe.ts';
 

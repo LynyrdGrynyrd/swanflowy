@@ -8,9 +8,9 @@ import { api, outline } from '../data/engine.ts';
 import { chooseFiles, saveFile } from '../data/files.ts';
 import { readKeep } from '../data/keep.ts';
 import { undo } from '../outline/actions.ts';
+import { PLACES } from '../places.ts';
 import { fail, toast } from '../ui.ts';
 import { useCopy } from './OnlyHere.tsx';
-import { PLACES } from './places.ts';
 
 /** Everything that is imported goes into one new bullet, to sort out from there. */
 function put(name: string, trees: Tree[], message: (bullets: number) => string) {

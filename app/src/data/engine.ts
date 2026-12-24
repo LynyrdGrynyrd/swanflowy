@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { Outline, SYNC_VERSION, type Pending, type SyncResponse } from '@swanflowy/core';
 import { createStore } from '../store.ts';
 import { Api, ApiError, deviceName, isNative, messageOf } from './api.ts';
@@ -14,6 +15,8 @@ export type SyncState =
   | 'error';
 
 export const outline = new Outline();
+/** For what shows more than one bullet. */
+export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
 export let disk: Disk;
 export let api = new Api();
 

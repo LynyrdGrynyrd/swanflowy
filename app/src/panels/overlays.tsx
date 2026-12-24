@@ -8,18 +8,17 @@ import { useFileUrl } from '../data/files.ts';
 import { ALT, MOD, MOVE } from '../keys.ts';
 import { firstDayOfWeek } from '../locale.ts';
 import { replaceText, undo } from '../outline/actions.ts';
-import { keepPlace } from '../outline/caret.ts';
 import { commandsFor, FIRST, type Command } from '../outline/commands.ts';
 import { nameOf, pathOf } from '../outline/names.ts';
 import { mirrorTo, moveInto } from '../outline/place.ts';
-import { suggest } from '../outline/suggest.ts';
 import { inPieces } from '../pieces.ts';
+import { PLACES, type Place } from '../places.ts';
 import { permissionState, type Permission } from '../reminders.ts';
-import { focusLater, isTitle, rowOf, selectedRows } from '../screen.ts';
+import { focusLater, isTitle, rowOf, selectedRows, suggest } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { toast, ui } from '../ui.ts';
+import { Veil } from '../Veil.tsx';
 import { pinch } from './pinch.ts';
-import { PLACES, type Place } from './places.ts';
 
 /**
  * Keeps a floating box inside the part of the screen that the keyboard leaves free. With `cover` it may lie over the
@@ -40,54 +39,6 @@ function usePlacement(x: number, top: number, bottom: number, deps: unknown[], c
     el.style.top = `${cover ? Math.max(8, Math.min(bottom + 4, h - box.height - 8)) : below ? bottom + 4 : Math.max(8, top - box.height - 4)}px`;
   }, deps);
   return ref;
-}
-
-/** The boxes that are open, the top one last. */
-const veils: { box: HTMLElement; goBack: () => void }[] = [];
-const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select, textarea';
-
-/**
- * Covers the page behind a dialog or menu. It closes on the click, not on the press before it: otherwise the click of a
- * tap would land on whatever is underneath.
- */
-export function Veil({ close, escape = close, clear, children }: { close: () => void; escape?: () => void; clear?: boolean; children: React.ReactNode }) {
-  const pressed = useRef(false);
-  const latest = useRef(escape);
-  latest.current = escape;
-  const box = useRef<HTMLDivElement>(null);
-  // Before anything inside takes the focus. When this one takes the place of another, that one knows where to go back to.
-  const [goBack] = useState(() => keepPlace(veils.at(-1)?.goBack));
-  // Wherever the focus is. What is inside may want the key first.
-  useEffect(() => {
-    const me = { box: box.current!, goBack };
-    veils.push(me);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || veils.at(-1) !== me) return;
-      if (e.key === 'Escape') latest.current();
-      else if (e.key === 'Tab') {
-        const inside = [...me.box.querySelectorAll<HTMLElement>(FOCUSABLE)];
-        const [end, start] = e.shiftKey ? [inside[0], inside.at(-1)] : [inside.at(-1), inside[0]];
-        const at = document.activeElement as HTMLElement;
-        // Before a title that only was given the focus, there is nothing but the page behind.
-        if (me.box.contains(at) && at !== end && !(e.shiftKey && at.tabIndex < 0)) return;
-        start?.focus();
-      } else return;
-      e.preventDefault();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      veils.splice(veils.indexOf(me), 1);
-      goBack();
-      document.removeEventListener('keydown', onKey);
-    };
-  }, []);
-  return (
-    <div className={`veil${clear ? ' clear' : ''}`} ref={box} onPointerDown={(e) => { pressed.current = e.target === e.currentTarget; }}
-      onClick={(e) => { if (pressed.current && e.target === e.currentTarget) close(); }}
-      onContextMenu={clear ? (e) => { e.preventDefault(); close(); } : undefined}>
-      {children}
-    </div>
-  );
 }
 
 export function SuggestList() {

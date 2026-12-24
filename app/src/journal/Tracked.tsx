@@ -1,10 +1,9 @@
 import { useMemo } from 'react';
 import { checkIns, describeGoal, formatDate, historyOf, journal, keptIn, soFar } from '@swanflowy/core';
 import { go } from '../address.ts';
-import { outline } from '../data/engine.ts';
+import { outline, useOutlineVersion } from '../data/engine.ts';
 import { firstDayOfWeek } from '../locale.ts';
-import { useOutlineVersion } from '../panels/chrome.tsx';
-import { PLACES } from '../panels/places.ts';
+import { PLACES } from '../places.ts';
 import { withUnit } from './Calendar.tsx';
 
 /** On top of the page with goals: how those are going that can be told from the journal. */

@@ -3,7 +3,7 @@ import { App as NativeApp } from '@capacitor/app';
 import { formatDate, isDay, isMoments, nodeLink, ROOT } from '@swanflowy/core';
 import { closeTop, go, linkTo, openBullet, reveal, setQuery, START } from './address.ts';
 import { isNative } from './data/api.ts';
-import { askServer, disk, outline, sync, syncNow } from './data/engine.ts';
+import { askServer, disk, outline, sync, syncNow, useOutlineVersion } from './data/engine.ts';
 import { CheckInDialog } from './journal/CheckInDialog.tsx';
 import { JournalPage } from './journal/JournalPage.tsx';
 import { Trends } from './journal/Trends.tsx';
@@ -15,7 +15,7 @@ import { OutlineView } from './outline/OutlineView.tsx';
 import { activeSpot } from './outline/spot.ts';
 import { AddPage } from './panels/AddPage.tsx';
 import { CaptureBox } from './panels/Capture.tsx';
-import { AddBubble, liftAboveKeyboard, PickBar, Sidebar, Toolbar, TopBar, useOutlineVersion } from './panels/chrome.tsx';
+import { AddBubble, liftAboveKeyboard, PickBar, Sidebar, Toolbar, TopBar } from './panels/chrome.tsx';
 import { CloseDay } from './panels/CloseDay.tsx';
 import { ConnectForm, Welcome, type Ways } from './panels/Connect.tsx';
 import { ContextMenu, DatePicker, Enlarged, Help, History, Picker, SuggestList, Toast } from './panels/overlays.tsx';
@@ -24,9 +24,9 @@ import { FillUpBox } from './panels/FillUp.tsx';
 import { NotSynced } from './panels/NotSynced.tsx';
 import { OnlyHere } from './panels/OnlyHere.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
-import { PLACES } from './panels/places.ts';
 import { SettingsPage } from './panels/Settings.tsx';
 import { Sheet } from './panels/Sheet.tsx';
+import { PLACES, type Page } from './places.ts';
 import { isApart, isTitle, selectedRows } from './screen.ts';
 import { useStore } from './store.ts';
 import { CLOSED, openBox, openCapture, setPreference, ui, UNSELECTED } from './ui.ts';
@@ -100,6 +100,18 @@ export function App() {
 /** With only a keyboard: from the start of the window to what the page is about. */
 const skipToPage = () => document.querySelector<HTMLElement>('main :is(button, a[href], input, select, summary, [data-field]):not([tabindex="-1"])')?.focus();
 
+/** What is on each page. Those with a key begin again at midnight. */
+const PAGES: Record<Page, (day: string) => React.ReactNode> = {
+  outline: (day) => <OutlineView key={day} />,
+  today: (day) => <Today key={day} />,
+  upcoming: (day) => <Upcoming key={day} />,
+  ideas: (day) => <Ideas key={day} />,
+  journal: (day) => <JournalPage key={day} />,
+  trends: (day) => <Trends key={day} />,
+  trash: () => <Trash />,
+  settings: () => <SettingsPage />,
+};
+
 function Main() {
   const page = useStore(ui, (s) => s.page);
   const root = useStore(ui, (s) => s.root);
@@ -127,14 +139,7 @@ function Main() {
         )}
         <NotSynced day={day} />
         {page !== 'settings' && <OnlyHere />}
-        {page === 'outline' && <OutlineView key={day} />}
-        {page === 'today' && <Today key={day} />}
-        {page === 'upcoming' && <Upcoming key={day} />}
-        {page === 'ideas' && <Ideas key={day} />}
-        {page === 'journal' && <JournalPage key={day} />}
-        {page === 'trends' && <Trends key={day} />}
-        {page === 'trash' && <Trash />}
-        {page === 'settings' && <SettingsPage />}
+        {PAGES[page](day)}
       </main>
       <Toolbar />
       <PickBar />

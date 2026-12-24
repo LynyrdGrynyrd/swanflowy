@@ -331,7 +331,7 @@ describe('what is due', () => {
     expect(hits('is:idea')).toEqual(['an idea']);
     expect(hits('is:repeating')).toEqual(['tomorrow']);
     expect(hits('Is:Repeating')).toEqual(['tomorrow']);
-    expect(['is:done', 'Is:Done', 'is:DONE or', '-is:done', 'is:open'].map((q) => parseQuery(q, NOW)!.wantsDone)).toEqual([true, true, true, false, false]);
+    expect(['is:done', 'Is:Done', 'is:DONE or', 'is:completed', '-is:done', 'is:open'].map((q) => parseQuery(q, NOW)!.wantsDone)).toEqual([true, true, true, true, false, false]);
   });
   it('changes a date in place', () => {
     expect(withDue({ text: 'a @2026-12-20 09:00 every week b', note: '' }, '2027-01-01')).toEqual({ field: 'text', v: 'a @2027-01-01 b' });

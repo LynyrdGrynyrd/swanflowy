@@ -8,11 +8,11 @@ import { chooseFiles } from '../data/files.ts';
 import { hasMod } from '../keys.ts';
 import { attachFiles } from '../outline/actions.ts';
 import { nameOf } from '../outline/names.ts';
+import { PLACES } from '../places.ts';
 import { useStore } from '../store.ts';
 import { saved, toast, ui, type CaptureRequest } from '../ui.ts';
+import { Veil } from '../Veil.tsx';
 import { canListen, canRecord, listen, transcribe, VoiceError, type Listening } from '../voice.ts';
-import { Veil } from './overlays.tsx';
-import { PLACES } from './places.ts';
 import { useHeight } from './Sheet.tsx';
 
 /** What was typed when the box got closed by accident. */
