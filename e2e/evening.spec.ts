@@ -184,7 +184,9 @@ test('more than three that matter most: it says so, and one goes behind the othe
   }
   await go(app, '#/today');
   await expect(line(app)).toBeVisible();
-  // The page is open when the evening comes.
+  // The page is open when the evening comes, and nothing else draws it again.
+  await synced(app);
+  await app.context().setOffline(true);
   await app.clock.fastForward('03:00');
   await pressOnPage(app, 'Begin');
   await expect(step(app)).toHaveText('Three for tomorrow');
