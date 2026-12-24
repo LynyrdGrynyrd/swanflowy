@@ -35,7 +35,8 @@ export async function readBody(req: IncomingMessage, limit: number, seconds = 30
   return Buffer.concat(chunks);
 }
 
-export async function readJson(req: IncomingMessage, limit: number): Promise<Record<string, unknown>> {
+/** Small unless a route says otherwise. */
+export async function readJson(req: IncomingMessage, limit = 10_000): Promise<Record<string, unknown>> {
   const body = await readBody(req, limit);
   try {
     const value: unknown = JSON.parse(body.toString('utf8'));

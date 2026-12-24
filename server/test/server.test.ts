@@ -103,12 +103,16 @@ describe('signing in', () => {
   });
 
   it('refuses everything else without signing in', async () => {
-    await setUp();
-    for (const path of ['/api/reminders', '/api/sessions', '/api/wait?cursor=0', `/api/files/${'a'.repeat(64)}`]) {
+    const token = await setUp();
+    for (const path of ['/api/reminders', '/api/sessions', '/api/wait?cursor=0', `/api/files/${'a'.repeat(64)}`, '/api/nothing']) {
       expect((await call(path)).status).toBe(401);
       expect((await call(path, { token: 'made-up' })).status).toBe(401);
     }
     expect((await call('/api/sync', { json: { ops: [] } })).status).toBe(401);
+    // Only the owner hears what is not there: another address, or another method.
+    for (const [path, method] of [['/api/nothing', 'GET'], ['/api/reminders', 'HEAD'], ['/api/status', 'DELETE'], ['/api/agents/0123', 'DELETE']] as const) {
+      expect((await call(path, { token, method })).status).toBe(404);
+    }
   });
 
   it('slows down guessing, even for the right password', async () => {
@@ -662,5 +666,12 @@ describe('the web app', () => {
       });
       expect(body).not.toBe('secret');
     }
+  });
+
+  it('takes an address that is none for what it is, and not for a failure of its own', async () => {
+    const status = await new Promise((resolve, reject) => {
+      rawRequest(base, { path: '//' }, (r) => resolve(r.resume().statusCode)).on('error', reject).end();
+    });
+    expect(status).toBe(400);
   });
 });

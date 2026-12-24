@@ -1,9 +1,10 @@
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cars, HANDED_ON, isHandedOn, WAS_THERE, type Car, type FillUp, type LubeLoggerSettings } from '@swanflowy/core';
 import type { Database } from './db.ts';
 import type { Desk } from './desk.ts';
 import { HttpError, isObject } from './http.ts';
+import { keepSecret } from './secrets.ts';
 
 /** A fill-up may still be changed or taken back: it goes out when nothing has changed for this long. */
 const QUIET = 5000;
@@ -89,22 +90,14 @@ export class LubeLogger {
   }
 
   #keep(to: Kept | null): void {
-    if (!to) {
-      rmSync(this.#file, { force: true });
-    } else {
-      const fresh = `${this.#file}.new`;
-      rmSync(fresh, { force: true });
-      writeFileSync(fresh, JSON.stringify(to), { mode: 0o600 });
-      renameSync(fresh, this.#file);
-    }
+    keepSecret(this.#file, to);
     this.#kept = to;
   }
 
   async run(): Promise<void> {
     const { signal } = this.#stop;
     while (!signal.aborted) {
-      await this.#db.waitForChange(this.#seen, LATER, signal);
-      while (!signal.aborted && await this.#db.waitForChange(this.#db.latest, this.#quiet, signal));
+      await this.#db.settled(this.#seen, LATER, this.#quiet, signal);
       if (signal.aborted) return;
       this.#seen = this.#db.latest;
       const kept = this.#kept;
