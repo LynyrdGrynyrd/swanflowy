@@ -1,9 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { describeMoment, MIN_PASSWORD, type BackupStatus, type SessionList } from '@swanflowy/core';
+import { describeMoment, MIN_PASSWORD, type BackupStatus, type PasskeyList, type ServerStatus, type Services, type SessionList } from '@swanflowy/core';
 import { version } from '../../package.json';
-import { isNative, messageOf } from '../data/api.ts';
+import { isNative } from '../data/api.ts';
 import { api, disconnect, outline, sync } from '../data/engine.ts';
-import { phone, type LockState, type Ways } from '../phone.ts';
+import { phone } from '../phone.ts';
 import { askPermission, permissionState, type Permission } from '../reminders.ts';
 import { useStore } from '../store.ts';
 import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
@@ -13,8 +13,8 @@ import { ConnectForm, Secret } from './Connect.tsx';
 import { Links } from './Links.tsx';
 import { LubeLogger } from './LubeLogger.tsx';
 import { lastCopy } from './OnlyHere.tsx';
-import { Part } from './Part.tsx';
-import { confirmWithPasskey, Passkeys, usePasskeys } from './Passkeys.tsx';
+import { NoAnswer, Part, useAttempt, useDevice, useServer, type OnServer } from './Part.tsx';
+import { confirmWithPasskey, Passkeys } from './Passkeys.tsx';
 import { BringOver, Clipper, Export } from './Transfer.tsx';
 import { VoiceNotes } from './VoiceNotes.tsx';
 import { Weather } from './Weather.tsx';
@@ -50,10 +50,7 @@ export function SettingsPage() {
       <Reminders />
       {isNative && <AddAnywhere />}
       {isNative && <Lock />}
-      {hasServer && <Calendars />}
-      {hasServer && <Links />}
-      {hasServer && <Weather />}
-      {hasServer && <LubeLogger />}
+      {hasServer && <Connected />}
       {hasServer && <Backups />}
       <Part title="Bring things over">{() => <BringOver hasServer={hasServer} />}</Part>
       {!isNative && matchMedia('(pointer: fine)').matches && <Part title="Save a web page">{() => <Clipper />}</Part>}
@@ -61,34 +58,47 @@ export function SettingsPage() {
       {hasServer && (
         <>
           <Part title="Agents">{() => <Agents />}</Part>
-          <Part title="Voice notes">{() => <VoiceNotes />}</Part>
           <Part title="Signed-in devices">{() => <Devices />}</Part>
-          <Part title="Change password">{() => <Password />}</Part>
-          <Passkeys />
+          <SigningIn />
         </>
       )}
-      <Versions hasServer={hasServer} />
+      <p className="versions">Swanflowy {version}{hasServer && <ServerVersion />}</p>
     </div>
   );
 }
 
+/** What the server does with others. It answers for three of them at once. */
+function Connected() {
+  const services = useServer<Services>('/api/services');
+  return (
+    <>
+      <Calendars />
+      <Links {...services} />
+      <Weather {...services} />
+      <LubeLogger {...services} />
+      <Part title="Voice notes">{() => <VoiceNotes onChange={services.load} />}</Part>
+    </>
+  );
+}
+
+function SigningIn() {
+  const passkeys = useServer<PasskeyList>('/api/passkeys');
+  return (
+    <>
+      <Part title="Change password">{() => <Password {...passkeys} />}</Part>
+      <Passkeys {...passkeys} />
+    </>
+  );
+}
+
 /** Which versions are at work here, to name when something is odd. */
-function Versions({ hasServer }: { hasServer: boolean }) {
-  const [server, setServer] = useState<string | null>(null);
-  useEffect(() => {
-    if (hasServer) api.status().then((status) => setServer(status.version), () => setServer(''));
-  }, [hasServer]);
-  return <p className="versions">Swanflowy {version}{hasServer && server !== null && (server ? `, on a server with ${server}` : ', no connection to the server')}</p>;
+function ServerVersion() {
+  const { now } = useServer<ServerStatus>('/api/status');
+  return now === undefined ? null : now ? `, on a server with ${now.version}` : ', no connection to the server';
 }
 
 function Reminders() {
-  const [permission, setPermission] = useState<Permission>('unknown');
-  useEffect(() => {
-    const check = () => void permissionState().then(setPermission);
-    check();
-    addEventListener('focus', check); // back from the phone's settings
-    return () => removeEventListener('focus', check);
-  }, []);
+  const [permission = 'unknown', setPermission] = useDevice(permissionState);
   const text: Record<Permission, string> = {
     unknown: '', granted: isNative ? 'On. This phone notifies you at the time you set, even without a connection.' : 'On, while Swanflowy is open in this browser. The Android app also notifies you when it is closed.',
     inexact: 'On, but Android may deliver them a few minutes late. Allow exact alarms to get them on time.',
@@ -112,8 +122,7 @@ function Reminders() {
 
 /** What the Android app can do outside of itself, for those who would never have looked for it. */
 function AddAnywhere() {
-  const [ways, setWays] = useState<Ways | null>(null);
-  useEffect(() => void phone.ways().then(setWays, () => {}), []);
+  const [ways] = useDevice(phone.ways);
   if (!ways) return null;
   const addTile = () => void phone.addTile().then(({ added }) => added && toast('“Add to Swanflowy” is in your quick settings'), fail);
   return (
@@ -138,13 +147,7 @@ function AddAnywhere() {
 }
 
 function Lock() {
-  const [lock, setLock] = useState<LockState | null>(null);
-  useEffect(() => {
-    const check = () => void phone.lock().then(setLock);
-    check();
-    addEventListener('focus', check);
-    return () => removeEventListener('focus', check);
-  }, []);
+  const [lock, setLock] = useDevice(phone.lock);
   if (!lock) return null;
   return (
     <Part title="Lock" now={lock.on ? 'On' : 'Off'}>
@@ -159,18 +162,16 @@ function Lock() {
 }
 
 function Devices() {
-  const [list, setList] = useState<SessionList | null>(null);
+  const { now: list, load } = useServer<SessionList>('/api/sessions');
   const edits = useSyncExternalStore(outline.subscribe, () => outline.pendingCount);
   const files = useStore(sync, (s) => s.files);
   const losing = [edits && `${edits} unsynced edit${edits > 1 ? 's' : ''}`, files && `${files} attachment${files > 1 ? 's' : ''}`].filter(Boolean).join(' and ');
   const [sure, setSure] = useState(false);
-  const load = () => void api.json<SessionList>('/api/sessions').then(setList, () => setList(null));
-  useEffect(load, []);
   const end = (s: SessionList[number]) => void api.send(`/api/sessions/${s.id}`, { method: 'DELETE' }).then(load, fail);
   return (
     <>
-      {!list && <p>The list is available when the server can be reached.</p>}
-      {list?.map((s) => (
+      <NoAnswer now={list} />
+      {list && list.map((s) => (
         <div className="entry" key={s.id}>
           <div className="what"><span>{s.name}{s.current && ' (this one)'}</span><small>Last used {describeMoment(s.seen, false)}</small></div>
           {!s.current && <button onClick={() => end(s)}>Sign out</button>}
@@ -190,13 +191,12 @@ function Devices() {
 }
 
 function Backups() {
-  const [status, setStatus] = useState<BackupStatus | null>(null);
-  useEffect(() => void api.json<BackupStatus | null>('/api/backups').then(setStatus, () => {}), []);
+  const { now: status } = useServer<BackupStatus>('/api/backups');
   const when = (at: number | null) => (at === null ? 'not yet' : describeMoment(at));
   const now = status && (status.problem ? <b className="error">Need attention</b> : status.second ? 'On two disks' : 'On one disk');
   return (
     <Part title="Backups" now={now}>
-      {() => (!status ? <p>How they are doing can be seen when the server can be reached.</p> : (
+      {() => (!status ? <NoAnswer now={status} /> : (
         <>
           {status.problem && <p className="error" role="alert">{status.problem}</p>}
           <p>Your server makes one every night. Last checked: {when(status.made)}.</p>
@@ -209,23 +209,20 @@ function Backups() {
   );
 }
 
-function Password() {
-  const [error, setError] = useState('');
-  const { passkeys = [], only: onlyPasskeys = false } = usePasskeys() ?? {};
-  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
+function Password({ now }: OnServer<PasskeyList>) {
+  const { busy, error, attempt } = useAttempt();
+  const { passkeys, only: onlyPasskeys } = now || { passkeys: [], only: false };
+  const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget;
     const data = new FormData(form);
-    try {
+    void attempt(async () => {
       const proof = onlyPasskeys ? { passkey: await confirmWithPasskey() } : { current: data.get('current') };
-      await api.send('/api/password', { json: { ...proof, password: data.get('password'), keepAgents: data.get('agents') === null } });
       const agentsToo = data.get('agents') !== null;
+      await api.send('/api/password', { json: { ...proof, password: data.get('password'), keepAgents: !agentsToo } });
       form.reset();
-      setError('');
       toast(`Password changed. Other devices ${agentsToo ? 'and agents have to connect' : 'have to sign in'} again.`);
-    } catch (x) {
-      setError(messageOf(x));
-    }
+    });
   };
   return (
     <form onSubmit={submit} className="stack">
@@ -234,7 +231,7 @@ function Password() {
       <label className="tick"><input name="agents" type="checkbox" defaultChecked />Disconnect all agents too</label>
       {error && <p className="error" role="alert">{error}</p>}
       {passkeys.length > 0 && <p>Your passkeys go on working. To take one away, use Passkeys below.</p>}
-      <button>Change password</button>
+      <button disabled={busy}>Change password</button>
     </form>
   );
 }

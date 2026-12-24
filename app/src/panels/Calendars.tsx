@@ -1,36 +1,27 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { CalendarList } from '@swanflowy/core';
 import { askForAppointments } from '../appointments.ts';
-import { messageOf } from '../data/api.ts';
-import { api } from '../data/engine.ts';
 import { fail, toast } from '../ui.ts';
-import { Part } from './Part.tsx';
+import { Part, useAttempt, useServer } from './Part.tsx';
 
 /** A server before version 0.14 has no such thing, and then neither has this page. */
 export function Calendars() {
-  const [list, setList] = useState<CalendarList | null>(null);
+  const { now: list, send } = useServer<CalendarList>('/api/calendars');
   const [adding, setAdding] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  useEffect(() => void api.json<CalendarList>('/api/calendars').then(setList, () => {}), []);
+  const { busy, error, attempt } = useAttempt();
   if (!list) return null;
   const change = async (json: Record<string, unknown>) => {
-    setList(await api.json<CalendarList>('/api/calendars', { json }));
+    await send({ json });
     void askForAppointments();
   };
-  const add = async (e: React.FormEvent<HTMLFormElement>) => {
+  const add = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const calendar = Object.fromEntries(new FormData(e.currentTarget));
-    setBusy(true);
-    setError('');
-    try {
+    void attempt(async () => {
       await change(calendar);
       setAdding(false);
       toast('Its appointments are on Today and in Upcoming');
-    } catch (x) {
-      setError(messageOf(x));
-    }
-    setBusy(false);
+    });
   };
   return (
     <Part title="Calendars" now={list.some((c) => c.problem) ? <b className="error">Need attention</b> : list.map((c) => c.name).join(', ')}>
@@ -48,7 +39,7 @@ export function Calendars() {
             </div>
           ))}
           {list.length > 0 && !adding ? <div className="buttons"><button onClick={() => setAdding(true)}>Add another calendar</button></div> : (
-            <form className="stack service" onSubmit={(e) => void add(e)}>
+            <form className="stack service" onSubmit={add}>
               <label>Name<input name="name" maxLength={60} autoComplete="off" placeholder="Family" required /></label>
               <label>Private address<input name="address" type="url" autoComplete="off" placeholder="https://… or webcal://…" required /></label>
               <p>In Google Calendar on a computer, open Settings and click the calendar. Under <i>Integrate calendar</i>, copy the <i>Secret address in iCal format</i>. The ICS link of a calendar that you publish in Outlook.com works too, and so does the link of a public calendar in iCloud.</p>

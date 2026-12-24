@@ -3,6 +3,7 @@ import { connectClaude, describeMoment, type Access, type AgentList, type AgentR
 import { reveal } from '../address.ts';
 import { outline, api } from '../data/engine.ts';
 import { fail, toast } from '../ui.ts';
+import { NoAnswer, useServer } from './Part.tsx';
 
 const ACCESS: Record<Access, string> = { write: 'Read and change', add: 'Read and add', read: 'Only read' };
 const day = (t: number) => describeMoment(t, false);
@@ -14,17 +15,15 @@ const isPublic = (address: string) => {
 };
 
 export function Agents() {
-  const [state, setState] = useState<AgentList | null>(null);
+  const { now, load } = useServer<AgentList>('/api/agents');
   const [adding, setAdding] = useState(false);
   const [made, setMade] = useState<{ name: string; token: string } | null>(null);
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const [undoing, setUndoing] = useState(false);
   const address = api.url || location.origin;
-  const load = () => void api.json<AgentList>('/api/agents').then(setState, () => setState(null));
   // The log grows while an agent is at work.
   useEffect(() => {
-    load();
     const timer = setInterval(load, 15_000);
     return () => clearInterval(timer);
   }, []);
@@ -65,13 +64,13 @@ export function Agents() {
     </div>
   );
   // A server that is older than this app only has the single entries.
-  const runs = state?.runs ?? state?.log.map((l): AgentRun => ({ agent: l.agent, from: l.n, to: l.n, since: l.at, at: l.at, count: 1, left: l.canUndo ? 1 : 0, log: [l] })) ?? [];
+  const runs = !now ? [] : now.runs ?? now.log.map((l): AgentRun => ({ agent: l.agent, from: l.n, to: l.n, since: l.at, at: l.at, count: 1, left: l.canUndo ? 1 : 0, log: [l] }));
 
   return (
     <>
       <p>Let AI agents and scripts work with your outline. Each gets access of its own, puts its name on what it adds, and can be undone below. The journal and the moments you keep stay hidden from them until you allow it, and the page <i>Private</i> always does.</p>
-      {!state && <p>The list is available when the server can be reached.</p>}
-      {state?.agents.map((a) => (
+      <NoAnswer now={now} />
+      {now && now.agents.map((a) => (
         <div className="entry" key={a.id}>
           <div className="what">
             <span>{a.name}</span>

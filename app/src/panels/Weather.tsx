@@ -1,25 +1,21 @@
-import { useEffect, useState } from 'react';
-import type { Place, Services, WeatherSettings } from '@swanflowy/core';
+import { useState } from 'react';
+import type { Place, Services } from '@swanflowy/core';
 import { api } from '../data/engine.ts';
 import { WeatherSource } from '../journal/WeatherSource.tsx';
 import { fail } from '../ui.ts';
-import { Part } from './Part.tsx';
+import { Part, type OnServer } from './Part.tsx';
 
 /** The place of which the journal gets the weather. A server before version 0.14 has no such thing, and then neither has this page. */
-export function Weather() {
-  const [now, setNow] = useState<WeatherSettings>();
+export function Weather({ now: services, send }: OnServer<Services>) {
   const [changing, change] = useState(false);
   const [found, setFound] = useState<Place[] | null>(null);
-  useEffect(() => void api.json<Services>('/api/services').then((s) => setNow(s.weather), () => {}), []);
+  const now = services && services.weather;
   if (!now) return null;
   const done = () => {
     change(false);
     setFound(null);
   };
-  const choose = (weather: Place | null) => void api.json<Services>('/api/services', { json: { weather } }).then((s) => {
-    setNow(s.weather);
-    done();
-  }, fail);
+  const choose = (weather: Place | null) => void send({ json: { weather } }).then(done, fail);
   const find = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const name = String(new FormData(e.currentTarget).get('name'));

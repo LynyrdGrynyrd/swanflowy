@@ -1,25 +1,13 @@
-import { useEffect } from 'react';
 import type { Services } from '@swanflowy/core';
 import { openSettings } from '../address.ts';
-import { api } from '../data/engine.ts';
-import { createStore, useStore } from '../store.ts';
 import { fail } from '../ui.ts';
-import { Part } from './Part.tsx';
-
-const store = createStore<{ now: Services | null }>({ now: null });
-
-/** Also when the keys have changed: one of them may be for this. */
-export function loadServices() {
-  api.json<Services>('/api/services').then((now) => store.set({ now }), () => store.set({ now: null }));
-}
+import { Part, type OnServer } from './Part.tsx';
 
 /** A server before version 0.13 has no such thing, and then neither has this page. */
-export function Links() {
-  const services = useStore(store, (s) => s.now);
-  useEffect(loadServices, []);
-  if (!services) return null;
-  const { titles, tags, canTag, problem } = services;
-  const change = (to: Partial<Services>) => void api.json<Services>('/api/services', { json: to }).then((now) => store.set({ now }), fail);
+export function Links({ now, send }: OnServer<Services>) {
+  if (!now) return null;
+  const { titles, tags, canTag, problem } = now;
+  const change = (to: Partial<Services>) => void send({ json: to }).catch(fail);
   return (
     <Part title="Links" now={titles ? 'On' : 'Off'}>
       {() => (

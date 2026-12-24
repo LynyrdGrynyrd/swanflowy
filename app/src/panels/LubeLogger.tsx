@@ -1,28 +1,26 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { addTo, cars, connectCar, JOURNAL, listNamed, MOMENTS, PRIVATE, ROOT, vehicleLink, type LubeLoggerSettings, type Services } from '@swanflowy/core';
-import { api, outline } from '../data/engine.ts';
+import { outline } from '../data/engine.ts';
 import { run } from '../screen.ts';
 import { fail, toast } from '../ui.ts';
 import { useOutlineVersion } from './chrome.tsx';
-import { Part } from './Part.tsx';
+import { Part, type OnServer } from './Part.tsx';
 
 type Vehicle = LubeLoggerSettings['vehicles'][number];
 
 /** Where fill-ups are handed on to. A server before version 0.14 has no such thing, and then neither has this page. */
-export function LubeLogger() {
-  const [now, setNow] = useState<LubeLoggerSettings>();
+export function LubeLogger({ now: services, send }: OnServer<Services>) {
   const [changing, change] = useState(false);
-  useEffect(() => void api.json<Services>('/api/services').then((s) => setNow(s.lubelogger), () => {}), []);
+  const now = services && services.lubelogger;
   if (!now) return null;
-  const send = (lubelogger: { url: string; key?: string } | null, done: string) => void api.json<Services>('/api/services', { json: { lubelogger } }).then((s) => {
-    setNow(s.lubelogger);
+  const connect = (lubelogger: { url: string; key?: string } | null, done: string) => void send({ json: { lubelogger } }).then(() => {
     change(false);
     toast(done);
   }, fail);
   const save = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const { url, key } = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-    send({ url: url!, ...(key ? { key } : {}) }, 'Connected');
+    connect({ url: url!, ...(key ? { key } : {}) }, 'Connected');
   };
   return (
     <Part title="LubeLogger" now={now.url ? new URL(now.url).host : 'Off'}>
@@ -33,7 +31,7 @@ export function LubeLogger() {
           {now.url && !changing ? (
             <>
               <Vehicles all={now.vehicles} address={now.url} />
-              <div className="buttons"><button onClick={() => change(true)}>Change</button><button onClick={() => send(null, 'Turned off')}>Turn off</button></div>
+              <div className="buttons"><button onClick={() => change(true)}>Change</button><button onClick={() => connect(null, 'Turned off')}>Turn off</button></div>
             </>
           ) : (
             <form className="stack" onSubmit={save}>

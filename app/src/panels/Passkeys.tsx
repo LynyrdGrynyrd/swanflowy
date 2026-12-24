@@ -1,17 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { describeMoment, type PasskeyInvite, type PasskeyList } from '@swanflowy/core';
-import { deviceName, isNative, messageOf } from '../data/api.ts';
+import { deviceName, isNative } from '../data/api.ts';
 import { api } from '../data/engine.ts';
 import { canPasskey, makePasskey, signWithPasskey } from '../passkey.ts';
-import { createStore, useStore } from '../store.ts';
 import { fail, toast } from '../ui.ts';
 import { Secret } from './Connect.tsx';
-import { Part } from './Part.tsx';
-
-const store = createStore<{ now: PasskeyList | null }>({ now: null });
-
-/** What `Passkeys` below found, or null. */
-export const usePasskeys = () => useStore(store, (s) => s.now);
+import { Part, useAttempt, type OnServer } from './Part.tsx';
 
 /** Has a passkey say that it is the owner, in place of the password. */
 export async function confirmWithPasskey() {
@@ -20,16 +14,13 @@ export async function confirmWithPasskey() {
 }
 
 /** An older server has no such thing, and then neither has this page. */
-export function Passkeys() {
-  const list = usePasskeys();
+export function Passkeys({ now, send }: OnServer<PasskeyList>) {
   const [adding, setAdding] = useState(false);
-  useEffect(() => void api.json<PasskeyList>('/api/passkeys').then((now) => store.set({ now }), () => store.set({ now: null })), []);
-  if (!list) return null;
-  const { passkeys, only } = list;
-  const send = (path: string, init: Parameters<typeof api.send>[1]) => api.json<PasskeyList>(path, init).then((now) => store.set({ now }));
+  if (!now) return null;
+  const { passkeys, only } = now;
   const isHere = passkeys.some((p) => p.address === location.origin);
   const allowOnly = async (only: boolean) => {
-    await send('/api/passkeys/only', { json: { only, passkey: await confirmWithPasskey() } });
+    await send({ json: { only, passkey: await confirmWithPasskey() } }, '/api/passkeys/only');
     toast(only ? 'Only passkeys are allowed from now on' : 'The password is allowed again');
   };
   return (
@@ -43,12 +34,12 @@ export function Passkeys() {
                 <span>{p.name}</span>
                 <small>{p.address.replace('https://', '')}  ·  {p.seen ? `last used ${describeMoment(p.seen, false)}` : 'not used yet'}</small>
               </div>
-              <button onClick={() => void send(`/api/passkeys/${p.id}`, { method: 'DELETE' }).then(() => toast(`${p.name} can’t sign in any more`), fail)}>Remove</button>
+              <button onClick={() => void send({ method: 'DELETE' }, `/api/passkeys/${p.id}`).then(() => toast(`${p.name} can’t sign in any more`), fail)}>Remove</button>
             </div>
           ))}
           {!canPasskey ? (
             <p>{isNative ? `To add one, open ${api.url.replace('https://', '')} in your browser.` : 'To add one, open Swanflowy at an https address with a name, not a number.'}</p>
-          ) : adding ? <NewPasskey only={only} close={() => setAdding(false)} /> : (!only || isHere) && (
+          ) : adding ? <NewPasskey only={only} send={send} close={() => setAdding(false)} /> : (!only || isHere) && (
             <div className="buttons"><button onClick={() => setAdding(true)}>Add a passkey</button></div>
           )}
           {passkeys.length > 0 && (
@@ -63,26 +54,20 @@ export function Passkeys() {
   );
 }
 
-function NewPasskey({ only, close }: { only: boolean; close: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
+function NewPasskey({ only, send, close }: { only: boolean; send: OnServer<PasskeyList>['send']; close: () => void }) {
+  const { busy, error, attempt } = useAttempt();
+  const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
-    setBusy(true);
-    try {
+    void attempt(async () => {
       const invite = await api.json<PasskeyInvite>('/api/passkeys/new', { json: only ? { passkey: await confirmWithPasskey() } : { password: data.get('password') } });
-      const now = await api.json<PasskeyList>('/api/passkeys', { json: { name: data.get('name'), passkey: await makePasskey(invite) } });
-      store.set({ now });
+      await send({ json: { name: data.get('name'), passkey: await makePasskey(invite) } });
       toast('Next time, sign in with your passkey');
       close();
-    } catch (x) {
-      setError(messageOf(x));
-      setBusy(false);
-    }
+    });
   };
   return (
-    <form className="stack banner" onSubmit={(e) => void submit(e)}>
+    <form className="stack banner" onSubmit={submit}>
       <label>Name, to tell them apart<input name="name" required maxLength={60} defaultValue={deviceName()} /></label>
       {only ? <p>First show one that you have, then make the new one.</p> : <label>Your password<Secret name="password" autoComplete="current-password" required autoFocus /></label>}
       {error && <p className="error" role="alert">{error}</p>}

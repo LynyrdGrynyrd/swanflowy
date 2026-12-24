@@ -1,44 +1,38 @@
 import { useEffect, useState } from 'react';
 import type { VoiceService, VoiceSettings } from '@swanflowy/core';
-import { api } from '../data/engine.ts';
 import { fail, toast } from '../ui.ts';
-import { loadServices } from './Links.tsx';
 import { phoneCanListen, usePhone, usesPhone } from '../voice.ts';
+import { NoAnswer, useServer } from './Part.tsx';
 
 const isOpenAI = (url: string) => new URL(url).hostname === 'api.openai.com';
 const hostOf = (url: string) => (isOpenAI(url) ? 'OpenAI' : new URL(url).host);
 
-export function VoiceNotes() {
-  const [settings, setSettings] = useState<VoiceSettings | null>(null);
+/** One of the keys may be for something else too, so others want to hear of a change. */
+export function VoiceNotes({ onChange }: { onChange: () => void }) {
+  const { now: settings, send } = useServer<VoiceSettings>('/api/voice');
   /** The one that is being changed, or "new". */
   const [editing, edit] = useState<string | null>(null);
   /** Null where the phone cannot do it by itself. */
   const [onPhone, setOnPhone] = useState<boolean | null>(null);
   useEffect(() => {
-    void api.json<VoiceSettings>('/api/voice').then(setSettings, () => {});
     void phoneCanListen().then(async (can) => setOnPhone(can ? await usesPhone() : null));
   }, []);
   const choose = (phone: boolean) => {
     usePhone(phone);
     setOnPhone(phone);
   };
-  const send = async (json: Record<string, unknown>, done: string) => {
-    try {
-      setSettings(await api.json<VoiceSettings>('/api/voice', { json }));
-      loadServices();
-      edit(null);
-      toast(done);
-    } catch (error) {
-      fail(error);
-    }
-  };
+  const change = (json: Record<string, unknown>, done: string) => void send({ json }).then(() => {
+    onChange();
+    edit(null);
+    toast(done);
+  }, fail);
   // A server before version 0.12 keeps one, and does not say its name.
-  const services: VoiceService[] = settings?.services ?? (settings && (settings.hasKey || settings.ready) ? [{ id: 'first', name: '', ...settings }] : []);
-  const isOld = settings !== null && !settings.services;
+  const services: VoiceService[] = !settings ? [] : settings.services ?? (settings.hasKey || settings.ready ? [{ id: 'first', name: '', ...settings }] : []);
+  const isOld = !!settings && !settings.services;
   const form = (service?: VoiceService) => (
     <ServiceForm
       key={service?.id ?? 'new'} service={service} isFirst={!services.length} close={services.length ? () => edit(null) : undefined}
-      save={(changed) => void send({ ...changed, ...(isOld ? {} : { id: service?.id ?? 'new' }) }, 'Saved. Say something in quick add to try it.')}
+      save={(changed) => change({ ...changed, ...(isOld ? {} : { id: service?.id ?? 'new' }) }, 'Saved. Say something in quick add to try it.')}
     />
   );
   return (
@@ -51,7 +45,7 @@ export function VoiceNotes() {
           <label><input type="radio" name="voice" checked={!onPhone} onChange={() => choose(false)} />The service below: usually more accurate</label>
         </fieldset>
       )}
-      {!settings && <p>The service can be set up when the server can be reached.</p>}
+      <NoAnswer now={settings} />
       {services.map((s, i) => (editing === s.id ? form(s) : (
         <div className="entry" key={s.id}>
           <div className="what">
@@ -59,9 +53,9 @@ export function VoiceNotes() {
             <small>{[s.name && hostOf(s.url), s.model, services.length > 1 && (i ? 'when the one above does not work' : 'comes first')].filter(Boolean).join('  ·  ')}</small>
             {s.problem && <small className="error">Last time: {s.problem}</small>}
           </div>
-          {i > 0 && <button onClick={() => void send({ first: s.id }, `${s.name || hostOf(s.url)} comes first now`)}>Put first</button>}
+          {i > 0 && <button onClick={() => change({ first: s.id }, `${s.name || hostOf(s.url)} comes first now`)}>Put first</button>}
           <button onClick={() => edit(s.id)}>Change</button>
-          <button onClick={() => void send(isOld ? { url: s.url, model: s.model, key: '' } : { remove: s.id }, 'Removed')}>Remove</button>
+          <button onClick={() => change(isOld ? { url: s.url, model: s.model, key: '' } : { remove: s.id }, 'Removed')}>Remove</button>
         </div>
       )))}
       {settings && (!services.length || editing === 'new' ? form() : !isOld && editing === null && (

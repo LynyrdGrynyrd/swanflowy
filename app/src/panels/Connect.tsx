@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { MIN_PASSWORD, type ServerStatus } from '@swanflowy/core';
-import { Api, isNative, messageOf } from '../data/api.ts';
+import { Api, isNative } from '../data/api.ts';
 import { connect } from '../data/engine.ts';
 import { canPasskey, signWithPasskey } from '../passkey.ts';
 import { signInWithBrowser } from '../phone.ts';
+import { useAttempt } from './Part.tsx';
 
 /** A password that can be looked at, because it is only asked for once. */
 export function Secret(props: React.ComponentProps<'input'>) {
@@ -25,19 +26,8 @@ export type Ways = Pick<ServerStatus, 'setUp' | 'passkey' | 'onlyPasskeys'>;
 export function ConnectForm({ ways = { setUp: true }, onDone }: { ways?: Ways; onDone?: () => void }) {
   const [url, setUrl] = useState('');
   const [found, setFound] = useState<Ways & { url: string } | null>(isNative ? null : { url: '', ...ways });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const { busy, error, attempt } = useAttempt();
 
-  const attempt = async (work: () => Promise<void>) => {
-    setBusy(true);
-    setError('');
-    try {
-      await work();
-    } catch (x) {
-      setError(messageOf(x));
-    }
-    setBusy(false);
-  };
   const find = () => attempt(async () => {
     const typed = url.trim().replace(/\/+$/, '');
     if (/^http:/i.test(typed)) throw new Error('Use an https address, so that your password and notes are encrypted on the way');
