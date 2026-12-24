@@ -1,5 +1,5 @@
 import { devices } from '@playwright/test';
-import { bullet, caretIn, expect, expectOutline, focusedText, lines, menu, outlineOf, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, lines, menu, outlineOf, processorTime, test, write } from './fixtures.ts';
 
 const HOUSE = `
   House
@@ -264,20 +264,10 @@ test('a long list stays quick', async ({ app }) => {
   await app.reload();
   await app.getByText('Bullet number 5 #tag5').click();
   await app.keyboard.press('End');
-  const spent = await app.evaluate(async () => {
-    const el = document.activeElement as HTMLElement;
-    const times: number[] = [];
-    for (let i = 0; i < 20; i++) {
-      const start = performance.now();
-      document.execCommand('insertText', false, 'a');
-      await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
-      times.push(performance.now() - start);
-    }
-    return { text: el.textContent, median: times.sort((a, b) => a - b)[10]! };
-  });
-  expect(spent.text).toContain('a'.repeat(20));
-  console.log(`      one letter in an outline of 4000 bullets: ${spent.median.toFixed(1)} ms`);
-  expect(spent.median).toBeLessThan(100);
+  const letter = await processorTime(app, async () => { for (let i = 0; i < 20; i++) await app.keyboard.press('a'); }) / 20;
+  await expect(app.getByText('Bullet number 5 #tag5')).toHaveText(`Bullet number 5 #tag5${'a'.repeat(20)}`);
+  console.log(`      one letter in an outline of 4000 bullets: ${letter.toFixed(1)} ms`);
+  expect(letter).toBeLessThan(100);
   await app.getByLabel('Search', { exact: true }).fill('number 3999');
   await expect.poll(() => outlineOf(app)).toHaveLength(2);
 });

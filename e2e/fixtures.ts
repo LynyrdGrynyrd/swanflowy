@@ -199,6 +199,21 @@ export async function exchange(o: Outline, page: Page, server: TestServer) {
   }
 }
 
+/** How much of the processor the page takes for one of these, in ms. Unlike the time on a clock, a busy machine adds little to it. */
+export async function processorTime(page: Page, ...acts: (() => Promise<unknown>)[]) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
+  const spent = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration')!.value * 1000;
+  const before = await spent();
+  for (const act of acts) {
+    await act();
+    await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn))));
+  }
+  const after = await spent();
+  await cdp.detach();
+  return (after - before) / acts.length;
+}
+
 /** Opens a part of the settings. */
 export const part = (page: Page, title: string) => page.locator('.part > summary').getByRole('heading', { name: title }).click();
 
