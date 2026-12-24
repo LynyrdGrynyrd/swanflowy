@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { create, formatDate, insertTrees, orderAfter, Outline, purge, remove, ROOT, type SyncResponse, type Version } from '@swanflowy/core';
+import { create, formatDate, insertTrees, moveTo, orderAfter, Outline, purge, remove, ROOT, type SyncResponse, type Version } from '@swanflowy/core';
 import { Agents } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
@@ -213,6 +213,31 @@ describe('syncing over http', () => {
     const b = new Outline();
     await sync(b, token);
     expect(texts(b)).toEqual(texts(a));
+  });
+
+  it('keeps a bullet that one device moved out of a list which another deleted for good', async () => {
+    const token = await setUp();
+    const [phone, laptop] = [new Outline(), new Outline()];
+    const list = add(phone, 'Trip');
+    const id = add(phone, 'Photos', list);
+    const file = { id: 'f', hash: 'a'.repeat(64), name: 'beach.jpg', type: 'image/jpeg', size: 5 };
+    phone.run([{ t: 'file+', id, file }]);
+    // More than what fits into one request, or into one answer.
+    phone.run(insertTrees(phone, Array.from({ length: 2500 }, (_, i) => ({ text: `n${i}`, children: [] })), id, null).drafts);
+    add(phone, 'Hotel', list);
+    await sync(phone, token);
+    await sync(laptop, token);
+    phone.run(moveTo(phone, [id], ROOT, null));
+    laptop.run(remove(laptop, [list]));
+    laptop.run(purge(laptop, list));
+    await sync(laptop, token);
+    await sync(phone, token);
+    await sync(laptop, token);
+    const kept = ['Photos', ...Array.from({ length: 2500 }, (_, i) => `n${i}`)];
+    expect(texts(phone)).toEqual(kept);
+    expect(texts(laptop)).toEqual(kept);
+    expect(laptop.get(id)!.files).toEqual([file]);
+    expect(db.filesInUse()).toContain(file.hash);
   });
 
   it('ignores malformed edits without getting stuck on them', async () => {

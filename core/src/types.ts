@@ -69,7 +69,7 @@ export interface Node extends ScalarFields {
   st: Partial<Record<ScalarField | 'move', number>>;
   /** Server sequence number of the last change; 0 for rows the server has not confirmed. */
   seq: number;
-  /** Permanently deleted. Only a stub remains so that late edits cannot bring it back. */
+  /** Permanently deleted. Only a stub remains, so that late edits do not bring it back unless something was written in them. */
   purged?: true;
 }
 
@@ -81,7 +81,10 @@ interface OpBase {
   /** Time of the edit; strictly increasing on each device. */
   ts: number;
 }
-/** `again` is for a server that lost bullets, or the last edits to them: it holds the state that server had confirmed. */
+/**
+ * `again` is for a server that lost bullets, or the last edits to them: it holds the state that server had confirmed. Also
+ * for a bullet that was deleted for good while the device that sends this still worked on it.
+ */
 export type CreateOp = OpBase & { t: 'create'; node: Node; again?: true };
 export type SetOp = { [F in ScalarField]: OpBase & { t: 'set'; f: F; v: ScalarFields[F] } }[ScalarField];
 /** Text edits carry the text they started from, so concurrent edits can be merged. */

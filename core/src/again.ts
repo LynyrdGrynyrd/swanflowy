@@ -1,0 +1,108 @@
+import { applyToRow, isLive, newest, sameContent, writes } from './apply.ts';
+import { newId } from './id.ts';
+import { ROOT, type Node, type Op } from './types.ts';
+
+type Rows = ReadonlyMap<string, Node | undefined>;
+
+/**
+ * Another device emptied the trash before the edits from here arrived, so the server had only stubs left to apply them
+ * to. This gives the edits that make it end as if the trash had been emptied after them: a bullet that was moved out,
+ * restored or written in here is made again, with everything inside it. The list around it stays deleted, and so does the
+ * rest of it.
+ *
+ * `rows` are as the server has them now, and `was` holds those that this sync has changed as they were before. The server
+ * has seen the `sent` edits, and not the `waiting` ones.
+ */
+export function makeAgain(rows: Rows, was: Rows, sent: Op[], waiting: Op[]): Op[] {
+  if (!sent.length && !waiting.length) return [];
+  const [sentTo, waitingFor] = [sent, waiting].map((ops) => groupBy(ops, (op) => op.id)) as [Map<string, Op[]>, Map<string, Op[]>];
+  const edited = (row: Node | undefined, ops: Op[] = []) => ops.reduce(applyToRow, row);
+  // How a bullet would be if the other devices had done nothing, and how it is.
+  const asSent = (id: string) => edited(was.has(id) ? was.get(id) : rows.get(id), sentTo.get(id));
+  const asMine = (id: string) => edited(asSent(id), waitingFor.get(id));
+  const asIs = (id: string) => edited(find(id) ?? rows.get(id), waitingFor.get(id));
+  const isShown = (id: string) => {
+    if (id !== ROOT && !isLive(asIs(id))) return false;
+    for (let p = id, depth = 0; p !== ROOT; depth++) {
+      const node = asIs(p);
+      // One that was deleted for good is not in the way: what comes back goes into what was around it.
+      if (!node || (!node.purged && node.deleted !== null) || depth > 10_000) return false;
+      p = node.parent;
+    }
+    return true;
+  };
+
+  const ids = [...new Set([...was.keys(), ...sentTo.keys()])];
+  // Also those that nothing happened to: one may be in a list that was restored. Only looked for when it matters.
+  let mirrors: Map<string | null | undefined, string[]> | undefined;
+  const mirrorsOf = (id: string) => (mirrors ??= groupBy([...new Set([...rows.keys(), ...waitingFor.keys()])], (m) => asMine(m)?.mirrorOf)).get(id) ?? [];
+  /** What comes back, and null for what stays gone. */
+  const found = new Map<string, Node | null>();
+  function find(id: string): Node | null {
+    if (!found.has(id)) {
+      found.set(id, null);
+      found.set(id, rows.get(id)?.purged && isLive(was.get(id)) ? rescued(id) : null);
+    }
+    return found.get(id)!;
+  }
+  function rescued(id: string): Node | null {
+    const [{ purged: _, ...stub }, old, mine] = [rows.get(id)!, asSent(id)!, asMine(id)!];
+    if (old.purged || mine.purged) return null;
+    // One that was deleted by itself has a time for that. The others only went with what was around them.
+    const deleted = stub.deleted! <= (stub.st.deleted ?? 0) ? stub.deleted : null;
+    const node = newest({ ...stub, ...contentOf(old), deleted, updated: stub.updated + 1 }, { ...mine, updated: 0 });
+    if (waitingFor.get(id)?.some(writes)) return { ...node, deleted: null };
+    if (node.deleted === null) {
+      if (node.parent !== ROOT && (find(node.parent) || isShown(node.parent))) return node;
+      const isMoved = (mine.st.move ?? 0) > (was.get(id)!.st.move ?? 0) && mine.st.move === node.st.move;
+      const isRestored = node.st.deleted !== stub.st.deleted;
+      if ((isMoved || isRestored) && (node.parent === ROOT || isLive(asIs(node.parent)))) return node;
+    }
+    // A mirror needs it, and shows it from the trash.
+    return mirrorsOf(id).some((m) => isShown(m)) ? applyToRow(node, { op: '', t: 'set', id, ts: stub.deleted!, f: 'deleted', v: stub.deleted }) as Node : null;
+  }
+
+  for (const id of was.keys()) {
+    const [row, before] = [rows.get(id)!, was.get(id)];
+    if (row.purged) find(id);
+    else if (isLive(before) && sentTo.get(id)?.some(writes) && (row.st.deleted ?? 0) > (before.st.deleted ?? 0)) {
+      // What was written here brought it back. If the server has nothing more than that, the rest was gone.
+      // Its place is for the moves below.
+      const [bare, old] = [edited(applyToRow(before, { op: '', t: 'purge', id, ts: 0 }), sentTo.get(id))!, asSent(id)!];
+      found.set(id, sameContent(bare, row) ? newest({ ...row, ...contentOf(old), updated: row.updated + 1 }, { ...old, updated: 0, st: { ...old.st, move: 0 } }) : row);
+    }
+  }
+  // Nor did the server have the place for what was put into such a bullet, or was in there and has come back by itself.
+  const moves = ids.flatMap((id): Op[] => {
+    const [row, mine] = [rows.get(id), asSent(id)];
+    if (!row || !mine || row.parent === mine.parent || !(found.get(id) || found.get(mine.parent))) return [];
+    // Nothing goes into the trash with it.
+    if (!isShown(mine.parent)) return [];
+    return [{ op: newId(), t: 'move', id, ts: mine.st.move ?? mine.created, parent: mine.parent, order: mine.order }];
+  });
+  return [...offers([...found.values()].filter((node) => node !== null && node !== rows.get(node.id)) as Node[]), ...moves];
+}
+
+/** Edits that give the server bullets that it does not have, each after the one that it is in. */
+export function offers(nodes: Node[]): Op[] {
+  const known = new Map(nodes.map((n) => [n.id, n]));
+  const depth = (node: Node): number => {
+    let d = 0;
+    for (let p = known.get(node.parent); p && d < 10_000; p = known.get(p.parent)) d++;
+    return d;
+  };
+  return nodes.map((node) => ({ node, d: depth(node) })).sort((a, b) => a.d - b.d)
+    .map(({ node }) => ({ op: newId(), t: 'create', id: node.id, ts: node.created, node: { ...node, seq: 0 }, again: true }));
+}
+
+const contentOf = ({ text, note, files, mirrorOf }: Node) => ({ text, note, files, mirrorOf });
+
+function groupBy<K, T>(items: T[], key: (item: T) => K) {
+  const groups = new Map<K, T[]>();
+  for (const item of items) {
+    const group = groups.get(key(item));
+    if (group) group.push(item);
+    else groups.set(key(item), [item]);
+  }
+  return groups;
+}
