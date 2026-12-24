@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { FileText, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
+import { ChevronDown, FileText, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
 import { addTo, captured, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, INBOX, isDay, readTask, spoken, type Capture, type Found } from '@swanflowy/core';
 import { openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
@@ -130,7 +130,7 @@ function Box({ request }: { request: CaptureRequest }) {
           >{voice.state === 'listening' ? <Square size={15} fill="currentColor" /> : <Mic size={18} />}</button>
           {voice.state !== 'off' && <span className="voice-state" role="status">{{ starting: 'Starting…', listening: <Clock />, working: 'Writing it down…' }[voice.state]}</span>}
           <button type="button" className="icon" aria-label="Attach file" title="Attach file" onClick={pick}><Paperclip size={18} /></button>
-          <button type="button" className="place" title="Choose another place" onClick={() => ui.set({ picker: { mode: 'add', ids: [] } })}>{place}</button>
+          <button type="button" className="place" title="Choose another place" onClick={() => ui.set({ picker: { mode: 'add', ids: [] } })}><span>Goes to {place}</span><ChevronDown size={15} /></button>
           <button className="primary" disabled={voice.state === 'working' || (voice.state === 'off' && !text.trim() && !files.length && !voice.problem?.recording)}>Add</button>
         </div>
       </form></div>

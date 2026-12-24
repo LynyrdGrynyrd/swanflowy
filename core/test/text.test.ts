@@ -245,6 +245,9 @@ describe('import and export', () => {
     const shape = (ts: Tree[]): unknown => ts.map((t) => (t.children.length ? [t.text, shape(t.children)] : t.text));
     expect(shape(fromText('one\n\ttwo\n\t\tthree\nfour'))).toEqual([['one', [['two', ['three']]]], 'four']);
     expect(shape(fromText('* a\n    * b\n  * c\n• d'))).toEqual([['a', ['b', 'c']], 'd']);
+    // A title above a list with dashes, when that is asked for.
+    expect(shape(fromText('Packing\n- Boots\n  - Laces\n- Hat\nLater', true))).toEqual([['Packing', [['Boots', ['Laces']], 'Hat']], 'Later']);
+    expect(shape(fromText('Packing\n- Boots'))).toEqual(['Packing', 'Boots']);
     expect(shape(fromText('-5 degrees\n#tag stays'))).toEqual(['-5 degrees', '#tag stays']);
   });
   it('writes text that reads back the same', () => {

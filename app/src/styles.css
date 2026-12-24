@@ -84,7 +84,9 @@ aside a small { margin-left: auto; font-size: 13px; font-weight: 500; font-varia
 aside svg { flex: none; }
 aside h2 { margin: 16px 10px 4px; font-size: 13px; font-weight: 600; color: var(--soft); }
 aside .dot { width: 6px; height: 6px; margin: 0 5px; border-radius: 50%; background: var(--faint); flex: none; }
-aside .foot { margin-top: auto; padding-top: 18px; display: grid; gap: 1px; }
+aside .foot { position: sticky; bottom: calc(-12px - env(safe-area-inset-bottom)); margin: auto 0 calc(-12px - env(safe-area-inset-bottom)); padding: 14px 0 calc(12px + env(safe-area-inset-bottom)); display: grid; gap: 1px; background: var(--panel); }
+aside .foot > div { display: flex; }
+aside .foot > div > a { flex: 1; }
 .switch input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
 
 main { max-width: 860px; margin: 0 auto; padding: 8px max(20px, env(safe-area-inset-right)) 45vh max(20px, env(safe-area-inset-left)); }
@@ -201,7 +203,6 @@ main:has(> .outline > .board) { max-width: 1500px; }
 .start:hover { background: var(--hover); color: var(--ink); }
 .empty { color: var(--soft); padding: 18px 0; max-width: 55ch; }
 div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px; }
-.empty svg { box-sizing: content-box; padding: 13px; margin-bottom: 9px; border-radius: 50%; background: var(--select); color: var(--accent); }
 .empty strong { color: var(--ink); font-size: 1.05rem; }
 .linked { margin: 34px 0 0; }
 .linked summary { font-size: 14px; font-weight: 550; color: var(--soft); margin: 0; }
@@ -319,7 +320,7 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .chosen small { display: block; padding-top: 2px; font-weight: 400; line-height: 1.35; color: var(--soft); }
 .actions { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 14px 14px; }
 /* Buttons that look like one. The rest are icons, lines of a list, and words in a text. */
-:where(.actions, .buttons, .stack, .choices, .part, .transfer details, .page-actions, .entry, .below-heat) > :where(button:not(.check, .what, .when, .more)) {
+:where(.actions, .buttons, .stack, .choices, .part, .transfer details, .page-actions, .entry) > :where(button:not(.check, .what, .when, .more)) {
   padding: 7px 13px; border-radius: 9px; background: var(--panel); font-weight: 550; white-space: nowrap; flex: none; transition: background 0.12s, scale 0.12s;
   &:hover { background: var(--hover); }
   &:active { scale: 0.97; }
@@ -338,7 +339,10 @@ button.danger { background: var(--danger); color: var(--bg); }
 .capture textarea::placeholder { color: var(--faint); }
 .capture .actions { align-items: center; padding-top: 4px; }
 .capture .actions .icon { padding: 0; background: none; }
-.capture .place { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }
+.capture .place { display: flex; align-items: center; gap: 4px; margin-left: auto; min-width: 0; flex-shrink: 1; background: none; color: var(--soft); font-weight: 400; }
+.capture .place:hover { background: var(--hover); }
+.capture .place span { overflow: hidden; text-overflow: ellipsis; }
+.capture .place svg { flex: none; }
 .check-in form { max-width: none; padding: 18px; gap: 14px; }
 .check-in .kinds { flex-wrap: wrap; padding: 0; }
 .check-in .actions { padding: 4px 0 0; }
@@ -435,7 +439,6 @@ kbd { font: inherit; }
   .search:not(:focus-within, .active) { background: none; }
   .search:not(:focus-within, .active) input { opacity: 0; }
   .column { flex-basis: min(264px, 74vw); }
-  .heat > :nth-child(-n + 80) { display: none; }
 }
 
 /* ---- pages ------------------------------------------------------------------------ */
@@ -465,6 +468,7 @@ kbd { font: inherit; }
 .page header button { color: var(--accent); font-weight: 550; font-size: 15px; }
 .page .start { margin-top: 0; }
 .page > .chips { margin-bottom: 14px; }
+.page > .buttons + .chips { margin-top: 28px; }
 .again { background: var(--panel); border-radius: 12px; padding: 14px 18px 16px; }
 .again .what { text-align: left; font-size: 1.15rem; font-weight: 600; overflow-wrap: anywhere; }
 .again h2 { color: var(--soft); font-weight: 550; font-size: 15px; }
@@ -502,27 +506,46 @@ button.pill, .pill button, label.pill { padding: 5px 14px; }
 .feeling { flex: none; width: 24px; padding-top: 1px; color: var(--accent); }
 .journal .buttons button { display: inline-flex; align-items: center; gap: 6px; }
 
-/* Half a year, a column for each week. A phone has room for its last sixteen. */
-.heat { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; grid-template-rows: 18px repeat(7, auto); gap: 3px; }
-.heat span { width: 0; overflow: visible; white-space: nowrap; color: var(--soft); font-size: 12px; line-height: 15px; }
-.heat button { position: relative; aspect-ratio: 1; border-radius: 5px; background: var(--panel); }
-.heat button:is(:hover, :focus-visible) { outline: 2px solid var(--ink); outline-offset: 0; z-index: 1; }
-.heat button:is(:hover, :focus-visible)::after {
-  content: attr(aria-label); position: absolute; bottom: calc(100% + 6px); left: -2px; padding: 4px 9px; border-radius: 7px;
-  background: var(--ink); color: var(--bg); font-size: 13px; white-space: nowrap; pointer-events: none;
-}
-.heat .right::after { left: auto !important; right: -2px; }
-[data-level='1'] { background: color-mix(in oklab, var(--accent) 24%, var(--bg)) !important; }
-[data-level='2'] { background: color-mix(in oklab, var(--accent) 43%, var(--bg)) !important; }
-[data-level='3'] { background: color-mix(in oklab, var(--accent) 62%, var(--bg)) !important; }
-[data-level='4'] { background: color-mix(in oklab, var(--accent) 81%, var(--bg)) !important; }
-[data-level='5'] { background: var(--accent) !important; }
-.below-heat { display: flex; align-items: center; gap: 6px; min-height: 30px; margin: 5px 0 4px; }
-.below-heat button { display: inline-flex; align-items: center; gap: 3px; padding: 4px 10px; font-size: 13px; }
-.scale { display: flex; align-items: center; gap: 3px; margin-left: auto; color: var(--soft); font-size: 12px; }
-.scale i { width: 11px; height: 11px; border-radius: 3px; }
-.scale i:first-of-type { margin-left: 3px; }
-.scale i:last-of-type { margin-right: 3px; }
+/* A month with its days to tap, or a year of small months. */
+.calendar header { display: flex; align-items: center; gap: 2px; margin-bottom: 8px; }
+.calendar h2 { min-width: 8.2em; margin: 0; text-align: center; }
+.calendar header > button { width: 40px; height: 40px; border-radius: 9px; color: var(--soft); font-size: 22px; line-height: 1; }
+.calendar header > button:hover { background: var(--hover); }
+.calendar .choices { flex-wrap: nowrap; gap: 2px; margin: 0 0 0 auto; padding: 3px; border-radius: 10px; background: var(--panel); }
+.calendar .choices button { padding: 5px 12px; background: none; color: var(--soft); font-size: 14px; }
+.calendar .choices button[aria-checked='true'] { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px light-dark(#16323c2e, #0006); }
+.days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; text-align: center; font-variant-numeric: tabular-nums; }
+.days span { padding-bottom: 1px; color: var(--soft); font-size: 13px; }
+.days button { position: relative; height: 46px; border-radius: 10px; background: var(--panel); font-size: 15px; }
+.days button:not(:disabled):hover { outline: 2px solid var(--ink); }
+.days button:disabled { background: none; }
+.days [aria-current] { font-weight: 700; box-shadow: inset 0 0 0 2px var(--accent); }
+/* Something was written that day. */
+.days [data-written]::after { content: ''; position: absolute; bottom: 6px; left: calc(50% - 2px); width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.year { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px 6px; }
+.year button { display: grid; grid-template-columns: repeat(7, 1fr); align-content: start; gap: 2px; padding: 8px; border-radius: 10px; }
+.year button:not(:disabled):hover { background: var(--hover); }
+.year small { grid-column: 1 / -1; margin-bottom: 2px; text-align: left; font-size: 13px; font-weight: 550; }
+.year i { aspect-ratio: 1; border-radius: 2.5px; background: var(--line); }
+.tally { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.tally span { display: flex; align-items: center; gap: 7px; }
+.page .calendar > p { margin: 14px 0 0; }
+.findings { margin: -14px 0 26px; color: var(--soft); max-width: 62ch; }
+
+/* The numbers of the days are readable on all of these, in light and dark. */
+[data-mood='1'] { --mood: #ef5e5f; }
+[data-mood='2'] { --mood: #fba02d; }
+[data-mood='3'] { --mood: #efe899; }
+[data-mood='4'] { --mood: #8cc186; }
+[data-mood='5'] { --mood: #55a0d6; }
+:is(.days, .year, .faces) [data-mood]:not(svg) { background: var(--mood) !important; color: #1b272d !important; }
+.filled { color: #1b272d; }
+.filled circle { fill: var(--mood); stroke: var(--mood); }
+[data-level='1'] { background: color-mix(in oklab, var(--accent) 20%, var(--bg)) !important; }
+[data-level='2'] { background: color-mix(in oklab, var(--accent) 42%, var(--bg)) !important; }
+[data-level='3'] { background: color-mix(in oklab, var(--accent) 66%, var(--bg)) !important; color: light-dark(#1b272d, #0c171b); }
+[data-level='4'] { background: color-mix(in oklab, var(--accent) 86%, var(--bg)) !important; color: var(--accent-ink); }
+[data-level='5'] { background: var(--accent) !important; color: var(--accent-ink); }
 .page h3 { font-size: 1rem; margin: 22px 0 2px; }
 .settings select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
 .settings fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -589,7 +612,7 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
   .shell { padding: 0 !important; }
   main { max-width: none !important; padding: 0 !important; }
   .rows > .row, .entry, .day { content-visibility: visible; break-inside: avoid; }
-  .looking-back, .check-line { print-color-adjust: exact; }
+  .calendar, .check-line, .feeling { print-color-adjust: exact; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 .transfer details { margin: 0; border-top: 1px solid var(--line); }

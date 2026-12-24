@@ -10,8 +10,9 @@ import { openCapture } from '../ui.ts';
 const FACES = ['awful', 'bad', 'okay', 'good', 'great'];
 const MOUTHS = ['M8 16.5q4-4 8 0', 'M8.5 15.8q3.5-2 7 0', 'M8.5 15h7', 'M8.5 14.2q3.5 2 7 0', 'M8 13.5q4 4.5 8 0'];
 
-export const Face = ({ value, size = 22 }: { value: number; size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" role="img" aria-label={faceOf(value)}>
+/** With `filled` it has the color of the mood. */
+export const Face = ({ value, size = 22, filled }: { value: number; size?: number; filled?: boolean }) => (
+  <svg className={filled ? 'filled' : undefined} data-mood={toFace(value)} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" role="img" aria-label={faceOf(value)}>
     <circle cx="12" cy="12" r="9.5" />
     <path d={MOUTHS[toFace(value) - 1]} />
     <path d="M9 9.5h.01M15 9.5h.01" strokeWidth="2.4" />
@@ -55,7 +56,7 @@ interface Control {
 const Faces = ({ c, value, set }: Control) => (
   <span className="faces" role="group" aria-label={c.name}>
     {FACES.map((face, i) => (
-      <button key={face} aria-pressed={value === i + 1} aria-label={`${c.name}: ${face}`} title={`${c.name}: ${face}`} onClick={() => set(value === i + 1 ? null : i + 1)}><Face value={i + 1} /></button>
+      <button key={face} data-mood={value === i + 1 ? i + 1 : undefined} aria-pressed={value === i + 1} aria-label={`${c.name}: ${face}`} title={`${c.name}: ${face}`} onClick={() => set(value === i + 1 ? null : i + 1)}><Face value={i + 1} /></button>
     ))}
   </span>
 );

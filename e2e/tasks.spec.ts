@@ -36,7 +36,7 @@ test('quick add reads dates and priorities, and files in the inbox', async ({ ap
   // From an opened bullet, what is added goes into it.
   await app.keyboard.press('Control+j');
   await box(app).getByRole('radio', { name: 'Idea' }).click();
-  await expect(box(app).locator('.place')).toHaveText('Inbox');
+  await expect(box(app).locator('.place')).toHaveText('Goes to Inbox');
 });
 
 test('notes, ideas, choosing a place, and a box closed by accident', async ({ app }) => {
@@ -51,7 +51,7 @@ test('notes, ideas, choosing a place, and a box closed by accident', async ({ ap
   await box(app).locator('.place').click();
   await app.getByLabel('Add to…').last().fill('proj');
   await app.keyboard.press('Enter');
-  await expect(box(app).locator('.place')).toHaveText('Projects');
+  await expect(box(app).locator('.place')).toHaveText('Goes to Projects');
   await box(app).getByRole('button', { name: 'Add', exact: true }).click();
   await expectOutline(app, `
     Projects

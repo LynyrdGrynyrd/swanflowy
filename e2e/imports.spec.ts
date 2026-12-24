@@ -78,14 +78,13 @@ test('import a journal from a spreadsheet, into the days that are there', async 
   await app.goto(`${server.url}/#/trash`);
   await expect(app.locator('.page')).toContainText('March 1, 2026');
   await load(csv);
-  // More than half a year ago: go back to it, with only those days below.
+  // Go back to it, with only the days up to then below.
   const cell = app.locator('[data-day="2026-03-01"]');
   await expect(cell).toHaveCount(0);
-  while (!(await cell.count())) await app.getByRole('button', { name: 'Earlier' }).click();
-  await expect(cell).toHaveAttribute('data-level', '4');
-  await expect(app.locator('.looking-back p')).toHaveCount(0);
+  while (!(await cell.count())) await app.getByRole('button', { name: 'Previous month' }).click();
+  await expect(cell).toHaveAttribute('data-mood', '4');
+  await expect(app.locator('.findings')).toHaveCount(0);
   await expect(app.locator('.day h2')).toHaveText([/Mar 2/, /Mar 1/]);
-  await app.getByRole('button', { name: 'Later' }).click();
   await load(csv);
   await expect(app.locator('.toast')).toContainText('There is nothing new in that file');
 });

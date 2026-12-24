@@ -117,6 +117,16 @@ test('export and import', async ({ app }) => {
   ]);
 });
 
+test('light or dark with one tap, and back to what the device has', async ({ app }) => {
+  if (await app.locator('aside[inert]').count()) await app.getByRole('button', { name: 'Menu' }).click();
+  await app.getByRole('button', { name: 'Dark mode' }).click();
+  await expect(app.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await app.getByRole('button', { name: 'Light mode' }).click();
+  await expect(app.locator('html')).not.toHaveAttribute('data-theme', 'dark');
+  await app.emulateMedia({ colorScheme: 'dark' });
+  await expect(app.getByRole('button', { name: 'Light mode' })).toBeVisible();
+});
+
 test('settings: theme and password', async ({ app }) => {
   await app.locator('aside').getByText('Settings').click();
   await expect(app.locator('.versions')).toHaveText(/^Swanflowy (\d+\.\d+\.\d+), on a server with \1$/);

@@ -184,7 +184,9 @@ export function Picker() {
     if (!request) return [];
     const typed = text.trim().toLowerCase();
     const moving = new Set(request.ids.map((id) => outline.contentId(id)));
-    const nodes = findBullets(outline, text, 40, (n) => ![...moving].some((id) => outline.isInside(n.id, id)) && !(n.id === JOURNAL && request.mode === 'jump'));
+    // For something new the lists come first; typing finds any bullet.
+    const nodes = request.mode === 'add' && !typed ? outline.children(ROOT).flatMap((id) => outline.content(id) ?? []).filter((n) => n.text && n.done === null)
+      : findBullets(outline, text, 40, (n) => ![...moving].some((id) => outline.isInside(n.id, id)) && !(n.id === JOURNAL && request.mode === 'jump'));
     // The first two letters are more likely to be the start of a bullet.
     const places = request.mode === 'jump' && typed.length > 2 ? Object.values(PLACES) : [PLACES.outline];
     return [...places.filter((p) => p.name.toLowerCase().startsWith(typed)), ...nodes];
@@ -208,7 +210,7 @@ export function Picker() {
     <Veil close={close}>
       <div className="dialog picker" role="dialog" aria-label={label}>
         <input
-          autoFocus placeholder={label} value={text} aria-label={label} role="combobox" aria-expanded aria-controls="results" aria-activedescendant={`result-${index}`}
+          autoFocus placeholder={request.mode === 'add' ? 'A list, or any bullet by name' : label} value={text} aria-label={label} role="combobox" aria-expanded aria-controls="results" aria-activedescendant={`result-${index}`}
           onChange={(e) => { setText(e.target.value); setIndex(0); }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') setIndex((i) => Math.min(i + 1, found.length - 1));

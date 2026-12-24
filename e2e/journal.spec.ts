@@ -5,6 +5,12 @@ import { bullet, expect, expectOutline, part, synced, test, write } from './fixt
 const ago = (n: number) => formatDate(addDays(new Date(), -n));
 const go = (page: Page, where: string) => page.evaluate((to) => { location.hash = to; }, where);
 const press = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true }).click();
+/** A day in the calendar, which starts with this month. */
+async function cell(page: Page, day: string) {
+  const it = page.locator(`[data-day="${day}"]`);
+  while (!(await it.count())) await press(page, 'Previous month');
+  return it;
+}
 const line = (page: Page) => page.locator('.check-line');
 const entries = (page: Page) => page.locator('.day').evaluateAll((all) => all.map((d) => [d.querySelector('h2')!.firstChild!.textContent, d.querySelector('small')!.textContent, ...[...d.querySelectorAll('p')].map((p) => p.textContent)]));
 /** A new check-in with the dialog. */
@@ -82,42 +88,69 @@ test('check in on Today, write about it, and read it back in the journal', async
 
 test('look back: fill in a day, colors, a goal, and changing a check-in', async ({ app }) => {
   await go(app, '#/journal');
-  await press(app, 'Water');
+  await press(app, 'Drinks');
+  // It can be changed before there is any day.
+  await expect(app.getByRole('button', { name: 'Drinks, change it' })).toBeVisible();
   await go(app, '#/today');
-  await press(app, /^One more: Water/);
+  await press(app, /^One more: Drinks/);
   await go(app, '#/journal');
-  const cell = (n: number) => app.locator(`[data-day="${ago(n)}"]`);
-  await expect(cell(0)).toHaveAttribute('data-level', '5');
-  await expect(cell(3)).not.toHaveAttribute('data-level');
-  // With the keyboard, day by day.
-  await cell(0).focus();
-  await app.keyboard.press('ArrowUp');
-  await expect(cell(1)).toBeFocused();
-  await cell(3).click();
-  await press(app, /^One more: Water/);
-  await press(app, /^One more: Water/);
+  await expect(await cell(app, ago(0))).toHaveAttribute('data-level', '5');
+  await expect(app.locator('.calendar p')).toHaveText('1 in all, on 1 of 1 day.');
+  await (await cell(app, ago(3))).click();
+  await press(app, /^One more: Drinks/);
+  await press(app, /^One more: Drinks/);
   await press(app, /^(Add bullet|Start writing)$/);
   await app.keyboard.type('Rain all day');
   await app.keyboard.press('Alt+ArrowLeft');
   await expect(app.locator('.page h1')).toHaveText('Journal');
-  expect((await entries(app)).map(([, ...rest]) => rest)).toEqual([['1 water'], ['2 water', 'Rain all day']]);
-  await expect(cell(3)).toHaveAttribute('data-level', '5');
+  expect((await entries(app)).map(([, ...rest]) => rest)).toEqual([['1 drinks'], ['2 drinks', 'Rain all day']]);
+  await expect(await cell(app, ago(3))).toHaveAttribute('data-level', '5');
+  await expect(await cell(app, ago(3))).toHaveAccessibleName(/2 drinks, something written$/);
+  await go(app, '#/today');
+  await go(app, '#/journal');
 
-  await press(app, 'Water, change it');
-  const box = app.getByRole('dialog', { name: 'Change Water' });
-  await box.getByLabel('Name').fill('Glasses of water');
+  await press(app, 'Drinks, change it');
+  const box = app.getByRole('dialog', { name: 'Change Drinks' });
+  await box.getByLabel('Name').fill('Glasses of wine');
   await box.getByRole('combobox', { name: 'Goal' }).selectOption('At least');
   await box.getByLabel('How many').fill('2');
   await box.getByRole('button', { name: 'Save' }).click();
-  await expect(app.locator('.looking-back p')).toHaveText('1 today. The goal is at least 2 a day.');
-  expect((await entries(app))[1]![1]).toBe('2 glasses of water');
+  await expect(app.locator('.findings')).toHaveText('1 today. The goal is at least 2 a day.');
+  expect((await entries(app))[1]![1]).toBe('2 glasses of wine');
 
-  await press(app, 'Glasses of water, change it');
+  await press(app, 'Glasses of wine, change it');
   await press(app, 'Remove');
-  await expect(app.locator('.heat')).toHaveCount(0);
+  await expect(app.locator('[data-level]')).toHaveCount(0);
   await expect(app.locator('.day')).toHaveCount(2);
   await app.locator('.toast').getByRole('button', { name: 'Undo' }).click();
-  await expect(app.locator('.heat')).toHaveCount(1);
+  await expect(app.locator('.days [data-level]').first()).toBeVisible();
+});
+
+test('the calendar: months, a year in colors, and how often each mood was', async ({ app }) => {
+  await go(app, '#/journal');
+  await press(app, 'Mood');
+  await press(app, 'Mood: good');
+  await expect(await cell(app, ago(0))).toHaveAttribute('data-mood', '4');
+  await expect(app.getByRole('button', { name: 'Next month' })).toBeDisabled();
+  await press(app, 'Previous month');
+  // With the keyboard, day by day and week by week.
+  await app.locator('.days button').first().focus();
+  await app.keyboard.press('ArrowRight');
+  await app.keyboard.press('ArrowDown');
+  await expect(app.locator('.days button').nth(8)).toBeFocused();
+  await app.keyboard.press('Enter');
+  await press(app, 'Mood: awful');
+  await app.keyboard.press('Alt+ArrowLeft');
+  await expect(app.locator('.calendar h2')).toHaveText(new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }));
+
+  await app.getByRole('radio', { name: 'Year' }).click();
+  await expect(app.locator('.calendar h2')).toHaveText(String(new Date().getFullYear()));
+  await expect(app.locator('.year [data-mood="4"]')).toHaveCount(1);
+  await expect(app.locator('.year button')).toHaveCount(12);
+  const month = new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  await press(app, month);
+  await expect(app.locator('.calendar h2')).toHaveText(month);
+  await expect(app.locator('.tally')).toHaveText('01000');
 });
 
 test('writing on the journal page, moving something there, and going to it', async ({ app }) => {

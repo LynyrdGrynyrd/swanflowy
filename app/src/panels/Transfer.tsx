@@ -21,7 +21,7 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
   const [busy, setBusy] = useState('');
   const load = async (file: File) => {
     const text = await file.text();
-    const trees = /<opml[\s>]/i.test(text.slice(0, 2000)) ? fromOpml(text) : fromText(text);
+    const trees = /<opml[\s>]/i.test(text.slice(0, 2000)) ? fromOpml(text) : fromText(text, true);
     if (!trees.length) return toast('There are no bullets in that file');
     put(`Imported from ${file.name}`, trees, (n) => `Imported ${n} bullets`);
   };

@@ -45,7 +45,7 @@ export function attachClipboard({ on, signal }: Area) {
     // Part of a line goes into the line.
     const words = copied?.[0]?.text;
     const isPart = copied ? copied.length === 1 && !copied[0]!.children.length && !words?.includes('\n') : !text.trim().includes('\n');
-    if (isLine && !isPart) return pasteTrees(spot.row, copied ?? fromText(text));
+    if (isLine && !isPart) return pasteTrees(spot.row, copied ?? fromText(text, true));
     const caret = caretIn(spot.el);
     if (!(text || words) || !caret) return;
     const picked = node[spot.field].slice(caret.start, caret.end);

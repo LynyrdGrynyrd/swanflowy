@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
-  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, House, Inbox, IndentDecrease, IndentIncrease, Keyboard, Menu, MoreVertical,
-  Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Undo2, X,
+  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, House, Inbox, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
+  Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
 } from 'lucide-react';
 import { agenda, isDay, LISTS, nodeLink, ROOT, INBOX, type Node } from '@swanflowy/core';
 import { go, setQuery } from '../address.ts';
@@ -88,8 +88,17 @@ export function TopBar() {
   );
 }
 
+const DARK = matchMedia('(prefers-color-scheme: dark)');
+const onDark = (tell: () => void) => {
+  DARK.addEventListener('change', tell);
+  return () => DARK.removeEventListener('change', tell);
+};
+
 export function Sidebar() {
-  const { page, root, showDone, sidebar } = useStore(ui, (s) => s);
+  const { page, root, showDone, sidebar, theme } = useStore(ui, (s) => s);
+  const deviceIsDark = useSyncExternalStore(onDark, () => DARK.matches);
+  const isDark = theme === 'auto' ? deviceIsDark : theme === 'dark';
+  const look = isDark ? 'Light mode' : 'Dark mode';
   useOutlineVersion();
   const marked = [...outline.walkMarked()];
   const starred = marked.filter((n) => n.starred !== null && !n.mirrorOf).sort((a, b) => a.starred! - b.starred! || outline.compare(a.id, b.id));
@@ -131,7 +140,13 @@ export function Sidebar() {
         <div className="foot">
           <label className="switch"><input type="checkbox" checked={showDone} onChange={(e) => setPreference({ showDone: e.target.checked })} />Show completed</label>
           {place('trash')}
-          {place('settings')}
+          <div>
+            {place('settings')}
+            {/* Back to what the device has means following the device again. */}
+            <button aria-label={look} title={look} onClick={() => setPreference({ theme: isDark !== deviceIsDark ? 'auto' : isDark ? 'light' : 'dark' })}>
+              {isDark ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+          </div>
           {!isNative && !matchMedia('(pointer: coarse)').matches && <button onClick={() => ui.set({ help: true })}><Keyboard size={17} /><span>Keyboard and search</span></button>}
         </div>
       </aside>

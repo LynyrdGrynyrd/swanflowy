@@ -129,9 +129,9 @@ app first, which also deletes edits that were not synced. Raise `version` in `pa
 ## Journal
 
 Open *Journal* and choose what to check in: five faces, yes or no, a count, or a number, with a goal if you like. From
-then on they are on the *Today* page, one tap each, with a place to write about the day. The *Journal* page shows half a
-year of one check-in in colors, how its goal is going, and the days in words; *Earlier* goes further back. Click a day
-there to fill it in later.
+then on they are on the *Today* page, one tap each, with a place to write about the day. The *Journal* page has a
+calendar in the colors of one check-in, by month or a whole year, with how its goal is going and the days in words.
+Click a day there to read it, or to fill it in later; a dot means that something was written.
 When a check-in is clearly higher or lower on days with another one, it says so. That is not proof that one causes the other.
 
 It is all made of ordinary bullets, so search, sync, export and backups include it. A day is a bullet in the list
