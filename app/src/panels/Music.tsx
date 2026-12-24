@@ -1,4 +1,4 @@
-import { Music as Note, Pause, Play, SkipForward } from 'lucide-react';
+import { Pause, Play, SkipForward } from 'lucide-react';
 import { music, next, pause, play, setVolume, songs } from '../music.ts';
 import { useStore } from '../store.ts';
 import { toast, ui } from '../ui.ts';
@@ -6,17 +6,11 @@ import { toast, ui } from '../ui.ts';
 /** So that a tap does not take the caret, and on a phone the keyboard, away from what is being written. */
 export const keepCaret = (e: React.PointerEvent) => e.preventDefault();
 
-/** For the music: always on a quiet page, and on the others for as long as it plays. */
+/** For the music, if some was chosen: always on a quiet page, and on the others for as long as it plays. */
 export function Music() {
   const quiet = useStore(ui, (s) => s.quiet);
   const { on, volume } = useStore(music, (s) => s);
-  if (!on && !quiet) return null;
-  if (!on && !songs().length) {
-    return (
-      <button className="icon player" aria-label="Music" title="Music" onPointerDown={keepCaret}
-        onClick={() => toast('For music, attach songs to a bullet and choose “Play as music” in its menu.', undefined, 10_000)}><Note size={18} /></button>
-    );
-  }
+  if (!on && !(quiet && songs().length)) return null;
   const stop = () => {
     pause();
     // There, the button for it goes away with the music.

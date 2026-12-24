@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addTo, agenda, checkIn, checkIns, CHECK_INS, finishedToday, fromText, INBOX, isFirst, letGo, MOMENTS, newFirst, Outline, postpone, putFirst, remove, ROOT, setDone, takeBack, toAsk, toClose,
+  addTo, agenda, checkIn, checkIns, CHECK_INS, finishedToday, fromText, INBOX, isEvening, isFirst, letGo, newFirst, Outline, postpone, putFirst, remove, ROOT, setDone, takeBack, toClose,
   type Draft, type Node, type Tree,
 } from '../src/index.ts';
 
@@ -164,29 +164,39 @@ describe('the three for tomorrow', () => {
   });
 });
 
-describe('the evening on Today', () => {
+describe('the evening', () => {
   const at = (time: string, day = '2026-06-11') => new Date(`${day}T${time}:00`);
 
-  it('comes from 5pm on every day of the week, before anything else', () => {
-    const { o, write } = outline('- [ ] Call Ana @2026-06-11');
-    write(MOMENTS, 'Kim', '2026-01-01');
-    expect(['16:59', '17:00', '23:59'].map((time) => toAsk(o, at(time))?.about)).toEqual(['moment', 'evening', 'evening']);
-    expect(['2026-06-13', '2026-06-14'].map((day) => toAsk(o, at('18:00', day))?.about)).toEqual(['evening', 'evening']);
-    expect(toAsk(o, at('00:00', '2026-06-12'))?.about).toBe('moment');
-    expect(toAsk(o, at('18:00'), new Set(['evening']))?.about).toBe('moment');
+  it('begins at 5pm on every day of the week', () => {
+    const { o } = outline('- [ ] Call Ana @2026-06-11');
+    expect(['16:59', '17:00', '23:59'].map((time) => isEvening(o, at(time)))).toEqual([false, true, true]);
+    expect(['2026-06-13', '2026-06-14'].map((day) => isEvening(o, at('18:00', day)))).toEqual([true, true]);
+    expect(isEvening(o, at('00:00', '2026-06-12'))).toBe(false);
   });
 
-  it('only when there is something to go through', () => {
+  it('is over when nothing is left and tomorrow has its first ones, whatever device that was on', () => {
+    const { o, write, find, important } = outline('- [ ] Call Ana @2026-06-11\n- [ ] Slides @2026-06-12\n- [ ] Stretch @2026-06-12 every day');
+    write(INBOX, '- A thought');
+    important('Stretch');
+    o.run([letGo(find('Call Ana'), NOW)]);
+    expect(isEvening(o, NOW)).toBe(true);
+    o.run(putFirst(find('Slides'), NOW));
+    expect(isEvening(o, NOW)).toBe(false);
+    write(ROOT, '- [ ] Late @2026-06-09');
+    expect(isEvening(o, NOW)).toBe(true);
+  });
+
+  it('is only one when there is something to go through', () => {
     const { o, write, find } = outline();
-    expect(toAsk(o, NOW)).toBeNull();
+    expect(isEvening(o, NOW)).toBe(false);
     write(ROOT, '- [x] Bread\n- Just a line\n- [ ] In a month @2026-07-11');
     write(ROOT, '- [ ] Long forgotten', '2025-06-01');
-    expect(toAsk(o, NOW)).toBeNull();
+    expect(isEvening(o, NOW)).toBe(false);
     for (const [to, text] of [[ROOT, '- [ ] Late @2026-06-09'], [ROOT, '- [ ] Soon @2026-06-12'], [ROOT, '- [ ] Recent'], [INBOX, '- A thought'], [CHECK_INS, '- Walk']] as const) {
       write(to, text);
-      expect(toAsk(o, NOW)?.about, text).toBe('evening');
+      expect(isEvening(o, NOW), text).toBe(true);
       o.run(remove(o, [find(text.replace(/^- (\[ \] )?/, '')).id]));
-      expect(toAsk(o, NOW)).toBeNull();
+      expect(isEvening(o, NOW)).toBe(false);
     }
   });
 });

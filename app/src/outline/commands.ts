@@ -1,5 +1,5 @@
 import {
-  CalendarDays, CalendarPlus, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff,
+  CalendarDays, CalendarPlus, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff, Focus,
   Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, ListPlus, Music, Paperclip, Quote, Share2, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
 } from 'lucide-react';
 import { addTo, dueIn, isDay, link, LISTS, logOf, nodeLink, remove, ROOT, setCollapsedDeep, tracksIn, unfold, YEARLY, yearToEnd, type Kind, type Row } from '@swanflowy/core';
@@ -8,13 +8,14 @@ import { isNative } from '../data/api.ts';
 import { connected, outline } from '../data/engine.ts';
 import { sharePage } from '../data/page.ts';
 import { ALT, MOD, SHIFT } from '../keys.ts';
-import { chooseMusic, music } from '../music.ts';
+import { chooseMusic, music, play } from '../music.ts';
 import { ADDED } from '../places.ts';
 import { focusLater, isTitle, outermost, run } from '../screen.ts';
 import { fail, toast, ui } from '../ui.ts';
 import {
   duplicateRows, pickFiles, removeRows, setKind, setPriority, textOf, toggleBoard, toggleDoneRows, toggleStar, undo,
 } from './actions.ts';
+import { setQuiet } from './motion.ts';
 import { labelOf } from './names.ts';
 import { pick } from './spot.ts';
 
@@ -34,10 +35,10 @@ export interface Command {
 }
 
 /** These need the bullet to be in its place in the outline. */
-const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'expand', 'collapse', 'several', 'duplicate']);
+const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'expand', 'collapse', 'several', 'duplicate', 'quiet']);
 
 /** What the menu of a bullet shows at first, in this order; `share` only on its own page. *More…* shows everything. */
-export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'music', 'several', 'move', 'year', 'share', 'more', 'delete'];
+export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'music', 'several', 'move', 'year', 'quiet', 'share', 'more', 'delete'];
 
 const KINDS: [Kind, string, LucideIcon, string][] = [
   ['bullet', 'Plain bullet', Dot, 'text normal'], ['todo', 'To-do', SquareCheck, 'todo checkbox task'], ['idea', 'Idea', Lightbulb, 'interesting someday maybe'],
@@ -81,7 +82,8 @@ export function commandsFor(rows: Row[]): Command[] {
     })),
     one && { id: 'board', icon: node.view === 'board' ? List : Columns3, group: 1, label: node.view === 'board' ? 'Show as list' : 'Show as board', words: 'kanban columns cards', run: () => toggleBoard(row) },
 
-    one && !title && { id: 'open', icon: ZoomIn, group: 2, label: 'Open', words: 'zoom focus', keys: `${ALT}→`, run: () => openBullet(row.cid) },
+    one && { id: 'quiet', icon: Focus, group: 2, label: 'Focus', words: 'music only write quiet', run: () => { setQuiet(true); play(); } },
+    one && !title && { id: 'open', icon: ZoomIn, group: 2, label: 'Open', words: 'zoom', keys: `${ALT}→`, run: () => openBullet(row.cid) },
     one && row.id !== row.cid && { id: 'original', icon: CornerUpLeft, group: 2, label: 'Go to original', words: 'mirror source', run: () => reveal(row.cid) },
     one && outline.children(row.cid).length > 0 && { id: 'expand', icon: ChevronsUpDown, group: 2, label: 'Expand all', run: () => deep(row, false) },
     one && outline.children(row.cid).length > 0 && { id: 'collapse', icon: ChevronsDownUp, group: 2, label: 'Collapse all', run: () => deep(row, true) },

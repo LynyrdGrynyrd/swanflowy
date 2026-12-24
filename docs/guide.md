@@ -31,8 +31,8 @@ on, each time you finish it adds the date there, and you can write behind it wha
 
 ## Close the day
 
-After the shutdown ritual of Cal Newport: five minutes at the end of the day, so that the evening is free. *Today* offers it
-from 5pm, on the weekend too, and *Close the day…* below the to-dos starts it at any other time. One step comes after the
+After the shutdown ritual of Cal Newport: five minutes at the end of the day, so that the evening is free. *Close the
+day…* below the to-dos on *Today* starts it, and stands out from 5pm, on the weekend too. One step comes after the
 other, and only those that have something to show:
 
 1. What is left of today: done, tomorrow, another day, or let it go. That takes only the date away. What repeats is skipped
@@ -43,7 +43,7 @@ other, and only those that have something to show:
 4. The check-ins and questions of the [journal](#journal) that are still open
 
 *Next* passes over a step, and *Stop here* keeps what you did until then. There is no reminder, and nobody counts the days
-that you did not close. That a day is closed is only known on the device where you did it.
+that you did not close.
 
 ## Journal
 
@@ -70,13 +70,14 @@ other way than the rest of the outline. On the phone, the lock under *Settings* 
 
 ### The weather
 
-Choose a town under *Settings → Weather*, and your server adds the weather there to each day of the journal that has something
-in it, within an hour after the day is over: sun, clouds, fog, rain, snow or storm, and the highest temperature in °F. *Trends*
-then shows whether your mood goes along with it. The last three months are filled in at once, and so is a day that you write
-in later, up to 92 days back. On a trip it is still the weather at home.
+Choose a town under *Settings → Other services → Weather*, and your server adds the weather there to each day of the
+journal that has something in it, within an hour after the day is over: sun, clouds, fog, rain, snow or storm, and the
+highest temperature in °F. *Trends* then shows whether your mood goes along with it. The last three months are filled in
+at once, and so is a day that you write in later, up to 92 days back. On a trip it is still the weather at home.
 
-These are check-ins like any other, such as `#rain #daily-high:71`. What you take out of a day stays out, and a day where you
-typed the weather yourself is left as it is. A check-in has no numbers below zero, so on a day that cold there is only the word.
+These are check-ins like any other, such as `#rain #daily-high:71`. What you take out of a day stays out, and a day
+where you typed the weather yourself is left as it is. A check-in has no numbers below zero, so on a day that cold there
+is only the word.
 
 [Weather data by Open-Meteo.com](https://open-meteo.com/), which is free for personal use, under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the word is made from its numbers. The names of places are from
@@ -97,10 +98,10 @@ your server, and [may keep that for up to 90 days](https://open-meteo.com/en/ter
 the menu behind their title. *Goals* and *Values* come back as they were when you add them again, for as long as they are in
 the *Trash*. Agents do not see the moments, unless you allow them to see the journal.
 
-**A new year.** From December 26 until the end of January, *Today* offers to begin again with your goals and your values. *Start
-a new year* in the menu behind their title does it at another time, once a year. What is there goes under the old year, folded,
-with all that is in it. You begin with only the headings, or with a copy to change; dates, and what is done already, stay with
-the old year. The goals of your check-ins go on as they were.
+**A new year.** From December 26 until the end of January, *Today* offers to begin again with your goals and your
+values. *Start a new year* in the menu behind their title does it at another time, once a year. What is there goes under
+the old year, folded, with all that is in it. You begin with only the headings, or with a copy to change; dates, and
+what is done already, stay with the old year. The goals of your check-ins go on as they were.
 
 ## Fill-ups
 
@@ -109,12 +110,13 @@ the old year. The goals of your check-ins go on as they were.
 the car. It takes the car of last time, asks when the odometer went back, and works without a connection. The lines are
 ordinary bullets. One that you change by hand still counts for as long as it has this form.
 
-Do you run [LubeLogger](https://lubelogger.com)? Enter its address and a key under *Settings → LubeLogger*, and choose the
-list of each car. Your server then hands on every fill-up in it, also those from before, and adds *In LubeLogger* to the line.
-It sends each one once, however often the line is changed, moved or copied after that, and what you change here later does not
-change it there. A copy says *In LubeLogger* too: take that out if you made it to write down another fill-up. LubeLogger may be
-at home, over `http`. Fill-ups in *Private* are not sent. What connects a list with a car is the link in its note.
-This goes for fill-ups that an agent adds, too. Undoing those here does not take them out of LubeLogger.
+Do you run [LubeLogger](https://lubelogger.com)? Enter its address and a key under *Settings → Other services →
+LubeLogger*, and choose the list of each car. Your server then hands on every fill-up in it, also those from before, and
+adds *In LubeLogger* to the line. It sends each one once, however often the line is changed, moved or copied after that,
+and what you change here later does not change it there. A copy says *In LubeLogger* too: take that out if you made it
+to write down another fill-up. LubeLogger may be at home, over `http`. Fill-ups in *Private* are not sent. What connects
+a list with a car is the link in its note. This goes for fill-ups that an agent adds, too. Undoing those here does not
+take them out of LubeLogger.
 
 The key is kept in `data/lubelogger.json`, which only the server can read and which is not part of the nightly backups. This
 was tried with LubeLogger 1.7.5.
@@ -146,21 +148,22 @@ An idea that is only an address gets the title of its page. Your server opens th
 got the idea; the site sees a visit from the server's address, and nothing about you. It only goes to addresses on the
 internet, never to one inside your network, and it leaves out what is in the journal, the moments and the private page. Some
 sites do not tell their title to a server; an idea for one of those keeps the address. Sharing the page itself, from its own
-app or with the bookmark, brings the title along. *Settings → Links* turns this off.
+app or with the bookmark, brings the title along. *Settings → Other services → Links* turns this off.
 
-With a key from OpenAI, the same one as for [voice notes](#voice-notes), each link can also get a tag and a line about the
-page. This is off until you turn it on in the same place. Then your server sends the title and the first words of the page to
-OpenAI, which [does not train on them, but may keep them for up to 30 days](https://developers.openai.com/api/docs/guides/your-data).
-It never sends the address, your notes or your tags: the server itself picks from the answer the tags that you use already, or
-one new one. A page that anybody can open who knows its address, such as a shared document, is sent like any other. Links that
-have a tag or a note are left alone. In December 2026, about forty pages cost a cent. *What they did* under *Settings → Agents*
-undoes one, or all of them at once.
+With a key from OpenAI, the same one as for [voice notes](#voice-notes), each link can also get a tag and a line about
+the page. This is off until you turn it on in the same place. Then your server sends the title and the first words of
+the page to OpenAI, which [does not train on them, but may keep them for up to 30
+days](https://developers.openai.com/api/docs/guides/your-data). It never sends the address, your notes or your tags: the
+server itself picks from the answer the tags that you use already, or one new one. A page that anybody can open who
+knows its address, such as a shared document, is sent like any other. Links that have a tag or a note are left alone. In
+December 2026, about forty pages cost a cent. *What they did* under *Settings → Agents* undoes one, or all of them at
+once.
 
 ## Calendars
 
-Under *Settings → Calendars* you enter the address of a calendar, and its appointments are on *Today*, and for the next four
-weeks in *Upcoming*. Nothing is written back. Any address of a calendar in the iCal format (`.ics`) works, also one inside your
-network:
+Under *Settings → Other services → Calendars* you enter the address of a calendar, and its appointments are on *Today*,
+and for the next four weeks in *Upcoming*. Nothing is written back. Any address of a calendar in the iCal format
+(`.ics`) works, also one inside your network:
 
 - **Google Calendar**: on a computer, open the settings, click the calendar, and copy the *Secret address in iCal format* under
   [*Integrate calendar*](https://support.google.com/calendar/answer/37648). At work or school it may be switched off.
@@ -170,9 +173,9 @@ network:
 Whoever has such an address sees the calendar. So the server keeps it in `data/calendars.json`, which only the server can read
 and which is not part of the nightly backups, and never shows it again. Agents see neither the address nor the appointments.
 
-The server asks for a calendar again when it is older than 15 minutes and you have the app open. How soon a change is there also
-depends on the provider. Each device keeps the last answer, for when there is no connection. A rule for repeating that hardly
-any calendar app makes, such as "in week 20 of every year", shows only the first time.
+The server asks for a calendar again when it is older than 15 minutes and you have the app open. How soon a change is
+there also depends on the provider. Each device keeps the last answer, for when there is no connection. A rule for
+repeating that hardly any calendar app makes, such as "in week 20 of every year", shows only the first time.
 
 ## Voice notes
 
@@ -181,8 +184,8 @@ It is there once one of these can do it:
 
 - **On the phone.** Android 12 and later can do it without a connection, on phones that have on-device speech
   recognition, such as Pixels. The app uses this when it is there.
-- **With a service.** Under *Settings → Voice notes*, enter a key from OpenAI. It uses `gpt-transcribe`, which
-  [costs $0.0045 a minute](https://developers.openai.com/api/docs/models/gpt-transcribe) as of December 2026. A ChatGPT
+- **With a service.** Under *Settings → Other services → Voice notes*, enter a key from OpenAI. It uses
+  `gpt-transcribe`, which [costs $0.0045 a minute](https://developers.openai.com/api/docs/models/gpt-transcribe) as of December 2026. A ChatGPT
   subscription does not include the API, but some plans come with
   [monthly API credit that you have to claim](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions).
 - **With your own server.** *Another service*, in the same place, takes the address of any Whisper server that has OpenAI's
@@ -195,8 +198,8 @@ The keys are kept in `data/voice.json`, which only the server can read and which
 
 ## Focus
 
-The button at the top right leaves only the page, for writing in peace. `Esc`, Back on a phone, or the × in the same corner
-ends it.
+*Focus* leaves only the page, for writing in peace. It is in the menu of every page, also that of a day in your journal, and
+wherever you write: type `/focus`. `Esc`, Back on a phone, or the × at the top right ends it.
 
 Music goes with it when you have chosen some: attach songs to a bullet, or to several inside one, and choose *Play as music*
 in its menu. From then on Focus plays them on that device, in a random order, until you pause it. It goes on when you open

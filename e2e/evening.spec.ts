@@ -8,12 +8,13 @@ const [TODAY, TOMORROW] = [`${LAST}-06-11`, `${LAST}-06-12`];
 const go = (page: Page, where: string) => page.evaluate((to) => { location.hash = to; }, where);
 const box = (page: Page) => page.getByRole('dialog', { name: 'Close the day' });
 const press = (page: Page, name: string | RegExp) => box(page).getByRole('button', { name, exact: true }).click();
-const pressOnPage = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
 const step = (page: Page) => box(page).getByRole('heading');
 const items = (page: Page) => box(page).locator('.entry .what > span');
 const chosen = (page: Page) => box(page).locator('.entry[aria-pressed=true] .what > span');
-const ask = (page: Page) => page.locator('.ask');
 const line = (page: Page) => page.getByRole('button', { name: 'Close the day…' });
+/** In the evening it stands out. */
+const isTime = (page: Page) => expect(line(page)).toHaveAttribute('data-now');
+const isNotTime = (page: Page) => expect(line(page)).not.toHaveAttribute('data-now');
 const said = (page: Page) => page.locator('.toast > span');
 
 /** Moves the clock, and opens Today. */
@@ -45,14 +46,12 @@ test('the day is closed on a phone, one step after the other and without a netwo
     `Order firewood @${TODAY} 15:00`, `Read the contract @${TOMORROW}`, 'Slides for the meeting');
   await track(phone);
   await at(phone, TODAY, '16:30');
-  await expect(ask(phone)).toHaveCount(0);
-  await expect(line(phone)).toBeVisible();
+  await isNotTime(phone);
   await at(phone, TODAY, '17:00');
-  await expect(ask(phone).getByRole('heading')).toHaveText('Close the day?');
-  await expect(line(phone)).toHaveCount(0);
+  await isTime(phone);
   await synced(phone);
   await phone.context().setOffline(true);
-  await phone.getByRole('button', { name: 'Begin', exact: true }).tap();
+  await line(phone).tap();
 
   await expect(step(phone)).toHaveText('What is left');
   await expect(step(phone)).toBeFocused();
@@ -108,20 +107,23 @@ test('the day is closed on a phone, one step after the other and without a netwo
   await expect(box(phone)).toContainText('Tomorrow begins with Bake a cake, Read the contract and Slides for the meeting. The rest can wait.');
   await press(phone, 'Done');
   await expect(box(phone)).toHaveCount(0);
-  await expect(ask(phone)).toHaveCount(0);
   await expect(line(phone)).toHaveCount(0);
   await phone.context().setOffline(false);
   await phone.reload();
   await expect(phone.locator('.page h1')).toHaveText('Today');
-  await expect(ask(phone)).toHaveCount(0);
+  await expect(line(phone)).toHaveCount(0);
+  // Another device sees that the three are chosen.
+  const laptop = await device();
+  await at(laptop, TODAY, '20:00');
+  await expect(laptop.getByRole('button', { name: 'Add to-do' })).toBeVisible();
+  await isNotTime(laptop);
 
   await at(phone, TOMORROW, '07:00');
   await expect(phone.locator('.page section').first().locator('.what > span')).toHaveText(['Bake a cake', 'Order firewood', 'Read the contract', 'Slides for the meeting']);
   await expect(phone.locator('.page section .p1')).toHaveCount(3);
-  await expect(ask(phone)).toHaveCount(0);
-  await expect(line(phone)).toBeVisible();
+  await isNotTime(phone);
   await at(phone, TOMORROW, '18:00');
-  await expect(ask(phone).getByRole('heading')).toHaveText('Close the day?');
+  await isTime(phone);
 });
 
 test('stopped in the middle, with the keyboard and before the evening: what was done stays, and it goes on with what is left', async ({ app }) => {
@@ -156,7 +158,7 @@ test('stopped in the middle, with the keyboard and before the evening: what was 
   await expect(box(app)).toHaveCount(0);
 
   await at(app, TODAY, '17:30');
-  await app.getByRole('button', { name: 'Begin', exact: true }).click();
+  await line(app).click();
   await expect(items(app)).toHaveText(['Return the books']);
   await press(app, 'Next');
   await press(app, 'Next');
@@ -165,12 +167,7 @@ test('stopped in the middle, with the keyboard and before the evening: what was 
   await app.goBack();
   await expect(box(app)).toHaveCount(0);
   await expect(app.locator('.page h1')).toHaveText('Today');
-  await pressOnPage(app, 'Not today');
-  await expect(ask(app)).toHaveCount(0);
-  await expect(line(app)).toBeVisible();
-  await at(app, TOMORROW, '17:30');
-  await pressOnPage(app, 'Don’t offer this');
-  await expect(ask(app)).toHaveCount(0);
+  await isTime(app);
 });
 
 test('more than three that matter most: it says so, and one goes behind the others', async ({ app }) => {
@@ -183,12 +180,13 @@ test('more than three that matter most: it says so, and one goes behind the othe
     await app.getByRole('menuitemradio', { name: 'Priority 1' }).click();
   }
   await go(app, '#/today');
-  await expect(line(app)).toBeVisible();
+  await isNotTime(app);
   // The page is open when the evening comes, and nothing else draws it again.
   await synced(app);
   await app.context().setOffline(true);
   await app.clock.fastForward('03:00');
-  await pressOnPage(app, 'Begin');
+  await isTime(app);
+  await line(app).click();
   await expect(step(app)).toHaveText('Three for tomorrow');
   await expect(box(app)).toContainText('4 have priority 1 for tomorrow already. Tap the one that matters least.');
   await press(app, /^Soup/);

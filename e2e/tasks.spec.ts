@@ -367,7 +367,7 @@ test('a phone starts on Today, and says what to tap', async ({ device, server })
   await phone.keyboard.type('Call Ana');
   await phone.keyboard.press('Enter');
   // The box stays for the next one.
-  await expect(box(phone).getByRole('status')).toHaveText('Added to Today');
+  await expect(box(phone).getByRole('status')).toHaveText('Added to Inbox, for today');
   await expect(field(phone)).toHaveValue('');
   await expect(field(phone)).toBeFocused();
   await phone.goBack();

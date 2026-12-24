@@ -12,9 +12,9 @@ test('a place is found by its name, and the weather is off until one is chosen',
   // What the service says is made up here. Nothing goes there: there is no day yet to ask about.
   await app.route('**/api/services/places?*', (route) => route.fulfill({ json: new URL(route.request().url()).searchParams.get('name') === 'springfield' ? PLACES : [] }));
   await app.goto(`${server.url}/#/settings`);
-  const now = app.locator('.part').filter({ hasText: 'Weather' }).locator('summary small');
-  await expect(now).toHaveText('Off');
+  const now = app.locator('.part .part').filter({ hasText: 'Weather' }).locator('summary small');
   await part(app, 'Weather');
+  await expect(now).toHaveText('Off');
   await app.getByLabel('Town').fill('nowhere');
   await app.keyboard.press('Enter');
   await expect(app.getByText('No such place was found')).toBeVisible();

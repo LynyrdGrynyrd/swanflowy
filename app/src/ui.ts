@@ -8,7 +8,7 @@ import { createStore } from './store.ts';
 export type Theme = 'auto' | 'light' | 'dark';
 /** The parts of the settings, by their titles. */
 export type PartName = 'Your server' | 'Appearance' | 'Reminders' | 'Add from anywhere' | 'Lock' | 'Save a web page' | 'Calendars' | 'Weather' | 'Links' | 'Voice notes'
-  | 'LubeLogger' | 'Backups' | 'Copy and export' | 'Bring things over' | 'Signing in' | 'Signed-in devices' | 'Agents';
+  | 'LubeLogger' | 'Other services' | 'Backups' | 'Copy and export' | 'Bring things over' | 'Signing in' | 'Signed-in devices' | 'Agents';
 
 export interface PickerRequest {
   mode: 'jump' | 'move' | 'mirror' | 'add';

@@ -53,11 +53,11 @@ export function SettingsPage() {
         {isNative && <Lock />}
         {!isNative && matchMedia('(pointer: fine)').matches && <Part title="Save a web page">{() => <Clipper />}</Part>}
       </Group>
-      {hasServer && <OtherServices />}
       <Group title="Your data">
         {hasServer && <Backups />}
         <Part title="Copy and export" now={hasServer ? undefined : lastCopy() ? `Last copy ${describeMoment(lastCopy(), false)}` : 'No copy yet'}>{() => <Export />}</Part>
         <Part title="Bring things over">{() => <BringOver hasServer={hasServer} />}</Part>
+        {hasServer && <Part title="Other services" now="Calendars, weather, voice…" holds={['Calendars', 'Weather', 'Links', 'Voice notes', 'LubeLogger']}>{() => <OtherServices />}</Part>}
       </Group>
       {hasServer && (
         <Group title="Who can get in">
@@ -77,13 +77,13 @@ const Group = ({ title, children }: { title: string; children: React.ReactNode }
 function OtherServices() {
   const services = useServer<Services>('/api/services');
   return (
-    <Group title="Other services">
+    <>
       <Calendars />
       <Weather {...services} />
       <Links {...services} />
       <Part title="Voice notes">{() => <VoiceNotes onChange={services.load} />}</Part>
       <LubeLogger {...services} />
-    </Group>
+    </>
   );
 }
 

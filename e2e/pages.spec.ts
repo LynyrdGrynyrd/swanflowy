@@ -224,6 +224,7 @@ test('the private page: hidden from agents that see everything else, with pages 
   await expect(dialog.getByRole('button', { name: /^Goals/ })).toBeVisible();
   await expect(dialog.getByRole('button', { name: /^Private/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'House' }).tap();
+  await expect(phone.locator('.toast')).toContainText('6 to-dos of it have dates');
   await expect(phone.locator('.outline')).toContainText('Change the furnace filter');
   await synced(phone);
 });

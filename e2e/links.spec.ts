@@ -65,7 +65,8 @@ test('looking up titles can be switched off', async ({ app, server }) => {
   await box.click();
   await expect(box).not.toBeChecked();
   await app.reload();
-  await expect(app.locator('.part').filter({ hasText: 'Links' }).locator('summary small')).toHaveText('Off');
+  await part(app, 'Links');
+  await expect(app.locator('.part .part').filter({ hasText: 'Links' }).locator('summary small')).toHaveText('Off');
 });
 
 test('tags and a line about each page: with a key from OpenAI, and only when that is switched on', async ({ app, server }) => {
@@ -97,7 +98,7 @@ test('a server that knows nothing of titles has no switch for it', async ({ devi
   const phone = await device(devices['Pixel 7']);
   await phone.route('**/api/services', (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
   await phone.evaluate(() => { location.hash = '#/settings'; });
-  await expect(phone.getByRole('heading', { name: 'Voice notes' })).toBeVisible();
+  await part(phone, 'Voice notes');
   await synced(phone);
   await expect(phone.getByRole('heading', { name: 'Links' })).toHaveCount(0);
 });

@@ -1,4 +1,3 @@
-import { toClose } from './closing.ts';
 import { addDays, DAY, formatDate, isDay } from './dates.ts';
 import { isBlank } from './id.ts';
 import { checkIns, readDay, type Day } from './journal.ts';
@@ -15,22 +14,11 @@ export interface Past extends Day {
 
 /** What there is to ask, or to show. `key` names it for who does not want to be asked about that again. */
 export type Ask =
-  | { about: 'evening'; key: string }
   | { about: 'year'; key: string; page: string; year: number }
   | { about: 'moment'; key: string }
   | { about: 'past'; past: Past[] };
 
 type Find = (o: Outline, now: Date, off: ReadonlySet<string>) => Ask | null;
-
-/**
- * From 5pm, when there is something to go through. Also on the weekend: the three for tomorrow are for all of life, nobody
- * told the app when they work, and Sunday evening is when Monday begins.
- */
-const evening: Find = (o, now, off) => {
-  if (now.getHours() < 17 || off.has('evening')) return null;
-  const { left, inbox, tomorrow, journal } = toClose(o, now);
-  return left.length || inbox.length || tomorrow.length || journal ? { about: 'evening', key: 'evening' } : null;
-};
 
 /** From the day after Christmas until the end of January, for a page that did not begin again yet. */
 const newYear: Find = (o, now, off) => {
@@ -66,7 +54,7 @@ const onThisDay: Find = (o, now) => {
 };
 
 /** What can stand on *Today*, below what is due, with what matters most first. */
-const ASKS: Find[] = [evening, newYear, quiet, onThisDay];
+const ASKS: Find[] = [newYear, quiet, onThisDay];
 
 /** The one thing that Today asks. The same one all day, without anything being kept for it. `off` has the keys of what is not to be asked. */
 export function toAsk(o: Outline, now = new Date(), off: ReadonlySet<string> = new Set()): Ask | null {

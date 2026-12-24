@@ -15,7 +15,6 @@ import { useStore } from '../store.ts';
 import { redraw, save, toast, ui } from '../ui.ts';
 import { Veil } from '../Veil.tsx';
 import { AppointmentLine } from './Appointments.tsx';
-import { isOff, setOff } from './OneThing.tsx';
 import { complete, later, listOf } from './pages.tsx';
 import { swipe } from './swipe.ts';
 
@@ -73,9 +72,7 @@ function Steps({ now }: { now: Date }) {
         {isEnd && (
           <Step key={step} title="Done for today" about={first.length
             ? <>Tomorrow begins with {first.map((n, i) => <span key={n.id}>{i > 0 && (i < first.length - 1 ? ', ' : ' and ')}<b>{name(n)}</b></span>)}. The rest can wait.</>
-            : 'The rest can wait until tomorrow.'}>
-            {isOff('evening') && <p className="hint">Today does not offer this in the evening on this device. <button onClick={() => setOff('evening', false)}>Offer it again</button></p>}
-          </Step>
+            : 'The rest can wait until tomorrow.'} />
         )}
         <div className="actions">
           {!isEnd && <button onClick={close}>Stop here</button>}

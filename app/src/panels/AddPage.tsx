@@ -1,11 +1,11 @@
 import { Fuel, Heart, ListTodo } from 'lucide-react';
-import { addTo, cars, MOMENTS, nodeLink, openList, PRIVATE, ROOT, type Tree } from '@swanflowy/core';
+import { addTo, agenda, cars, MOMENTS, nodeLink, openList, PRIVATE, ROOT, type Tree } from '@swanflowy/core';
 import { go } from '../address.ts';
 import { outline } from '../data/engine.ts';
-import { ADDED, FIXED } from '../places.ts';
+import { ADDED, FIXED, PLACES } from '../places.ts';
 import { run } from '../screen.ts';
 import { useStore } from '../store.ts';
-import { ui } from '../ui.ts';
+import { toast, ui } from '../ui.ts';
 import { nameOf } from '../outline/names.ts';
 import { Veil } from '../Veil.tsx';
 import { READY } from './ready.ts';
@@ -27,6 +27,9 @@ function addIn(list: string, page: Tree[]) {
   run(drafts);
   close();
   go(nodeLink(ids[0]!));
+  // What comes up some day should be no surprise then.
+  const planned = agenda(outline).later.flatMap(({ tasks }) => tasks).filter(({ node }) => ids.some((id) => outline.isInside(node.id, id))).length;
+  if (planned) toast(planned > 1 ? `${planned} to-dos of it have dates` : 'One to-do of it has a date', { label: 'Show', run: () => go(PLACES.upcoming.to) });
 }
 
 function addMoments(e: React.FormEvent<HTMLFormElement>) {

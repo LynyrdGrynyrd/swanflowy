@@ -79,7 +79,7 @@ test('LubeLogger gets the fill-ups of a car that is connected, and the app never
   try {
     await app.goto(`${server.url}/#/settings`);
     await part(app, 'LubeLogger');
-    const settings = app.locator('.part').filter({ hasText: 'LubeLogger' });
+    const settings = app.locator('.part .part').filter({ hasText: 'LubeLogger' });
     await settings.getByLabel('Address').fill(`http://${host}`);
     await settings.getByLabel('Key').fill('wrong');
     await settings.getByRole('button', { name: 'Connect' }).click();

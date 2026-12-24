@@ -38,8 +38,10 @@ test('settings: one line for each part, which says how it stands', async ({ app,
   await app.goto(`${server.url}/#/settings`);
   await expect(app.locator('.part[open], .settings input')).toHaveCount(0);
   await expect(app.locator('.part', { hasText: 'Backups' }).locator('small')).toHaveText('On one disk');
-  await expect(app.locator('.part', { hasText: 'Links' }).locator('small')).toHaveText('On');
-  // Three of the parts are about the same answer.
+  // What the server gets from others is in one, and three of those are about the same answer.
+  expect(asked.filter((path) => path === '/api/services')).toHaveLength(0);
+  await part(app, 'Other services');
+  await expect(app.locator('.part .part', { hasText: 'Links' }).locator('small')).toHaveText('On');
   expect(asked.filter((path) => path === '/api/services')).toHaveLength(1);
   const look = app.locator('.part', { hasText: 'Appearance' });
   await part(app, 'Appearance');
@@ -153,7 +155,7 @@ test('a note says how it goes on, and what needs no words has none', async ({ ap
   };
   await add('Note', 'The roofer\nHe can start in **March**\nTiles are included');
   await add('To-do', 'Call Ana today');
-  await expect(app.locator('.toast')).toContainText('Added to Today');
+  await expect(app.locator('.toast')).toContainText('Added to Inbox, for today');
   await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await expect(app.locator('.first-line')).toHaveText('He can start in March');
   await bullet(app, 'The roofer').getByRole('button', { name: 'Expand' }).click();

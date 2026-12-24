@@ -87,7 +87,7 @@ test('a server that knows nothing of calendars and passkeys has no place for the
   await phone.route('**/api/passkeys', (r) => r.fulfill({ status: 404, json: { error: 'Not found' } }));
   await phone.reload();
   await open(phone, 'settings');
-  await expect(phone.getByRole('heading', { name: 'Voice notes' })).toBeVisible();
+  await part(phone, 'Voice notes');
   await part(phone, 'Signing in');
   await expect(phone.getByRole('button', { name: 'Change password' })).toBeVisible();
   await expect(phone.getByText('passkey')).toHaveCount(0);
@@ -97,7 +97,7 @@ test('a server that knows nothing of calendars and passkeys has no place for the
   // The next time it knows, also before the server has answered.
   await phone.route('**/api/calendars', () => {});
   await phone.reload();
-  await expect(phone.getByRole('heading', { name: 'Voice notes' })).toBeVisible();
+  await part(phone, 'Voice notes');
   await expect(phone.getByRole('heading', { name: 'Calendars' })).toHaveCount(0);
   await open(phone, 'today');
   await expect(phone.getByRole('heading', { name: 'Today' })).toBeVisible();

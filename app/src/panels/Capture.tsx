@@ -92,7 +92,7 @@ function Box({ request }: { request: CaptureRequest }) {
     const isToday = !request.to && as === 'todo' && trees.every((t) => dayOf(dueIn({ text: t.text ?? '', note: t.note ?? '' })?.date ?? '9') <= formatDate(now));
     const count = as === 'idea' && trees.length > 1 ? `${trees.length} ` : '';
     const left = known.length ? `. ${known.length} ${known.length > 1 ? 'were' : 'was'} there already` : '';
-    const said = `Added ${count}to ${isToday ? PLACES.today.name : place}${left}`;
+    const said = `Added ${count}to ${place}${isToday ? ', for today' : ''}${left}`;
     unsaved = '';
     if (staysOpen(request, as)) {
       setText('');

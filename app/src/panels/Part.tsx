@@ -9,13 +9,15 @@ interface PartProps {
   title: PartName;
   /** How it stands, so that there is no need to open it for that. Null while that is not known yet: it has its place already. */
   now?: React.ReactNode;
+  /** The parts that are in it. */
+  holds?: PartName[];
   children: () => React.ReactNode;
 }
 
 /** A part of the settings: one line, which opens. */
-export function Part({ title, now, children }: PartProps) {
-  const wanted = useStore(ui, (s) => s.part === title);
-  return <Fold key={String(wanted)} className="part" unfolded={wanted} title={<><h3>{title}</h3>{now !== undefined && <small>{now}</small>}</>}>{children}</Fold>;
+export function Part({ title, now, holds = [], children }: PartProps) {
+  const wanted = useStore(ui, (s) => [title, ...holds].some((t) => t === s.part));
+  return <Fold className="part" unfolded={wanted} title={<><h3>{title}</h3>{now !== undefined && <small>{now}</small>}</>}>{children}</Fold>;
 }
 
 /** Undefined until the server has answered, null when it did not, and false when it is an older one that knows no such thing. */

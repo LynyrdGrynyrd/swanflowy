@@ -1,6 +1,6 @@
-import { devices, type Page } from '@playwright/test';
+import { devices, type Locator, type Page } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
-import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, outlineOf, PNG, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, outlineOf, part, PNG, test, write } from './fixtures.ts';
 
 const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
 const PHONE = { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch };
@@ -178,13 +178,14 @@ test('settings: nothing moves when the server answers, also with large text', as
     await phone.evaluate(() => { location.hash = '#/settings'; });
     const values = phone.locator('.part > summary small');
     const rows = () => phone.locator('.part > summary').evaluateAll((all) => all.map((row) => [row.querySelector('h3')!.textContent, row.getBoundingClientRect().top]));
-    await expect(values.filter({ hasText: /./ })).toHaveText(['Like the device', 'Off']);
+    await part(phone, 'Other services');
+    await expect(values.filter({ hasText: /./ })).toHaveText(['Like the device', 'Off', 'Calendars, weather, voice…']);
     const before = await rows();
     answer();
-    await expect(values).toHaveText(['Like the device', 'Off', names.join(', '), 'Off', 'On', 'Off', 'On one disk', 'Password']);
+    await expect(values).toHaveText(['Like the device', 'Off', 'On one disk', 'Calendars, weather, voice…', names.join(', '), 'Off', 'On', 'Off', 'Password']);
     expect(await rows()).toEqual(before);
   }
-  expect(await phone.locator('.settings').getByRole('heading', { level: 2 }).allTextContents()).toEqual(['This device', 'Other services', 'Your data', 'Who can get in']);
+  expect(await phone.locator('.settings').getByRole('heading', { level: 2 }).allTextContents()).toEqual(['This device', 'Your data', 'Who can get in']);
 });
 
 test('two fingers make a picture larger', async ({ device }) => {
@@ -265,6 +266,13 @@ test('a row of Today can be tapped anywhere, and has room for large text', async
   const message = (await phone.locator('.toast').boundingBox())!;
   expect(message.y + message.height).toBeLessThan((await sheet.boundingBox())!.y);
   await sheet.getByRole('button', { name: 'Close' }).tap();
+  // Nor on a box, or on what one writes.
+  const clear = async (what: Locator) => expect((await what.boundingBox())!.y).toBeGreaterThan(await phone.locator('.toast').evaluate((el) => el.getBoundingClientRect().bottom));
+  await phone.getByRole('button', { name: 'Undo' }).tap();
+  await phone.getByRole('checkbox', { name: 'Complete Water the plants' }).tap();
+  await row.getByRole('button', { name: /^Date of/ }).tap();
+  await clear(phone.getByRole('dialog', { name: 'Date' }));
+  await phone.goBack();
   await bigText(phone);
   expect((await text.boundingBox())!.width).toBeGreaterThan((await row.boundingBox())!.width / 2);
 });

@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, Focus, Heart, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
+  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, Heart, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
   Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
 } from 'lucide-react';
-import { agenda, checkIns, isDay, INBOX, LISTS, MOMENTS, nodeLink, NOTES, ROOT, searchLink, searchOf, type Node } from '@swanflowy/core';
+import { agenda, isDay, INBOX, LISTS, MOMENTS, nodeLink, NOTES, ROOT, searchLink, searchOf, type Node } from '@swanflowy/core';
 import { go, linkTo, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, useOutlineVersion, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
-import { play } from '../music.ts';
 import { indentRows, outdentRows, pickFiles, setKind, shiftRows, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate, commandsFor, editNote } from '../outline/commands.ts';
 import { setQuiet } from '../outline/motion.ts';
@@ -85,8 +84,7 @@ export function TopBar() {
         {query && <button aria-label="Clear search" onClick={() => { field.current!.value = ''; setQuery(''); }}><X size={15} /></button>}
       </label>
       <SyncBadge />
-      <button className="icon focus" aria-label={quiet ? 'End Focus' : 'Focus'} title={quiet ? 'End Focus (Esc)' : 'Focus: only this page'} onPointerDown={keepCaret}
-        onClick={() => { setQuiet(!quiet); if (!quiet) play(); }}>{quiet ? <X size={19} /> : <Focus size={18} />}</button>
+      {quiet && <button className="icon focus" aria-label="End Focus" title="End Focus (Esc)" onPointerDown={keepCaret} onClick={() => setQuiet(false)}><X size={19} /></button>}
     </header>
   );
 }
@@ -125,7 +123,7 @@ export function Sidebar() {
   );
   const place = (at: Page, count = 0) => {
     const { name, to, icon: Icon } = PLACES[at];
-    const isHere = page === 'outline' && isDay(root) ? at === 'journal' : page === at && (at !== 'outline' || (root === ROOT && !kept));
+    const isHere = page === 'trends' || (page === 'outline' && isDay(root)) ? at === 'journal' : page === at && (at !== 'outline' || (root === ROOT && !kept));
     return link(to, isHere, <Icon size={17} />, name, count);
   };
   const waiting = outline.children(INBOX).filter((id) => outline.content(id)?.done === null).length;
@@ -144,7 +142,6 @@ export function Sidebar() {
         {list(NOTES)}
         {place('ideas')}
         {place('journal')}
-        {checkIns(outline).length > 0 && place('trends')}
         {ADDED.filter(has).map((id) => list(id))}
         {has(MOMENTS) && outline.children(MOMENTS).map((id) => link(nodeLink(id), page === 'outline' && root === id, <Heart size={17} />, nameOf(id)))}
         <button onClick={() => ui.set({ addPage: true })}><Plus size={17} /><span>Add a page…</span></button>

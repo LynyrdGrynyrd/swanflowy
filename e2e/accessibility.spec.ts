@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { devices, type Locator, type Page } from '@playwright/test';
 import type axe from 'axe-core';
 import { addDays, addTo, CHECK_INS, checkIn, formatDate, GOALS, IDEAS, INBOX, MOMENTS, NOTES, Outline, PRIVATE, ROOT, VALUES, type Tree } from '@swanflowy/core';
-import { bullet, caretIn, exchange, expect, inMenu, test, TestServer } from './fixtures.ts';
+import { bullet, caretIn, exchange, expect, inMenu, test, TestServer, part } from './fixtures.ts';
 
 const source = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 /** In the past: a server does not believe a device whose clock is ahead. */
@@ -88,7 +88,7 @@ for (const [size, options] of Object.entries({ phone: { viewport, userAgent, dev
       await expect(page.locator('main')).toContainText(has);
       await see(name);
     }
-    await page.getByRole('button', { name: 'Begin', exact: true }).click();
+    await page.getByRole('button', { name: 'Close the day…' }).click();
     await expect(page.getByRole('dialog', { name: 'Close the day' })).toBeVisible();
     await see('Close the day');
     await page.keyboard.press('Escape');
@@ -111,7 +111,8 @@ for (const [size, options] of Object.entries({ phone: { viewport, userAgent, dev
 
     await go(page, '#/settings');
     // These come in when the server has answered.
-    for (const name of ['Links', 'Weather', 'Calendars', 'Voice notes', 'Signing in']) await expect(page.locator('summary').filter({ hasText: name })).toBeVisible();
+    await part(page, 'Other services');
+    for (const name of ['Links', 'Weather', 'Calendars', 'Voice notes', 'Signing in']) await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
     // Without the name, more than one of those to import with can be open.
     await page.locator('details').evaluateAll((all: HTMLDetailsElement[]) => { for (const it of all) Object.assign(it, { name: '', open: true }); });
     await see('Settings');

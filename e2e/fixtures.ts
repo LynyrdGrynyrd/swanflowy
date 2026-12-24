@@ -215,6 +215,11 @@ export async function processorTime(page: Page, ...acts: (() => Promise<unknown>
 }
 
 /** Opens a part of the settings. */
-export const part = (page: Page, title: string) => page.locator('.part > summary').getByRole('heading', { name: title }).click();
+export async function part(page: Page, title: string) {
+  const heading = (name: string) => page.locator('.part > summary').getByRole('heading', { name, exact: true });
+  await heading('Other services').or(heading('Copy and export')).first().waitFor();
+  if (['Calendars', 'Weather', 'Links', 'Voice notes', 'LubeLogger'].includes(title) && !(await heading('Voice notes').isVisible())) await heading('Other services').click();
+  await heading(title).click();
+}
 
 export const inMenu = (page: Page, command: string) => page.getByRole('menuitemradio', { name: command }).or(page.getByRole('menuitem', { name: command })).first();

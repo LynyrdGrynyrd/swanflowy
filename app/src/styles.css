@@ -441,7 +441,6 @@ button.danger { background: var(--danger); color: var(--bg); }
 .closing form input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--faint); border-radius: 9px; background: var(--bg); font-size: 16px; }
 .closing form button { padding: 7px 13px; border-radius: 9px; background: var(--panel); font-weight: 550; }
 .closing .actions { position: sticky; bottom: 0; margin: auto -20px 0; padding: 12px 20px 16px; background: var(--raised); }
-.shell:has(> .veil > .closing) > .toast { top: calc(14px + env(safe-area-inset-top)); bottom: auto; }
 .check-in .drop { margin-right: auto; color: var(--danger); }
 .goal { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .goal input { width: 5.5em; }
@@ -477,6 +476,8 @@ kbd { font: inherit; }
 .help kbd, .hints kbd { display: inline-block; min-width: 23px; padding: 1px 6px; margin-left: 3px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; background: var(--panel); color: var(--soft); font-size: 13px; line-height: 1.45; text-align: center; }
 
 .toast { position: fixed; z-index: 50; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); translate: -50% 0; display: flex; align-items: center; gap: 14px; width: max-content; max-width: min(520px, calc(100vw - 24px)); padding: 10px 16px; border-radius: 11px; background: light-dark(#1b272d, #e4ebee); color: light-dark(#fff, #11181c); font-size: 15px; box-shadow: var(--shadow); }
+/* What was opened, or what is written on a phone, is below it then. */
+.shell:has(> .veil:not(.side), > .toolbar) > .toast { bottom: auto; top: calc(10px + env(safe-area-inset-top)); }
 .toast button { font-weight: 700; color: light-dark(#8edbe9, #0d6b7e); flex: none; }
 
 .drop-line { position: fixed; z-index: 60; border-radius: 3px; background: var(--accent); pointer-events: none; }
@@ -508,9 +509,7 @@ kbd { font: inherit; }
   .search, .player input { height: 44px; }
   .entry .more { opacity: 1; display: flex; }
   .toast { bottom: calc(64px + env(safe-area-inset-bottom)); }
-  .shell:has(> .bubble) > .toast { bottom: calc(94px + env(safe-area-inset-bottom)); }
-  /* What is written, or what was opened, is at the bottom then. */
-  .shell:has(> .toolbar, .sheet, .menu) > .toast { bottom: auto; top: calc(62px + env(safe-area-inset-top)); }
+  .shell:has(> .bubble):not(:has(> .veil:not(.side))) > .toast { bottom: calc(94px + env(safe-area-inset-bottom)); }
   /* Nothing hovers on a phone: what is needed is always there, the rest is in the toolbar and long-press menu. */
   .toggle { opacity: 0.8; width: 38px; left: -36px; padding-left: 4px; }
   .rows .more, .board .more { display: none; }
@@ -619,6 +618,7 @@ kbd { font: inherit; }
 .again .buttons button:not(.primary) { background: var(--raised); }
 
 .about { margin: 30px 0 26px; }
+.journal > .about { margin-top: 12px; }
 /* The one thing that Today asks. It is there to be passed over. */
 .ask { padding: 12px 16px 14px; border: 1px solid var(--line); border-radius: 12px; font-size: 15px; }
 .ask h2 { margin: 0; font-size: 1rem; font-weight: 600; }
@@ -648,6 +648,7 @@ button.pill, .pill button, label.pill { padding: 5px 14px; }
 :is(.faces button, .pill):active { scale: 0.95; }
 .jot { display: block; padding: 5px 0; color: var(--soft); text-align: left; }
 .jot:hover { color: var(--ink); }
+.jot[data-now] { color: var(--accent); font-weight: 550; }
 .source { color: var(--soft); font-size: 13px; font-weight: 400; }
 .source a { color: inherit; text-decoration: underline; }
 .title .jot { font-size: var(--size); font-weight: 400; }
@@ -774,6 +775,7 @@ small.asked { display: block; margin: 4px 0 0; color: var(--soft); font-size: 13
 /* As wide and as high before there is anything in it, so that nothing moves then. With large text it goes below. */
 .part > summary small { flex: 1 0 15ch; min-width: 0; min-height: 1lh; overflow: hidden; text-align: end; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); font-size: 14px; font-weight: 400; }
 .part[open] { padding-bottom: 18px; }
+.part .part { margin-left: 14px; }
 .part[open] > summary h3 { font-weight: 700; }
 .part h4 { margin: 22px 0 2px; font-size: 1rem; }
 .part > p, .transfer > p { max-width: 62ch; margin-bottom: 10px; color: var(--soft); }

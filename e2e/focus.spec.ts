@@ -1,6 +1,6 @@
 import { devices, type Page } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
-import { bullet, caretIn, expect, expectOutline, focusedText, menu, outlineOf, synced, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, menu, outlineOf, synced, test, write } from './fixtures.ts';
 
 /** Silence of a certain length, by which a song can be told from the others. */
 function song(seconds: number) {
@@ -46,7 +46,15 @@ const playing = (page: Page) => page.evaluate(() => {
   return player && !player.paused && player.readyState ? Math.round(player.duration) : null;
 });
 const loudness = (page: Page) => page.evaluate(() => (window as unknown as { player: HTMLMediaElement }).player.volume);
-const focus = (page: Page) => page.getByRole('button', { name: 'Focus', exact: true });
+/** It is in the menu of a page, and in the list for / wherever one writes. */
+async function focus(page: Page) {
+  await page.locator('.title .more').click();
+  await inMenu(page, 'Focus').click();
+}
+async function typeFocus(page: Page) {
+  await page.keyboard.type('/focus');
+  await page.keyboard.press('Enter');
+}
 const endFocus = (page: Page) => page.getByRole('button', { name: 'End Focus' });
 
 test('Focus leaves only the page, and writing goes on as always', async ({ app }) => {
@@ -54,7 +62,8 @@ test('Focus leaves only the page, and writing goes on as always', async ({ app }
     Monday
       Rain all day`);
   await caretIn(app, 'Rain');
-  await focus(app).click();
+  await app.keyboard.type(' ');
+  await typeFocus(app);
   await expect(endFocus(app)).toBeVisible();
   for (const gone of ['aside', '.trail', '.sync', '.add-top']) await expect(app.locator(gone)).toBeHidden();
   // The caret is still where it was.
@@ -89,7 +98,7 @@ test('Focus leaves only the page, and writing goes on as always', async ({ app }
   await expect(app.locator('aside')).toBeVisible();
   expect(await focusedText(app)).toBe('Early| to bed');
   // It is nowhere in the address, and a page that is loaded again is a normal one.
-  await focus(app).click();
+  await menu(app, 'Early', 'Focus');
   await expect(endFocus(app)).toBeVisible();
   await expect(app).toHaveURL(/#\/$/);
   await app.reload();
@@ -108,7 +117,7 @@ test('what is being read stays where it is when Focus begins and ends', async ({
   const width = await app.locator('main').evaluate((el) => el.clientWidth);
   for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await app.emulateMedia({ reducedMotion });
-    await focus(app).click();
+    await menu(app, '25 A', 'Focus');
     await expect.poll(() => app.locator('main').evaluate((el) => el.clientWidth)).toBeLessThan(width);
     expect(Math.abs(await top() - before)).toBeLessThan(3);
     await dissolved();
@@ -122,15 +131,13 @@ test('what is being read stays where it is when Focus begins and ends', async ({
 test('a day in Focus on a phone: the bar for writing is there, and Back ends it', async ({ device, server }) => {
   const phone = await device(devices['Pixel 7']);
   await phone.goto(`${server.url}/#/${formatDate(new Date())}`);
-  await focus(phone).tap();
+  await focus(phone);
   await expect(endFocus(phone)).toBeVisible();
   await expect(phone.getByRole('button', { name: 'Quick add' })).toBeHidden();
   await phone.getByRole('button', { name: 'Start writing' }).tap();
   await phone.keyboard.type('A quiet morning');
   await expect(phone.getByRole('toolbar', { name: 'Edit bullet' })).toBeVisible();
-  // Without music there is one line about it, for who asks.
-  await phone.getByRole('button', { name: 'Music' }).tap();
-  await expect(phone.locator('.toast')).toContainText('Play as music');
+  await expect(phone.getByRole('group', { name: 'Music' })).toHaveCount(0);
   expect(await focusedText(phone)).toBe('A quiet morning|');
   await phone.goBack();
   await expect(phone.getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
@@ -190,7 +197,7 @@ test('music: every song once, on every page, and also without a connection', asy
   await app.reload();
   expect(await playing(app)).toBeNull();
   await app.context().setOffline(true);
-  await focus(app).click();
+  await focus(app);
   await expect.poll(() => playing(app)).toBeGreaterThan(30);
   await expect(app.getByLabel('Volume')).toHaveValue('1');
   await app.keyboard.press('Escape');
@@ -233,9 +240,10 @@ test('when none of the songs can be played, the music says so and stops', async 
   await expect(app.locator('.toast')).toContainText('None of this music can be played');
   await expect(app.getByRole('group', { name: 'Music' })).toHaveCount(0);
   await menu(app, 'Songs', 'Don’t play as music');
-  await focus(app).click();
-  await app.getByRole('button', { name: 'Music' }).click();
-  await expect(app.locator('.toast')).toContainText('For music, attach songs');
+  await bullet(app, 'Songs').locator('> .line .bullet').click();
+  await focus(app);
+  await expect(endFocus(app)).toBeVisible();
+  await expect(app.getByRole('group', { name: 'Music' })).toHaveCount(0);
 });
 
 test('the music waits while someone speaks, or something else is played', async ({ app }) => {

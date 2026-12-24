@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { formatDate, isDay, nodeLink, toAsk, type Ask, type Past } from '@swanflowy/core';
+import { formatDate, isDay, isEvening, nodeLink, toAsk, type Ask, type Past } from '@swanflowy/core';
 import { go } from '../address.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { DayInWords, Written } from '../journal/CheckLine.tsx';
@@ -8,7 +8,7 @@ import { useStore } from '../store.ts';
 import { CLOSED, openCapture, redraw, save, saved, toast, ui } from '../ui.ts';
 import { Beginnings } from './NewYear.tsx';
 
-/** What this device was told not to ask any more: the ids of people, a page with its year, and the evening. */
+/** What this device was told not to ask any more: the ids of people, and a page with its year. */
 const off = () => new Set(saved('dontAsk')?.split(' '));
 export const isOff = (key: string) => off().has(key);
 export function setOff(key: string, isOff: boolean) {
@@ -23,12 +23,11 @@ function dontAsk(key: string, said: string) {
 }
 
 const today = () => formatDate(new Date());
-/** What this device remembers for a day: that there is nothing to ask any more, nothing in the evening either, or that it was closed. */
+/** What this device remembers for a day: that there is nothing to ask any more, or that it was closed. */
 const isToday = (key: string) => saved(key) === today();
-const Head = ({ children, hush = 'notToday' }: { children: React.ReactNode; hush?: string }) => (
-  <header><h2>{children}</h2><button onClick={() => { save(hush, today()); redraw(); }}>Not today</button></header>
+const Head = ({ children }: { children: React.ReactNode }) => (
+  <header><h2>{children}</h2><button onClick={() => { save('notToday', today()); redraw(); }}>Not today</button></header>
 );
-const closeDay = () => ui.set({ ...CLOSED, closing: new Date() });
 
 /** Draws it again with every new hour. A phone can have the page open from the morning on. */
 function useHour() {
@@ -46,13 +45,11 @@ export function OneThing() {
   useHour();
   // Whoever took leave of the day has nothing more to answer.
   if (isToday('closed')) return null;
-  const ask = toAsk(outline, new Date(), off());
-  const isEvening = ask?.about === 'evening';
-  const isHushed = isToday(isEvening ? 'notTonight' : 'notToday');
+  const ask = isToday('notToday') ? null : toAsk(outline, new Date(), off());
   return (
     <>
-      {(!isEvening || isHushed) && <button className="jot" onClick={closeDay}>Close the day…</button>}
-      {ask && !isHushed && <Asked ask={ask} />}
+      <button className="jot" data-now={isEvening(outline) || undefined} onClick={() => ui.set({ ...CLOSED, closing: new Date() })}>Close the day…</button>
+      {ask && <Asked ask={ask} />}
     </>
   );
 }
@@ -60,16 +57,6 @@ export function OneThing() {
 function Asked({ ask }: { ask: Ask }) {
   return (
     <section className="ask">
-      {ask.about === 'evening' && (
-        <>
-          <Head hush="notTonight">Close the day?</Head>
-          <p>What is left, and what comes first tomorrow. Five minutes, and the evening is yours.</p>
-          <div className="buttons">
-            <button onClick={closeDay}>Begin</button>
-            <button className="no" onClick={() => dontAsk(ask.key, 'Today won’t offer it in the evening')}>Don’t offer this</button>
-          </div>
-        </>
-      )}
       {ask.about === 'year' && (
         <>
           <Head>{nameOf(ask.page)} for {ask.year + 1}?</Head>
