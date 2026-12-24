@@ -115,10 +115,8 @@ export const checkedOn = (o: Outline, day: string, c: CheckIn): number | null =>
 export const tagOf = ({ key, kind }: Pick<CheckIn, 'key' | 'kind'>, value: number): string =>
   kind === 'yes' || kind === 'words' ? (value ? `#${key}` : '') : `#${key}:${Math.round(Math.max(0, value) * 100) / 100}`;
 
-/** Checks something in, or takes it back with null. */
-export function checkIn(o: Outline, day: string, { key, kind }: Pick<CheckIn, 'key' | 'kind'>, value: number | null): Draft[] {
-  const note = o.get(day)?.note ?? '';
-  const tag = value === null ? '' : tagOf({ key, kind }, value);
+/** A note with this tag in the place of the one for that check-in, or else at the end. */
+function withTag(note: string, key: string, tag: string): string {
   let isThere = false;
   const rest = note.replace(VALUES, (all, k: string) => {
     if (fold(k) !== key) return all;
@@ -126,11 +124,36 @@ export function checkIn(o: Outline, day: string, { key, kind }: Pick<CheckIn, 'k
     isThere = true;
     return next;
   });
-  const v = (isThere ? rest : `${note} ${tag}`).replace(/ {2,}/g, ' ').trim();
+  return (isThere ? rest : `${note} ${tag}`).replace(/ {2,}/g, ' ').trim();
+}
+
+/** Checks something in, or takes it back with null. */
+export function checkIn(o: Outline, day: string, { key, kind }: Pick<CheckIn, 'key' | 'kind'>, value: number | null): Draft[] {
+  const note = o.get(day)?.note ?? '';
+  const tag = value === null ? '' : tagOf({ key, kind }, value);
+  const v = withTag(note, key, tag);
   const isGone = o.isDeleted(day); // or was never there
   if (isGone ? !tag : v === note) return [];
   // A day in the trash comes back with what it had, which can be just what is checked in now.
   return [...openList(o, day), ...(v === note ? [] : [{ t: 'text', id: day, f: 'note', base: note, v } as const])];
+}
+
+/**
+ * For undoing what was checked in some time ago. Texts that both changed are merged, and of two numbers the higher one
+ * stays, so a day with another check-in since then would keep the number that is to go. This takes back each check-in that
+ * the edit is about by itself, unless it was changed again. Any other edit stays as it is.
+ */
+export function undoCheckIns(o: Outline, d: Draft): Draft {
+  const note = o.get(d.id)?.note ?? '';
+  if (d.t !== 'text' || d.f !== 'note' || !isDay(d.id) || d.base === note) return d;
+  const [from, to, now] = [d.base, d.v, note].map((n) => new Map([...n.matchAll(VALUES)].map(([tag, key]) => [fold(key!), tag])));
+  const written = (n: string) => n.replace(VALUES, '').replace(/\s+/g, ' ').trim();
+  if (written(d.base) !== written(d.v)) return d;
+  let v = note;
+  for (const key of new Set([...from!.keys(), ...to!.keys()])) {
+    if (from!.get(key) !== to!.get(key) && now!.get(key) === from!.get(key)) v = withTag(v, key, to!.get(key) ?? '');
+  }
+  return { ...d, base: note, v };
 }
 
 /** Whether a note has nothing but these check-ins. */
@@ -165,7 +188,7 @@ export function readDay(o: Outline, day: string, asked = questions(o)): Day {
 }
 
 /** Whether a bullet of a day answers this question. */
-export const isAnswer = (node: Node, { key }: CheckIn) => valuesOf(node).has(key);
+export const isAnswer = (node: Node, { key }: Pick<CheckIn, 'key'>) => valuesOf(node).has(key);
 
 /** The days that have something, the newest first. */
 export function journal(o: Outline): Day[] {
