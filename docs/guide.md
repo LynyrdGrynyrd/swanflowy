@@ -114,6 +114,7 @@ list of each car. Your server then hands on every fill-up in it, also those from
 It sends each one once, however often the line is changed, moved or copied after that, and what you change here later does not
 change it there. A copy says *In LubeLogger* too: take that out if you made it to write down another fill-up. LubeLogger may be
 at home, over `http`. Fill-ups in *Private* are not sent. What connects a list with a car is the link in its note.
+This goes for fill-ups that an agent adds, too. Undoing those here does not take them out of LubeLogger.
 
 The key is kept in `data/lubelogger.json`, which only the server can read and which is not part of the nightly backups. This
 was tried with LubeLogger 1.7.5.

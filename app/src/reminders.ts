@@ -1,5 +1,5 @@
 import { registerPlugin } from '@capacitor/core';
-import { DAY, finishReminder, parseDate, remindersIn, type Answered, type Reminder } from '@swanflowy/core';
+import { DAY, finishReminder, parseDate, remindersAround, remindersIn, type Answered, type Reminder } from '@swanflowy/core';
 import { reveal } from './address.ts';
 import { isNative } from './data/api.ts';
 import { api, outline, sync } from './data/engine.ts';
@@ -22,16 +22,7 @@ interface RemindersPlugin {
 }
 const plugin = registerPlugin<RemindersPlugin>('Reminders');
 
-function upcoming(): Reminder[] {
-  // With those of the last day: Android may deliver its alarm late, and a laptop may have been asleep.
-  const now = Date.now() - DAY;
-  const out: Reminder[] = [];
-  for (const node of outline.walkMarked()) {
-    if (node.done !== null || node.mirrorOf) continue;
-    for (const r of remindersIn(node)) if (parseDate(r.at).getTime() > now) out.push(r);
-  }
-  return out.sort((a, b) => (a.at < b.at ? -1 : 1)).slice(0, 200);
-}
+const upcoming = (): Reminder[] => remindersAround([...outline.walkMarked()].filter((n) => n.done === null && !n.mirrorOf).flatMap(remindersIn));
 
 /**
  * What keeps this device from the reminders that there are, unless its owner said not to want them here. Goes by the last

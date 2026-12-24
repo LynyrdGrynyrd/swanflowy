@@ -109,8 +109,9 @@ export function makeBackup(db: Database, name = formatDate(new Date())): string 
     const before = extentOf(db.sql);
     db.sql.prepare('VACUUM INTO ?').run(partial);
     checkBackup(partial, before);
-    writeFileSync(file.replace(/\.db$/, '.opml'), db.toOpml());
     renameSync(partial, file);
+    // Only to read without Swanflowy. If this one fails, the backup is there.
+    writeFileSync(file.replace(/\.db$/, '.opml'), db.toOpml());
   } catch (error) {
     rmSync(partial, { force: true });
     throw error;

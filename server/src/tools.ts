@@ -72,7 +72,8 @@ export class ToolError extends Error {
   }
 }
 
-export const LIMIT = { add: 200_000, bullets: 2000, read: 60_000 };
+/** `add` and `text` are characters, all that is added at once and one bullet. An agent is shown `read` of them, and has to send a changed text in full. */
+export const LIMIT = { add: 200_000, bullets: 2000, levels: 200, read: 60_000, text: 60_000 };
 const KINDS: Record<string, Kind> = { note: 'bullet', todo: 'todo', idea: 'idea', h1: 'h1', h2: 'h2', h3: 'h3', quote: 'quote', code: 'code' };
 
 // ---- pointing at bullets --------------------------------------------------------
@@ -116,7 +117,7 @@ function startingWith(o: Outline, id: string): string[] {
 
 const idIn = (given: string) => {
   const id = given.trim().replace(/^.*#\//, '').replace(/^\{(.*)\}$/, '$1');
-  return NAMES[id.toLowerCase()] ?? id;
+  return Object.hasOwn(NAMES, id.toLowerCase()) ? NAMES[id.toLowerCase()]! : id;
 };
 
 /** Finds the bullet an agent means: a full or shortened id, a link to it, a day of the journal, or a name such as "inbox". */
@@ -136,9 +137,9 @@ function bullet(o: Outline, given: string): Node {
   if (!node || node.purged) {
     if (id !== null && isDay(id)) throw new ToolError(`There is nothing in the journal for ${id}`);
     if (id !== null && id in LISTS) throw new ToolError(`There is no ${LISTS[id]!.toLowerCase()}${id === INBOX || id === JOURNAL ? '' : ' list'} yet. It appears when something is added to it.`);
-    throw new ToolError(`There is no bullet with the id ${given}`);
   }
-  if (o.isDeleted(node.id)) throw new ToolError('That bullet is in the trash. Only the owner can restore it.');
+  // Always the same: a bullet that was deleted can live on in a mirror that the agent does not see.
+  if (!node || node.purged || o.isDeleted(node.id)) throw new ToolError(`There is no bullet with the id ${given}. If there was one, it is in the trash, and only the owner can restore it.`);
   return node;
 }
 
@@ -274,9 +275,17 @@ function checkHidden(agent: Agent, given: string): void {
 
 /** The owner can put a list, or a day, into a page that the agent does not see. Then nothing of the agent gets in there. */
 function checkPlace(o: Outline, agent: Agent, id: string): string {
-  if (hiddenFrom(agent).some((p) => o.isInside(id, p))) throw new ToolError(`“${nameOfList(id)}” is in a page that is private. No agent can see it or put something in it.`, 403);
+  // One that is not there yet would be made in another one.
+  const places = [id, ...openList(o, id).flatMap((d) => (d.t === 'create' ? [d.id, d.node.parent] : [d.id]))];
+  if (hiddenFrom(agent).some((p) => places.some((place) => o.isInside(place, p)))) throw new ToolError(`“${nameOfList(id)}” is in a page that is private. No agent can see it or put something in it.`, 403);
   return id;
 }
+
+/** What is nested too deeply can't be read by anybody, and in the end not be exported either. */
+function checkLevels(o: Outline, parent: string, levels: number): void {
+  if (o.ancestors(parent).length + levels > LIMIT.levels) throw new ToolError(`That is nested too deeply: ${LIMIT.levels} levels at most`);
+}
+const levelsIn = (o: Outline, id: string): number => 1 + o.children(id).reduce((n, kid) => Math.max(n, levelsIn(o, kid)), 0);
 
 /** Without those that are inside another one of them. */
 const topmost = (o: Outline, ids: string[]) => [...new Set(ids)].filter((id) => !ids.some((other) => other !== id && o.isInside(id, other)));
@@ -504,13 +513,14 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
       const trees = fromText(args.text as string);
       if (!trees.length) throw new ToolError('There is nothing in "text"');
       const due = args.due === undefined ? null : readDue(args.due as string, now);
-      let count = 0;
-      const finish = (list: Tree[]) => {
+      let [count, levels] = [0, 0];
+      const finish = (list: Tree[], level = 1) => {
         for (const t of list) {
           count++;
+          levels = Math.max(levels, level);
           t.by = agent.name;
           t.text = withoutId(o, t.text ?? '');
-          finish(t.children);
+          finish(t.children, level + 1);
         }
       };
       finish(trees);
@@ -524,6 +534,7 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
       }
       const kinds = new Set(trees.map((t): Capture => (t.kind === 'todo' || t.kind === 'idea' ? t.kind : 'note')));
       const parent = checkPlace(o, agent, args.to === undefined ? LIST_FOR[kinds.size > 1 ? 'todo' : [...kinds][0]!] : target(o, args.to as string, now));
+      checkLevels(o, parent, levels);
       const made = addTo(o, parent, trees, args.position as string | undefined);
       const what = `Added “${title(blankNode('x', ROOT, 'a', trees[0]!))}”${count > 1 ? ` and ${count - 1} more` : ''}`;
       const listName = nameOf(o, parent);
@@ -562,6 +573,7 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
         const { field, v } = withDue(next, readDue(args.due as string, now));
         next[field] = v;
       }
+      if (next.text.length > LIMIT.text || next.note.length > LIMIT.text) throw new ToolError(`That is too long for one bullet: ${LIMIT.text} characters at most. Put it into several.`);
       const id = node.id;
       const drafts: Draft[] = [];
       for (const f of ['text', 'note'] as const) {
@@ -620,6 +632,7 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
       const ids = topmost(o, (args.ids as string[]).map((id) => bullet(o, id).id));
       const parent = checkPlace(o, agent, target(o, args.to as string, now));
       if (!canMove(o, ids, parent)) throw new ToolError('A bullet cannot be moved inside itself');
+      checkLevels(o, parent, Math.max(...ids.map((id) => levelsIn(o, id))));
       let after = args.position === 'first' ? null : (o.children(parent).filter((k) => !ids.includes(k)).at(-1) ?? null);
       if (args.after !== undefined) {
         const given = bullet(o, args.after as string).id;

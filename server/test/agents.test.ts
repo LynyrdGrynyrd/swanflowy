@@ -8,7 +8,7 @@ import { Client, StreamableHTTPClientTransport, type OAuthClientProvider } from 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addTo, blankNode, CHECK_INS, checkIn, checkIns, formatDate, fromText, IDEAS, INBOX, insertTrees, isDay, JOURNAL, MOMENTS, mirror, moveTo, newId, NEWER, nodeLink, Outline, PRIVATE, readDay, ROOT, toText,
-  type Access, type FileRef, type SyncResponse,
+  type Access, type AgentList, type FileRef, type SyncResponse,
 } from '@swanflowy/core';
 import { Agents } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
@@ -168,7 +168,7 @@ describe('tools', () => {
     await act('delete', { ids: [shop, me.id('inside')] });
     expect(await me.text()).toMatch(/^- \[ \] Call Ana.*$/);
     // What it was called is not for agents any more.
-    expect(await act('fetch', { id: shop })).toEqual({ status: 400, error: 'That bullet is in the trash. Only the owner can restore it.' });
+    expect(await act('fetch', { id: shop })).toEqual({ status: 400, error: `There is no bullet with the id ${shop}. If there was one, it is in the trash, and only the owner can restore it.` });
 
     const { log } = (await asOwner('GET', '/api/agents')).body;
     expect(log.map((l: any) => l.what)).toEqual(['Deleted “Shop”, with 2 inside', 'Moved “Oat milk” to “Shop”', 'Completed “Call Ana”', 'Changed “Milk”']);
@@ -462,6 +462,64 @@ describe('tools', () => {
     await me.sync();
     expect(me.o.get(plan)!.parent).toBe(ROOT);
     expect(me.o.contentId(me.o.children(PRIVATE)[0]!)).toBe(plan);
+  });
+
+  it('get nothing back out of the private page when what they did is undone', async () => {
+    const me = await new Device().write('- Papers\n- Passport\n- Milk');
+    const act = use(await newKey('write'));
+    const [papers, passport, milk] = ['Papers', 'Passport', 'Milk'].map(me.id) as [string, string, string];
+    await act('move', { ids: [passport, milk], to: papers });
+    await me.sync();
+    me.o.run([...addTo(me.o, PRIVATE, fromText('Mine')).drafts, ...addTo(me.o, passport, fromText('Number X1')).drafts]);
+    me.o.run(moveTo(me.o, [passport], PRIVATE, null));
+    await me.sync();
+    const [run] = (await asOwner('GET', '/api/agents')).body.runs;
+    expect((await asOwner('POST', '/api/agents/undo', { agent: 'Robo', from: run.from, to: run.to })).body).toEqual({ undone: 1 });
+    await me.sync();
+    expect([passport, milk].map((id) => me.o.get(id)!.parent)).toEqual([PRIVATE, ROOT]);
+    expect((await act('search', { query: 'X1' })).total).toBe(0);
+  });
+
+  it('put nothing into a journal that is on the private page, also for a day that is not there yet', async () => {
+    const me = await new Device().sync();
+    me.o.run([...addTo(me.o, '2020-01-01', fromText('An old day')).drafts, ...addTo(me.o, PRIVATE, fromText('Mine')).drafts]);
+    me.o.run(moveTo(me.o, [JOURNAL], PRIVATE, null));
+    await me.sync();
+    const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Robo', access: 'add' })).body;
+    await asOwner('POST', `/api/agents/${agent.id}`, { journal: true });
+    for (const to of ['2020-01-01', 'journal', 'check-ins']) {
+      const answer = await post('/api/v1/add', { text: 'from the agent', to }, { authorization: `Bearer ${token}` });
+      expect(answer.status).toBe(403);
+    }
+    expect(await me.text()).not.toContain('from the agent');
+  });
+
+  it('are told when a text is too long, or nested too deeply, and that an odd id does not exist', async () => {
+    const me = await new Device().write('- Boat');
+    const token = await newKey('write');
+    const ask = async (tool: string, args: object) => {
+      const answer = await post(`/api/v1/${tool}`, args, { authorization: `Bearer ${token}` });
+      return [answer.status, (await answer.json() as { error?: string }).error];
+    };
+    const nested = (levels: number) => Array.from({ length: levels }, (_, i) => `${' '.repeat(i)}- x`).join('\n');
+    expect(await ask('update', { id: me.id('Boat'), text: 'y'.repeat(60_001) })).toEqual([400, expect.stringContaining('too long')]);
+    expect((await ask('add', { text: nested(150), to: me.id('Boat') }))[0]).toBe(200);
+    expect(await ask('add', { text: nested(201) })).toEqual([400, expect.stringContaining('nested too deeply')]);
+    await me.sync();
+    const deep = [...me.o.walk()].find((n) => me.o.ancestors(n.id).length === 100)!.id;
+    await me.write('- Another');
+    await ask('add', { text: nested(150), to: me.id('Another') });
+    expect(await ask('move', { ids: [me.id('Another')], to: deep })).toEqual([400, expect.stringContaining('nested too deeply')]);
+    for (const id of ['toString', 'constructor', '__proto__']) expect(await ask('fetch', { id })).toEqual([400, expect.stringContaining('There is no bullet')]);
+  });
+
+  it('do nothing that is out of reach for undoing later', async () => {
+    const log = db.sql.prepare('INSERT INTO agent_log (at, agent, what, node, undo) VALUES (?, ?, ?, NULL, ?)');
+    for (let hour = 130; hour > 0; hour--) for (const agent of ['Helper', 'Mail']) log.run(Date.now() - hour * 3_600_000, agent, 'Changed', '[]');
+    const { runs } = (await asOwner('GET', '/api/agents')).body as Required<AgentList>;
+    expect(runs.filter((r) => r.agent === 'Mail')).toHaveLength(100);
+    expect(runs.reduce((n, r) => n + r.count, 0)).toBe(260);
+    expect(runs.at(-1)).toMatchObject({ from: 1, count: 31, left: 31 });
   });
 });
 
@@ -842,7 +900,7 @@ describe('MCP', () => {
       expect(found.structuredContent).toEqual(JSON.parse((found.content as any)[0].text));
       expect(found.structuredContent).toMatchObject({ results: [{ title: 'Hello' }] });
       const failed = await client.callTool({ name: 'fetch', arguments: { id: 'nope' } });
-      expect(failed).toMatchObject({ isError: true, content: [{ text: 'There is no bullet with the id nope' }] });
+      expect(failed).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/^There is no bullet with the id nope\./) }] });
       await expect(client.callTool({ name: 'explode', arguments: {} })).rejects.toThrow(/Unknown tool/);
       await client.close();
     });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
   addressesIn, compareTexts, create, datesIn, describeDate, finish, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
-  parseDue, parseQuery, parseWhen, plainText, relink, remindersIn, respelling, ROOT, search, searchLink, searchOf, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
+  parseDue, parseQuery, parseWhen, plainText, relink, remindersAround, remindersIn, respelling, ROOT, search, searchLink, searchOf, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
 } from '../src/index.ts';
 
 const styled = (s: string) => parseInline(s).filter((x) => !x.syntax).map((x) => [x.text, x.styles.join('+')]);
@@ -38,6 +38,13 @@ describe('markup', () => {
     expect(remindersIn({ id: 'x', text: 'Call **Bo** @2026-12-25 09:00 or @2026-12-26', note: '' }))
       .toEqual([{ id: 'x', at: '2026-12-25 09:00', title: 'Call Bo or' }]);
     expect(remindersIn({ id: 'x', text: '@2026-02-31 09:00', note: '' })).toEqual([]);
+  });
+  it('has room for the reminders to come, however many there were on the last day', () => {
+    const at = (at: string, title = at) => ({ id: title, at, title });
+    const past = Array.from({ length: 300 }, (_, i) => at('2026-12-24 00:01', `past ${i}`));
+    const list = remindersAround([at('2026-12-26 09:00'), ...past, at('2026-12-24 08:00'), at('2026-12-24 12:00'), at('2026-12-23 08:00')], new Date(2026, 11, 24, 9));
+    expect(list).toHaveLength(52);
+    expect(list.slice(-3).map((r) => r.title)).toEqual(['2026-12-24 08:00', '2026-12-24 12:00', '2026-12-26 09:00']);
   });
 });
 

@@ -47,7 +47,7 @@ Knotted code that was looked for and untangled. A next run starts with what was 
 What was knotted this time were mostly lists that each new feature had to be added to by hand: what agents may not see, who may get in,
 which lists and pages there are. The code did not get shorter by this. But what is forgotten in one of them now fails a test or the type check.
 
-**Fixed: 14.** The first three were behind bugs.
+**Fixed: 15.** The first three and the last two were behind bugs.
 
 1. What agents may not see depended on each tool → tools look things up in `without()` and edit in the whole outline (`desk.change`). `private.test.ts` goes
    through all that an outline can do. Agents could read the newer versions of private bullets after a restore.
@@ -64,6 +64,7 @@ which lists and pages there are. The code did not get shorter by this. But what 
 12. What an answer of a check-in means was worked out in many places → `isYesOrNo`, `toFace`, `questions` in `core/src/journal.ts`.
 13. The journal and the panels imported each other, and `address.ts` was in a ring with the suggestions → `Veil.tsx`, `Empty.tsx`, `places.ts`, and `suggest` in `screen.ts`.
 14. Only links were kept out of the home network → calendars are opened by the same `open` in `webpage.ts`.
+15. Which reminders a device has to know was decided once in the app and once in the server → `remindersAround` in `core/src/text.ts`.
 
 **Left out on purpose**
 
@@ -72,7 +73,6 @@ which lists and pages there are. The code did not get shorter by this. But what 
 - Commands ask which page is on the screen, and `OUTLINE_ONLY` lists those that only do something in the outline. As a flag of each command it was longer.
 - `Picker` does four things: go to, move, mirror and add.
 - The jobs in the background have no common system. They differ in what they do after a failure, and when they try again.
-- Which reminders there are is decided twice, in `app/src/reminders.ts` and `server/src/db.ts`. They agree, and it takes a real phone to try a change.
 - `Outline` fills its lookups in `load` and in `setView`. A new one has to go into both.
 - “Kept 5 of the last 7” is put together in three places, and “1 day, 2 days” in many.
 

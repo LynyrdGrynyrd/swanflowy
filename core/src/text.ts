@@ -1,4 +1,4 @@
-import { describeDate, describeRepeat, formatDate, hasTime, parseDate, REPEAT, splitDue } from './dates.ts';
+import { DAY, describeDate, describeRepeat, formatDate, hasTime, parseDate, REPEAT, splitDue } from './dates.ts';
 import { ROOT } from './types.ts';
 
 /**
@@ -284,4 +284,14 @@ export function remindersIn(node: { id: string; text: string; note: string }): R
   const times = new Set([...datesIn(node.text), ...datesIn(node.note)].filter(hasTime));
   if (!times.size) return [];
   return [...times].map((at) => ({ id: node.id, at, title: titleOf(node.text) || 'Reminder' }));
+}
+
+/**
+ * The reminders that a device has to know, the first one first. With those of the last day: Android may deliver its alarm
+ * late, and a laptop may have been asleep. However many of those there are, they don't take the place of what is to come.
+ */
+export function remindersAround(all: Reminder[], now = new Date()): Reminder[] {
+  const [from, to] = [now.getTime() - DAY, now.getTime()].map((t) => formatDate(new Date(t), true)) as [string, string];
+  const sorted = all.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : 1));
+  return [...sorted.filter((r) => r.at > from && r.at <= to).slice(-50), ...sorted.filter((r) => r.at > to).slice(0, 150)];
 }

@@ -68,14 +68,19 @@ export class Desk {
       .map(({ u, ...row }) => ({ ...(row as unknown as LogEntry), canUndo: u === 1 }));
   }
 
-  /** The same by stretches of work, so that a hundred changes can be undone at once. All of them count, the latest are named. */
-  runs(limit = 30, named = 100): AgentRun[] {
+  /**
+   * The same by stretches of work, so that a hundred changes can be undone at once. All of them count, the latest are named.
+   * What an agent did before its latest stretches is in the last one, so that nothing is ever out of reach.
+   */
+  runs(limit = 100, named = 100): AgentRun[] {
     const runs: AgentRun[] = [];
     const current = new Map<string, AgentRun>();
+    const begun = new Map<string, number>();
     for (const entry of this.log(-1)) {
       let run = current.get(entry.agent);
-      if (!run || run.since - entry.at > PAUSE) {
-        if (runs.length === limit) continue;
+      const n = begun.get(entry.agent) ?? 0;
+      if (!run || (n < limit && run.since - entry.at > PAUSE)) {
+        begun.set(entry.agent, n + 1);
         run = { agent: entry.agent, from: entry.n, to: entry.n, since: entry.at, at: entry.at, count: 0, left: 0, log: [] };
         runs.push(run);
         current.set(entry.agent, run);
@@ -92,23 +97,34 @@ export class Desk {
   }
 
   undo(n: number): boolean {
-    return this.takeBack(this.db.query('SELECT n, undo FROM agent_log WHERE n = ? AND undo IS NOT NULL').all(n)) > 0;
+    return this.takeBack(this.db.query('SELECT n, agent, undo FROM agent_log WHERE n = ? AND undo IS NOT NULL').all(n)) > 0;
   }
 
   undoRun({ agent, from, to }: UndoRun): number {
-    return this.takeBack(this.db.query('SELECT n, undo FROM agent_log WHERE agent = ? AND n BETWEEN ? AND ? AND undo IS NOT NULL ORDER BY n DESC').all(agent, from, to));
+    return this.takeBack(this.db.query('SELECT n, agent, undo FROM agent_log WHERE agent = ? AND n BETWEEN ? AND ? AND undo IS NOT NULL ORDER BY n DESC').all(agent, from, to));
   }
 
   /** The latest first: what came after something was built on it. */
   private takeBack(entries: Record<string, unknown>[]): number {
     this.sync();
-    for (const { undo } of entries) {
-      const drafts = JSON.parse(undo as string) as Draft[];
+    for (const { agent, undo } of entries) {
+      const drafts = this.withoutUnhiding(JSON.parse(undo as string) as Draft[], agent as string);
       this.outline.run([...this.moveOut(drafts), ...drafts.map((d) => undoCheckIns(this.outline, d))], { undo: false });
     }
     this.sync();
     for (const { n } of entries) this.db.query('UPDATE agent_log SET undo = NULL WHERE n = ?').run(n as number);
     return entries.length;
+  }
+
+  /**
+   * What the owner has put on a page that the agent does not see since then stays there. When the agent deleted a bullet and
+   * its mirror there took over, it was not the owner who put it there: then the mirror comes back in its place.
+   */
+  private withoutUnhiding(drafts: Draft[], agent: string): Draft[] {
+    const o = this.outline;
+    const pages = hiddenFrom({ journal: this.db.query('SELECT 1 FROM agents WHERE name = ? AND journal = 1').get(agent) !== undefined });
+    const tookOver = new Set(drafts.flatMap((d) => (d.t === 'set' && d.f === 'deleted' && d.v === null ? [o.get(d.id)?.mirrorOf] : [])));
+    return drafts.filter((d) => d.t !== 'move' || tookOver.has(d.id) || !pages.some((p) => o.isInside(d.id, p) && !o.isInside(d.parent, p)));
   }
 
   /** What others have put into bullets that are about to go stays, in their place. */

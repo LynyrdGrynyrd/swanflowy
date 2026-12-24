@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import {
-  addressOf, compareSiblings, DAY, isInTrash, receiveOp, remindersIn, ROOT, toOpml, withoutUnseen, type Node, type Op, type Reminder, type Store,
+  addressOf, compareSiblings, DAY, isInTrash, receiveOp, remindersAround, remindersIn, ROOT, toOpml, withoutUnseen, type Node, type Op, type Reminder, type Store,
   type SyncRequest, type SyncResponse, type Version,
 } from '@swanflowy/core';
 
@@ -256,16 +256,12 @@ export class Database implements Store {
     for (const fn of [...this.waiters]) fn();
   }
 
-  /** Reminders from yesterday on. Times are wall-clock; the device knows its own time zone. */
-  reminders(limit = 200): Reminder[] {
-    const from = new Date(Date.now() - DAY).toISOString().slice(0, 10);
-    return this.query(`SELECT data, seq FROM nodes WHERE purged = 0 AND data LIKE '%@20%:%'`).all()
+  /** Times are wall-clock; the device knows its own time zone. */
+  reminders(): Reminder[] {
+    return remindersAround(this.query(`SELECT data, seq FROM nodes WHERE purged = 0 AND data LIKE '%@20%:%'`).all()
       .map(readRow)
       .filter((n) => n.done === null && !isInTrash(this, n.id))
-      .flatMap(remindersIn)
-      .filter((r) => r.at >= from)
-      .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : 1))
-      .slice(0, limit);
+      .flatMap(remindersIn));
   }
 
   toOpml(): string {
