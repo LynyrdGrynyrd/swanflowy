@@ -137,6 +137,8 @@ test('the main things without a mouse: a page, a to-do, a check-in, quick add, a
   await expect(app.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible();
   await press(app.getByRole('checkbox', { name: /^Complete Call Ana/ }), 'Space');
   await expect(app.locator('.toast')).toContainText('Completed');
+  // It goes on from there, and not from the top of the page.
+  await expect(app.getByRole('checkbox', { name: /^Complete Water/ })).toBeFocused();
   await press(app.getByRole('button', { name: 'Walk', exact: true }));
   await expect(app.getByRole('button', { name: 'Walk', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
@@ -148,6 +150,9 @@ test('the main things without a mouse: a page, a to-do, a check-in, quick add, a
 
   await press(app.getByRole('link', { name: 'Settings' }));
   await press(app.locator('summary').filter({ hasText: 'Appearance' }));
-  await press(app.getByRole('radio', { name: 'Dark' }));
+  await reach(app.getByRole('radio', { name: 'Like the device' }));
+  await app.keyboard.press('ArrowLeft');
+  await expect(app.getByRole('radio', { name: 'Dark' })).toBeFocused();
+  await app.keyboard.press('Space');
   await expect(app.getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
 });

@@ -178,10 +178,10 @@ test('settings: nothing moves when the server answers, also with large text', as
     await phone.evaluate(() => { location.hash = '#/settings'; });
     const values = phone.locator('.part > summary small');
     const rows = () => phone.locator('.part > summary').evaluateAll((all) => all.map((row) => [row.querySelector('h3')!.textContent, row.getBoundingClientRect().top]));
-    await expect(values.filter({ hasText: /./ })).toHaveText(['Like the device', 'Blocked']);
+    await expect(values.filter({ hasText: /./ })).toHaveText(['Like the device', 'Off']);
     const before = await rows();
     answer();
-    await expect(values).toHaveText(['Like the device', 'Blocked', names.join(', '), 'Off', 'On', 'Off', 'On one disk', 'Password']);
+    await expect(values).toHaveText(['Like the device', 'Off', names.join(', '), 'Off', 'On', 'Off', 'On one disk', 'Password']);
     expect(await rows()).toEqual(before);
   }
   expect(await phone.locator('.settings').getByRole('heading', { level: 2 }).allTextContents()).toEqual(['This device', 'Other services', 'Your data', 'Who can get in']);

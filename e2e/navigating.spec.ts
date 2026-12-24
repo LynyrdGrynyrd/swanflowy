@@ -367,3 +367,32 @@ test('Back closes what lies over the page before it leaves the page', async ({ d
   await phone.goBack();
   await expect(bullet(phone, 'House')).toBeVisible();
 });
+
+test('the button to add something is not in front of what one scrolls down to', async ({ device }) => {
+  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
+  const phone = await device({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
+  await write(phone, Array.from({ length: 60 }, (_, i) => `Line ${i}`).join('\n'));
+  await phone.locator('.text').first().evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const add = phone.getByRole('button', { name: 'Quick add' });
+  await phone.evaluate(() => scrollTo(0, 0));
+  await expect(add).toBeVisible();
+  await phone.evaluate(() => scrollTo(0, 500));
+  await expect(add).toBeHidden();
+  await phone.evaluate(() => scrollTo(0, 440));
+  await expect(add).toBeVisible();
+});
+
+test('the first start on a slow line shows that something is coming', async ({ app, server }) => {
+  await app.route('**/api/status', async (route) => {
+    await new Promise((later) => setTimeout(later, 1500));
+    await route.continue();
+  });
+  await app.evaluate(async () => {
+    for (const { name } of await indexedDB.databases()) indexedDB.deleteDatabase(name!);
+  });
+  await app.goto(`${server.url}/#/today`);
+  await app.reload();
+  await expect(app.getByAltText('Swanflowy is starting')).toBeVisible();
+  await expect(app.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await expect(app.getByAltText('Swanflowy is starting')).toHaveCount(0);
+});

@@ -98,10 +98,10 @@ function Reminders() {
   const text: Record<Permission, string> = {
     unknown: '', granted: isNative ? 'On. This phone notifies you at the time you set, even without a connection.' : 'On, while Swanflowy is open in this browser. The Android app also notifies you when it is closed.',
     inexact: 'On, but Android may deliver them a few minutes late. Allow exact alarms to get them on time.',
-    ask: 'Off. Allow notifications to be reminded of dates that have a time.', denied: `Blocked. Allow notifications for Swanflowy in your ${isNative ? 'phone' : 'browser'}’s settings.`,
+    ask: 'Off. Allow notifications to be reminded of dates that have a time.', denied: `Off, and your ${isNative ? 'phone' : 'browser'} does not ask any more. Allow notifications for Swanflowy in its settings.`,
     unavailable: 'This browser only allows notifications over https.',
   };
-  const now = { unknown: null, granted: 'On', inexact: 'On, may be late', ask: 'Off', denied: 'Blocked', unavailable: 'Off' }[permission];
+  const now = { unknown: null, granted: 'On', inexact: 'On, may be late', ask: 'Off', denied: 'Off', unavailable: 'Off' }[permission];
   return (
     <Part title="Reminders" now={now}>
       {() => (

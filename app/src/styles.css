@@ -172,7 +172,7 @@ span.player { display: flex; align-items: center; flex: none; }
 .broken > .body > .text, .broken > .body > .note { opacity: 0.55; cursor: default; }
 .hint { font-size: 0.875rem; color: var(--soft); }
 .first-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.hint button { color: var(--accent); font-weight: 600; }
+:is(.hint, .empty) button { color: var(--accent); font-weight: 600; }
 .page > .hint { margin: 14px 0 22px; }
 .kind-h1 { --fs: 1.6rem; --leading: 1.3; padding-top: 12px; }
 .kind-h2 { --fs: 1.3rem; --leading: 1.35; padding-top: 9px; }
@@ -500,6 +500,8 @@ kbd { font: inherit; }
     position: fixed; z-index: 14; right: calc(18px + env(safe-area-inset-right)); bottom: calc(22px + env(safe-area-inset-bottom)); display: grid; place-items: center;
     width: 58px; height: 58px; border-radius: 18px; background: var(--accent); color: var(--accent-ink); box-shadow: var(--shadow);
   }
+  .bubble { transition: translate 0.2s, visibility 0.2s; }
+  .bubble[data-away]:not(:focus-visible) { translate: 0 110px; visibility: hidden; }
   .add-top { display: none; }
   .title .more { width: 44px; height: 44px; right: -9px; top: -4px; }
   .add-row { width: 44px; height: 44px; margin: 0 0 0 -12px; }
@@ -701,8 +703,9 @@ small.asked { display: block; margin: 4px 0 0; color: var(--soft); font-size: 13
 .trend h2 small { margin-left: 10px; color: var(--soft); font-weight: 400; font-size: 14px; }
 .plots { display: grid; grid-template-columns: 1.9fr 1fr; gap: 34px; }
 .plot { min-width: 0; font-variant-numeric: tabular-nums; }
-.plot figcaption { margin-bottom: 10px; color: var(--soft); font-size: 14px; }
-.plot > div { position: relative; display: flex; margin-right: 46px; }
+.plot figcaption { margin-bottom: max(10px, 1.2ch); color: var(--soft); font-size: 14px; }
+/* What the lines stand for is next to them. "ch" grows with large text, also on Android. */
+.plot > div { --side: max(46px, 5.2ch); position: relative; display: flex; margin-right: var(--side); }
 .plot > :is(.columns, .dots) { height: 104px; border-bottom: 1px solid var(--line); }
 .plot .dots { border-bottom-color: transparent; }
 .plot div > :is(span, small) { flex: 1; min-width: 0; position: relative; }
@@ -715,7 +718,7 @@ small.asked { display: block; margin: 4px 0 0; color: var(--soft); font-size: 13
 .plot span[data-here]::before { content: ''; position: absolute; inset: 0 1px; border-radius: 6px 6px 0 0; background: var(--panel); }
 .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .plot path { fill: none; stroke: color-mix(in oklab, var(--accent) 55%, var(--bg)); stroke-width: 2; stroke-linejoin: round; }
-.plot .line { position: absolute; inset-inline: 0 -46px; height: 0; border-top: 1px solid var(--line); pointer-events: none; font-style: normal; }
+.plot .line { position: absolute; inset-inline: 0 calc(-1 * var(--side)); height: 0; border-top: 1px solid var(--line); pointer-events: none; font-style: normal; }
 .plot .line.aim { z-index: 1; border-top: 1.5px dashed var(--soft); }
 .plot .line small { position: absolute; right: 0; top: 0; translate: 0 -50%; padding-left: 5px; background: var(--bg); color: var(--soft); font-size: 12px; line-height: 1.3; }
 .plot .ticks small { padding-top: 4px; min-height: 22px; color: var(--soft); font-size: 12px; text-align: center; white-space: nowrap; }
@@ -818,6 +821,9 @@ details[open] > summary::before { rotate: 45deg; }
 .banner > p { margin-bottom: 12px; max-width: 60ch; }
 
 main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)) 24px 40px; max-width: 428px; }
+/* Only seen where the server or the connection is slow. */
+.starting { position: fixed; inset: 0; margin: auto; width: 72px; animation: starting 0.4s 0.5s both; }
+@keyframes starting { from { opacity: 0; } }
 .welcome h1 { font-size: 1.9rem; margin: 14px 0 22px; }
 .welcome > .plain { margin-top: 22px; }
 

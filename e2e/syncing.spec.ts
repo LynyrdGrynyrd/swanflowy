@@ -121,7 +121,7 @@ test('what was moved out of a list offline stays when another device deletes tha
   await menu(other, 'Trip', 'Delete');
   await other.locator('aside').getByRole('link', { name: 'Trash' }).click();
   await other.getByRole('button', { name: 'Empty trash' }).click();
-  await other.getByRole('button', { name: 'Really delete forever' }).click();
+  await other.getByRole('button', { name: 'Really delete' }).click();
   await synced(other);
   await other.goto(app.url());
   await expectOutline(other, '');

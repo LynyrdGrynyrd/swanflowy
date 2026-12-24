@@ -87,7 +87,7 @@ export function App() {
     })();
   }, []);
 
-  if (gate === 'checking') return null;
+  if (gate === 'checking') return <img className="starting" src="/icon.svg" alt="Swanflowy is starting" />;
   // The phone's browser can have signed it in, also after Android closed the app meanwhile.
   if (gate === 'open' || (gate === 'welcome' && !isLocal)) return <Main />;
   const skip = async () => {
@@ -206,6 +206,11 @@ function globalKeys() {
     const spot = activeSpot();
     const typing = (e.target instanceof HTMLInputElement && e.target.type !== 'range') || e.target instanceof HTMLTextAreaElement;
     const act = ((): (() => void) | null => {
+      const radio = e.target instanceof HTMLElement && e.target.closest<HTMLElement>('[role=radio]');
+      if (radio && /^arrow/.test(key) && !mod && !e.altKey) return () => {
+        const all = [...radio.closest('[role=radiogroup]')!.querySelectorAll<HTMLElement>('[role=radio]')];
+        all.at((all.indexOf(radio) + (/right|down/.test(key) ? 1 : -1)) % all.length)!.focus();
+      };
       if (mod && !e.altKey) {
         if (key === 'z' && !typing && !openBox()) return e.shiftKey ? redo : undo;
         if (key === 'y' && !typing && !openBox()) return redo;

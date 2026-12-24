@@ -336,7 +336,7 @@ function HistoryDialog({ id }: { id: string }) {
   const [problem, setProblem] = useState('');
   useEffect(() => {
     // What was typed just now is not on the server yet.
-    void syncNow().then(() => api.json<Version[]>(`/api/versions/${id}`)).then(setVersions, (error) => setProblem(messageOf(error)));
+    void syncNow().then(() => api.json<Version[]>(`/api/versions/${id}`)).then(setVersions, (error) => setProblem(`${messageOf(error)}. That is where the history is kept.`));
   }, []);
   const node = outline.get(id);
   if (!node) return null;

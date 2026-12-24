@@ -24,8 +24,11 @@ import { swipe } from './swipe.ts';
 
 /** What can be done with one of them at once. The others close the gap. */
 export function complete(node: Node, entry: HTMLElement) {
+  const next = entry.contains(document.activeElement) && [entry.nextElementSibling, entry.previousElementSibling].find((e) => e?.matches('.entry'));
   leave(entry);
   toggleDoneRows([rowOf(node.id)!]);
+  // With only a keyboard one would have to begin at the top of the page again.
+  if (next) next.querySelector<HTMLElement>('.check')?.focus({ preventScroll: true });
 }
 export function later(node: Node, entry: HTMLElement, now?: Date) {
   leave(entry, false);
@@ -133,7 +136,10 @@ export function Today() {
 
 export function Upcoming() {
   useOutlineVersion();
-  const { later, undated } = agenda(outline);
+  const { overdue, today, later, undated: all } = agenda(outline);
+  // The steps of something that is on a list itself are found there.
+  const listed = new Set([...overdue, ...today, ...later.flatMap(({ tasks }) => tasks)].map(({ node }) => node.id));
+  const undated = all.filter(({ node }) => !outline.ancestors(node.id).some((n) => listed.has(n.id)));
   const days = withAppointments(later, useAppointments()?.appointments ?? []);
   return (
     <div className="page">
@@ -222,12 +228,12 @@ export function Trash() {
     setSure(null);
   };
   const ask = (key: string, label: string, act: () => void) => sure === key
-    ? <button className="danger" onClick={act} onBlur={() => setSure(null)}>Really delete forever</button>
+    ? <button className="danger" onClick={act} onBlur={() => setSure(null)}>Really delete</button>
     : <button onClick={() => setSure(key)}>{label}</button>;
   return (
     <div className="page">
       <h1>Trash</h1>
-      {items.length === 0 ? <Empty title="The trash is empty">Deleted bullets wait here until you restore them or delete them for good.</Empty>
+      {items.length === 0 ? <Empty title="The trash is empty">Deleted bullets wait here until you restore them or delete them forever.</Empty>
         : <div className="page-actions">{ask('all', 'Empty trash', () => forever(outline.trash(true).map((n) => n.id)))}</div>}
       {items.map((n) => {
         const shown = outline.content(n.id) ?? n;

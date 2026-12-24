@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, Focus, Heart, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
   Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
@@ -175,7 +175,24 @@ export function Sidebar() {
 /** On a phone, writing something down is one tap away on every page. */
 export function AddBubble() {
   const busy = useStore(ui, (s) => s.editing !== null || s.selection !== null || s.picked !== null || s.sidebar || s.quiet || s.page === 'settings' || s.page === 'trash');
-  return busy ? null : <button className="bubble" aria-label="Quick add" onClick={() => openCapture()}><Plus size={26} /></button>;
+  const isAway = useScrollsDown();
+  return busy ? null : <button className="bubble" data-away={isAway || undefined} aria-label="Quick add" onClick={() => openCapture()}><Plus size={26} /></button>;
+}
+
+/** Whoever scrolls down is looking for something, and the button would lie on it. It is back with the first move up. */
+function useScrollsDown() {
+  const [isDown, setDown] = useState(false);
+  useEffect(() => {
+    let last = scrollY;
+    const look = () => {
+      if (Math.abs(scrollY - last) < 12 && scrollY > 0) return;
+      setDown(scrollY > last && scrollY > 0);
+      last = scrollY;
+    };
+    addEventListener('scroll', look, { passive: true });
+    return () => removeEventListener('scroll', look);
+  }, []);
+  return isDown;
 }
 
 /** Where the page does not shrink for the keyboard of a phone, what is at the bottom is lifted by what the keyboard covers. */

@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { devices, type Page } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
-import { bullet, expect, expectOutline, focusedText, inMenu, menu, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
+import { bullet, expect, expectOutline, focusedText, inMenu, menu, outlineOf, part, PASSWORD, paste, synced, test, write } from './fixtures.ts';
 
 const day = (n: number) => { const d = new Date(); return formatDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
 const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
@@ -169,6 +169,15 @@ test('today, upcoming and catching up', async ({ app }) => {
   await app.locator('.what', { hasText: 'soon' }).click();
   await sheet(app).getByRole('button', { name: /^Show in/ }).click();
   await expect(app.locator('.outline')).toBeVisible();
+});
+
+test('steps of what is planned are not to-dos without a date, but those of what has passed are', async ({ app }) => {
+  await write(app, 'First');
+  await paste(app, `\n- [ ] Plan the week @${day(3)} every week\n  - [ ] Empty the inbox\n- Meeting @${day(-3)}\n  - [ ] Send the notes\n- [ ] Paint the door`);
+  await openSide(app);
+  await side(app, 'Upcoming').click();
+  await app.getByText('To-dos without a date (2)').click();
+  await expect.poll(() => entries(app)).toEqual(['Plan the week', 'Send the notes', 'Paint the door']);
 });
 
 test('a to-do is changed without leaving Today', async ({ app }) => {
