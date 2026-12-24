@@ -1,24 +1,20 @@
 import { useMemo, useState } from 'react';
-import { Pencil, Plus } from 'lucide-react';
+import { ChartColumn, Pencil, Plus } from 'lucide-react';
 import {
-  checkIns, clearest, describeDate, describeGoal, formatDate, historyOf, journal, keptIn, nodeLink, soFar, type CheckIn, type Day,
+  checkIns, clearest, describeDate, describeGoal, formatDate, historyOf, isAnswer, journal, keptIn, nodeLink, soFar, type CheckIn, type Day,
 } from '@swanflowy/core';
 import { go } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { firstDayOfWeek } from '../locale.ts';
 import { useOutlineVersion } from '../panels/chrome.tsx';
 import { Empty } from '../panels/Empty.tsx';
+import { PLACES } from '../panels/places.ts';
 import { run } from '../screen.ts';
 import { ui } from '../ui.ts';
 import { Calendar, number, startOf, type Period } from './Calendar.tsx';
 import { saveCheckIn } from './CheckInDialog.tsx';
 import { CheckLine, Face, inside, inWords, Jot, Written } from './CheckLine.tsx';
-
-/** To begin with. Anything else can be made, and these can be changed. */
-const STARTERS: Pick<CheckIn, 'name' | 'kind' | 'unit' | 'goal'>[] = [
-  { name: 'Mood', kind: 'faces', unit: '', goal: null }, { name: 'Sleep', kind: 'number', unit: 'h', goal: null },
-  { name: 'Walk', kind: 'yes', unit: '', goal: null }, { name: 'Drinks', kind: 'count', unit: '', goal: null },
-];
+import { STARTERS } from './starters.ts';
 
 export function JournalPage() {
   const version = useOutlineVersion();
@@ -28,16 +24,22 @@ export function JournalPage() {
   const [period, show] = useState<Period>({ at: today, year: false });
   const days = useMemo(() => journal(outline), [version]);
   const all = checkIns(outline);
-  const shown = all.find((c) => c.id === chosen) ?? all[0];
+  const shown = all.find((c) => c.id === chosen) ?? all.find((c) => c.kind !== 'words') ?? all[0];
   const face = all.find((c) => c.kind === 'faces');
   // Below an earlier month are the days up to its end.
   const start = startOf(period);
   const isNow = today.startsWith(start);
-  const entries = isNow ? days : days.filter((d) => d.day.slice(0, start.length) <= start);
+  const before = isNow ? days : days.filter((d) => d.day.slice(0, start.length) <= start);
+  // A question that was chosen leaves only its answers, to read one after the other.
+  const entries = shown?.kind !== 'words' || !chosen ? before
+    : before.map((d) => ({ ...d, written: d.written.filter((n) => isAnswer(n, shown)) })).filter((d) => d.written.length > 0);
   const edit = (id?: string) => ui.set({ checkIn: { id } });
   return (
     <div className="page journal">
-      <h1>Journal</h1>
+      <header>
+        <h1>Journal</h1>
+        {all.length > 0 && days.length > 0 && <button onClick={() => go(PLACES.trends.to)}><ChartColumn size={16} />Trends</button>}
+      </header>
       <div className="about">
         <CheckLine day={today} />
         <Jot day={today} more={days.some((d) => d.day === today && d.written.length > 0)} />
@@ -77,7 +79,7 @@ export function JournalPage() {
 function DayEntry({ day, values, written, all, face }: Day & { all: CheckIn[]; face?: CheckIn }) {
   const link = nodeLink(day);
   const feeling = face && values.get(face.key);
-  const words = all.filter((c) => c !== face && values.has(c.key)).map((c) => (c.kind === 'faces' ? `${inside(c.name)} ${inWords(c, values.get(c.key)!)}` : inWords(c, values.get(c.key)!)));
+  const words = all.filter((c) => c !== face && c.kind !== 'words' && values.has(c.key)).map((c) => (c.kind === 'faces' ? `${inside(c.name)} ${inWords(c, values.get(c.key)!)}` : inWords(c, values.get(c.key)!)));
   return (
     <a className="day" href={link} onClick={(e) => { e.preventDefault(); go(link); }}>
       {face && <span className="feeling">{feeling !== undefined && <Face value={feeling} size={24} filled />}</span>}
@@ -98,7 +100,13 @@ function Findings({ c, days, all }: { c: CheckIn; days: Day[]; all: CheckIn[] })
     const { kept, of } = keptIn(history, c.goal, today, firstDayOfWeek());
     lines.push(`${number(soFar(history, c.goal, today, firstDayOfWeek()))} ${c.goal.per === 'day' ? 'today' : 'this week'}. The goal is ${describeGoal(c.goal)}${of > 1 ? `, kept ${c.goal.per === 'day' ? 'on' : 'in'} ${kept} of the last ${of} ${c.goal.per}s` : ''}.`);
   }
-  const contrast = clearest(days, c, all, today);
-  if (contrast) lines.push(`Days with ${inside(contrast.by.name)}: ${number(contrast.with)} on average. Days without: ${number(contrast.without)}.`);
+  const difference = inContrast(days, c, all);
+  if (difference) lines.push(difference);
   return lines.length > 0 && <div className="findings">{lines.map((line) => <p key={line}>{line}</p>)}</div>;
+}
+
+/** What makes the clearest difference to a check-in, when anything does. */
+export function inContrast(days: Day[], c: CheckIn, all: CheckIn[]): string | null {
+  const found = clearest(days, c, all, formatDate(new Date()));
+  return found && `Days with ${inside(found.by.name)}: ${number(found.with)} on average. Days without: ${number(found.without)}.`;
 }

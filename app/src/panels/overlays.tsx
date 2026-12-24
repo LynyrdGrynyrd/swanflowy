@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Ellipsis, X } from 'lucide-react';
-import { blankNode, CHECK_INS, compareTexts, describeDue, describeMoment, describeRepeat, findBullets, finish, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, moveDue, parseDate, parseDue, respelling, ROOT, splitDue, titleOf, type FileRef, type Node, type Version } from '@swanflowy/core';
+import { blankNode, CHECK_INS, compareTexts, describeDue, describeMoment, describeRepeat, findBullets, finish, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, MOMENTS, moveDue, parseDate, parseDue, respelling, ROOT, splitDue, titleOf, type FileRef, type Node, type Version } from '@swanflowy/core';
 import { go, openBullet, placeFor, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { api, outline, syncNow } from '../data/engine.ts';
@@ -184,14 +184,15 @@ export function Picker() {
     if (!request) return [];
     const typed = text.trim().toLowerCase();
     const moving = new Set(request.ids.map((id) => outline.contentId(id)));
-    const fits = (n: Node) => !outline.isInside(n.id, CHECK_INS) && ![...moving].some((id) => outline.isInside(n.id, id));
+    // Nothing goes next to the people whose moments are kept, only to one of them.
+    const fits = (n: Node) => !outline.isInside(n.id, CHECK_INS) && !(n.id === MOMENTS && request.mode !== 'jump') && ![...moving].some((id) => outline.isInside(n.id, id));
     const find = (name: string) => findBullets(outline, name, 40, (n) => fits(n) && !(n.id === JOURNAL && request.mode === 'jump'));
     const forgiving = (name: string) => {
       const exact = find(name);
       return exact.length ? exact : find(finish(respelling(outline, name)) ?? name);
     };
     // For something new the lists come first; typing finds any bullet.
-    const nodes = request.mode === 'add' && !typed ? outline.children(ROOT).flatMap((id) => outline.content(id) ?? []).filter((n) => n.text && n.done === null)
+    const nodes = request.mode === 'add' && !typed ? outline.children(ROOT).flatMap((id) => (id === MOMENTS ? outline.children(id) : [id])).flatMap((id) => outline.content(id) ?? []).filter((n) => n.text && n.done === null)
       : forgiving(text);
     // These can be chosen before there is anything in them.
     const lists = request.mode === 'jump' ? [] : Object.values(LIST_FOR).map((id) => outline.content(id) ?? blankNode(id, ROOT, '', { text: nameOf(id) }))

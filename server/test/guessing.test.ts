@@ -120,3 +120,19 @@ it('says so when a proxy is in front that it was not told about', async () => {
   said.mockRestore();
   await shut(app);
 });
+
+it('counts guesses for each visitor behind a proxy, whatever the visitor writes in the header', async () => {
+  await auth.setPassword(PASSWORD);
+  const app = createApp({ db, staticDir: dir, ...OPTIONS, trustProxy: true });
+  const base = await listen(app);
+  // Tailscale, Caddy and Cloudflare all put the real address last, behind what the visitor sent.
+  const login = async (made: string, real: string, password: string) => (await fetch(`${base}/api/login`, {
+    method: 'POST', headers: { 'x-swanflowy': '1', 'x-forwarded-for': `${made}, ${real}` }, body: JSON.stringify({ password }),
+  })).status;
+  const guesses: number[] = [];
+  for (let i = 0; i < 7; i++) guesses.push(await login(`203.0.113.${i}`, '192.0.2.1', 'nope'));
+  expect(guesses.at(0)).toBe(401);
+  expect(guesses.at(-1)).toBe(429);
+  expect(await login('192.0.2.1', '198.51.100.7', PASSWORD)).toBe(200);
+  await shut(app);
+});

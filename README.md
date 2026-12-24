@@ -11,7 +11,10 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - To-dos with dates, repeats, priorities and reminders; *Today* and *Upcoming* show them from everywhere in the outline.
   Tap one there to change it, or swipe it: to the right it is done, to the left it is for tomorrow. A phone starts on *Today*
 - *Ideas*: what you are curious about, not what you have to do. One that you left alone for long comes back with a question
-- *Journal*: check in with a tap on *Today* (a mood, a habit, a count, hours of sleep), write a line, and look back on half a year
+- *Journal*: check in with a tap on *Today* (a mood, a habit, a count, minutes of exercise), answer a question of your own in
+  a line, and look back on it all
+- *Trends*: every check-in by the week or the month, and how your goals are going
+- Pages for your goals, for what matters to you, and for little moments with someone, such as a child
 - Voice notes, turned into text by the phone itself or by a service such as OpenAI
 - Agents: an MCP server and a web API, with access per agent and undo for everything they do
 - Notes under bullets, hiding what is completed, stars
@@ -44,15 +47,19 @@ It asks where to keep everything and for your time zone, starts the server, and 
 Open the address, enter the code and choose a password. When it says that Docker does not answer, and Docker does run, put
 `sudo` in front of `sh`; TrueNAS needs that.
 
-**To update, run it again.** It keeps your notes and settings.
+**For the app on a phone or another computer**, it needs an https address. Then end the command with
+`sh -s -- --behind-proxy` instead. The server only answers this machine then, never your whole network. Now
+[make the https address](#reach-it-with-https), and choose the password there.
 
-Everything is in the one folder that you chose: what you write in `data`, and your settings in `.env`. Keep it on a local
-disk or pool: SQLite is not safe on a network share. For a script or an agent, there are
-`… | sh -s -- --folder <folder> --time-zone <Area/City> --port <port>`, and then it asks nothing.
+**To update, run it again**, without anything behind `sh`. It keeps your notes and settings.
 
-**An agent can do it for you.** Tell Claude Code, or another one that runs on that machine: *Install Swanflowy from
-github.com/lynyrdgrynyrd/swanflowy here, and connect yourself.* It finds the steps in [AGENTS.md](AGENTS.md). The password
-is yours to choose.
+Everything is in the one folder that you chose: what you write in `data`, which only the server can read, and your settings
+in `.env`. Keep it on a local disk or pool: SQLite is not safe on a network share. For a script or an agent, there are also
+`--folder <folder>`, `--time-zone <Area/City>` and `--port <port>`. With the first two, it asks nothing.
+
+**An agent can do it for you.** Tell Claude Code, or another one that runs on that machine or can reach it with SSH:
+*Install Swanflowy from github.com/lynyrdgrynyrd/swanflowy there, and connect yourself.* It finds the steps in
+[AGENTS.md](AGENTS.md). The password is yours to choose.
 
 ### By hand
 
@@ -62,13 +69,14 @@ With git, and for a change of your own. The first two settings in `.env` have to
 | --- | --- | --- |
 | Unraid | `/mnt/user/appdata/swanflowy` | `99:100` |
 | TrueNAS SCALE | `/mnt/<pool>/apps/swanflowy` | `568:568` |
+| Other NAS | Next to your other Docker apps, such as `/volume1/docker/swanflowy` | See `id` |
 | Other Linux | `./data` | `1000:1000`, or see `id` |
 
 ```sh
 git clone https://github.com/lynyrdgrynyrd/swanflowy.git
 cd swanflowy
 cp .env.example .env                              # then set DATA_FOLDER, OWNER and TZ in it
-mkdir -p data && sudo chown 1000:1000 data        # or your folder and its owner
+mkdir -p -m 700 data && sudo chown 1000:1000 data # or your folder and its owner
 docker compose up -d --wait
 docker compose logs                               # shows the setup code
 ```
@@ -76,21 +84,62 @@ docker compose logs                               # shows the setup code
 To update: `git pull && docker compose pull && docker compose up -d`. Leave `docker-compose.yml` as it is, or git refuses
 to update it. `docker compose up -d --build` makes the server from the files in this folder instead.
 
-## Reach it with HTTPS
+### When Docker has no networks left
 
-Over plain `http://` the site works, but browsers then refuse to install it or open it offline, and the Android app does
-not connect at all. Use one of these, or both. For either one set `TRUST_PROXY=true` in `.env`, and also
-`LISTEN=127.0.0.1:8420` if the proxy runs on the same machine, so that nothing can go around it.
+On a machine with many Docker apps, the start can end with *all predefined address pools have been fully subnetted*. Then
+give Swanflowy a small range of its own, in a file `docker-compose.override.yml` next to `docker-compose.yml`. Choose one
+that `ip route` does not show on that machine:
 
-**Tailscale**, reachable only from your own devices:
-
-```sh
-tailscale serve --bg 8420
+```yaml
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.123.45.0/28
 ```
 
-It prints the address, `https://<machine>.<tailnet>.ts.net`. HTTPS certificates have to be enabled for the tailnet.
+Then run the installer again. It leaves this file alone.
 
-**Your own domain**, reachable from anywhere. Point a reverse proxy at port 8420. With Caddy this is all of it:
+## Reach it with HTTPS
+
+Over plain `http://` the site works, but your password crosses the network unprotected, browsers refuse to install the site
+or open it offline, and the Android app does not connect at all. So do this before you choose the password. Who has to
+reach it?
+
+| | |
+| --- | --- |
+| Only your own devices | Tailscale |
+| Any device, without Tailscale on it | Your own domain, with a Cloudflare Tunnel or a reverse proxy. **The password is then the only lock** |
+| Only agents on the web, such as Claude and ChatGPT | A public address with [nothing but what they need](#agents) |
+
+You can combine them, such as Tailscale for yourself and a tunnel for agents.
+
+If what you choose runs on the same machine, run the installer with `--behind-proxy`. It sets `TRUST_PROXY=true` and
+`LISTEN=127.0.0.1:8420` in `.env`, so that nothing can go around it. If it runs on another machine, or in a container with a
+network of its own, it can't reach that `127.0.0.1`. Then set only `TRUST_PROXY=true`, and point it at the address of this
+machine in your network.
+
+**Tailscale.** First look whether another app has the address already. On Linux and a NAS this needs `sudo`:
+
+```sh
+sudo tailscale serve status
+sudo tailscale serve --bg 8420                 # when nothing is on port 443 yet: this would replace it
+sudo tailscale serve --bg --https=8446 8420    # when something is
+```
+
+It prints the address, `https://<machine>.<tailnet>.ts.net`, in the second case with `:8446` behind it. HTTPS certificates
+have to be enabled for the tailnet. `sudo tailscale serve --https=8446 off` takes it away again (or `443`). Don't use
+`tailscale serve reset`: it takes away the addresses of all your apps.
+
+**A Cloudflare Tunnel** needs no open port on your router. Give the tunnel a public hostname that points to
+`http://127.0.0.1:8420`. That works when `cloudflared` runs on the machine itself, or in a container with
+`network_mode: host`.
+
+- Don't put Cloudflare Access in front of it: the Android app and agents can't get past its sign-in page. *Bot Fight Mode*
+  can stop agents too.
+- Cloudflare takes uploads of up to 100 MB on its free plan, so leave `MAX_UPLOAD_MB` below that.
+
+**A reverse proxy.** Point it at port 8420. With Caddy this is all of it:
 
 ```
 notes.example.com {
@@ -99,11 +148,11 @@ notes.example.com {
 ```
 
 With nginx or Nginx Proxy Manager, also allow large uploads: `client_max_body_size 100m;`. The proxy must add
-`X-Forwarded-For` and `X-Forwarded-Proto`; Caddy and Nginx Proxy Manager do so by themselves.
+`X-Forwarded-For` and `X-Forwarded-Proto`; Caddy, Nginx Proxy Manager, Tailscale and Cloudflare do so by themselves.
 
-On the open internet the password is the only lock, so make it a long one. Guessing is slowed down after five tries, for
-whole networks as well. There is no second factor. Set `TRUST_PROXY`, or all visitors count as one and somebody who
-guesses can keep you out too; the log says so when it is missing.
+On the open internet the password is the only lock, so make it a long one. There is no second factor. Guessing is slowed
+down after five tries, for each visitor and for whole networks. Without `TRUST_PROXY` all visitors count as one, and
+somebody who guesses can keep you out too; the log says so when it is missing.
 
 ## Laptop
 
@@ -152,12 +201,19 @@ app first, which also deletes edits that were not synced. Every new APK needs a 
 
 ## Journal
 
-Open *Journal* and choose what to check in: five faces, yes or no, a count, or a number, with a goal if you like. From
-then on they are on the *Today* page, one tap each, with a place to write about the day. The *Journal* page has a
-calendar in the colors of one check-in, by month or a whole year, with how its goal is going and the days in words. With
-a goal of *at most*, the days over it are orange.
+Open *Journal* and choose what to check in: that you did it, how many, how much, how it was (five faces), or an answer in
+words, with a goal if you like. From then on they are on the *Today* page, one tap each, with a place to write about the
+day. The *Journal* page has a calendar in the colors of one check-in, by month or a whole year, with how its goal is going
+and the days in words. With a goal of *at most*, the days over it are orange.
 Click a day there to read it, or to fill it in later; a dot means that something was written.
 When a check-in is clearly higher or lower on days with another one, it says so. That is not proof that one causes the other.
+
+A check-in *in words* is a question that you answer in a line, such as "What are you grateful for today?". One of those to
+begin with is after *Homework for Life* by Matthew Dicks: if you had to tell a five-minute story about today, what moment
+would you choose? Choose a question on the *Journal* page to read only its answers, one day after the other.
+
+*Trends* has a chart for each check-in, over twelve weeks or twelve months and by day of the week, with how often you kept
+its goal, for how long in a row, and the last four weeks next to the four before.
 
 It is all made of ordinary bullets, so search, sync, export and backups include it. A day is a bullet in the list
 *Journal*, with its check-ins as tags in the note, such as `#mood:4 #walk #sleep:7.5`; `#mood:4` in the search box finds
@@ -166,21 +222,40 @@ those days. What can be checked in is the list *Check-ins*: search for it, and m
 Agents do not see any of this until you allow it for each one under *Settings → Agents*. It is not encrypted in any
 other way than the rest of the outline. On the phone, the lock under *Settings* covers all of it.
 
+## Goals, values and moments
+
+*Add a page…* in the menu adds what not everybody wants:
+
+- **Goals**: what you want to get done, with the goals of your check-ins on top
+- **Values**: what matters to you
+- **Moments**: a page for each person, for the little things that you want to keep: a line, a photo, your voice. Each has its
+  date. The microphone there keeps the recording itself, and adds what you said in words when
+  [a service](#voice-notes) can write it down
+
+*Goals* and *Values* begin with *Mine* and *Ours*, which you can change like any other bullet. All of these can be deleted in
+the menu behind their title. *Goals* and *Values* come back as they were when you add them again, for as long as they are in
+the *Trash*. Agents do not see the moments, unless you allow them to see the journal.
+
 ## Backups
 
 Every night the server writes the outline to `data/backups`, both as a database and as OPML. It keeps the last 14 days
 and the first backup of each of the last 12 months. Attachments are in `data/files`, and stay there for 400 days after
 the last bullet that used them is gone.
 
-That is all on one disk. **Give the server a second folder on another disk**: set `BACKUP_FOLDER` in `.env`, then
-`docker compose up -d`. Every hour it copies there what is missing: backups and attachments. It
-never removes an attachment there. *Settings → Backups* shows when it last worked, and the app warns you when it does
-not.
+That is all on one disk. **Give the server a second folder on another disk.** Make it first, for nobody but the
+owner that `.env` has as `OWNER`. Then set `BACKUP_FOLDER` in `.env`, and run the installer again:
+
+```sh
+sudo mkdir -p -m 700 /mnt/disk2/swanflowy && sudo chown 1000:1000 /mnt/disk2/swanflowy
+```
+
+Every hour the server copies there what is missing: backups and attachments. It never removes an attachment there.
+*Settings → Backups* shows when it last worked, and the app warns you when it does not.
 
 In the folder of the server:
 
 ```sh
-docker compose exec swanflowy swanflowy backup            # make one now
+docker compose exec swanflowy swanflowy backup            # make one now, in both folders
 docker compose exec swanflowy swanflowy reset-password    # forgotten password; prints a new setup code
 
 # go back to a backup
@@ -202,20 +277,21 @@ the server notices that an older copy of the `data` folder was put back.
 ## Agents
 
 Under *Settings → Agents* you give each agent access of its own: to only read, to read and add, or to change things too.
-The journal is hidden from them, unless you tick *May see the journal*. What an agent adds carries its name, and *What
+The journal and the moments are hidden from them, unless you tick *May see the journal and moments*. What an agent adds carries its name, and *What
 they did* in the same place can undo each change, or all that an agent did in one go. Unless it names a place, its to-dos go to *Inbox*, its notes to *Notes*
 and its ideas to *Ideas*. Changing the password disconnects all agents unless you untick that;
 `reset-password` always does.
 
 **Programs on your computer or network**, such as Claude Code, Codex, Gemini CLI or a script. Make a key; the page then
-shows the command for Claude Code. On the server itself, `docker compose exec swanflowy swanflowy add-agent "Claude Code"`
-does the same without a browser. For others, give the address `https://<your server>/mcp` as an HTTP (streamable) MCP
-server with the header `Authorization: Bearer <key>`.
+shows the command for Claude Code. On the server itself, this does the same without a browser:
+`docker compose exec swanflowy swanflowy add-agent "Claude Code" https://<your server>`. For others, give the address
+`https://<your server>/mcp` as an HTTP (streamable) MCP server with the header `Authorization: Bearer <key>`.
 
 **Claude and ChatGPT on the web and phone.** Add a custom connector with the address `https://<your server>/mcp`. It
 opens a page of your server that asks for your password and what it may do. These connect from the internet, so an
-address that only exists inside your network or tailnet does not work for them. To keep the rest private, a public proxy
-can pass on only what they need, here with Caddy:
+address that only exists inside your network or tailnet does not work for them. To keep the rest private, give them a public
+address of their own that passes on only what they need. In a Cloudflare Tunnel, that is a public hostname with this as its
+path: `^/(mcp$|oauth/|\.well-known/oauth-)`. With Caddy:
 
 ```
 agents.example.com {
@@ -224,8 +300,8 @@ agents.example.com {
 }
 ```
 
-Set `PUBLIC_URL=https://agents.example.com` for this. A proxy that asks for a sign-in of its own has to leave it out
-for these paths.
+Set `PUBLIC_URL=https://agents.example.com` for this. A proxy that asks for a sign-in of its own, such as Cloudflare Access,
+has to leave it out for these paths. The page that asks for your password is on the internet then.
 
 **Without MCP**, the same tools are a web API: `POST /api/v1/<tool>` with JSON. `/api/v1/openapi.json` describes it.
 
@@ -253,7 +329,10 @@ It is there once one of these can do it:
 - **With your own server.** *Another service*, in the same place, takes the address of any Whisper server that has OpenAI's
   `/v1/audio/transcriptions`, for example `http://192.168.1.10:8000/v1`.
 
-The key is kept in `data/voice.json`, which only the server can read and which is not part of the nightly backups.
+You can add several keys and services. The first one is used, and the next one when that does not work, for example because
+its credit is used up; the settings show what went wrong last time.
+
+The keys are kept in `data/voice.json`, which only the server can read and which is not part of the nightly backups.
 
 ## Bring things over
 
@@ -291,7 +370,7 @@ They go into `.env`, and count from the next `docker compose up -d`, or the next
 | `MAX_UPLOAD_MB` | `95` | Largest attachment. Cloudflare's free plans stop at 100 |
 | `BACKUP_FOLDER` | none | A second place for backups and attachments, on another disk |
 | `TZ` | UTC | Your time zone: decides what "today" is for agents, and when the nightly backup runs |
-| `PUBLIC_URL` | from the request | The address agents connect to, when it differs from the one you use yourself |
+| `PUBLIC_URL` | from the request | The address agents connect to, when it differs from the one you use yourself. Without a path |
 
 Without Docker, the server itself reads `DATA_DIR`, `BACKUP_DIR`, `HOST` and `PORT` in place of the first ones.
 

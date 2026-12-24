@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, FileText, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, isDay, LIST_FOR, readTask, spoken, type Capture, type Found } from '@swanflowy/core';
+import { addTo, captured, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, isDay, isMoments, LIST_FOR, readTask, spoken, type Capture, type Found } from '@swanflowy/core';
 import { go, openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { outline } from '../data/engine.ts';
@@ -10,7 +10,7 @@ import { attachFiles } from '../outline/actions.ts';
 import { nameOf } from '../outline/names.ts';
 import { useStore } from '../store.ts';
 import { saved, toast, ui, type CaptureRequest } from '../ui.ts';
-import { canListen, listen, transcribe, VoiceError, type Listening } from '../voice.ts';
+import { canListen, canRecord, listen, transcribe, VoiceError, type Listening } from '../voice.ts';
 import { Veil } from './overlays.tsx';
 import { PLACES } from './places.ts';
 import { useHeight } from './Sheet.tsx';
@@ -43,7 +43,7 @@ function Box({ request }: { request: CaptureRequest }) {
   const field = useRef<HTMLTextAreaElement>(null);
   /** Where the last one went, while the box stays open for the next. */
   const [added, setAdded] = useState('');
-  const canSpeak = useCanSpeak(request);
+  const canWrite = useCanSpeak(request);
   const now = new Date();
   useEffect(() => field.current?.focus(), [request.to, as]);
   useHeight(field, text);
@@ -54,7 +54,6 @@ function Box({ request }: { request: CaptureRequest }) {
     setText(v);
   };
   const close = () => ui.set({ capture: null });
-  const voice = useVoice(text, as, change, () => latest.current());
   const lines = as === 'todo' ? text.split('\n').filter((l) => l.trim()).map((l) => readTask(l, now, keep)) : [];
   const found: Found[] = lines.flatMap((l) => l.found);
   const usesToday = as === 'todo' && today && (!lines.length || lines.some((l) => !dueIn({ text: l.text, note: '' })));
@@ -62,6 +61,10 @@ function Box({ request }: { request: CaptureRequest }) {
   // The list that a bullet opened from the page belongs to is only right for as long as that is what is being added.
   const to = request.to ?? LIST_FOR[as];
   const place = isDay(to) ? describeDate(to) : nameOf(to);
+  // Later, the voice says more than the words.
+  const isMoment = isMoments(outline, to);
+  const canSpeak = canWrite || (isMoment && canRecord());
+  const voice = useVoice(text, as, change, () => latest.current(), isMoment ? (recording) => setFiles((f) => [...f, recording]) : undefined);
 
   const save = () => {
     // What is being said belongs to it. This runs again when it is written down.
@@ -69,8 +72,9 @@ function Box({ request }: { request: CaptureRequest }) {
     const attached = voice.problem?.recording ? [...files, voice.problem.recording] : files;
     // In the journal there are no titles: each line is a bullet of that day.
     const trees = as === 'note' && isDay(to) ? fromText(text) : captured(text, as, { now, keep });
-    if (!trees.length && attached.length) trees.push({ text: attached[0]!.name, kind: as === 'note' ? 'bullet' : as, children: [] });
+    if (!trees.length && attached.length) trees.push({ text: isMoment && attached[0]!.type.startsWith('audio/') ? 'Voice note' : attached[0]!.name, kind: as === 'note' ? 'bullet' : as, children: [] });
     if (!trees.length) return close();
+    if (request.answers) for (const t of trees) t.note = [t.note, `#${request.answers.key}`].filter(Boolean).join(' ');
     if (usesToday) for (const t of trees) if (!dueIn({ text: t.text ?? '', note: t.note ?? '' })) t.text = `${t.text} @${formatDate(now)}`;
     const { drafts, ids } = addTo(outline, to, trees);
     outline.run(drafts);
@@ -94,18 +98,21 @@ function Box({ request }: { request: CaptureRequest }) {
   const latest = useRef(save);
   latest.current = save;
 
+  const hint = request.answers ? 'A line is enough' : as === 'note' && isDay(to) ? 'How was it?' : as === 'note' && isMoment ? 'What happened?' : KINDS.find(([k]) => k === as)![3];
   const pick = () => chooseFiles((more) => setFiles((f) => [...f, ...more]));
 
   return (
     <Veil close={() => voice.state === 'off' && close()} escape={() => voice.cancel() || close()}>
       <div className="dialog capture" role="dialog" aria-label="Quick add"><form onSubmit={(e) => { e.preventDefault(); save(); }}>
-        <div className="kinds" role="radiogroup" aria-label="Kind">
-          {KINDS.map(([kind, label, Icon]) => (
-            <button key={kind} type="button" role="radio" aria-checked={as === kind} onClick={() => { setAs(kind); field.current?.focus(); }}><Icon size={16} />{label}</button>
-          ))}
-        </div>
+        {request.answers ? <p className="question">{request.answers.question}</p> : (
+          <div className="kinds" role="radiogroup" aria-label="Kind">
+            {KINDS.map(([kind, label, Icon]) => (
+              <button key={kind} type="button" role="radio" aria-checked={as === kind} onClick={() => { setAs(kind); field.current?.focus(); }}><Icon size={16} />{label}</button>
+            ))}
+          </div>
+        )}
         <textarea
-          ref={field} rows={as === 'note' ? 4 : 2} value={text} aria-label="What is on your mind?" placeholder={as === 'note' && isDay(to) ? 'How was it?' : KINDS.find(([k]) => k === as)![3]}
+          ref={field} rows={as === 'note' ? 4 : 2} value={text} aria-label="What is on your mind?" placeholder={hint}
           enterKeyHint={as === 'note' ? 'enter' : 'done'} autoCapitalize="sentences"
           onChange={(e) => change(e.target.value)}
           onPaste={(e) => {
@@ -148,7 +155,8 @@ function Box({ request }: { request: CaptureRequest }) {
           >{voice.state === 'listening' ? <Square size={15} fill="currentColor" /> : <Mic size={18} />}</button>}
           {voice.state !== 'off' && <span className="voice-state" role="status">{{ starting: 'Starting…', listening: <Clock />, working: 'Writing it down…' }[voice.state]}</span>}
           <button type="button" className="icon" aria-label="Attach file" title="Attach file" onClick={pick}><Paperclip size={18} /></button>
-          <button type="button" className="place" title="Choose another place" onClick={() => ui.set({ picker: { mode: 'add', ids: [] } })}><span>Goes to {place}</span><ChevronDown size={15} /></button>
+          {request.answers ? <span className="place">{place}</span>
+            : <button type="button" className="place" title="Choose another place" onClick={() => ui.set({ picker: { mode: 'add', ids: [] } })}><span>Goes to {place}</span><ChevronDown size={15} /></button>}
           <button className="primary" disabled={voice.state === 'working' || (voice.state === 'off' && !text.trim() && !files.length && !voice.problem?.recording)}>Add</button>
         </div>
       </form></div>
@@ -174,8 +182,8 @@ function Clock() {
   return <>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</>;
 }
 
-/** Speaking instead of typing. What is said comes below what is there already. */
-function useVoice(text: string, as: Capture, change: (text: string) => void, save: () => void) {
+/** Speaking instead of typing. What is said comes below what is there already. `keep` gets the recording, where that is wanted too. */
+function useVoice(text: string, as: Capture, change: (text: string) => void, save: () => void, keep?: (recording: File) => void) {
   const [state, setState] = useState<'off' | 'starting' | 'listening' | 'working'>('off');
   const [problem, setProblem] = useState<VoiceError | null>(null);
   const [saveNow, setSaveNow] = useState(false);
@@ -199,8 +207,8 @@ function useVoice(text: string, as: Capture, change: (text: string) => void, sav
     work(mine).then(
       (said) => over(() => {
         write(mine.before, spoken(said, now.current.as));
-        if (mine.saveAfter && (said || mine.before.trim())) setSaveNow(true);
-        else if (!said) setProblem(new VoiceError('No words were understood'));
+        if (mine.saveAfter && (said || keep || mine.before.trim())) setSaveNow(true);
+        else if (!said && !keep) setProblem(new VoiceError('No words were understood'));
       }),
       (error: unknown) => over(() => setProblem(error instanceof VoiceError ? error : new VoiceError(messageOf(error)))),
     );
@@ -209,7 +217,7 @@ function useVoice(text: string, as: Capture, change: (text: string) => void, sav
   const start = () => {
     setState('starting');
     begin(async (mine) => {
-      const listening = await listen((said) => session.current === mine && write(mine.before, said));
+      const listening = await listen((said) => session.current === mine && write(mine.before, said), keep && ((r) => session.current === mine && keep(r)));
       mine.listening = listening;
       if (session.current !== mine) listening.cancel();
       else setState('listening');
@@ -243,7 +251,11 @@ function useVoice(text: string, as: Capture, change: (text: string) => void, sav
       const recording = problem?.recording;
       if (!recording) return;
       setState('working');
-      begin(() => transcribe(recording));
+      begin(async () => {
+        const said = await transcribe(recording);
+        keep?.(recording);
+        return said;
+      });
     },
     /** Whether there is still something to wait for before saving. */
     finish: () => {

@@ -51,4 +51,4 @@ each other. Android's version follows from it. What changed since the last one g
   versions talk to each other. Keep reading the old form, and think about what the other side does with a new one.
 - An edit goes through `outline.run` with drafts, never straight into the rows. Everything one action does is one undo.
 - The app works without a server and without a network. Don't wait for the server where the local outline has the answer.
-- The journal is hidden from agents unless its owner allowed it. A new way to read bullets has to keep to that.
+- The journal and the moments are hidden from agents unless their owner allowed it. A new way to read bullets has to keep to that.

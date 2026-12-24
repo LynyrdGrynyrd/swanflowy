@@ -35,8 +35,8 @@ test('check in on Today, write about it, and read it back in the journal', async
   await press(app, 'Mood');
   await press(app, 'Walk');
   await expect(app.locator('.empty')).toContainText('on the Today page too');
-  await make(app, 'Coffee', 'Count', ['At most', '3', 'a day']);
-  await make(app, 'Sleep', 'Number', undefined, 'h');
+  await make(app, 'Coffee', 'How many', ['At most', '3', 'a day']);
+  await make(app, 'Sleep', 'How much', undefined, 'h');
 
   await go(app, '#/today');
   await expect(line(app)).toHaveText('awfulbadokaygoodgreatWalk0 of 3 coffeeSleep');
@@ -248,7 +248,7 @@ test('an agent sees the journal only after it was allowed', async ({ app, server
   await press(app, 'Create key');
   const key = await app.locator('.copy', { hasText: /^Key/ }).locator('code').textContent();
   const found = async () => (await (await app.request.post(`${server.url}/api/v1/search`, { data: { query: 'nobody' }, headers: { authorization: `Bearer ${key}` } })).json()).total;
-  const allow = app.getByLabel('May see the journal');
+  const allow = app.getByLabel('May see the journal and moments');
   await expect(allow).not.toBeChecked();
   expect(await found()).toBe(0);
   await allow.click();

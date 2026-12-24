@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, SquareCheck } from 'lucide-react';
-import { layout, parseQuery, respelling, ROOT, searching, type Query, type SearchResult, type Steps } from '@swanflowy/core';
+import { isMoments, layout, parseQuery, respelling, ROOT, searching, type Query, type SearchResult, type Steps } from '@swanflowy/core';
 import { reveal, searchIn } from '../address.ts';
 import { outline } from '../data/engine.ts';
-import { AboutDay } from '../journal/CheckLine.tsx';
 import { inPieces } from '../pieces.ts';
 import { isApart, linger, live, peekFocus, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
+import { AboutPage } from '../panels/AboutPage.tsx';
 import { FIXED } from '../panels/places.ts';
 import { useStore } from '../store.ts';
 import { ui, UNSELECTED } from '../ui.ts';
@@ -144,7 +144,7 @@ export function OutlineView() {
       )}
       {nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && ' Completed bullets are hidden.'}</p>}
       {!query && nothing && root in FIXED && <p className="empty">{FIXED[root]!.about}</p>}
-      {!query && !boardRoot && (
+      {!query && !boardRoot && !isMoments(outline, root) && (
         <button className={nothing ? 'start' : 'add-row'} aria-label={nothing ? undefined : 'Add bullet'} onClick={() => addChild(null, root, 'last')}>
           <Plus size={16} />{nothing && 'Start writing'}
         </button>
@@ -207,7 +207,7 @@ function Title({ id }: { id: string }) {
         <More />
       </div>
       <Files node={node} />
-      <AboutDay id={id} />
+      <AboutPage id={id} />
     </header>
   );
 }

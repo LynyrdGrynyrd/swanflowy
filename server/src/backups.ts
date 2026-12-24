@@ -41,7 +41,7 @@ export class Backups {
     }
     if (this.second) {
       try {
-        await this.copyTo(this.second);
+        await this.copy();
         this.copied = Date.now();
       } catch (error) {
         console.error(`Copying the backups to ${this.second} failed:`, error);
@@ -60,10 +60,12 @@ export class Backups {
   }
 
   /**
-   * Copies what is missing there. Old backups go after the same time as here, but attachments are never removed:
+   * Copies what is missing in the second folder, if there is one. Old backups go after the same time as here, but attachments are never removed:
    * when this disk loses its files, the copy must not follow.
    */
-  private async copyTo(to: string): Promise<void> {
+  async copy(): Promise<void> {
+    const to = this.second;
+    if (!to) return;
     // A disk that is not mounted must not look like an empty folder that can be filled.
     await access(to, constants.W_OK);
     const names = (entries: Dirent[]) => entries.filter((e) => e.isFile() && !e.name.endsWith('.partial')).map((e) => e.name);

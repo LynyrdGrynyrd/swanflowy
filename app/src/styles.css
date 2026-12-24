@@ -236,6 +236,7 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .attachment button:hover { color: var(--ink); }
 .attachment button + button { padding: 6px 8px; }
 .attachment svg { flex: none; }
+.attachment audio { width: min(300px, 58vw); height: 40px; }
 .attachment small { color: var(--faint); white-space: nowrap; }
 
 /* ---- boards ------------------------------------------------------------------- */
@@ -370,7 +371,26 @@ button.danger { background: var(--danger); color: var(--bg); }
 .sheet .chips button { padding: 7px 13px; }
 .sheet .drop { margin-left: auto; color: var(--danger); }
 .check-in form { max-width: none; padding: 18px; gap: 14px; }
-.check-in .kinds { flex-wrap: wrap; padding: 0; }
+.check-in > .chips { padding: 18px 18px 0; }
+.check-in .kinds { flex-wrap: wrap; margin: 0 -6px 4px; padding: 0; }
+.stack textarea { padding: 9px 12px; border: 1px solid var(--faint); border-radius: 9px; background: var(--bg); color: inherit; font: inherit; font-weight: 400; resize: vertical; }
+.stack textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.capture .question { padding: 16px 18px 0; font-weight: 600; }
+.capture span.place { padding: 7px 13px; }
+.capture span.place:hover { background: none; }
+
+/* What can be added to the menu. */
+.add-page { padding: 8px; }
+.add-page > * { display: flex; align-items: flex-start; gap: 14px; width: 100%; padding: 14px; border-radius: 10px; text-align: left; }
+.add-page > button:hover { background: var(--hover); }
+.add-page svg { flex: none; margin-top: 2px; color: var(--accent); }
+.add-page :is(b, small) { display: block; }
+.add-page b { font-weight: 600; }
+.add-page small { margin-top: 2px; color: var(--soft); font-size: 15px; }
+.add-page label { flex: 1; }
+.add-page label > span { display: flex; gap: 8px; margin-top: 12px; }
+.add-page input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--faint); border-radius: 9px; background: var(--bg); font-size: 16px; }
+.add-page button.primary { padding: 7px 16px; border-radius: 9px; font-weight: 550; }
 .check-in .actions { padding: 4px 0 0; }
 .check-in .drop { margin-right: auto; color: var(--danger); }
 .goal { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -469,6 +489,7 @@ kbd { font: inherit; }
 }
 @media (max-width: 640px) {
   :root { --indent: 22px; --gutter: 24px; --reach: 10px; }
+  .page .plots { grid-template-columns: 1fr; gap: 18px; }
   main { --edge: max(12px, env(safe-area-inset-right)); padding-left: max(10px, env(safe-area-inset-left)); }
   .search { width: 40px; padding: 0 12px; transition: width 0.15s; }
   .search:focus-within, .search.active { width: 52vw; }
@@ -492,6 +513,7 @@ kbd { font: inherit; }
 .entry .what label { display: inline-flex; align-items: center; gap: 7px; margin-top: 4px; font-size: 14px; }
 .entry .what label input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .entry .what small { display: block; color: var(--soft); font-size: 13px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.part .entry .what small { white-space: pre-wrap; }
 .entry .when > svg:only-child { color: var(--faint); }
 .entry.done .what span { color: var(--faint); text-decoration: line-through; }
 .page > details { margin-top: 26px; }
@@ -536,8 +558,9 @@ button.pill, .pill button, label.pill { padding: 5px 14px; }
 .pill b { font-weight: 700; font-variant-numeric: tabular-nums; }
 .pill input { width: 4.2em; margin: 0 6px 0 -6px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); font-size: 16px; }
 :is(.faces button, .pill):active { scale: 0.95; }
-.jot { padding: 5px 0; color: var(--soft); }
+.jot { display: block; padding: 5px 0; color: var(--soft); text-align: left; }
 .jot:hover { color: var(--ink); }
+.title .jot { font-size: var(--size); font-weight: 400; }
 .written { display: block; margin-top: 2px; }
 :is(.written, .day) p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
 .rest { color: var(--soft); font-size: 15px; }
@@ -545,7 +568,8 @@ button.pill, .pill button, label.pill { padding: 5px 14px; }
 .day { content-visibility: auto; contain-intrinsic-size: auto 72px; display: flex; gap: 14px; margin-inline: -6px; padding: 12px 6px; border-bottom: 1px solid var(--line); }
 .day > div { flex: 1; min-width: 0; }
 .day h2 { margin: 0; }
-.day small { margin-left: 10px; color: var(--soft); font-weight: 400; font-size: 14px; }
+.day h2 small { margin-left: 10px; color: var(--soft); font-weight: 400; font-size: 14px; }
+small.asked { display: block; margin: 4px 0 0; color: var(--soft); font-size: 13px; font-weight: 400; }
 .day:hover h2 { color: var(--accent); }
 .feeling { flex: none; width: 24px; padding-top: 1px; color: var(--accent); }
 .journal .buttons button { display: inline-flex; align-items: center; gap: 6px; }
@@ -576,6 +600,58 @@ button.pill, .pill button, label.pill { padding: 5px 14px; }
 .page .calendar > p { margin: 14px 0 0; }
 .calendar p i { display: inline-block; width: 12px; height: 12px; margin: 0 7px -1px 8px; border-radius: 3.5px; }
 .findings { margin: -14px 0 26px; color: var(--soft); max-width: 62ch; }
+
+/* One check-in after the other, over weeks or months. */
+.trends .choices { flex-wrap: nowrap; gap: 2px; margin: 0; padding: 3px; border-radius: 10px; background: var(--panel); }
+.trends .choices button { padding: 5px 12px; background: none; color: var(--soft); font-size: 14px; }
+.trends .choices button[aria-checked='true'] { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px light-dark(#16323c2e, #0006); }
+.trends header { align-items: center; }
+.journal > header button { display: inline-flex; align-items: center; gap: 6px; }
+.trend { padding: 22px 0 24px; border-top: 1px solid var(--line); }
+.trends header + .trend { margin-top: 18px; }
+.trend h2 { margin: 0 0 10px; }
+.trend h2 small { margin-left: 10px; color: var(--soft); font-weight: 400; font-size: 14px; }
+.plots { display: grid; grid-template-columns: 1.9fr 1fr; gap: 34px; }
+.plot { min-width: 0; font-variant-numeric: tabular-nums; }
+.plot figcaption { margin-bottom: 10px; color: var(--soft); font-size: 14px; }
+.plot > div { position: relative; display: flex; margin-right: 46px; }
+.plot > :is(.columns, .dots) { height: 104px; border-bottom: 1px solid var(--line); }
+.plot .dots { border-bottom-color: transparent; }
+.plot div > :is(span, small) { flex: 1; min-width: 0; position: relative; }
+.plot span b { position: absolute; }
+.plot .columns span b { left: 50%; bottom: 0; width: min(22px, 100% - 4px); min-height: 2px; translate: -50% 0; border-radius: 4px 4px 0 0; background: var(--accent); }
+.plot .dots span b { left: 50%; width: 10px; height: 10px; translate: -50% 50%; border-radius: 50%; background: var(--mood, var(--accent)); box-shadow: 0 0 0 2px var(--bg); }
+/* It is not over yet. */
+.plot [data-now] b { opacity: 0.5; }
+.plot .dots [data-now] b { opacity: 1; background: var(--bg); box-shadow: inset 0 0 0 2.5px var(--mood, var(--accent)), 0 0 0 2px var(--bg); }
+.plot span[data-here]::before { content: ''; position: absolute; inset: 0 1px; border-radius: 6px 6px 0 0; background: var(--panel); }
+.plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.plot path { fill: none; stroke: color-mix(in oklab, var(--accent) 55%, var(--bg)); stroke-width: 2; stroke-linejoin: round; }
+.plot .line { position: absolute; inset-inline: 0 -46px; height: 0; border-top: 1px solid var(--line); pointer-events: none; font-style: normal; }
+.plot .line.aim { z-index: 1; border-top: 1.5px dashed var(--soft); }
+.plot .line small { position: absolute; right: 0; top: 0; translate: 0 -50%; padding-left: 5px; background: var(--bg); color: var(--soft); font-size: 12px; line-height: 1.3; }
+.plot .ticks small { padding-top: 4px; min-height: 22px; color: var(--soft); font-size: 12px; text-align: center; white-space: nowrap; }
+.trend dl { display: flex; flex-wrap: wrap; gap: 10px 30px; margin-top: 12px; }
+.trend dt { color: var(--soft); font-size: 13px; }
+.trend dd { font-weight: 550; }
+.page .trend > p { margin: 12px 0 0; }
+
+/* How the goals go that the journal knows about. */
+.tracked { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin: 14px 0 6px; font-size: 15px; font-weight: 400; line-height: 1.4; }
+.tracked a { display: grid; grid-template-columns: 1fr auto; gap: 7px 10px; padding: 12px 14px; border-radius: 12px; background: var(--panel); }
+.tracked a:hover { background: var(--hover); }
+.tracked b { font-weight: 600; }
+.tracked span { font-variant-numeric: tabular-nums; }
+.tracked :is(i, small) { grid-column: 1 / -1; }
+.tracked i { display: block; height: 6px; border-radius: 3px; background: var(--line); }
+.tracked i i { background: var(--accent); }
+.tracked small { color: var(--soft); font-size: 13px; }
+
+/* Moments with someone. */
+.keep { margin: 14px 0 6px; font-size: var(--size); font-weight: 400; }
+.keep button { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 10px; font-weight: 550; }
+.keep .hint { margin-top: 12px; max-width: 56ch; line-height: 1.5; }
+.written-on { display: block; color: var(--soft); font-size: 13px; line-height: 1.5; }
 
 /* The numbers of the days are readable on all of these, in light and dark. */
 [data-mood='1'] { --mood: #ef5e5f; }
@@ -681,7 +757,7 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
   .entry > button.more { width: 44px; height: 44px; margin: 0 -6px 0 -8px; }
   .faces button { min-width: 48px; min-height: 48px; }
   .entry .when { min-width: 44px; justify-content: flex-end; }
-  :is(.start, .jot, .add, .grid button, .kinds button, .trail > .home, .time select, .time input, .actions > button, .buttons > button, .choices > button) { min-height: 44px; }
+  :is(.start, .jot, .add, .grid button, .keep button, .kinds button, .trail > .home, .time select, .time input, .actions > button, .buttons > button, .choices > button) { min-height: 44px; }
   .chips button { min-height: 40px; padding-inline: 14px; }
   /* Words that are buttons: there is room around them. */
   :is(.hint, .page header) button:not(.icon) { position: relative; }

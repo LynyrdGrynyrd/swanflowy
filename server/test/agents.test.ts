@@ -1,10 +1,11 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { Client, StreamableHTTPClientTransport, type OAuthClientProvider } from '@modelcontextprotocol/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { addTo, checkIn, formatDate, fromText, IDEAS, INBOX, insertTrees, JOURNAL, mirror, moveTo, Outline, ROOT, toText, type SyncResponse, type Access } from '@swanflowy/core';
+import { addTo, checkIn, formatDate, fromText, IDEAS, INBOX, insertTrees, JOURNAL, MOMENTS, mirror, moveTo, Outline, ROOT, toText, type SyncResponse, type Access } from '@swanflowy/core';
 import { Agents } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
@@ -263,13 +264,13 @@ describe('tools', () => {
   it('respect what each agent may do', async () => {
     const me = await new Device().write('- a');
     const [reader, adder] = [use(await newKey('read')), use(await newKey('add', 'Adder'))];
-    expect(await reader('add', { text: 'x' })).toMatchObject({ error: expect.stringMatching(/read, not change/) });
+    expect(await reader('add', { text: 'x' })).toMatchObject({ status: 403, error: expect.stringMatching(/read, not change/) });
     expect(await adder('add', { text: 'x', to: 'top' })).toMatchObject({ added: [{ text: 'x', by: 'Adder' }] });
-    expect(await adder('delete', { ids: [me.id('a')] })).toMatchObject({ error: expect.stringMatching(/not change what is there/) });
+    expect(await adder('delete', { ids: [me.id('a')] })).toMatchObject({ status: 403, error: expect.stringMatching(/not change what is there/) });
     expect(await me.text()).toBe('- a\n- x');
   });
 
-  it('do not see the journal in any way, until the owner shows it to them', async () => {
+  it('do not see the journal or the moments in any way, until the owner shows them', async () => {
     const today = formatDate(new Date());
     const me = await new Device().write('- Projects\n  - Kitchen\n- Public thing\n- Box');
     me.o.run(checkIn(me.o, today, { key: 'mood', kind: 'faces' }, 2));
@@ -279,6 +280,8 @@ describe('tools', () => {
     me.o.run(mirror(me.o, secret, me.id('Projects'), null).drafts);
     me.o.run(mirror(me.o, me.id('Public thing'), today, null).drafts);
     me.o.run(moveTo(me.o, [JOURNAL], me.id('Box'), null));
+    me.o.run(addTo(me.o, MOMENTS, fromText('secret Kim\n  secret smile #kim')).drafts);
+    me.o.run(mirror(me.o, me.id('secret smile #kim'), me.id('Projects'), null).drafts);
     const before = await me.text();
     expect(before).toContain('secret detail');
 
@@ -286,9 +289,9 @@ describe('tools', () => {
     expect(agent.journal).toBe(false);
     const act = use(token);
     const copy = me.o.mirrorsOf(secret)[0]!;
-    const ids = [secret, secret.slice(0, 7), copy, me.id('secret detail'), today, 'journal', 'Check-ins', `${base}/#/${today}`];
+    const ids = [secret, secret.slice(0, 7), copy, me.id('secret detail'), today, 'journal', 'Check-ins', `${base}/#/${today}`, 'Moments', me.id('secret Kim'), me.id('secret smile #kim')];
     const asked: [string, unknown][] = [
-      ...['secret', '#mood', 'is:todo', 'is:idea', 'date:today', 'changed:1d'].map((query): [string, unknown] => ['search', { query }]),
+      ...['secret', '#mood', '#kim', 'is:todo', 'is:idea', 'date:today', 'changed:1d'].map((query): [string, unknown] => ['search', { query }]),
       ['fetch', { id: 'top', depth: 9 }], ['fetch', { id: me.id('Projects') }], ['fetch', { id: me.id('Box') }], ['tasks', {}],
       ...ids.flatMap((id): [string, unknown][] => [
         ['fetch', { id }], ['update', { id, note: 'mine' }], ['complete', { ids: [id] }], ['delete', { ids: [id] }], ['add', { text: 'x', to: id }],
@@ -298,9 +301,10 @@ describe('tools', () => {
     for (const [tool, args] of asked) {
       const answer = await act(tool, args);
       expect(JSON.stringify(answer), `${tool} ${JSON.stringify(args)}`).not.toMatch(/secret|mood|more inside|completed, not|December|"kind":"idea"/);
-      if (!['search', 'tasks'].includes(tool) && !/Projects|Box|top/.test(JSON.stringify(answer))) expect(answer.status, `${tool} ${JSON.stringify(args)}`).toBe(400);
+      if (!['search', 'tasks'].includes(tool) && !/Projects|Box|top/.test(JSON.stringify(answer))) expect(answer.status, `${tool} ${JSON.stringify(args)}`).toBe(/ (is|are) private/.test(answer.error) ? 403 : 400);
     }
     expect((await act('fetch', { id: 'journal' })).error).toMatch(/private.*Settings, Agents/);
+    expect((await act('fetch', { id: 'moments' })).error).toMatch(/moments are private/);
     expect((await act('delete', { ids: [me.id('Box')] })).error).toMatch(/the journal is in it/);
     expect((await act('search', { query: 'public' })).total).toBe(1);
     expect(await me.text()).toBe(before);
@@ -318,7 +322,8 @@ describe('tools', () => {
     expect(me.o.get(me.o.children(today).at(-1)!)!.text).toBe('from an agent');
     expect(me.o.get(me.o.children('2020-02-29')[0]!)!.by).toBe('Robo');
     expect(me.o.children(JOURNAL).at(-1)).toBe('2020-02-29');
-    expect((await act('delete', { ids: ['journal'] })).error).toMatch(/cannot be deleted/);
+    for (const id of ['journal', 'moments']) expect((await act('delete', { ids: [id] })).error).toMatch(/cannot be deleted/);
+    expect((await act('fetch', { id: 'moments', depth: 3 })).text).toContain('secret smile');
     expect((await act('fetch', { id: '2020-03-01' })).error).toMatch(/nothing in the journal/);
 
     await asOwner('POST', `/api/agents/${agent.id}`, { journal: false });
@@ -342,18 +347,20 @@ describe('access', () => {
   });
 
   it('comes from a command on the server too, which starts with little', async () => {
-    const run = (...args: string[]) => execFileSync(process.execPath, [join(import.meta.dirname, '../src/main.ts'), 'add-agent', ...args],
-      { env: { ...process.env, DATA_DIR: join(dir, 'data'), LISTEN: '127.0.0.1:9000', PUBLIC_URL: '' }, encoding: 'utf8', stdio: 'pipe' });
-    const made = run('Claude Code');
+    const run = async (...args: string[]) => (await promisify(execFile)(process.execPath, [join(import.meta.dirname, '../src/main.ts'), 'add-agent', ...args],
+      { env: { ...process.env, DATA_DIR: join(dir, 'data'), LISTEN: '127.0.0.1:9000', PUBLIC_URL: '' } })).stdout;
+    const made = await run('Claude Code');
     const key = made.match(/swan_[\w-]+/)![0];
     expect(made).toContain(`claude mcp add --scope user --transport http swanflowy http://localhost:9000/mcp --header "Authorization: Bearer ${key}"`);
     expect((await post('/api/v1/add', { text: 'Hello' }, { authorization: `Bearer ${key}` })).status).toBe(200);
-    run('Claude Code', 'write');
+    await run('Claude Code', 'write');
     expect(new Agents(db).list().map((a) => [a.name, a.access, a.journal])).toEqual([['Claude Code 2', 'write', false], ['Claude Code', 'add', false]]);
-    expect(() => run()).toThrow('Makes a key');
-    expect(() => run('Robo', 'all')).toThrow('Makes a key');
+    expect(await run('Reader', 'https://nas.example.ts.net:8446/', 'read')).toContain('swanflowy https://nas.example.ts.net:8446/mcp --header');
+    expect(new Agents(db).list().map((a) => a.access)).toEqual(['read', 'write', 'add']);
+    await Promise.all([[], ['Robo', 'all'], ['Robo', 'read', 'add'], ['Robo', 'nas:8446'], ['https://nas.example.ts.net']].map((wrong) =>
+      expect(run(...wrong), wrong.join(' ')).rejects.toThrow('Makes a key')));
     new Auth(db).reset();
-    expect(() => run('Robo')).toThrow('Choose a password first');
+    await expect(run('Robo')).rejects.toThrow('Choose a password first');
     expect(new Agents(db).list()).toEqual([]);
   });
 
@@ -482,12 +489,17 @@ describe('signing in through a browser', () => {
   };
 
   it('lets the official client in, with what the owner chose', async () => {
+    const paths = new Set<string>();
+    app.on('request', (req) => paths.add(req.url!.split('?')[0]!));
     const { p } = await connectAll();
     const client = new Client({ name: 't', version: '1' }, { versionNegotiation: { mode: 'auto' } });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { authProvider: p }));
     expect((await client.listTools()).tools).toHaveLength(4);
     expect(new Agents(db).list()).toMatchObject([{ name: 'Claude <b>', access: 'add', client: 'a program on this computer' }]);
     await client.close();
+    // The README says to publish only these for agents on the web.
+    expect(paths.size).toBeGreaterThan(4);
+    for (const path of paths) expect(path).toMatch(/^\/(mcp$|oauth\/|\.well-known\/oauth-)/);
   });
 
   it('shows who asks, safely, and wants the password', async () => {
@@ -570,7 +582,8 @@ describe('signing in through a browser', () => {
     expect(await works(later.access_token)).toBe(true);
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 5 * 60_000 });
     const said = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect((await renew(`${kept.tokens.refresh_token.slice(0, -1)}_`)).error).toBe('invalid_grant'); // made up
+    const madeUp = kept.tokens.refresh_token.replace(/.$/, (last: string) => (last === '_' ? '-' : '_'));
+    expect((await renew(madeUp)).error).toBe('invalid_grant');
     expect(await works(later.access_token)).toBe(true);
     expect((await renew(kept.tokens.refresh_token)).error).toBe('invalid_grant');
     expect(await works(later.access_token)).toBe(false);

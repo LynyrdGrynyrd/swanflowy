@@ -1,9 +1,9 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
-  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
+  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, Heart, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
   Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
 } from 'lucide-react';
-import { agenda, isDay, INBOX, LISTS, nodeLink, NOTES, ROOT, type Node } from '@swanflowy/core';
+import { agenda, checkIns, GOALS, isDay, INBOX, LISTS, MOMENTS, nodeLink, NOTES, ROOT, VALUES, type Node } from '@swanflowy/core';
 import { go, linkTo, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
@@ -101,6 +101,7 @@ export function Sidebar() {
   useOutlineVersion();
   const marked = [...outline.walkMarked()];
   const starred = marked.filter((n) => n.starred !== null && !n.mirrorOf).sort((a, b) => a.starred! - b.starred! || outline.compare(a.id, b.id));
+  const has = (id: string) => outline.children(ROOT).includes(id);
   const lists: Node[] = [];
   for (const id of outline.children(ROOT)) {
     const n = outline.content(id);
@@ -137,6 +138,10 @@ export function Sidebar() {
         {list(NOTES)}
         {place('ideas')}
         {place('journal')}
+        {checkIns(outline).length > 0 && place('trends')}
+        {[GOALS, VALUES].filter(has).map((id) => list(id))}
+        {has(MOMENTS) && outline.children(MOMENTS).map((id) => link(nodeLink(id), page === 'outline' && root === id, <Heart size={17} />, nameOf(id)))}
+        <button onClick={() => ui.set({ addPage: true })}><Plus size={17} /><span>Add a page…</span></button>
         {starred.length > 0 && <h2>Starred</h2>}
         {starred.map((n) => link(nodeLink(n.id), root === n.id, <Star size={15} />, nameOf(n.id)))}
         {lists.length > 0 && <h2>Lists</h2>}

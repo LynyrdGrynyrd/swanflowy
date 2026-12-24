@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
-import { checkedOn, checkIn, checkIns, isDay, nodeLink, readDay, readNumber, titleOf, type CheckIn, type Node } from '@swanflowy/core';
+import { checkedOn, checkIn, checkIns, isAnswer, nodeLink, readDay, readNumber, titleOf, type CheckIn, type Node } from '@swanflowy/core';
 import { go } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { useOutlineVersion } from '../panels/chrome.tsx';
@@ -19,7 +19,7 @@ export const Face = ({ value, size = 22, filled }: { value: number; size?: numbe
   </svg>
 );
 const toFace = (value: number) => Math.min(5, Math.max(1, Math.round(value)));
-const faceOf = (value: number) => FACES[toFace(value) - 1]!;
+export const faceOf = (value: number) => FACES[toFace(value) - 1]!;
 
 /** A name in the middle of a sentence. One like "TV" stays as it is. */
 export const inside = (name: string) => (/^\p{Lu}(?!\p{Lu})/u.test(name) ? name[0]!.toLowerCase() + name.slice(1) : name);
@@ -27,7 +27,7 @@ export const inside = (name: string) => (/^\p{Lu}(?!\p{Lu})/u.test(name) ? name[
 /** What was checked in, in words: "good", "walk", "2 coffee", "7.5 h sleep". */
 export function inWords({ name, kind, unit }: CheckIn, value: number): string {
   if (kind === 'faces') return faceOf(value);
-  if (kind === 'yes') return value ? inside(name) : `no ${inside(name)}`;
+  if (kind === 'yes' || kind === 'words') return value ? inside(name) : `no ${inside(name)}`;
   return [value, unit, inside(name)].filter((part) => part !== '').join(' ');
 }
 
@@ -41,12 +41,12 @@ export function DayInWords({ day }: { day: string }) {
 /** Everything that can be checked in, for one day. */
 export function CheckLine({ day }: { day: string }) {
   useOutlineVersion();
-  const all = checkIns(outline);
+  const all = checkIns(outline).filter((c) => c.kind !== 'words');
   if (!all.length) return null;
   return (
     <div className="check-line" role="group" aria-label="Check-ins">
       {all.map((c) => {
-        const Control = CONTROLS[c.kind];
+        const Control = CONTROLS[c.kind as keyof typeof CONTROLS];
         return <Control key={c.id} c={c} value={checkedOn(outline, day, c)} set={(v) => run(checkIn(outline, day, c, v))} />;
       })}
     </div>
@@ -105,13 +105,30 @@ function Amount({ c, value, set }: Control) {
 
 const CONTROLS = { faces: Faces, yes: YesOrNo, count: Count, number: Amount };
 
-/** What was written on a day, as plain lines. */
-export const Written = ({ nodes, most }: { nodes: readonly Node[]; most: number }) => (
-  <>
-    {nodes.slice(0, most).map((n) => <p key={n.id}>{titleOf(n.text) || n.files[0]?.name || '…'}</p>)}
-    {nodes.length > most && <p className="rest">and {nodes.length - most} more</p>}
-  </>
-);
+/** What is asked every day. */
+const questions = () => checkIns(outline).filter((c) => c.kind === 'words');
+
+/** What was written on a day, as plain lines. An answer has the name of its question above it. */
+export function Written({ nodes, most }: { nodes: readonly Node[]; most: number }) {
+  const asked = questions();
+  const names = nodes.map((n) => asked.find((c) => isAnswer(n, c))?.name);
+  return (
+    <>
+      {nodes.slice(0, most).map((n, i) => (
+        <p key={n.id}>{names[i] && names[i] !== names[i - 1] && <small className="asked">{names[i]}</small>}{titleOf(n.text) || n.files[0]?.name || '…'}</p>
+      ))}
+      {nodes.length > most && <p className="rest">and {nodes.length - most} more</p>}
+    </>
+  );
+}
+
+/** The questions that have no answer yet on a day. */
+export function Questions({ day }: { day: string }) {
+  useOutlineVersion();
+  const { written } = readDay(outline, day);
+  return questions().filter((c) => !written.some((n) => isAnswer(n, c)))
+    .map((c) => <button key={c.id} className="jot" onClick={() => openCapture({ as: 'note', to: day, answers: c })}>{c.question || c.name}</button>);
+}
 
 /** The part of the page of today that is not about what has to be done. */
 export function AboutToday({ day }: { day: string }) {
@@ -127,8 +144,9 @@ export function AboutToday({ day }: { day: string }) {
   );
 }
 
-export const Jot = ({ day, more }: { day: string; more?: boolean }) =>
-  <button className="jot" onClick={() => openCapture({ as: 'note', to: day })}>{more ? 'Write more about today…' : 'Write about today…'}</button>;
-
-/** Below the title of an opened bullet, when that is a day. */
-export const AboutDay = ({ id }: { id: string }) => (isDay(id) ? <CheckLine day={id} /> : null);
+export const Jot = ({ day, more }: { day: string; more?: boolean }) => (
+  <>
+    <Questions day={day} />
+    <button className="jot" onClick={() => openCapture({ as: 'note', to: day })}>{more ? 'Write more about today…' : 'Write about today…'}</button>
+  </>
+);

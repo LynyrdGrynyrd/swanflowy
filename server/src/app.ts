@@ -49,7 +49,7 @@ const TYPES: Record<string, string> = {
 };
 
 const CSP = [
-  "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' blob: data:", "font-src 'self'",
+  "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' blob: data:", "media-src 'self' blob:", "font-src 'self'",
   "connect-src 'self'", "manifest-src 'self'", "worker-src 'self'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
 ].join('; ');
 
@@ -166,7 +166,7 @@ export function createApp(options: AppOptions): Server {
       const { text, data } = runTool(path.slice('/api/v1/'.length), body, ctx);
       return json(req, res, 200, { ...data, text: 'text' in data ? data.text : text });
     } catch (error) {
-      if (error instanceof ToolError) throw new HttpError(400, error.message);
+      if (error instanceof ToolError) throw new HttpError(error.status, error.message);
       throw error;
     }
   }

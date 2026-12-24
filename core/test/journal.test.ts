@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addDays, addTo, agenda, CHECK_INS, checkedOn, checkIn, checkIns, clearest, fold, formatDate, fromText, historyOf, isDay, isOnlyCheckIns, JOURNAL, journal, keptIn, levels, merge3,
-  newKey, noteOf, openList, Outline, parseQuery, purge, readCheckIn, readDay, readNumber, remove, ROOT, soFar, tagsIn, toText, valuesOf, weekOf, type CheckIn, type Day,
+  addDays, addTo, agenda, byWeekday, CHECK_INS, checkedOn, checkIn, checkIns, clearest, fold, formatDate, fromText, GOALS, historyOf, INBOX, isDay, isMoments, isOnlyCheckIns, JOURNAL, journal, keptIn, lately, levels, merge3, MOMENTS,
+  newKey, noteOf, openList, Outline, parseQuery, purge, readCheckIn, readDay, readNumber, remove, restore, ROOT, soFar, streak, tagsIn, toText, trend, VALUES, valuesOf, weekOf, type CheckIn, type Day,
 } from '../src/index.ts';
 import { MemoryServer } from './memory-server.ts';
 
@@ -170,13 +170,36 @@ describe('what can be checked in', () => {
   });
 
   it('stands in the note of a bullet, and reads back the same', () => {
-    expect(walk).toEqual({ id: 'walk', key: 'walk', name: 'walk', kind: 'yes', unit: '', goal: { most: false, n: 3, per: 'week' } });
+    expect(walk).toEqual({ id: 'walk', key: 'walk', name: 'walk', kind: 'yes', unit: '', question: '', goal: { most: false, n: 3, per: 'week' } });
     expect(sleep).toMatchObject({ kind: 'number', unit: 'h', goal: null });
     for (const c of [mood, walk, coffee, sleep, check('#weight number in kg, at most 80.5 a day'), check('#count yes or no', 'Count'), check('#number count')]) {
       expect(readCheckIn({ id: c.id, text: c.name, note: noteOf(c) })).toEqual(c);
     }
     // Written by hand, without any of it.
     expect(readCheckIn({ id: 'x', text: 'Cold *shower*', note: '' })).toMatchObject({ key: 'cold-shower', name: 'Cold shower', kind: 'yes', goal: null });
+  });
+
+  it('can be a question, whatever that says', () => {
+    const story = readCheckIn({ id: 'x', text: 'Story', note: '#story words, at least 5 a week: What made today count: yes or no? At most 3 a day.' });
+    expect(story).toMatchObject({ key: 'story', kind: 'words', unit: '', question: 'What made today count: yes or no? At most 3 a day.', goal: { most: false, n: 5, per: 'week' } });
+    expect(noteOf(story)).toBe('#story words, at least 5 a week: What made today count: yes or no? At most 3 a day.');
+    expect(check('#thanks words')).toMatchObject({ kind: 'words', question: '', goal: null });
+    // Words can be counted too.
+    expect(check('#novel number in words, at least 500 a day')).toMatchObject({ kind: 'number', unit: 'words', goal: { n: 500 } });
+  });
+
+  it('is answered by a bullet of the day with its tag', () => {
+    const o = device();
+    o.run(addTo(o, CHECK_INS, [{ text: 'Thanks', note: '#thanks words: What was good?', children: [] }]).drafts);
+    const [thanks] = checkIns(o);
+    o.run(addTo(o, TODAY, [{ text: 'Rain', children: [] }, { text: 'The sun', note: '#thanks', children: [] }]).drafts);
+    expect([...readDay(o, TODAY).values]).toEqual([['thanks', 1]]);
+    expect(journal(o)[0]!.written.map((n) => n.text)).toEqual(['Rain', 'The sun']);
+    expect([...historyOf(journal(o), thanks!, TODAY)]).toEqual([[TODAY, 1]]);
+    o.run(remove(o, [o.children(TODAY)[1]!]));
+    expect(readDay(o, TODAY).values.size).toBe(0);
+    // Without the question it is a tag like any other.
+    expect(readDay(o, TODAY).written).toHaveLength(1);
   });
 
   it('keeps its tag when it gets another name, and never shares one', () => {
@@ -235,5 +258,78 @@ describe('looking back', () => {
     const same = days(Array.from({ length: 40 }, (_, i) => `#mood:${2 + (i % 3)}${i % 2 ? ' #walk' : ''}`));
     expect(clearest(same, mood, [walk], TODAY)).toBeNull();
     expect(clearest(good, walk, [mood, coffee], TODAY)).toBeNull();
+  });
+});
+
+describe('over a longer time', () => {
+  const none = { most: true, n: 0, per: 'day' } as const;
+  const daily = { most: false, n: 1, per: 'day' } as const;
+  const run = (notes: string[], c: CheckIn, goal = c.goal!) => streak(historyOf(days(notes), c, TODAY), goal, TODAY, 1);
+
+  it('counts days in a row, and does not hold today against anyone before it is over', () => {
+    expect(run(['', '#walk', '#walk', '#coffee:1', '#walk', '#walk', '#walk'], walk, daily)).toEqual({ now: 2, longest: 3 });
+    expect(run(['#walk', '#walk', '', '#walk'], walk, daily)).toEqual({ now: 2, longest: 2 });
+    // Days without: nothing is known about the one in the middle, so it neither counts nor ends it.
+    expect(run(['', '#walk', '#walk', '', '#walk', '#coffee:2'], coffee, none)).toEqual({ now: 3, longest: 3 });
+    expect(run(['#coffee:1', '#walk', '#walk', '#coffee:2'], coffee, none)).toEqual({ now: 0, longest: 2 });
+    expect(run([], walk, daily)).toEqual({ now: 0, longest: 0 });
+  });
+
+  it('counts weeks in a row, from the first whole one', () => {
+    // Today is a Wednesday. Weeks start on Monday, and the first day is a Friday.
+    const weeks = (w: string[]) => run([...w[0]!, ...w[1]!, ...w[2]!, ...w[3]!].map((x) => (x === 'x' ? '#walk' : '#coffee:1')), walk);
+    expect(weeks(['...', 'x.x.x..', 'xxx....', 'x..'])).toEqual({ now: 2, longest: 2 });
+    expect(weeks(['xxx', 'x.x.x..', 'xx.....', 'x..'])).toEqual({ now: 2, longest: 2 });
+  });
+
+  it('adds up minutes for a goal by the week, and takes the average of what is known for others', () => {
+    const run = check('#run number in min, at least 150 a week');
+    const list = days(['#run:30 #sleep:8', '', '#run:45 #sleep:6', '#sleep:7', '#run:60']);
+    expect([...historyOf(list, run, TODAY).values()]).toEqual([30, 45, 0, 60]);
+    // Monday to Wednesday, and the week before.
+    expect(trend(historyOf(list, run, TODAY), run, 'week', TODAY, 1, 3)).toEqual([
+      { from: '2026-12-07', to: '2026-12-13', value: null }, { from: '2026-12-14', to: '2026-12-20', value: 60 }, { from: '2026-12-21', to: '2026-12-27', value: 75 },
+    ]);
+    expect(trend(historyOf(list, sleep, TODAY), sleep, 'week', TODAY, 1, 2).map((w) => w.value)).toEqual([7, 7]);
+    // A month is told by the week too, so that the goal means the same there.
+    const [november, december] = trend(historyOf(list, run, TODAY), run, 'month', TODAY, 1, 2);
+    expect(november).toEqual({ from: '2026-11-01', to: '2026-11-30', value: null });
+    expect(december!.value).toBeCloseTo((135 / 4) * 7);
+  });
+
+  it('compares four weeks with the four before, and knows the days of the week', () => {
+    const history = historyOf(days(Array.from({ length: 57 }, (_, i) => (i < 29 ? '#coffee:1' : '#coffee:2 #walk'))), coffee, TODAY);
+    expect(lately(history, coffee, TODAY)).toEqual({ now: 1, before: 2 });
+    expect(lately(new Map([...history].slice(0, 30)), coffee, TODAY)).toEqual({ now: 1, before: null });
+    const friday = days(Array.from({ length: 30 }, (_, i) => `#coffee:${addDays(NOW, -i).getDay() === 5 ? 3 : 0}`));
+    expect(byWeekday(historyOf(friday, coffee, TODAY))).toEqual([0, 0, 0, 0, 0, 3, 0]);
+    expect(byWeekday(historyOf(friday.slice(0, 20), coffee, TODAY))).toBeNull();
+  });
+});
+
+describe('goals, values and moments', () => {
+  it('are lists that every device makes alike, with the newest moment first', () => {
+    const [a, b] = [device(), device()];
+    const server = new MemoryServer();
+    a.run(addTo(a, GOALS, [{ text: 'Run 10 km', children: [] }]).drafts);
+    b.run(addTo(b, GOALS, [{ text: 'Read more', children: [] }]).drafts);
+    b.run(addTo(b, MOMENTS, [{ text: 'Kim', children: [] }]).drafts);
+    const kim = b.children(MOMENTS)[0]!;
+    for (const t of ['First steps', 'First word']) b.run(addTo(b, kim, [{ text: t, children: [] }]).drafts);
+    for (const t of ['Kind', 'Curious']) b.run(addTo(b, VALUES, [{ text: t, children: [] }]).drafts);
+    sync(a, server); sync(b, server); sync(a, server);
+    expect(text(a)).toBe(text(b));
+    expect(a.children(GOALS)).toHaveLength(2);
+    expect(a.children(kim).map((id) => a.get(id)!.text)).toEqual(['First word', 'First steps']);
+    expect(a.children(VALUES).map((id) => a.get(id)!.text)).toEqual(['Kind', 'Curious']);
+    expect([isMoments(a, kim), isMoments(a, MOMENTS), isMoments(a, INBOX)]).toEqual([true, false, false]);
+    // The page can go, and comes back with what was on it.
+    a.run(remove(a, [GOALS]));
+    expect(a.children(ROOT)).not.toContain(GOALS);
+    a.run(openList(a, GOALS));
+    expect(a.children(GOALS)).toHaveLength(2);
+    a.run(remove(a, [kim]));
+    a.run(restore(a, kim));
+    expect(isMoments(a, kim)).toBe(true);
   });
 });

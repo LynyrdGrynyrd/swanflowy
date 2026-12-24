@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { request as rawRequest } from 'node:http';
@@ -424,6 +425,17 @@ describe('a second backup folder', () => {
     await sync(o, token);
     await sync(fresh, token);
     expect(fresh.get(late)!.text).toBe('written after the last backup');
+  });
+
+  it('copies a backup that is made by hand right away, or says why not', () => {
+    const second = join(dir, 'second');
+    const backup = () => spawnSync(process.execPath, [join(import.meta.dirname, '../src/main.ts'), 'backup'],
+      { env: { ...process.env, DATA_DIR: join(dir, 'data'), BACKUP_DIR: second }, encoding: 'utf8' });
+    const failed = backup();
+    expect(failed).toMatchObject({ status: 1, stdout: expect.stringMatching(/^Wrote .*manual-/), stderr: expect.stringMatching(/could not be copied to the second folder/) });
+    mkdirSync(second);
+    expect(backup()).toMatchObject({ status: 0, stderr: '', stdout: expect.stringMatching(/Copied to the second folder/) });
+    expect(readdirSync(join(second, 'backups'))).toEqual(readdirSync(join(dir, 'data', 'backups')));
   });
 
   it('never loses an attachment there, and lets old backups go', async () => {
