@@ -667,4 +667,11 @@ describe('the web app', () => {
       expect(body).not.toBe('secret');
     }
   });
+
+  it('takes an address that is none for what it is, and not for a failure of its own', async () => {
+    const status = await new Promise((resolve, reject) => {
+      rawRequest(base, { path: '//' }, (r) => resolve(r.resume().statusCode)).on('error', reject).end();
+    });
+    expect(status).toBe(400);
+  });
 });

@@ -258,7 +258,8 @@ export function createApp(options: AppOptions): Server {
   return server;
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const url = new URL(req.url ?? '/', 'http://x');
+    const url = URL.parse(req.url ?? '/', 'http://x');
+    if (!url) throw new HttpError(400, 'Bad address');
     const path = url.pathname;
     const method = req.method ?? 'GET';
     res.setHeader('X-Content-Type-Options', 'nosniff');
