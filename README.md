@@ -19,6 +19,7 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - Links: save the page you are reading, or twenty open tabs at once. They get their titles by themselves,
   and with a key from OpenAI also a tag and a line about the page
 - Pages for your goals, for what matters to you, and for little moments with someone, such as a child
+- Fill-ups: the car's odometer, gallons and price in ten seconds at the pump, handed on to LubeLogger if you have that
 - A private page that no agent sees, with pages ready to fill in: for a sitter, an emergency binder, and the house
 - Any page as one file, for somebody who does not have Swanflowy: every browser opens it, and prints it
 - Voice notes, turned into text by the phone itself or by a service such as OpenAI
@@ -273,6 +274,21 @@ those days. What can be checked in is the list *Check-ins*: search for it, and m
 Agents do not see any of this until you allow it for each one under *Settings → Agents*. It is not encrypted in any
 other way than the rest of the outline. On the phone, the lock under *Settings* covers all of it.
 
+### The weather
+
+Choose a town under *Settings → Weather*, and your server adds the weather there to each day of the journal that has something
+in it, within an hour after the day is over: sun, clouds, fog, rain, snow or storm, and the highest temperature in °F. *Trends*
+then shows whether your mood goes along with it. The last three months are filled in at once, and so is a day that you write
+in later, up to 92 days back. On a trip it is still the weather at home.
+
+These are check-ins like any other, such as `#rain #daily-high:71`. What you take out of a day stays out, and a day where you
+typed the weather yourself is left as it is. A check-in has no numbers below zero, so on a day that cold there is only the word.
+
+[Weather data by Open-Meteo.com](https://open-meteo.com/), which is free for personal use, under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the word is made from its numbers. The names of places are from
+[GeoNames](https://www.geonames.org/). Open-Meteo hears which place it is about and how many days back, from the address of
+your server, and [may keep that for up to 90 days](https://open-meteo.com/en/terms).
+
 ## Goals, values and moments
 
 *Add a page…* in the menu adds what not everybody wants:
@@ -291,6 +307,22 @@ the *Trash*. Agents do not see the moments, unless you allow them to see the jou
 a new year* in the menu behind their title does it at another time, once a year. What is there goes under the old year, folded,
 with all that is in it. You begin with only the headings, or with a copy to change; dates, and what is done already, stay with
 the old year. The goals of your check-ins go on as they were.
+
+## Fill-ups
+
+*Add a page… → Fill-ups* makes a list for your car, with a line for each time at the pump, such as
+`41,200 mi · 11.3 gal · $38.00 · Dec 24, 2026`. From then on *Fill-up* is in quick add, and a button for it is on the page of
+the car. It takes the car of last time, asks when the odometer went back, and works without a connection. The lines are
+ordinary bullets. One that you change by hand still counts for as long as it has this form.
+
+Do you run [LubeLogger](https://lubelogger.com)? Enter its address and a key under *Settings → LubeLogger*, and choose the
+list of each car. Your server then hands on every fill-up in it, also those from before, and adds *In LubeLogger* to the line.
+It sends each one once, however often the line is changed, moved or copied after that, and what you change here later does not
+change it there. A copy says *In LubeLogger* too: take that out if you made it to write down another fill-up. LubeLogger may be
+at home, over `http`. Fill-ups in *Private* are not sent. What connects a list with a car is the link in its note.
+
+The key is kept in `data/lubelogger.json`, which only the server can read and which is not part of the nightly backups. This
+was tried with LubeLogger 1.7.5.
 
 ## The private page, and pages to give away
 

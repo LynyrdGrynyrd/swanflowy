@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
-import { checkedOn, checkIn, checkIns, isAnswer, nodeLink, readDay, readNumber, titleOf, type CheckIn, type Node } from '@swanflowy/core';
+import { checkedOn, checkIn, checkIns, isAnswer, isWeather, nodeLink, readDay, readNumber, titleOf, type CheckIn, type Node } from '@swanflowy/core';
 import { go } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { useOutlineVersion } from '../panels/chrome.tsx';
 import { run } from '../screen.ts';
 import { openCapture } from '../ui.ts';
+import { WeatherSource } from './WeatherSource.tsx';
 
 const FACES = ['awful', 'bad', 'okay', 'good', 'great'];
 const MOUTHS = ['M8 16.5q4-4 8 0', 'M8.5 15.8q3.5-2 7 0', 'M8.5 15h7', 'M8.5 14.2q3.5 2 7 0', 'M8 13.5q4 4.5 8 0'];
@@ -41,7 +42,8 @@ export function DayInWords({ day }: { day: string }) {
 /** Everything that can be checked in, for one day. */
 export function CheckLine({ day }: { day: string }) {
   useOutlineVersion();
-  const all = checkIns(outline).filter((c) => c.kind !== 'words');
+  // The server adds the weather when the day is over. Until then there is nothing to tap.
+  const all = checkIns(outline).filter((c) => c.kind !== 'words' && (!isWeather(c) || checkedOn(outline, day, c) !== null));
   if (!all.length) return null;
   return (
     <div className="check-line" role="group" aria-label="Check-ins">
@@ -49,6 +51,7 @@ export function CheckLine({ day }: { day: string }) {
         const Control = CONTROLS[c.kind as keyof typeof CONTROLS];
         return <Control key={c.id} c={c} value={checkedOn(outline, day, c)} set={(v) => run(checkIn(outline, day, c, v))} />;
       })}
+      {all.some(isWeather) && <WeatherSource />}
     </div>
   );
 }

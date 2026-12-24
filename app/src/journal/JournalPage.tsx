@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ChartColumn, Pencil, Plus } from 'lucide-react';
 import {
-  checkIns, clearest, describeDate, describeGoal, formatDate, historyOf, isAnswer, journal, keptIn, nodeLink, soFar, type CheckIn, type Day,
+  checkIns, clearest, describeDate, describeGoal, formatDate, historyOf, isAnswer, isWeather, journal, keptIn, nodeLink, soFar, type CheckIn, type Day,
 } from '@swanflowy/core';
 import { go } from '../address.ts';
 import { outline } from '../data/engine.ts';
@@ -15,6 +15,7 @@ import { Calendar, number, startOf, type Period } from './Calendar.tsx';
 import { saveCheckIn } from './CheckInDialog.tsx';
 import { CheckLine, Face, inside, inWords, Jot, Written } from './CheckLine.tsx';
 import { STARTERS } from './starters.ts';
+import { WeatherSource } from './WeatherSource.tsx';
 
 export function JournalPage() {
   const version = useOutlineVersion();
@@ -24,7 +25,8 @@ export function JournalPage() {
   const [period, show] = useState<Period>({ at: today, year: false });
   const days = useMemo(() => journal(outline), [version]);
   const all = checkIns(outline);
-  const shown = all.find((c) => c.id === chosen) ?? all.find((c) => c.kind !== 'words') ?? all[0];
+  const mine = all.filter((c) => !isWeather(c));
+  const shown = mine.find((c) => c.id === chosen) ?? mine.find((c) => c.kind !== 'words') ?? mine[0];
   const face = all.find((c) => c.kind === 'faces');
   // Below an earlier month are the days up to its end.
   const start = startOf(period);
@@ -58,7 +60,7 @@ export function JournalPage() {
       )}
       {all.length > 0 && (
         <div className="chips" role="group" aria-label="Check-ins">
-          {all.map((c) => (
+          {mine.map((c) => (
             <button key={c.id} aria-pressed={c === shown} aria-label={c === shown ? `${c.name}, change it` : c.name} onClick={() => (c === shown ? edit(c.id) : choose(c.id))}>
               {c.name}{c === shown && <Pencil size={13} />}
             </button>
@@ -72,6 +74,7 @@ export function JournalPage() {
         {entries.slice(0, most).map((d) => <DayEntry key={d.day} {...d} all={all} face={face} />)}
         {entries.length > most && <div className="buttons"><button onClick={() => setMost(most + 100)}>Show more</button></div>}
       </section>
+      {all.some(isWeather) && <WeatherSource />}
     </div>
   );
 }

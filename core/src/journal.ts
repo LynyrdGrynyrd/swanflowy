@@ -77,6 +77,10 @@ export function checkIns(o: Outline): CheckIn[] {
   return [...all.values()];
 }
 
+/** The bullets of what the server checks in by itself have an id that begins like this. */
+export const WEATHER = 'weather-';
+export const isWeather = ({ id }: Pick<CheckIn, 'id'>) => id.startsWith(WEATHER);
+
 const keyFor = (name: string) => fold(name).replace(/[^\p{L}\p{N}_]+/gu, '-').replace(/^-+|-+$/g, '') || 'check';
 
 /** A tag for a new check-in that no other one has. One that was deleted gets its days back when it is made again. */

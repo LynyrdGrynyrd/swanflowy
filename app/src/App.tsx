@@ -18,6 +18,7 @@ import { AddBubble, liftAboveKeyboard, PickBar, Sidebar, Toolbar, TopBar, useOut
 import { ConnectForm, Welcome, type Ways } from './panels/Connect.tsx';
 import { ContextMenu, DatePicker, Enlarged, Help, History, Picker, SuggestList, Toast } from './panels/overlays.tsx';
 import { NewYear } from './panels/NewYear.tsx';
+import { FillUpBox } from './panels/FillUp.tsx';
 import { NotSynced } from './panels/NotSynced.tsx';
 import { OnlyHere } from './panels/OnlyHere.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
@@ -137,6 +138,7 @@ function Main() {
       <Enlarged />
       <History />
       <CheckInDialog />
+      <FillUpBox />
       <AddPage />
       <NewYear />
       <Help />

@@ -150,6 +150,37 @@ export interface Services {
   canTag?: boolean;
   /** What went wrong with that the last time. */
   problem?: string;
+  weather?: WeatherSettings;
+  /** POST takes `{ url, key }`, or null to forget it. Without a key the one that is there stays. */
+  lubelogger?: LubeLoggerSettings;
+}
+
+/** The LubeLogger that fill-ups are handed on to. */
+export interface LubeLoggerSettings {
+  /** Empty when there is none. */
+  url: string;
+  hasKey: boolean;
+  /** The cars there. */
+  vehicles: { id: number; name: string }[];
+  /** What went wrong the last time. */
+  problem?: string;
+}
+
+export interface WeatherSettings {
+  /** The place of which the journal gets the weather; null while that is off. */
+  place: string | null;
+  /** What went wrong the last time. */
+  problem?: string;
+}
+
+/** GET /api/services/places?name=… has a list of these, and POST /api/services takes one as `weather`, or null to turn it off. */
+export interface Place {
+  /** "Springfield, Illinois, United States" */
+  name: string;
+  latitude: number;
+  longitude: number;
+  /** "America/Chicago" */
+  timezone: string;
 }
 
 /** "Done" on a notification, while the app was closed. */

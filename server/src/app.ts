@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, normalize, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
-  finishReminder, MIN_PASSWORD, parseDate, readAnswered, readOp, SYNC_VERSION, waitsFor, type AgentList, type BackupStatus, type Op, type ServerStatus, type Session, type SessionList,
+  finishReminder, MIN_PASSWORD, parseDate, readAnswered, readOp, SYNC_VERSION, waitsFor, type AgentList, type BackupStatus, type Op, type ServerStatus, type Services, type Session, type SessionList,
 } from '@swanflowy/core';
 import { Agents, isAccess } from './agents.ts';
 import { Auth } from './auth.ts';
@@ -14,6 +14,7 @@ import { Desk } from './desk.ts';
 import { Files } from './files.ts';
 import { bearerOf, HttpError, isSecure, json, readBody, readJson, takesGzip } from './http.ts';
 import { Links, type LinkOptions } from './links.ts';
+import { LubeLogger, type LubeLoggerOptions } from './lubelogger.ts';
 import { answer } from './mcp.ts';
 import { OAuth, type Proof } from './oauth.ts';
 import { openApi } from './openapi.ts';
@@ -22,6 +23,7 @@ import { PhoneSignIn } from './phone.ts';
 import { readTodoist } from './todoist.ts';
 import { runTool, ToolError } from './tools.ts';
 import { MAX_AUDIO, Voice } from './voice.ts';
+import { Weather, type WeatherOptions } from './weather.ts';
 
 export interface AppOptions {
   db: Database;
@@ -38,6 +40,8 @@ export interface AppOptions {
   /** For tests. */
   todoist?: string;
   links?: LinkOptions;
+  weather?: WeatherOptions;
+  lubelogger?: LubeLoggerOptions;
 }
 
 /** Where the Android app's pages run. They sign in with a token, never with cookies. */
@@ -72,6 +76,9 @@ export function createApp(options: AppOptions): Server {
   const signIns = { proof, isSetUp: () => auth.isSetUp, passwordMark: () => auth.passwordMark };
   const oauth = new OAuth({ agents, ...signIns });
   const phone = new PhoneSignIn(signIns);
+  const weather = new Weather(db, desk, options.weather);
+  const lubelogger = new LubeLogger(db, desk, options.lubelogger);
+  const services = (): Services => ({ ...links.settings, weather: weather.settings, lubelogger: lubelogger.settings });
   let toldAboutProxy = false;
   const statics = new Map<string, { mtime: number; body: Buffer; zipped: Buffer | null; etag: string }>();
 
@@ -87,6 +94,10 @@ export function createApp(options: AppOptions): Server {
   server.requestTimeout = 60 * 60 * 1000;
   server.on('listening', () => void links.run().catch((error: unknown) => console.error('Looking up links stopped:', error)));
   server.on('close', () => links.stop());
+  server.on('listening', () => void weather.run().catch((error: unknown) => console.error('Looking up the weather stopped:', error)));
+  server.on('close', () => weather.stop());
+  server.on('listening', () => void lubelogger.run().catch((error: unknown) => console.error('Handing on fill-ups stopped:', error)));
+  server.on('close', () => lubelogger.stop());
   return server;
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -270,9 +281,16 @@ export function createApp(options: AppOptions): Server {
         links.again();
         return json(req, res, 200, voice.settings);
       case 'GET /api/services':
-        return json(req, res, 200, links.settings);
-      case 'POST /api/services':
-        return json(req, res, 200, links.change(await readJson(req, 10_000)));
+        return json(req, res, 200, services());
+      case 'POST /api/services': {
+        const body = await readJson(req, 10_000);
+        if (body.titles !== undefined || body.tags !== undefined) links.change(body);
+        if (body.weather !== undefined) weather.change(body.weather);
+        if (body.lubelogger !== undefined) await lubelogger.change(body.lubelogger);
+        return json(req, res, 200, services());
+      }
+      case 'GET /api/services/places':
+        return json(req, res, 200, await weather.places(url.searchParams.get('name') ?? ''));
       case 'POST /api/transcribe':
         return json(req, res, 200, { text: await voice.transcribe(await readBody(req, MAX_AUDIO), req.headers['content-type'] ?? '') });
       case 'POST /api/import/todoist':

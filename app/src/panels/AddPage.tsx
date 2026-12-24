@@ -1,5 +1,5 @@
-import { Heart, ListTodo } from 'lucide-react';
-import { addTo, MOMENTS, nodeLink, openList, PRIVATE, ROOT, type Tree } from '@swanflowy/core';
+import { Fuel, Heart, ListTodo } from 'lucide-react';
+import { addTo, cars, MOMENTS, nodeLink, openList, PRIVATE, ROOT, type Tree } from '@swanflowy/core';
 import { go } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { run } from '../screen.ts';
@@ -46,6 +46,9 @@ export function AddPage() {
           const { icon: Icon, about } = FIXED[id]!;
           return <button key={id} onClick={() => addList(id)}><Icon size={20} /><span><b>{nameOf(id)}</b><small>{about}</small></span></button>;
         })}
+        {!cars(outline).length && (
+          <button onClick={() => ui.set({ addPage: false, fillUp: {} })}><Fuel size={20} /><span><b>Fill-ups</b><small>A line for each time at the pump, in a list for your car. LubeLogger gets them too, if you have that.</small></span></button>
+        )}
         <form onSubmit={addMoments}>
           <Heart size={20} />
           <label><b>Moments</b><small>Little things about someone to keep for later, with photos and your voice: a child, a partner, a friend. Everyone gets a page.</small>

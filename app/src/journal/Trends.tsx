@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  byWeekday, checkIns, describeGoal, formatDate, historyOf, isByWeek, journal, keptIn, lately, parseDate, streak, trend, type CheckIn, type Day, type Goal, type Stretch,
+  byWeekday, checkIns, describeGoal, formatDate, historyOf, isByWeek, isWeather, journal, keptIn, lately, parseDate, streak, trend, type CheckIn, type Day, type Goal, type Stretch,
 } from '@swanflowy/core';
 import { go } from '../address.ts';
 import { outline } from '../data/engine.ts';
@@ -12,6 +12,7 @@ import { number } from './Calendar.tsx';
 import { faceOf } from './CheckLine.tsx';
 import { inContrast } from './JournalPage.tsx';
 import { Plot } from './Plot.tsx';
+import { WeatherSource } from './WeatherSource.tsx';
 
 type By = 'week' | 'month';
 
@@ -30,7 +31,8 @@ export function Trends() {
   const today = formatDate(new Date());
   const days = useMemo(() => journal(outline), [version]);
   const all = checkIns(outline);
-  const used = all.map((c) => ({ c, history: historyOf(days, c, today) })).filter(({ history }) => history.size > 0);
+  // The weather is not something to do better at. It is in what goes along with a mood.
+  const used = all.filter((c) => !isWeather(c)).map((c) => ({ c, history: historyOf(days, c, today) })).filter(({ history }) => history.size > 0);
   return (
     <div className="page trends">
       <header>
@@ -48,6 +50,7 @@ export function Trends() {
         </>
       )}
       {used.map(({ c, history }) => <Trend key={c.id} c={c} history={history} by={by} today={today} difference={inContrast(days, c, all)} />)}
+      {all.some(isWeather) && <WeatherSource />}
     </div>
   );
 }

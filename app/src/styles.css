@@ -351,6 +351,9 @@ button.danger { background: var(--danger); color: var(--bg); }
 .kinds button { display: flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 9px; color: var(--soft); font-weight: 550; }
 .kinds button:hover { background: var(--hover); }
 .kinds button[aria-checked='true'] { background: var(--select); color: var(--accent); }
+.capture .kinds { flex-wrap: wrap; white-space: nowrap; }
+/* Four of them fit in one line on a small phone without their icons. */
+@media (max-width: 400px) { .capture .kinds:has(> :nth-child(4)) svg { display: none; } }
 .capture textarea { display: block; width: 100%; max-height: 50vh; resize: none; border: 0; outline: none; background: none; color: inherit; font: inherit; font-size: 17px; padding: 12px 18px 8px; }
 .capture textarea::placeholder { color: var(--faint); }
 .capture .actions { align-items: center; padding-top: 4px; }
@@ -400,7 +403,10 @@ button.danger { background: var(--danger); color: var(--bg); }
 .check-in .drop { margin-right: auto; color: var(--danger); }
 .goal { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .goal input { width: 5.5em; }
-.goal select { padding: 9px 8px; border: 1px solid var(--faint); border-radius: 9px; background: var(--bg); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 14px; }
+.pair input:not([type=checkbox]) { width: 100%; }
+.pair .tick { padding-bottom: 11px; }
+:is(.goal, .stack label) select { padding: 9px 8px; border: 1px solid var(--faint); border-radius: 9px; background: var(--bg); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .capture .chips { padding: 2px 18px 8px; }
 .chips button { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 10px; border-radius: 20px; background: var(--panel); color: var(--flag, var(--accent)); font-size: 14px; font-weight: 550; overflow-wrap: anywhere; text-align: left; }
@@ -573,6 +579,8 @@ button.pill, .pill button, label.pill { padding: 5px 14px; }
 :is(.faces button, .pill):active { scale: 0.95; }
 .jot { display: block; padding: 5px 0; color: var(--soft); text-align: left; }
 .jot:hover { color: var(--ink); }
+.source { color: var(--soft); font-size: 13px; font-weight: 400; }
+.source a { color: inherit; text-decoration: underline; }
 .title .jot { font-size: var(--size); font-weight: 400; }
 .written { display: block; margin-top: 2px; }
 :is(.written, .day) p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }

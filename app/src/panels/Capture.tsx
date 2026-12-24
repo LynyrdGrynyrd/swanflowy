@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, FileText, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, LIST_FOR, readTask, spoken, withoutSaved, type Capture, type Found } from '@swanflowy/core';
+import { Check, ChevronDown, FileText, Fuel, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
+import { addTo, captured, cars, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, LIST_FOR, readTask, spoken, withoutSaved, type Capture, type Found } from '@swanflowy/core';
 import { go, openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { outline } from '../data/engine.ts';
@@ -44,6 +44,8 @@ function Box({ request }: { request: CaptureRequest }) {
   /** Where the last one went, while the box stays open for the next. */
   const [added, setAdded] = useState('');
   const canWrite = useCanSpeak(request);
+  /** For who has a list with fill-ups. */
+  const [garage] = useState(() => cars(outline));
   const now = new Date();
   useEffect(() => field.current?.focus(), [request.to, as]);
   useHeight(field, text);
@@ -118,6 +120,7 @@ function Box({ request }: { request: CaptureRequest }) {
             {KINDS.map(([kind, label, Icon]) => (
               <button key={kind} type="button" role="radio" aria-checked={as === kind} onClick={() => { setAs(kind); field.current?.focus(); }}><Icon size={16} />{label}</button>
             ))}
+            {garage.length > 0 && <button type="button" role="radio" aria-checked={false} onClick={() => ui.set({ capture: null, fillUp: { car: garage.find((c) => c.id === request.to)?.id } })}><Fuel size={16} />Fill-up</button>}
           </div>
         )}
         <textarea

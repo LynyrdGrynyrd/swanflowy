@@ -15,6 +15,7 @@ export * from './journal.ts';
 export * from './years.ts';
 export * from './asks.ts';
 export * from './journal-import.ts';
+export * from './fillups.ts';
 export * from './formats.ts';
 export * from './copy.ts';
 export * from './page.ts';

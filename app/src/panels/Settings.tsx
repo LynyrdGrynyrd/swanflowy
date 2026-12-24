@@ -10,11 +10,13 @@ import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
 import { Agents } from './Agents.tsx';
 import { ConnectForm, Secret } from './Connect.tsx';
 import { Links } from './Links.tsx';
+import { LubeLogger } from './LubeLogger.tsx';
 import { lastCopy } from './OnlyHere.tsx';
 import { Part } from './Part.tsx';
 import { confirmWithPasskey, Passkeys, usePasskeys } from './Passkeys.tsx';
 import { BringOver, Clipper, Export } from './Transfer.tsx';
 import { VoiceNotes } from './VoiceNotes.tsx';
+import { Weather } from './Weather.tsx';
 
 export function SettingsPage() {
   const theme = useStore(ui, (s) => s.theme);
@@ -48,6 +50,8 @@ export function SettingsPage() {
       {isNative && <AddAnywhere />}
       {isNative && <Lock />}
       {hasServer && <Links />}
+      {hasServer && <Weather />}
+      {hasServer && <LubeLogger />}
       {hasServer && <Backups />}
       <Part title="Bring things over">{() => <BringOver hasServer={hasServer} />}</Part>
       {!isNative && matchMedia('(pointer: fine)').matches && <Part title="Save a web page">{() => <Clipper />}</Part>}
