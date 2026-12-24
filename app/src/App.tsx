@@ -9,6 +9,7 @@ import { JournalPage } from './journal/JournalPage.tsx';
 import { Trends } from './journal/Trends.tsx';
 import { hasMod } from './keys.ts';
 import { redo, undo } from './outline/actions.ts';
+import { setQuiet } from './outline/motion.ts';
 import { nameOf } from './outline/names.ts';
 import { OutlineView } from './outline/OutlineView.tsx';
 import { activeSpot } from './outline/spot.ts';
@@ -102,6 +103,7 @@ function Main() {
   const page = useStore(ui, (s) => s.page);
   const root = useStore(ui, (s) => s.root);
   const sidebar = useStore(ui, (s) => s.sidebar);
+  const quiet = useStore(ui, (s) => s.quiet);
   const state = useStore(sync, (s) => s.state);
   const day = useToday();
   useEffect(globalKeys, []);
@@ -110,7 +112,7 @@ function Main() {
   // A bullet that goes away with its page does not say that the writing in it is over.
   useEffect(() => { if (!activeSpot()) ui.set({ editing: null }); }, [page, root]);
   return (
-    <div className={`shell${sidebar ? ' with-side' : ''}`}>
+    <div className={`shell${quiet ? ' quiet' : sidebar ? ' with-side' : ''}`}>
       <button className="skip primary" onClick={skipToPage}>Skip to the page</button>
       <Sidebar />
       <TopBar />
@@ -195,7 +197,7 @@ function globalKeys() {
     const mod = hasMod(e);
     const key = e.key.toLowerCase();
     const spot = activeSpot();
-    const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+    const typing = (e.target instanceof HTMLInputElement && e.target.type !== 'range') || e.target instanceof HTMLTextAreaElement;
     const act = ((): (() => void) | null => {
       if (mod && !e.altKey) {
         if (key === 'z' && !typing && !openBox()) return e.shiftKey ? redo : undo;
@@ -224,6 +226,7 @@ function globalKeys() {
       }
       if (e.key === 'Escape' && !typing && !openBox() && ui.get().picked) return () => ui.set(UNSELECTED);
       if (e.key === 'Escape' && !typing && !openBox() && ui.get().query && !ui.get().selection) return () => setQuery('');
+      if (e.key === 'Escape' && !typing && !e.defaultPrevented && !e.isComposing && !openBox() && ui.get().quiet) return () => setQuiet(false);
       return null;
     })();
     if (!act) return;

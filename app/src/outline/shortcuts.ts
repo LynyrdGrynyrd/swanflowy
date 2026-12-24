@@ -55,7 +55,8 @@ export function attachTextKeys({ root, on }: Area) {
         (e.shiftKey ? outdentRows : indentRows)([row]);
         return true;
       }
-      if (e.key === 'Escape') {
+      // On a quiet page it ends that, and the caret stays.
+      if (e.key === 'Escape' && !ui.get().quiet) {
         el.blur();
         select(row.key, row.key);
         return true;

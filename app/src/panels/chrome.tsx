@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
-  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, Heart, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
+  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, Focus, Heart, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
   Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
 } from 'lucide-react';
 import { agenda, checkIns, isDay, INBOX, LISTS, MOMENTS, nodeLink, NOTES, ROOT, searchLink, searchOf, type Node } from '@swanflowy/core';
@@ -8,12 +8,15 @@ import { go, linkTo, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
+import { play } from '../music.ts';
 import { indentRows, outdentRows, pickFiles, setKind, shiftRows, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate, commandsFor, editNote } from '../outline/commands.ts';
+import { setQuiet } from '../outline/motion.ts';
 import { nameOf } from '../outline/names.ts';
 import { caretNow, focusLater, isTitle, live, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { openCapture, setPreference, toast, ui, UNSELECTED, type Page } from '../ui.ts';
+import { keepCaret, Music } from './Music.tsx';
 import { ADDED, FIXED, PLACES } from './places.ts';
 
 export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
@@ -45,7 +48,7 @@ function SyncBadge() {
 }
 
 export function TopBar() {
-  const { page, root, query } = useStore(ui, (s) => s);
+  const { page, root, query, quiet } = useStore(ui, (s) => s);
   useOutlineVersion();
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -63,6 +66,7 @@ export function TopBar() {
           </>
         )}
       </nav>
+      <Music />
       <button className="icon add-top" aria-label="Quick add" title={`Quick add (${MOD}J)`} onClick={() => openCapture()}><Plus size={20} /></button>
       <label className={`search${query ? ' active' : ''}`}>
         <Search size={16} />
@@ -83,6 +87,8 @@ export function TopBar() {
         {query && <button aria-label="Clear search" onClick={() => { field.current!.value = ''; setQuery(''); }}><X size={15} /></button>}
       </label>
       <SyncBadge />
+      <button className="icon focus" aria-label={quiet ? 'End Focus' : 'Focus'} title={quiet ? 'End Focus (Esc)' : 'Focus: only this page'} onPointerDown={keepCaret}
+        onClick={() => { setQuiet(!quiet); if (!quiet) play(); }}>{quiet ? <X size={19} /> : <Focus size={18} />}</button>
     </header>
   );
 }
@@ -170,7 +176,7 @@ export function Sidebar() {
 
 /** On a phone, writing something down is one tap away on every page. */
 export function AddBubble() {
-  const busy = useStore(ui, (s) => s.editing !== null || s.selection !== null || s.picked !== null || s.sidebar || s.page === 'settings' || s.page === 'trash');
+  const busy = useStore(ui, (s) => s.editing !== null || s.selection !== null || s.picked !== null || s.sidebar || s.quiet || s.page === 'settings' || s.page === 'trash');
   return busy ? null : <button className="bubble" aria-label="Quick add" onClick={() => openCapture()}><Plus size={26} /></button>;
 }
 

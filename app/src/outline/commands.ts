@@ -1,13 +1,14 @@
 import {
   CalendarDays, CalendarPlus, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff,
-  Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, ListPlus, Paperclip, Quote, Share2, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
+  Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, ListPlus, Music, Paperclip, Quote, Share2, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
 } from 'lucide-react';
-import { addTo, dueIn, isDay, link, LISTS, logOf, nodeLink, remove, ROOT, setCollapsedDeep, unfold, YEARLY, yearToEnd, type Kind, type Row } from '@swanflowy/core';
+import { addTo, dueIn, isDay, link, LISTS, logOf, nodeLink, remove, ROOT, setCollapsedDeep, tracksIn, unfold, YEARLY, yearToEnd, type Kind, type Row } from '@swanflowy/core';
 import { go, linkTo, openBullet, reveal } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { connected, outline } from '../data/engine.ts';
 import { sharePage } from '../data/page.ts';
 import { ALT, MOD, SHIFT } from '../keys.ts';
+import { chooseMusic, music } from '../music.ts';
 import { ADDED } from '../panels/places.ts';
 import { focusLater, isTitle, outermost, run } from '../screen.ts';
 import { fail, toast, ui } from '../ui.ts';
@@ -36,7 +37,7 @@ export interface Command {
 const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'expand', 'collapse', 'several', 'duplicate']);
 
 /** What the menu of a bullet shows at first, in this order; `share` only on its own page. *More…* shows everything. */
-export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'several', 'move', 'year', 'share', 'more', 'delete'];
+export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'music', 'several', 'move', 'year', 'share', 'more', 'delete'];
 
 const KINDS: [Kind, string, LucideIcon, string][] = [
   ['bullet', 'Plain bullet', Dot, 'text normal'], ['todo', 'To-do', SquareCheck, 'todo checkbox task'], ['idea', 'Idea', Lightbulb, 'interesting someday maybe'],
@@ -58,6 +59,7 @@ export function commandsFor(rows: Row[]): Command[] {
   const outer = outermost(rows);
   const ids = outer.map((r) => r.id);
   const open = rows.some((r) => outline.get(r.cid)?.done === null);
+  const isMusic = music.get().list === row.cid;
   const together = outer.every((r) => r.parent?.key === outer[0]!.parent?.key);
   const list: (Command | false)[] = [
     { id: 'done', icon: open ? Check : Undo2, group: 0, label: open ? 'Complete' : 'Reopen', words: 'done finish check uncomplete', keys: `${MOD}Enter`, run: toggleDoneRows },
@@ -65,6 +67,9 @@ export function commandsFor(rows: Row[]): Command[] {
     one && { id: 'date', icon: CalendarDays, group: 0, label: 'Date or reminder…', words: 'time due when', keys: '@', run: () => addDate(row) },
     one && !!dueIn(node)?.repeat && !logOf(outline, row.cid) && { id: 'log', icon: ListPlus, group: 0, label: 'Keep a log', words: 'history when done dates', run: () => keepLog(row) },
     one && { id: 'file', icon: Paperclip, group: 0, label: 'Attach file…', words: 'image picture photo upload', run: () => pickFiles(row) },
+    one && (isMusic || tracksIn(outline, row.cid).length > 0) && {
+      id: 'music', icon: Music, group: 0, label: isMusic ? 'Don’t play as music' : 'Play as music', words: 'song audio sound focus listen', run: () => playAsMusic(isMusic ? '' : row.cid),
+    },
     one && { id: 'star', icon: node.starred === null ? Star : StarOff, group: 0, label: node.starred === null ? 'Star' : 'Unstar', words: 'favorite pin', run: () => toggleStar(row) },
 
     ...(one ? KINDS.map(([kind, label, icon, words]): Command => ({
@@ -107,6 +112,11 @@ async function share(id: string) {
   } catch (error) {
     fail(error, 'Could not make the file');
   }
+}
+
+function playAsMusic(list: string) {
+  chooseMusic(list);
+  toast(list ? 'From now on, Focus plays this' : 'Focus is without music now');
 }
 
 /** Deletes the opened bullet, and shows what it was in. */

@@ -1,6 +1,7 @@
-import { formatDate, type VoiceSettings } from '@swanflowy/core';
+import { formatDate, VOICE_NOTE, type VoiceSettings } from '@swanflowy/core';
 import { ApiError, isNative, messageOf } from './data/api.ts';
 import { api } from './data/engine.ts';
+import { hush } from './music.ts';
 import { phone } from './phone.ts';
 import { save, saved } from './ui.ts';
 
@@ -44,10 +45,19 @@ export const canRecord = () => !!navigator.mediaDevices && typeof MediaRecorder 
 
 /**
  * `heard` gets the text so far while someone speaks, where that is possible. With `keep` the recording is wanted too, so
- * it is made here, where Android itself would only give the text; without a service there is just the recording.
+ * it is made here, where Android itself would only give the text; without a service there is just the recording. The
+ * music waits until speaking is over: the microphone would hear it too.
  */
 export async function listen(heard: (text: string) => void, keep?: (recording: File) => void): Promise<Listening> {
-  return !keep && (await usesPhone()) ? listenOnPhone(heard) : record(keep);
+  const over = hush();
+  try {
+    const listening = !keep && (await usesPhone()) ? await listenOnPhone(heard) : await record(keep);
+    void listening.recorded.then(over);
+    return { ...listening, cancel: () => { listening.cancel(); over(); } };
+  } catch (error) {
+    over();
+    throw error;
+  }
 }
 
 async function listenOnPhone(heard: (text: string) => void): Promise<Listening> {
@@ -103,7 +113,7 @@ async function record(keep?: (recording: File) => void): Promise<Listening> {
     if (cancelled || !parts.length) return '';
     const kind = (recorder.mimeType || 'audio/webm').split(';')[0]!;
     const time = formatDate(new Date(), true).replace(':', '.');
-    const recording = new File(parts, `Voice note ${time}.${kind === 'audio/mp4' ? 'm4a' : kind.slice(6)}`, { type: kind });
+    const recording = new File(parts, `${VOICE_NOTE} ${time}.${kind === 'audio/mp4' ? 'm4a' : kind.slice(6)}`, { type: kind });
     const said = keep && !settings?.ready ? '' : await transcribe(recording);
     keep?.(recording);
     return said;

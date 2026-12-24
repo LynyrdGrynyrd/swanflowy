@@ -1,7 +1,7 @@
 import { dueIn, formatDate, IDEAS, INBOX, isDay, isPages, JOURNAL, MOMENTS, nodeLink, NOTES, openList, ROOT, searchLink, type Node } from '@swanflowy/core';
 import { isNative } from './data/api.ts';
 import { outline } from './data/engine.ts';
-import { depart } from './outline/motion.ts';
+import { depart, setQuiet } from './outline/motion.ts';
 import { suggest } from './outline/suggest.ts';
 import { focusLater, isApart, TITLE } from './screen.ts';
 import { CLOSED, closeBox, openBox, openCapture, setPreference, ui, UNSELECTED, type Page } from './ui.ts';
@@ -52,7 +52,9 @@ export function startNavigation() {
 // ---- what lies over the page ----------------------------------------------------
 
 const isNarrow = () => innerWidth <= 900;
-const isCovered = () => { const s = ui.get(); return openBox() !== null || (s.sidebar && isNarrow()) || s.picked !== null; };
+/** A search in it is another page: Back clears that first. */
+const isQuiet = () => ui.get().quiet && !ui.get().query;
+const isCovered = () => { const s = ui.get(); return openBox() !== null || (s.sidebar && isNarrow()) || s.picked !== null || isQuiet(); };
 
 /** Closes what lies over the page, the last one first. False when there was nothing. */
 export function closeTop(): boolean {
@@ -61,6 +63,7 @@ export function closeTop(): boolean {
   else if (openBox()) closeBox();
   else if (s.sidebar && isNarrow()) setPreference({ sidebar: false });
   else if (s.selection || s.picked) ui.set(UNSELECTED);
+  else if (isQuiet()) setQuiet(false);
   else return false;
   return true;
 }

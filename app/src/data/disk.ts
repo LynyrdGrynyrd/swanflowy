@@ -184,6 +184,10 @@ export class Disk {
     return hit?.blob;
   }
 
+  async storedBlobs(): Promise<Set<string>> {
+    return new Set(await (await this.connect()).getAllKeys('blobs'));
+  }
+
   async putBlob(hash: string, blob: Blob, upload: boolean): Promise<void> {
     const old = await (await this.connect()).get('blobs', hash);
     await (await this.connect()).put('blobs', { hash, blob, upload: upload || old?.upload ? 1 : 0, used: Date.now() });

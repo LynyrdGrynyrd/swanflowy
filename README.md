@@ -18,6 +18,7 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - *Ideas*: what you are curious about, not what you have to do. One that you left alone for long comes back with a question
 - *Journal*: check in with a tap on *Today* (a mood, a habit, a count, minutes of exercise), answer a question of your own in
   a line, and look back on it all
+- *Focus*, a tap at the top right: only the page, with music of your own if you like
 - *Trends*: every check-in by the week or the month, and how your goals are going
 - Links: save the page you are reading, or twenty open tabs at once. They get their titles by themselves,
   and with a key from OpenAI also a tag and a line about the page
@@ -310,6 +311,17 @@ typed the weather yourself is left as it is. A check-in has no numbers below zer
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the word is made from its numbers. The names of places are from
 [GeoNames](https://www.geonames.org/). Open-Meteo hears which place it is about and how many days back, from the address of
 your server, and [may keep that for up to 90 days](https://open-meteo.com/en/terms).
+
+## Focus
+
+The button at the top right leaves only the page, for writing in peace. `Esc`, Back on a phone, or the × in the same corner
+ends it.
+
+Music goes with it when you have chosen some: attach songs to a bullet, or to several inside one, and choose *Play as music*
+in its menu. From then on Focus plays them on that device, in a random order, until you pause it. It goes on when you open
+another page or end Focus, and waits while you speak or play a recording. Songs that were played before also play without a
+connection, for as long as there is room for them. The buttons of a lock screen or a headset work in a browser, but not in
+the Android app. The lock of the app covers the page, not the music.
 
 ## Goals, values and moments
 
