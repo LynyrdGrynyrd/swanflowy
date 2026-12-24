@@ -317,7 +317,7 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .chosen small { display: block; padding-top: 2px; font-weight: 400; line-height: 1.35; color: var(--soft); }
 .actions { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 14px 14px; }
 /* Buttons that look like one. The rest are icons, lines of a list, and words in a text. */
-:where(.actions, .buttons, .stack, .choices, .settings section, .transfer details, .page-actions, .entry, .below-heat) > :where(button:not(.check, .what, .when, .more)) {
+:where(.actions, .buttons, .stack, .choices, .part, .transfer details, .page-actions, .entry, .below-heat) > :where(button:not(.check, .what, .when, .more)) {
   padding: 7px 13px; border-radius: 9px; background: var(--panel); font-weight: 550; white-space: nowrap; flex: none; transition: background 0.12s, scale 0.12s;
   &:hover { background: var(--hover); }
   &:active { scale: 0.97; }
@@ -526,7 +526,17 @@ button.pill, .pill button, label.pill { padding: 5px 14px; }
 .settings legend { padding: 0; margin-bottom: 5px; font-size: 15px; font-weight: 550; }
 .settings fieldset label { display: flex; align-items: center; gap: 9px; font-weight: 400; }
 .settings fieldset input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
-.settings section > .banner { margin: 12px 0; max-width: none; }
+.page > .part { margin: 0; border-bottom: 1px solid var(--line); }
+.page > .part:first-of-type { border-top: 1px solid var(--line); }
+.part > summary { min-height: 50px; margin: 0; }
+.part > summary h2 { margin: 0; font-size: 1rem; font-weight: 550; }
+.part > summary small { margin-left: auto; color: var(--soft); font-size: 14px; font-weight: 400; }
+.part[open] { padding-bottom: 18px; }
+.part[open] > summary h2 { font-weight: 700; }
+.part > p, .transfer > p { max-width: 62ch; margin-bottom: 10px; color: var(--soft); }
+.part a { color: var(--accent); font-weight: 550; }
+.part > .banner { margin: 12px 0; max-width: none; }
+.part form details { margin: 0; }
 .settings .versions { margin: 28px 0 0; font-size: 13px; color: var(--soft); }
 .stack.banner input { width: 100%; max-width: 380px; }
 .copy { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; margin-bottom: 10px; }
@@ -559,7 +569,7 @@ details[open] > summary::before { rotate: 45deg; }
 .stack input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .stack > button { justify-self: start; }
 .stack p { color: var(--soft); font-size: 15px; }
-.stack .error, .welcome .error, .settings section > .error { color: var(--danger); }
+.stack .error, .welcome .error, .part .error { color: var(--danger); }
 .plain { color: var(--accent); font-weight: 550; }
 .banner { background: var(--panel); border-radius: 12px; padding: 16px 18px; margin: 8px 0 18px; }
 .banner > p { margin-bottom: 12px; max-width: 60ch; }
@@ -580,7 +590,6 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 .transfer details { margin: 0; border-top: 1px solid var(--line); }
-.transfer details:last-of-type { border-bottom: 1px solid var(--line); }
 .transfer summary { margin: 0; padding: 11px 0; font-weight: 550; }
 .transfer details[open] { padding-bottom: 18px; }
 .transfer details p { max-width: 62ch; color: var(--soft); }

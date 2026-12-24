@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FileText, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
 import { addTo, captured, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, INBOX, isDay, readTask, spoken, type Capture, type Found } from '@swanflowy/core';
-import { go, openBullet, reveal } from '../address.ts';
+import { openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { outline } from '../data/engine.ts';
 import { chooseFiles } from '../data/files.ts';
@@ -118,7 +118,7 @@ function Box({ request }: { request: CaptureRequest }) {
         {voice.problem && (
           <div className="problem" role="alert">
             <p>{voice.problem.message}</p>
-            {voice.problem.setUp && <button type="button" onClick={() => { close(); go('#/settings'); }}>Set up</button>}
+            {voice.problem.setUp && <button type="button" onClick={() => { close(); openSettings('Voice notes'); }}>Set up</button>}
             {voice.problem.recording && <button type="button" onClick={voice.retry}>Try again</button>}
             {voice.problem.recording && <button type="button" onClick={() => { setFiles([...files, voice.problem!.recording!]); voice.forget(); }}>Attach the recording</button>}
           </div>

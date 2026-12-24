@@ -159,6 +159,30 @@ describe('rows and search', () => {
     expect(lines(o, 'resume', ROOT, false)).toEqual([]);
     expect(lines(o, 'is:done', ROOT, false)).toHaveLength(2);
   });
+  it('finds words that are spread over a list and what is in it', () => {
+    const t = build(fromText(`- Trip to Norway #travel
+  - Book the cabin
+    - Ask about the sauna
+  - [ ] Pack boots
+- Cabin in the garden
+  - Paint it
+- Norway in the news`));
+    expect(lines(t, 'norway cabin')).toEqual(['Trip to Norway #travel', '  Book the cabin']);
+    expect(lines(t, 'sauna norway cabin')).toEqual(['Trip to Norway #travel', '  Book the cabin', '    Ask about the sauna']);
+    expect(lines(t, '#travel is:todo')).toEqual(['Trip to Norway #travel', '  Pack boots']);
+    // What is asked about the bullet itself is not true for what is in it, and leaving something out is no reason to show the rest.
+    expect(lines(t, 'is:todo travel boots')).toHaveLength(2);
+    expect(lines(t, 'norway -cabin')).toEqual(['Trip to Norway #travel', 'Norway in the news']);
+    expect(lines(t, 'norway')).toEqual(['Trip to Norway #travel', 'Norway in the news']);
+    const trip = t.children(ROOT)[0]!;
+    expect(lines(t, 'norway cabin', trip)).toEqual(['Book the cabin']);
+    // Its original is first, in a list that has nothing to do with Norway.
+    const m = build(fromText('- To do\n  - Book the cabin\n- Norway\n  - Packing'));
+    const [todo, norway] = m.children(ROOT) as [string, string];
+    m.run(mirror(m, m.children(todo)[0]!, norway, null).drafts);
+    expect(lines(m, 'norway cabin')).toEqual(['Norway', '  Book the cabin']);
+    expect(lines(m, 'cabin')).toEqual(['To do', '  Book the cabin']);
+  });
   it('shows a mirrored list in both places and stops at loops', () => {
     const m = build(fromText('- a\n  - x\n- b'));
     const [a, b] = m.children(ROOT) as [string, string];

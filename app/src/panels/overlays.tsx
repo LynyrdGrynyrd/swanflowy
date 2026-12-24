@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Ellipsis } from 'lucide-react';
 import { compareTexts, describeDue, describeMoment, describeRepeat, findBullets, formatDate, indexing, joinDue, JOURNAL, moveDue, parseDate, parseDue, ROOT, splitDue, titleOf, type Node, type Version } from '@swanflowy/core';
 import { go, openBullet, placeFor, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
@@ -7,7 +8,7 @@ import { ALT, MOD, MOVE } from '../keys.ts';
 import { firstDayOfWeek } from '../locale.ts';
 import { replaceText, undo } from '../outline/actions.ts';
 import { keepPlace } from '../outline/caret.ts';
-import { commandsFor, type Command } from '../outline/commands.ts';
+import { commandsFor, FIRST, type Command } from '../outline/commands.ts';
 import { nameOf, pathOf } from '../outline/names.ts';
 import { mirrorTo, moveInto } from '../outline/place.ts';
 import { suggest } from '../outline/suggest.ts';
@@ -119,7 +120,11 @@ export function ContextMenu() {
   const rows = selected.some((r) => r.key === row.key) ? selected : [row];
   const node = outline.get(row.cid)!;
   const commands = commandsFor(rows);
-  const plain = commands.filter((c) => !c.strip);
+  const short = rows.length === 1 && !menu.all;
+  const plain = commands.filter((c) => !c.strip && (!short || FIRST.has(c.id)));
+  if (short) plain.splice(plain.at(-1)!.id === 'delete' ? -1 : plain.length, 0, {
+    id: 'more', icon: Ellipsis, group: 3, label: 'More…', run: () => ui.set({ menu: { ...menu, all: true } }),
+  });
   const close = () => ui.set({ menu: null });
   const choose = (c: Command) => {
     close();
@@ -154,7 +159,7 @@ export function ContextMenu() {
       <div className="popup menu" ref={ref} role="menu" aria-label="Actions" onKeyDown={onKeyDown}>
         <strong>{rows.length > 1 ? `${rows.length} bullets` : titleOf(node.text) || nameOf(row.cid)}</strong>
         {strip('priority', 'Priority')}
-        {rows.length === 1 && strip('kind', 'Kind')}
+        {menu.all && strip('kind', 'Kind')}
         <div className="list">
           {plain.map((c, i) => (
             <button key={c.id} role="menuitem" className={i && plain[i - 1]!.group !== c.group ? 'split' : ''} data-command={c.id} onClick={() => choose(c)}>

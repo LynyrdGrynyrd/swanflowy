@@ -30,8 +30,16 @@ function indexed(node: Node): Indexed {
 
 type Test = (node: Node, ix: Indexed) => boolean;
 
+/** One of the things that are asked for: any of its terms will do. */
+type Part = { test: Test; /** A word or a tag, and not something like is:todo. */ word: boolean; minus: boolean }[];
+
 export interface Query {
+  parts: Part[];
   test: (node: Node) => boolean;
+  /** The same for a bullet inside others, which have all but the `missing` parts. One part or more has to be its own. */
+  testInside: (node: Node, missing: Part[]) => boolean;
+  /** What is still missing for the bullets inside this one: what a list is about is also true for what is in it. */
+  missingInside: (node: Node, missing: Part[]) => Part[];
   /** Plain words to highlight. */
   words: string[];
   /** Asks about completed bullets explicitly, so they should be shown. */
@@ -105,14 +113,14 @@ function operator(name: string, value: string, now: Date): Test | null {
  */
 export function parseQuery(input: string, now = new Date()): Query | null {
   const words: string[] = [];
-  const groups: Test[][] = [];
+  const parts: Part[] = [];
   let wantsDone = false;
   let joinNext = false;
   const tokens = [...input.matchAll(/(-?)(?:"([^"]*)"?|(\S+))/g)];
   tokens.forEach((m, i) => {
     const [, minus, phrase, bare = ''] = m;
     if (phrase === undefined && (bare === 'OR' || bare === '|')) {
-      joinNext = groups.length > 0;
+      joinNext = parts.length > 0;
       return;
     }
     const raw = phrase ?? bare;
@@ -123,6 +131,7 @@ export function parseQuery(input: string, now = new Date()): Query | null {
       test = operator(op[1]!, op[2]!, now);
       if (test && op[1] === 'is' && /^(done|complete)/.test(op[2]!)) wantsDone = true;
     }
+    const word = !test;
     if (!test && phrase === undefined && /^[#@]./.test(bare)) {
       const tag = fold(bare);
       // The tag being typed right now matches as a prefix; a finished one only itself and its sub-tags.
@@ -131,22 +140,33 @@ export function parseQuery(input: string, now = new Date()): Query | null {
       if (!minus) words.push(tag);
     }
     if (!test) {
-      const word = fold(raw);
-      test = (_, ix) => ix.text.includes(word);
-      if (!minus) words.push(word);
+      const text = fold(raw);
+      test = (_, ix) => ix.text.includes(text);
+      if (!minus) words.push(text);
     }
-    const final: Test = minus ? (n, ix) => !test(n, ix) : test;
-    if (joinNext) groups.at(-1)!.push(final);
-    else groups.push([final]);
+    const term = { test: minus ? (n: Node, ix: Indexed) => !test(n, ix) : test, word: word && !minus, minus: !!minus };
+    if (joinNext) parts.at(-1)!.push(term);
+    else parts.push([term]);
     joinNext = false;
   });
-  if (!groups.length) return null;
+  if (!parts.length) return null;
+  const has = (part: Part, node: Node, ix: Indexed) => part.some((t) => t.test(node, ix));
   return {
+    parts,
     words,
     wantsDone,
     test: (node) => {
       const ix = indexed(node);
-      return groups.every((alternatives) => alternatives.some((t) => t(node, ix)));
+      return parts.every((part) => has(part, node, ix));
+    },
+    testInside: (node, missing) => {
+      const ix = indexed(node);
+      return missing.every((part) => has(part, node, ix))
+        && (missing.length === parts.length || parts.some((part) => has(part.filter((t) => !t.minus), node, ix)));
+    },
+    missingInside: (node, missing) => {
+      const ix = indexed(node);
+      return missing.filter((part) => !has(part.filter((t) => t.word), node, ix));
     },
   };
 }
@@ -179,22 +199,22 @@ export const search = (o: Outline, rootCid: string, query: Query, showDone: bool
 
 export function* searching(o: Outline, rootCid: string, query: Query, showDone: boolean): Steps<SearchResult> {
   const shown = new Set<string>();
-  // Content reached through several mirrors is listed once.
-  const seen = new Set<string>([rootCid]);
+  // Content reached through several mirrors is listed once. If it did not match in one place, it may in another, where less is missing.
+  const seen = new Map<string, number>([[rootCid, 0]]);
   let n = 0;
-  const visit = function* (cid: string, under: string): Steps<boolean> {
+  const visit = function* (cid: string, under: string, missing: Part[]): Steps<boolean> {
     let any = false;
     // A copy, because edits can come in during a pause.
     for (const id of [...o.children(cid)]) {
       const own = o.contentId(id);
       const node = o.get(own);
-      if (!node || seen.has(own)) continue;
+      if (!node || (seen.get(own) ?? Infinity) <= missing.length) continue;
       if (node.done !== null && !showDone && !query.wantsDone) continue;
-      seen.add(own);
       if (++n % STEP === 0) yield;
       const key = under + id;
-      const hit = query.test(node);
-      const below = o.children(own).length > 0 && (yield* visit(own, keysUnder({ key, id, cid: own })));
+      const hit = query.testInside(node, missing);
+      seen.set(own, hit ? 0 : missing.length);
+      const below = o.children(own).length > 0 && (yield* visit(own, keysUnder({ key, id, cid: own }), query.missingInside(node, missing)));
       if (hit || below) {
         shown.add(key);
         any = true;
@@ -202,7 +222,9 @@ export function* searching(o: Outline, rootCid: string, query: Query, showDone: 
     }
     return any;
   };
-  yield* visit(rootCid, '');
+  // The opened bullet and those above it are not in the results, but say what these are about.
+  const above = [...o.ancestors(rootCid), o.get(rootCid)].filter((node) => node !== undefined);
+  yield* visit(rootCid, '', above.reduce((missing, node) => query.missingInside(node, missing), query.parts));
   return { shown, expanded: new Set(), keep: new Set() };
 }
 

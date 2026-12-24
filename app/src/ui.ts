@@ -38,7 +38,8 @@ export interface UiState {
   selection: { anchor: string; head: string } | null;
   /** The keys of the rows selected one by one, by touch; null while a tap does what it normally does. */
   picked: string[] | null;
-  menu: { key: string; x: number; y: number } | null;
+  /** With `all`, everything that can be done, and not only what is used most. */
+  menu: { key: string; x: number; y: number; all?: boolean } | null;
   picker: PickerRequest | null;
   /** `seen` is the text that `start` and `end` are about; it may change while the dialog is open. */
   datePicker: { key: string; field: TextField; seen: string; start: number; end: number; date: string | null; repeat: string | null } | null;
@@ -51,6 +52,8 @@ export interface UiState {
   /** The text being edited. */
   editing: { key: string; field: TextField } | null;
   toast: { text: string; action?: { label: string; run: () => void } } | null;
+  /** The part of the settings to open there. */
+  part: string;
   /** Bumped when something outside the outline changes what is shown. */
   tick: number;
 }
@@ -77,7 +80,7 @@ export const UNSELECTED = { selection: null, picked: null } satisfies Partial<Ui
 
 export const ui = createStore<UiState>({
   ...CLOSED, ...UNSELECTED, page: 'outline', root: ROOT, query: '', showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
-  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, capture: null, editing: null, toast: null, tick: 0,
+  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, capture: null, editing: null, toast: null, part: '', tick: 0,
 });
 
 /** The box on top, if one is open. Keys are for that one then, and not for the bullets behind it. */

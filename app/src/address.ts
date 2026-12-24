@@ -43,6 +43,12 @@ export function go(where: string) {
   if (isNew) scrollTo({ top: 0 });
 }
 
+/** With one part of the settings open. */
+export function openSettings(part: string) {
+  ui.set({ part });
+  go('#/settings');
+}
+
 /** Open a bullet as its own page. */
 export function openBullet(id: string, focus?: 'end') {
   go(nodeLink(outline.contentId(id)));

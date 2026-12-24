@@ -32,6 +32,9 @@ export interface Command {
 /** These need the bullet to be in its place in the outline. */
 const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'expand', 'collapse', 'several', 'duplicate']);
 
+/** What the menu of a bullet shows at first; the rest comes after *More…*. */
+export const FIRST = new Set(['done', 'note', 'date', 'file', 'several', 'move', 'delete']);
+
 const KINDS: [Kind, string, LucideIcon, string][] = [
   ['bullet', 'Plain bullet', Dot, 'text normal'], ['todo', 'To-do', SquareCheck, 'todo checkbox task'], ['idea', 'Idea', Lightbulb, 'interesting someday maybe'],
   ['h1', 'Heading 1', Heading1, 'title large'], ['h2', 'Heading 2', Heading2, 'title'], ['h3', 'Heading 3', Heading3, 'title small'],

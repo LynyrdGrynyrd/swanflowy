@@ -1,5 +1,5 @@
 import { devices } from '@playwright/test';
-import { caretIn, expect, expectOutline, outlineOf, PASSWORD, synced, test, write } from './fixtures.ts';
+import { caretIn, expect, expectOutline, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
 
 test('first visit: setup code, password, and signing in again', async ({ page, server }) => {
   await page.goto(server.url);
@@ -15,6 +15,7 @@ test('first visit: setup code, password, and signing in again', async ({ page, s
   await write(page, 'Secret plan');
   await synced(page);
   await page.locator('aside').getByText('Settings').click();
+  await part(page, 'Signed-in devices');
   await page.getByRole('button', { name: 'Sign out here' }).click();
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.locator('.welcome')).toBeVisible();

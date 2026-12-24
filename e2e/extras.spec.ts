@@ -1,4 +1,4 @@
-import { bullet, caretIn, expect, expectOutline, focusedText, menu, outlineOf, PASSWORD, PNG, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, menu, outlineOf, part, PASSWORD, PNG, test, write } from './fixtures.ts';
 
 test('boards: columns, cards, dragging', async ({ app }) => {
   await write(app, `
@@ -103,8 +103,10 @@ test('export and import', async ({ app }) => {
   await app.keyboard.press('Shift+Enter');
   await app.keyboard.type('window seat');
   await app.locator('aside').getByText('Settings').click();
+  await part(app, 'Export');
   const [saved] = await Promise.all([app.waitForEvent('download'), app.getByRole('button', { name: 'Export OPML' }).first().click()]);
   const path = await saved.path();
+  await part(app, 'Bring things over');
   await app.getByText('From WorkFlowy').click();
   const [chooser] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('button', { name: 'Import OPML' }).first().click()]);
   await chooser.setFiles({ name: 'w.opml', mimeType: 'text/xml', buffer: (await import('node:fs')).readFileSync(path) });
@@ -118,10 +120,12 @@ test('export and import', async ({ app }) => {
 test('settings: theme and password', async ({ app }) => {
   await app.locator('aside').getByText('Settings').click();
   await expect(app.locator('.versions')).toHaveText(/^Swanflowy (\d+\.\d+\.\d+), on a server with \1$/);
+  await part(app, 'Appearance');
   await app.getByRole('radio', { name: 'Dark' }).click();
   await expect(app.locator('html')).toHaveAttribute('data-theme', 'dark');
   await app.reload();
   await expect(app.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await part(app, 'Change password');
   await app.getByLabel('Current password').fill(PASSWORD);
   await app.getByLabel('New password').fill('something else entirely');
   await expect(app.getByLabel('Disconnect all agents too')).toBeChecked();

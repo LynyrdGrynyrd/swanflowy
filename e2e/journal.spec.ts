@@ -1,6 +1,6 @@
 import { devices, type Page } from '@playwright/test';
 import { addDays, formatDate } from '@swanflowy/core';
-import { bullet, expect, expectOutline, synced, test, write } from './fixtures.ts';
+import { bullet, expect, expectOutline, part, synced, test, write } from './fixtures.ts';
 
 const ago = (n: number) => formatDate(addDays(new Date(), -n));
 const go = (page: Page, where: string) => page.evaluate((to) => { location.hash = to; }, where);
@@ -183,6 +183,7 @@ test('an agent sees the journal only after it was allowed', async ({ app, server
   await app.keyboard.press('Control+Enter');
   await synced(app);
   await go(app, '#/settings');
+  await part(app, 'Agents');
   await press(app, 'New key');
   await app.getByLabel('Name').fill('Robo');
   await press(app, 'Create key');

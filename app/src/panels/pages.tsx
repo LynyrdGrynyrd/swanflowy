@@ -4,7 +4,7 @@ import {
   agenda, DAY, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
   openList, purge, redate, setDone, splitDue, tagsIn, titleOf, type Node, type Task,
 } from '@swanflowy/core';
-import { go, reveal } from '../address.ts';
+import { openSettings, reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
@@ -18,7 +18,6 @@ import { rowOf, run } from '../screen.ts';
 import { openCapture, toast, ui } from '../ui.ts';
 import { useOutlineVersion } from './chrome.tsx';
 import { Empty } from './Empty.tsx';
-import { PLACES } from './places.ts';
 
 /** One bullet outside the outline: check it off, change its date, or go to where it is. */
 const Entry = memo(function Entry({ node, when, repeat, detail, path, done = false }: { node: Node; when?: string; repeat?: string | null; detail?: string; path: string; done?: boolean }) {
@@ -66,7 +65,7 @@ function RemindersOff() {
   if (!problem) return null;
   return (
     <p className="hint">Reminders are off on this device.{' '}
-      <button onClick={() => (problem === 'ask' ? void askPermission().then(look) : go(PLACES.settings.to))}>Turn on</button>{' · '}
+      <button onClick={() => (problem === 'ask' ? void askPermission().then(look) : openSettings('Reminders'))}>Turn on</button>{' · '}
       <button onClick={() => { declineReminders(); look(); }}>Not here</button>
     </p>
   );

@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { devices, type Page } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
-import { bullet, expect, expectOutline, inMenu, menu, outlineOf, PASSWORD, synced, test, write } from './fixtures.ts';
+import { bullet, expect, expectOutline, inMenu, menu, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
 
 const day = (n: number) => { const d = new Date(); return formatDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
 const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
@@ -156,6 +156,7 @@ test('an agent with a key: its work shows up at once, signed, and can be undone'
   await write(app, 'Mine');
   await synced(app);
   await app.goto(`${server.url}/#/settings`);
+  await part(app, 'Agents');
   await app.getByRole('button', { name: 'New key' }).click();
   await app.getByLabel('Name').fill('Robo');
   await app.getByRole('button', { name: 'Create key' }).click();
@@ -178,12 +179,14 @@ test('an agent with a key: its work shows up at once, signed, and can be undone'
   await expect(app.locator('.menu p')).toContainText('Added by Robo.');
   await app.keyboard.press('Escape');
   await app.goto(`${server.url}/#/settings`);
+  await part(app, 'Agents');
   await expect(app.locator('.entry', { hasText: 'Added “A boat”' })).toContainText('Robo');
   await app.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(app.locator('.undone')).toHaveText('Undone');
   await app.goto(`${server.url}/#/`);
   await expectOutline(app, 'Mine');
   await app.goto(`${server.url}/#/settings`);
+  await part(app, 'Agents');
   await app.locator('.entry', { hasText: 'Robo' }).first().getByRole('button', { name: 'Remove' }).click();
   await expect(app.locator('.toast')).toContainText('no access any more');
 });

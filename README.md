@@ -14,8 +14,9 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - Notes under bullets, hiding what is completed, stars
 - Select several bullets to move, complete or delete them together: by dragging across them, or on a phone with *Select
   several* in a bullet's menu
-- *History…* in a bullet's menu: what it said before, for a year, to put back
-- Search as you type, `#tags` and `@people`, `is:done`, `has:file` and more
+- *History…* after *More…* in a bullet's menu: what it said before, for a year, to put back
+- Search as you type, also for words that are spread over a list and what is in it; `#tags` and `@people`, `is:done`,
+  `has:file` and more
 - Links between bullets with `[[`; an opened bullet shows what links to it
 - Mirrors: the same bullet in several places
 - Boards: show any bullet's children as columns
@@ -214,12 +215,12 @@ The microphone in quick add turns speech into text, and dates in what you say ar
 
 - **On the phone.** Android 12 and later can do it without a connection, on phones that have on-device speech
   recognition, such as Pixels. The app uses this when it is there.
-- **With a service.** Under *Settings → Voice notes*, enter an API key. OpenAI is filled in, with `gpt-transcribe`, which
+- **With a service.** Under *Settings → Voice notes*, enter a key from OpenAI. It uses `gpt-transcribe`, which
   [costs $0.0045 a minute](https://developers.openai.com/api/docs/models/gpt-transcribe) as of December 2026. A ChatGPT
   subscription does not include the API, but some plans come with
   [monthly API credit that you have to claim](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions).
-- **With your own server.** Any Whisper server that has OpenAI's `/v1/audio/transcriptions` works, for example at
-  `http://192.168.1.10:8000/v1`.
+- **With your own server.** *Another service*, in the same place, takes the address of any Whisper server that has OpenAI's
+  `/v1/audio/transcriptions`, for example `http://192.168.1.10:8000/v1`.
 
 The key is kept in `data/voice.json`, which only the server can read and which is not part of the nightly backups.
 
