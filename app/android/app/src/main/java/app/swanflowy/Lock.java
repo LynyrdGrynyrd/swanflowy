@@ -154,17 +154,22 @@ class Lock {
         icon.setImageResource(R.mipmap.ic_launcher_round);
         Button button = new Button(activity);
         button.setText(R.string.unlock);
+        button.setTextSize(16);
+        button.setAllCaps(false);
+        button.setTextColor(activity.getColor(R.color.background));
+        button.setBackgroundTintList(activity.getColorStateList(R.color.on_widget));
         button.setOnClickListener((v) -> unlock());
         LinearLayout all = new LinearLayout(activity);
         all.setOrientation(LinearLayout.VERTICAL);
         all.setGravity(Gravity.CENTER);
         all.setBackgroundColor(activity.getColor(R.color.background));
-        all.setClickable(true);
+        all.setClickable(true); // so that nothing behind it is
+        all.setFocusable(false);
         int size = Math.round(72 * activity.getResources().getDisplayMetrics().density);
         LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(size, size);
         place.bottomMargin = size / 3;
         all.addView(icon, place);
-        all.addView(button, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        all.addView(button, new LinearLayout.LayoutParams(size * 2, LayoutParams.WRAP_CONTENT));
         cover = all;
         activity.addContentView(all, new ViewGroup.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         // Going back would otherwise do something in the page.
