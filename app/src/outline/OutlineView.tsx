@@ -1,0 +1,162 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
+import { Plus } from 'lucide-react';
+import { layout, parseQuery, ROOT, searching, type Query, type SearchResult } from '@swanflowy/core';
+import { reveal } from '../address.ts';
+import { outline } from '../data/engine.ts';
+import { AboutDay } from '../journal/CheckLine.tsx';
+import { inPieces } from '../pieces.ts';
+import { linger, live, peekFocus, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
+import { useStore } from '../store.ts';
+import { ui, UNSELECTED } from '../ui.ts';
+import { addChild } from './actions.ts';
+import { Board } from './Board.tsx';
+import { setCaret } from './caret.ts';
+import { attachEditor } from './editor.ts';
+import { Fold } from './Fold.tsx';
+import { markWords } from './highlight.ts';
+import { arrive } from './motion.ts';
+import { nameOf, pathOf } from './names.ts';
+import { Files, RowView, Texts, useNode } from './RowView.tsx';
+import { editableOf } from './spot.ts';
+
+const CHUNK = 150;
+const NONE: ReadonlySet<string> = new Set();
+
+export function OutlineView() {
+  const root = useStore(ui, (s) => s.root);
+  const query = useStore(ui, (s) => s.query);
+  const showDone = useStore(ui, (s) => s.showDone);
+  const selection = useStore(ui, (s) => s.selection);
+  const picked = useStore(ui, (s) => s.picked);
+  const tick = useStore(ui, (s) => s.tick);
+  const tree = useSyncExternalStore(outline.subscribe, () => outline.treeVersion);
+  const container = useRef<HTMLDivElement>(null);
+
+  // In a very large outline the results come a moment later; until then, those of the letters before stay.
+  const [latest, setLatest] = useState<{ query: string; root: string; q: Query; result: SearchResult } | null>(null);
+  useLayoutEffect(() => {
+    const q = parseQuery(query);
+    if (!q) return setLatest(null);
+    return inPieces(searching(outline, root, q, showDone), (result) => setLatest({ query, root, q, result }));
+  }, [query, root, showDone]);
+  const found = query && latest?.root === root ? latest : null;
+
+  const view = useMemo(() => {
+    live.search = found?.result ?? null;
+    return (live.layout = layout(outline, root, { showDone: showDone || (found?.q.wantsDone ?? false), linger, search: found?.result }));
+  }, [tree, tick, root, showDone, found]);
+
+  // Long lists are drawn in pieces, as they are scrolled to.
+  const [limit, setLimit] = useState(CHUNK);
+  useEffect(() => setLimit(CHUNK), [root, query]);
+  const target = peekFocus();
+  const targetIndex = target ? view.rows.findIndex((r) => r.key === target.key || r.id === target.id) : -1;
+  const drawn = Math.max(limit, targetIndex >= limit ? targetIndex + CHUNK : 0);
+  useEffect(() => void (drawn > limit && setLimit(drawn)), [drawn, limit]);
+  const sentinel = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const seen = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setLimit((n) => n + CHUNK * 2);
+    }, { rootMargin: '1200px' });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
+
+  useLayoutEffect(() => arrive(root), [root]);
+
+  useLayoutEffect(() => {
+    const focus = takeFocus();
+    if (!focus) return;
+    const keys = [...view.byKey.values()].filter((r) => r.id === focus.id).map((r) => r.key);
+    const key = focus.id === TITLE || focus.key === TITLE ? TITLE : focus.key && view.byKey.has(focus.key) ? focus.key : (keys[0] ?? null);
+    if (key === null) return;
+    const field = focus.field ?? 'text';
+    let el = editableOf(container.current!, key, field);
+    if (!el && field === 'note') el = editableOf(container.current!, key, 'text');
+    if (!el) return;
+    ui.set(UNSELECTED);
+    if (document.activeElement !== el) el.focus({ preventScroll: true });
+    setCaret(el, focus.at === undefined || focus.at === 'end' ? (el.textContent ?? '').length : focus.at);
+    el.scrollIntoView({ block: 'nearest' });
+  });
+
+  useEffect(() => attachEditor(container.current!), []);
+  useLayoutEffect(() => markWords(container.current!, found?.q.words ?? []), [view, found, drawn]);
+  useEffect(() => () => markWords(document.body, []), []);
+  // Paper has no scrolling: everything has to be there.
+  useEffect(() => {
+    const all = () => flushSync(() => setLimit(Infinity));
+    addEventListener('beforeprint', all);
+    return () => removeEventListener('beforeprint', all);
+  }, []);
+
+  const selected = useMemo(() => (picked ? new Set(picked) : selection ? new Set(selectedRows().map((r) => r.key)) : NONE), [picked, selection, view]);
+  const boardRoot = view.boards.has('');
+  const nothing = !view.rows.length && !boardRoot;
+
+  return (
+    <div className={`outline${picked ? ' picking' : ''}`} ref={container}>
+      {root !== ROOT && <Title id={root} />}
+      {boardRoot ? <Board row={null} cid={root} selected={selected} /> : (
+        <div className={`rows${selected.size ? ' selecting' : ''}`}>
+          {view.rows.slice(0, drawn).flatMap((row) => {
+            const line = <RowView key={row.key} row={row} selected={selected.has(row.key)} />;
+            return row.board ? [line, <Board key={`${row.key} board`} row={row} cid={row.cid} selected={selected} />] : [line];
+          })}
+          {drawn < view.rows.length && <div ref={sentinel} className="sentinel" />}
+        </div>
+      )}
+      {nothing && found && <p className="empty">Nothing matches “{found.query}”.{!showDone && ' Completed bullets are hidden.'}</p>}
+      {!query && !boardRoot && (
+        <button className={nothing ? 'start' : 'add-row'} aria-label="Add bullet" onClick={() => addChild(null, root, 'last')}>
+          <Plus size={16} />{nothing && 'Start writing'}
+        </button>
+      )}
+      {!query && nothing && root === ROOT && <Hints />}
+      {!query && root !== ROOT && <LinkedFrom key={root} id={root} />}
+    </div>
+  );
+}
+
+const HINTS: [string, string, touch?: boolean][] = [
+  ['Enter', 'starts the next bullet'], ['Tab', 'puts it under the one above'], ['/', 'turns it into a to-do, a heading, a board…', true],
+  ['@', 'gives it a date, like @friday 5pm', true], ['#', 'tags it', true], ['[[', 'links to another bullet', true],
+];
+
+/** For someone who sees an empty outline for the first time. */
+const Hints = () => (
+  <dl className="hints">
+    {HINTS.map(([key, what, touch]) => <div key={key} className={touch ? '' : 'keys'}><dt><kbd>{key}</kbd></dt><dd>{what}</dd></div>)}
+  </dl>
+);
+
+/** The bullets that point to the opened one. */
+function LinkedFrom({ id }: { id: string }) {
+  useSyncExternalStore(outline.subscribe, () => outline.version);
+  const found = outline.linkedFrom(id);
+  if (!found.length) return null;
+  return (
+    <Fold title="Linked from" className="linked" unfolded={found.length <= 5}>
+      {() => (
+        <div className="results">
+          {found.map((n) => (
+            <button key={n.id} onClick={() => reveal(n.id)}><span className={n.done !== null ? 'struck' : ''}>{nameOf(n.id)}</span><small>{pathOf(n.id)}</small></button>
+          ))}
+        </div>
+      )}
+    </Fold>
+  );
+}
+
+function Title({ id }: { id: string }) {
+  const node = useNode(id);
+  if (!node) return null;
+  return (
+    <header className={`title${node.done !== null ? ' done' : ''}`} data-key={TITLE}>
+      <Texts row={titleRow(id)} node={node} title />
+      <Files node={node} />
+      <AboutDay id={id} />
+    </header>
+  );
+}

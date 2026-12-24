@@ -1,0 +1,329 @@
+import { bullet, caretIn, expect, expectOutline, focusedText, lines, menu, outlineOf, test, write } from './fixtures.ts';
+
+const HOUSE = `
+  House
+    Kitchen #room
+      Paint the walls
+      New tap
+    Garden #room
+      Plant tomatoes @sam
+  Work
+    Report
+`;
+
+test('open a bullet, go back, and follow the trail', async ({ app }) => {
+  await write(app, HOUSE);
+  await bullet(app, 'Kitchen').locator('> .line .bullet').click();
+  await expect(app.locator('.title .text')).toHaveText('Kitchen #room');
+  await expectOutline(app, `
+    Paint the walls
+    New tap
+  `);
+  await expect(app).toHaveTitle(/Kitchen/);
+  await app.getByRole('navigation').getByText('House').click();
+  await expect(app.locator('.title .text')).toHaveText('House');
+  await app.goBack();
+  await expect(app.locator('.title .text')).toHaveText('Kitchen #room');
+  await app.locator('.title .text').click();
+  await app.keyboard.press('End');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('Measure');
+  await expectOutline(app, `
+    Measure
+    Paint the walls
+    New tap
+  `);
+  await app.keyboard.press('Alt+ArrowLeft');
+  await expect(app.locator('.title .text')).toHaveText('House');
+});
+
+test('the title can be edited, but not moved, copied, selected or deleted from its own page', async ({ app }) => {
+  await write(app, HOUSE);
+  await caretIn(app, 'Kitchen');
+  await app.keyboard.press('Alt+ArrowRight');
+  await expect.poll(() => focusedText(app)).toBe('Kitchen #room|');
+  for (const key of ['Tab', 'Shift+Tab', 'Alt+Shift+ArrowUp', 'Alt+Shift+ArrowDown', 'Control+d', 'Control+ArrowUp', 'Control+Shift+Backspace', 'Control+Shift+m']) {
+    await app.keyboard.press(key);
+  }
+  await app.keyboard.type('!');
+  await expect.poll(() => focusedText(app)).toBe('Kitchen #room!|');
+  await app.keyboard.press('Escape');
+  await expect(app.locator('.selected')).toHaveCount(0);
+  await app.goBack();
+  await expectOutline(app, HOUSE.replace('Kitchen #room', 'Kitchen #room!'));
+});
+
+test('open with the keyboard', async ({ app }) => {
+  await write(app, HOUSE);
+  await caretIn(app, 'Garden');
+  await app.keyboard.press('Alt+ArrowRight');
+  await expect(app.locator('.title .text')).toHaveText('Garden #room');
+  await app.keyboard.press('Control+k');
+  await app.keyboard.type('repo');
+  await app.keyboard.press('Enter');
+  await expect.poll(() => focusedText(app)).toBe('Report|');
+});
+
+test('collapse and expand', async ({ app }) => {
+  await write(app, HOUSE);
+  await bullet(app, 'Kitchen').hover();
+  await bullet(app, 'Kitchen').locator('.toggle').click();
+  await expectOutline(app, `
+    House
+      + Kitchen #room
+      Garden #room
+        Plant tomatoes @sam
+    Work
+      Report
+  `);
+  await caretIn(app, 'House');
+  await app.keyboard.press('Control+ArrowUp');
+  await expectOutline(app, `
+    + House
+    Work
+      Report
+  `);
+  await app.reload();
+  await expect.poll(() => outlineOf(app)).toHaveLength(3);
+  await menu(app, 'House', 'Expand all');
+  await expectOutline(app, HOUSE);
+});
+
+test('search shows matches where they are, and tags can be clicked', async ({ app }) => {
+  await write(app, HOUSE);
+  await app.getByLabel('Search', { exact: true }).fill('tomato');
+  await expectOutline(app, `
+    House
+      Garden #room
+        Plant tomatoes @sam
+  `);
+  // Editing within the results
+  await caretIn(app, 'Plant');
+  await app.keyboard.type(' x');
+  await expect.poll(async () => (await outlineOf(app)).at(-1)).toBe('    Plant tomatoes @sam x');
+  await app.getByRole('button', { name: 'Clear search' }).click();
+  await expect.poll(() => outlineOf(app)).toHaveLength(8);
+  await app.keyboard.press('Escape');
+  await app.locator('h1, body').first().click({ position: { x: 700, y: 700 } });
+  await bullet(app, 'Kitchen').locator('.tag').click();
+  await expect(app.getByLabel('Search', { exact: true })).toHaveValue('#room ');
+  await expect.poll(async () => (await outlineOf(app)).filter((l) => l.includes('#room'))).toHaveLength(2);
+  expect(await outlineOf(app)).not.toContain('Work');
+  await app.goBack();
+  await expect.poll(() => outlineOf(app)).toHaveLength(8);
+});
+
+const drag = async (page: import('@playwright/test').Page, from: string, x: number, to: string, part: number) => {
+  const a = (await bullet(page, from).locator('> .line .bullet').boundingBox())!;
+  const b = (await bullet(page, to).locator('> .line').boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + 20, a.y + 20, { steps: 3 });
+  const bulletX = (await bullet(page, to).locator('> .line .bullet').boundingBox())!.x + 9;
+  await page.mouse.move(bulletX + x, b.y + b.height * part, { steps: 8 });
+  await expect(page.locator('.drop-line')).toBeVisible();
+  await page.mouse.up();
+};
+
+test('drag bullets with the mouse', async ({ app }) => {
+  await write(app, HOUSE);
+  await drag(app, 'New tap', 0, 'Report', 0.9);
+  await expectOutline(app, `
+    House
+      Kitchen #room
+        Paint the walls
+      Garden #room
+        Plant tomatoes @sam
+    Work
+      Report
+      New tap
+  `);
+  await drag(app, 'Work', 0, 'House', 0.1);
+  await expectOutline(app, `
+    Work
+      Report
+      New tap
+    House
+      Kitchen #room
+        Paint the walls
+      Garden #room
+        Plant tomatoes @sam
+  `);
+  await drag(app, 'Garden', 28, 'New tap', 0.9); // to the right: becomes a child
+  await expectOutline(app, `
+    Work
+      Report
+      New tap
+        Garden #room
+          Plant tomatoes @sam
+    House
+      Kitchen #room
+        Paint the walls
+  `);
+  await app.keyboard.press('Control+z');
+  await expect.poll(async () => (await outlineOf(app)).at(-1)).toBe('    Plant tomatoes @sam');
+});
+
+test('star, delete, and restore from the trash', async ({ app }) => {
+  await write(app, HOUSE);
+  await menu(app, 'Garden', 'Star');
+  await expect(app.locator('aside').getByText('Garden')).toBeVisible();
+  await menu(app, 'Garden', 'Delete');
+  await expect(app.locator('aside').getByText('Garden')).toBeHidden();
+  await app.locator('aside').getByText('Trash').click();
+  await expect(app.getByText('Garden #room')).toBeVisible();
+  await app.getByRole('button', { name: 'Restore' }).first().click();
+  await app.locator('aside').getByText('Home').click();
+  await expectOutline(app, HOUSE);
+});
+
+test('move and mirror through the picker', async ({ app }) => {
+  await write(app, HOUSE);
+  await menu(app, 'New tap', 'Move to');
+  await app.keyboard.type('work');
+  await app.keyboard.press('Enter');
+  await expect.poll(async () => (await outlineOf(app)).slice(-3)).toEqual(['Work', '  New tap', '  Report']);
+  await menu(app, 'Garden', 'Mirror to');
+  await app.keyboard.type('work');
+  await app.keyboard.press('Enter');
+  await expect.poll(async () => (await outlineOf(app)).filter((l) => l.includes('Garden'))).toEqual(['  Garden #room', '  +~ Garden #room']);
+  // Editing one edits the other, and so do its children.
+  await bullet(app, 'Report').waitFor();
+  const mirror = app.locator('.row').filter({ has: app.locator('> .line.mirror') });
+  await mirror.locator('.text').click();
+  await app.keyboard.press('End');
+  await app.keyboard.type(' 2027');
+  await expect.poll(async () => (await outlineOf(app)).filter((l) => l.includes('Garden'))).toEqual(['  Garden #room 2027', '  +~ Garden #room 2027']);
+  // Deleting the original keeps the mirror alive, as the new original.
+  await menu(app, 'Garden', 'Delete');
+  await expect.poll(() => outlineOf(app)).toEqual(lines(`
+    House
+      Kitchen #room
+        Paint the walls
+    Work
+      + Garden #room 2027
+      New tap
+      Report
+  `));
+});
+
+test('link to a bullet with [[ and mirror one with ((', async ({ app }) => {
+  await write(app, HOUSE);
+  await caretIn(app, 'Report');
+  await app.keyboard.type(' see [[toma');
+  await expect(app.getByRole('option').first()).toContainText('tomatoes');
+  await app.keyboard.press('Enter');
+  await expect(bullet(app, 'Report').locator('.link').first()).toContainText('Plant tomatoes');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('((New t');
+  await expect(app.getByRole('option').first()).toContainText('New tap');
+  await app.keyboard.press('Enter');
+  await expect.poll(async () => (await outlineOf(app)).at(-1)).toBe('  ~ New tap');
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('Escape');
+  await bullet(app, 'Report').locator('.link').first().click();
+  await expect(app).toHaveURL(/#\/\w+/);
+  // And from there, back to where the link is.
+  const linked = app.locator('.linked');
+  await expect(linked.locator('summary')).toHaveText('Linked from');
+  await expect(linked.locator('button')).toHaveText([/^Report see Plant tomatoes/]);
+  await linked.locator('button').click();
+  await expect(linked).toHaveCount(0);
+  await expect(bullet(app, 'Report')).toBeVisible();
+});
+
+test('a link to the list of ideas opens it', async ({ app }) => {
+  await write(app, 'Someday');
+  await app.keyboard.press('Control+j');
+  await app.getByRole('radio', { name: 'Idea' }).click();
+  await app.keyboard.type('A boat');
+  await app.keyboard.press('Enter');
+  await app.keyboard.press('Escape');
+  await caretIn(app, 'Someday');
+  await app.keyboard.type(' see [[idea');
+  await expect(app.getByRole('option').first()).toContainText('Ideas');
+  await app.keyboard.press('Enter');
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('Escape');
+  await bullet(app, 'Someday').locator('.link').first().click();
+  await expect(app).toHaveURL(/#\/idea-list$/);
+  await expect(bullet(app, 'A boat')).toBeVisible();
+});
+
+test('a long list stays quick', async ({ app }) => {
+  test.slow();
+  const many = Array.from({ length: 4000 }, (_, i) => `${i % 10 ? '  ' : ''}Bullet number ${i} #tag${i % 17}`);
+  await app.getByRole('button', { name: 'Add bullet' }).click();
+  await app.evaluate((t) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', t);
+    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, many.join('\n'));
+  await expect(app.getByText('Bullet number 3990 ')).toBeInViewport(); // the last one at the top level gets the caret
+  await app.reload();
+  await app.getByText('Bullet number 5 #tag5').click();
+  await app.keyboard.press('End');
+  const spent = await app.evaluate(async () => {
+    const el = document.activeElement as HTMLElement;
+    const times: number[] = [];
+    for (let i = 0; i < 20; i++) {
+      const start = performance.now();
+      document.execCommand('insertText', false, 'a');
+      await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+      times.push(performance.now() - start);
+    }
+    return { text: el.textContent, median: times.sort((a, b) => a - b)[10]! };
+  });
+  expect(spent.text).toContain('a'.repeat(20));
+  console.log(`      one letter in an outline of 4000 bullets: ${spent.median.toFixed(1)} ms`);
+  expect(spent.median).toBeLessThan(100);
+  await app.getByLabel('Search', { exact: true }).fill('number 3999');
+  await expect.poll(() => outlineOf(app)).toHaveLength(2);
+});
+
+test('going back returns to the same place in the page', async ({ app }) => {
+  await write(app, Array.from({ length: 120 }, (_, i) => `Bullet number ${i} with some words`).join('\n'));
+  const row = app.getByText('Bullet number 60 ');
+  await row.scrollIntoViewIfNeeded();
+  const before = await app.evaluate(() => scrollY);
+  expect(before).toBeGreaterThan(300);
+  await app.locator('.row').filter({ hasText: 'Bullet number 60 ' }).locator('.bullet').click();
+  await expect(app.locator('.title .text')).toHaveText('Bullet number 60 with some words');
+  expect(await app.evaluate(() => scrollY)).toBe(0);
+  await app.goBack();
+  await expect(row).toBeInViewport();
+  await expect.poll(() => app.evaluate((b) => Math.abs(scrollY - b), before)).toBeLessThan(40);
+});
+
+test('one box at a time, and back to where the caret was', async ({ app }) => {
+  await write(app, HOUSE);
+  await caretIn(app, 'Report', 3);
+  await app.keyboard.press('Control+k');
+  await app.keyboard.press('Control+j');
+  await expect(app.getByRole('dialog')).toHaveCount(1);
+  await expect(app.getByRole('dialog', { name: 'Quick add' })).toBeVisible();
+  // Tab goes round inside the box.
+  for (let i = 0; i < 9; i++) await app.keyboard.press('Tab');
+  expect(await app.evaluate(() => document.activeElement!.closest('[role=dialog]') !== null)).toBe(true);
+  await app.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await app.keyboard.press('Escape');
+  await expect(app.getByRole('dialog')).toHaveCount(0);
+  await expect.poll(() => focusedText(app)).toBe('Rep|ort');
+
+  await app.keyboard.press('Control+k');
+  await app.keyboard.type('upco');
+  await app.keyboard.press('Enter');
+  await expect(app.getByRole('heading', { name: 'Upcoming' })).toBeVisible();
+  await expect(app).toHaveTitle('Upcoming – Swanflowy');
+});
+
+test('words that were searched for are marked', async ({ app }) => {
+  await write(app, HOUSE);
+  const marked = () => app.evaluate(() => [...(CSS.highlights.get('found') ?? [])].map(String));
+  await app.getByLabel('Search', { exact: true }).fill('tap paint');
+  await expect(app.locator('.empty')).toBeVisible();
+  await app.getByLabel('Search', { exact: true }).fill('tap OR paint');
+  await expect.poll(marked).toEqual(['Paint', 'tap']);
+  await app.getByRole('button', { name: 'Clear search' }).click();
+  await expect.poll(marked).toEqual([]);
+});

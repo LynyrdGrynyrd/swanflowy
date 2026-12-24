@@ -1,0 +1,139 @@
+import { useEffect, useRef, useState } from 'react';
+import { Bookmark } from 'lucide-react';
+import { formatDate, fromJournalTable, fromOpml, fromText, fromTodoist, insertTrees, isDay, remove, ROOT, toOpml, toText, type TodoistData, type Tree } from '@swanflowy/core';
+import { go, openBullet } from '../address.ts';
+import { isNative } from '../data/api.ts';
+import { api, outline } from '../data/engine.ts';
+import { chooseFiles, saveFile } from '../data/files.ts';
+import { readKeep } from '../data/keep.ts';
+import { undo } from '../outline/actions.ts';
+import { fail, toast } from '../ui.ts';
+import { PLACES } from './places.ts';
+
+/** Everything that is imported goes into one new bullet, to sort out from there. */
+function put(name: string, trees: Tree[], message: (bullets: number) => string) {
+  const { drafts } = insertTrees(outline, [{ text: name, children: trees }], ROOT, null);
+  outline.run(drafts);
+  openBullet(drafts[0]!.id);
+  toast(message(drafts.length - 1), { label: 'Undo', run: undo }, 12_000);
+}
+
+export function Transfer({ hasServer }: { hasServer: boolean }) {
+  const [busy, setBusy] = useState('');
+  const day = () => formatDate(new Date());
+  const top = () => outline.children(ROOT);
+  const load = async (file: File) => {
+    const text = await file.text();
+    const trees = /<opml[\s>]/i.test(text.slice(0, 2000)) ? fromOpml(text) : fromText(text);
+    if (!trees.length) return toast('There are no bullets in that file');
+    put(`Imported from ${file.name}`, trees, (n) => `Imported ${n} bullets`);
+  };
+  const keep = async (files: File[]) => {
+    setBusy('Reading…');
+    try {
+      const { trees, tasks } = await readKeep(files, (n, all) => n % 20 === 0 && setBusy(`Reading ${n} of ${all}…`));
+      if (!tasks) return toast('There are no Keep notes in there. Choose the .zip that Google Takeout made.');
+      put('Google Keep', trees, () => `Imported ${tasks} ${tasks === 1 ? 'note' : 'notes'}`);
+    } finally {
+      setBusy('');
+    }
+  };
+  const journal = async (file: File) => {
+    const { drafts, days, skipped } = fromJournalTable(outline, await file.text());
+    const left = skipped ? `. ${skipped} ${skipped === 1 ? 'line has' : 'lines have'} no date like 2026-12-31` : '';
+    if (!drafts.length) return toast(`There is nothing new in that file${left}`);
+    outline.run(drafts);
+    go(PLACES.journal.to);
+    const takeBack = () => {
+      undo();
+      // That leaves the days themselves, because another device may have written in them.
+      const made = drafts.flatMap((d) => (d.t === 'create' && isDay(d.id) ? [d.id] : []));
+      outline.run(remove(outline, made.filter((day) => !outline.get(day)?.note && !outline.children(day).length)));
+    };
+    toast(`Imported ${days} ${days === 1 ? 'day' : 'days'}${left}`, { label: 'Undo', run: takeBack }, 12_000);
+  };
+  const todoist = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setBusy('Asking Todoist…');
+    try {
+      const data = await api.json<TodoistData>('/api/import/todoist', { json: { token: new FormData(e.currentTarget).get('token') }, timeout: 130_000 });
+      const { trees, tasks, unread } = fromTodoist(data);
+      put('Todoist', trees, () => `Imported ${tasks} ${tasks === 1 ? 'task' : 'tasks'}${unread ? `. For ${unread} that repeat, set how yourself: search “Repeats:”` : ''}`);
+    } catch (error) {
+      fail(error);
+    } finally {
+      setBusy('');
+    }
+  };
+  return (
+    <>
+      <section className="transfer">
+        <h2>Bring things over</h2>
+        <p>What you import goes into one new bullet, or into the days of your journal. You can undo it, and nothing changes in the other app.</p>
+        <details name="import">
+          <summary>From Todoist</summary>
+          {!hasServer ? <p>Connect this phone to your server first.</p> : (
+            <form className="stack" onSubmit={(e) => void todoist(e)}>
+              <p>Brings all open tasks with their projects, sections, subtasks, dates, repeats, priorities, labels and comments. Completed tasks and extra reminders stay behind.</p>
+              <label>API token<input name="token" type="password" autoComplete="off" required /></label>
+              <p>In Todoist: Settings, Integrations, Developer, “Copy API token”. It is used once and not kept.</p>
+              <button className="primary" disabled={busy !== ''}>{busy || 'Import from Todoist'}</button>
+            </form>
+          )}
+        </details>
+        <details name="import">
+          <summary>From Google Keep</summary>
+          <p>At takeout.google.com, deselect everything, select only Keep and create an export. Google sends you a .zip; choose it here as it is. Labels become tags, and pinned notes get a star. Reminders are not part of what Google exports.</p>
+          <button className="primary" disabled={busy !== ''} onClick={() => chooseFiles((files) => void keep(files).catch(fail), { accept: '.zip,.json,image/*' })}>{busy || 'Choose the export'}</button>
+        </details>
+        <details name="import">
+          <summary>From WorkFlowy, or a file</summary>
+          <p>In WorkFlowy, export as OPML, then import that file here. Text with one bullet per line works too.</p>
+          <button className="primary" onClick={() => chooseFiles(([file]) => void load(file!).catch(fail), { accept: '.opml,.xml,.txt,.md,text/plain,text/xml', multiple: false })}>Import OPML or text</button>
+        </details>
+        <details name="import">
+          <summary>A journal, from a spreadsheet</summary>
+          <p>A .csv file with a line for each day. The first line names the columns: “date”, “text” for what you wrote, and one for each check-in, such as “Walk” or “Coffee (count, at most 3 a day)”. Dates look like 2026-12-31. Days you already have only get what they miss.</p>
+          <button className="primary" onClick={() => chooseFiles(([file]) => void journal(file!).catch(fail), { accept: '.csv,text/csv,text/plain', multiple: false })}>Import a journal</button>
+        </details>
+      </section>
+      {!isNative && matchMedia('(pointer: fine)').matches && <Clipper />}
+      <section>
+        <h2>Export</h2>
+        <p>An export contains all bullets but not the attached files.</p>
+        <div className="buttons">
+          <button onClick={() => void saveFile(`swanflowy-${day()}.opml`, new Blob([toOpml(outline, top())], { type: 'text/x-opml' })).catch(fail)}>Export OPML</button>
+          <button onClick={() => void saveFile(`swanflowy-${day()}.txt`, new Blob([toText(outline, top())], { type: 'text/plain' })).catch(fail)}>Export text</button>
+        </div>
+      </section>
+    </>
+  );
+}
+
+/** A bookmark that opens quick add with the page you are reading: its title, its address, and what you selected in it. */
+const bookmark = () => `javascript:${encodeURIComponent(`(() => {
+  const text = [document.title, location.href, String(getSelection()).slice(0, 5000)].filter(Boolean).join('\\n');
+  open('${location.origin}/#/add?as=note&text=' + encodeURIComponent(text));
+})()`)}`;
+
+function Clipper() {
+  const link = useRef<HTMLAnchorElement>(null);
+  // React does not let such an address through by itself.
+  useEffect(() => link.current?.setAttribute('href', bookmark()), []);
+  // The window of the installed app has no bookmarks bar to drag it to.
+  const inBrowser = matchMedia('(display-mode: browser)').matches;
+  return (
+    <section>
+      <h2>Save a web page</h2>
+      <p>
+        {inBrowser ? 'Drag this to your bookmarks bar.' : 'Open Swanflowy in a tab of your browser. This place then has a button to drag to your bookmarks bar.'}
+        {' '}On any page, it opens quick add with the title, the link, and the text you selected.
+      </p>
+      {inBrowser && (
+        <div className="buttons">
+          <a ref={link} className="bookmark" onClick={(e) => { e.preventDefault(); toast('Drag it to your bookmarks bar'); }}><Bookmark size={16} />Save to Swanflowy</a>
+        </div>
+      )}
+    </section>
+  );
+}

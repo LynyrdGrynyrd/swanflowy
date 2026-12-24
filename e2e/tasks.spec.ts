@@ -1,0 +1,232 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { devices, type Page } from '@playwright/test';
+import { formatDate } from '@swanflowy/core';
+import { bullet, expect, expectOutline, inMenu, menu, outlineOf, PASSWORD, synced, test, write } from './fixtures.ts';
+
+const day = (n: number) => { const d = new Date(); return formatDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
+const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
+const field = (page: Page) => box(page).getByRole('textbox');
+const side = (page: Page, name: string) => page.locator('aside').getByRole('link', { name });
+const entries = (page: Page) => page.locator('.entry .what span').allTextContents();
+const openSide = async (page: Page) => { if (!(await page.locator('aside.open').count())) await page.getByRole('button', { name: 'Menu', exact: true }).click(); };
+
+test('quick add reads dates and priorities, and files in the inbox', async ({ app }) => {
+  await app.keyboard.press('Control+j');
+  await expect(field(app)).toBeFocused();
+  await app.keyboard.type('call Ana tomorrow at 9 p1');
+  await expect(box(app).locator('.chips button')).toHaveText(['Priority 1', /^Tomorrow 9:00/]);
+  await app.keyboard.press('Shift+Enter');
+  await app.keyboard.type('watch Friday Night Lights');
+  await expect(box(app).locator('.chips button')).toHaveCount(3);
+  await box(app).locator('.chips button').last().click();
+  await app.keyboard.press('Control+Enter');
+  await expect(box(app)).toHaveCount(0);
+  await expectOutline(app, `
+    Inbox
+      call Ana @${day(1)} 09:00
+      watch Friday Night Lights`);
+  await expect(bullet(app, 'call Ana').locator('> .line')).toHaveClass(/kind-todo.* p1/);
+  await openSide(app);
+  await expect(side(app, 'Inbox').locator('small')).toHaveText('2');
+  await side(app, 'Inbox').click();
+  await expectOutline(app, `
+    call Ana @${day(1)} 09:00
+    watch Friday Night Lights`);
+  // From an opened bullet, what is added goes into it.
+  await app.keyboard.press('Control+j');
+  await box(app).getByRole('radio', { name: 'Idea' }).click();
+  await expect(box(app).locator('.place')).toHaveText('Inbox');
+});
+
+test('notes, ideas, choosing a place, and a box closed by accident', async ({ app }) => {
+  await write(app, 'Projects');
+  await app.getByRole('button', { name: 'Quick add' }).click();
+  await box(app).getByRole('radio', { name: 'Note' }).click();
+  await field(app).fill('Paint\ngreen\nblue tomorrow');
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('Control+j');
+  await expect(field(app)).toHaveValue('Paint\ngreen\nblue tomorrow');
+  await box(app).getByRole('radio', { name: 'Note' }).click();
+  await box(app).locator('.place').click();
+  await app.getByLabel('Add to…').last().fill('proj');
+  await app.keyboard.press('Enter');
+  await expect(box(app).locator('.place')).toHaveText('Projects');
+  await box(app).getByRole('button', { name: 'Add', exact: true }).click();
+  await expectOutline(app, `
+    Projects
+      Paint
+        green
+        blue tomorrow`);
+  await openSide(app);
+  await side(app, 'Ideas').click();
+  await expect(app.locator('.page')).toContainText('For what you are curious about');
+  await app.getByRole('button', { name: 'Add idea' }).click();
+  await app.keyboard.type('a small boat #outdoors');
+  await app.keyboard.press('Enter');
+  await app.keyboard.press('Control+j');
+  await app.keyboard.type('learn welding');
+  await app.keyboard.press('Enter');
+  await expect.poll(() => entries(app)).toEqual(['learn welding', 'a small boat #outdoors']);
+  await app.getByRole('group', { name: 'Tags' }).getByRole('button').click();
+  await expect.poll(() => entries(app)).toEqual(['a small boat #outdoors']);
+  await app.goto(`${app.url().split('#')[0]}#/add?as=idea&text=from%20outside`);
+  await expect(field(app)).toHaveValue('from outside');
+});
+
+const menuOf = async (page: Page, entry: string, command: string) => {
+  await page.getByRole('button', { name: `Actions for ${entry}` }).click();
+  await inMenu(page, command).click();
+};
+
+test('today, upcoming and catching up', async ({ app }) => {
+  await write(app, `
+    late @${day(-3)}
+    meeting @${day(0)} 23:58
+    soon @${day(2)}
+    whenever`);
+  for (const name of ['late', 'soon', 'whenever']) await menu(app, name, 'To-do');
+  await openSide(app);
+  await expect(side(app, 'Today').locator('small')).toHaveText('2');
+  await side(app, 'Today').click();
+  await expect.poll(() => entries(app)).toEqual(['late', 'meeting']);
+  await app.getByRole('button', { name: 'Move all to today' }).click();
+  await expect(app.locator('.overdue')).toHaveCount(0);
+  await expect.poll(() => entries(app)).toEqual(['meeting', 'late']);
+  await app.getByRole('button', { name: 'Add to-do' }).click();
+  await expect(box(app).locator('.chips')).toHaveText('Today');
+  await app.keyboard.type('stretch');
+  await app.keyboard.press('Enter');
+  await expect.poll(() => entries(app)).toEqual(['meeting', 'stretch', 'late']);
+
+  // The menu works here too, and so does changing the date.
+  await app.getByRole('button', { name: 'Actions for late' }).click();
+  await inMenu(app, 'Priority 1').click();
+  await expect.poll(() => entries(app)).toEqual(['meeting', 'late', 'stretch']);
+  await app.getByRole('button', { name: 'Date of late' }).click();
+  await app.getByLabel('Type a date').fill('tomorrow');
+  await app.keyboard.press('Enter');
+  await expect.poll(() => entries(app)).toEqual(['meeting', 'stretch']);
+  await app.getByRole('checkbox', { name: 'Complete stretch' }).click();
+  await expect.poll(() => entries(app)).toEqual(['meeting']);
+  await app.locator('.toast button').click();
+  await expect.poll(() => entries(app)).toEqual(['meeting', 'stretch']);
+
+  // A day that is finished says so, and what was done can still be found.
+  await app.getByRole('button', { name: 'Date of stretch' }).click();
+  await app.locator('.soon').getByRole('button', { name: 'Tomorrow' }).click();
+  await expect.poll(() => entries(app)).toEqual(['meeting']);
+  await menuOf(app, 'meeting', 'Complete');
+  await expect(app.getByText('All done for today')).toBeVisible();
+  await app.getByText('Done today (1)').click();
+  await app.getByRole('checkbox', { name: 'Reopen meeting' }).click();
+  await expect(app.getByText('Done today')).toHaveCount(0);
+  await expect.poll(() => entries(app)).toEqual(['meeting']);
+
+  await side(app, 'Upcoming').click();
+  await expect(app.locator('.page h2')).toHaveText([/Tomorrow/, /./]);
+  await app.getByText('To-dos without a date (1)').click();
+  await expect.poll(() => entries(app)).toEqual(['late', 'stretch', 'soon', 'whenever']);
+  await app.locator('.what', { hasText: 'soon' }).click();
+  await expect(app.locator('.outline')).toBeVisible();
+});
+
+test('repeating: typed, chosen, completed and undone', async ({ app }) => {
+  await write(app, 'Water plants');
+  await app.keyboard.press('End');
+  await app.keyboard.type(' @every 3 days');
+  await expect(app.locator('.suggest button').first()).toContainText('Today, every 3 days');
+  await app.keyboard.press('Enter');
+  await expect.poll(async () => (await outlineOf(app))[0]?.trim()).toBe(`Water plants @${day(0)} every 3 days`);
+  await app.keyboard.press('Control+Enter');
+  await expect(app.locator('.toast')).toContainText('Done. Next:');
+  await expect.poll(async () => (await outlineOf(app))[0]?.trim()).toBe(`Water plants @${day(3)} every 3 days`);
+  await app.locator('.toast button').click();
+  await expect.poll(async () => (await outlineOf(app))[0]?.trim()).toBe(`Water plants @${day(0)} every 3 days`);
+  await app.locator('.title, .topbar').first().click();
+  await app.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await app.locator('.date').click();
+  await expect(app.getByLabel('Repeat')).toHaveValue('every 3 days');
+  await app.getByLabel('Repeat').selectOption('every week');
+  await app.locator('.dates .primary').click();
+  await expect.poll(async () => (await outlineOf(app))[0]?.trim()).toBe(`Water plants @${day(0)} every week`);
+});
+
+test('an agent with a key: its work shows up at once, signed, and can be undone', async ({ app, server }) => {
+  await write(app, 'Mine');
+  await synced(app);
+  await app.goto(`${server.url}/#/settings`);
+  await app.getByRole('button', { name: 'New key' }).click();
+  await app.getByLabel('Name').fill('Robo');
+  await app.getByRole('button', { name: 'Create key' }).click();
+  await expect(app.locator('.copy code').first()).toHaveText(`${server.url}/mcp`);
+  const key = (await app.locator('.copy code').nth(1).textContent())!;
+  expect(key).toMatch(/^swan_/);
+  await app.getByRole('button', { name: 'Done' }).click();
+  await expect(app.locator('.page')).not.toContainText(key);
+  await app.goto(`${server.url}/#/`);
+  const answer = await fetch(`${server.url}/api/v1/add`, {
+    method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ text: 'A boat', kind: 'idea', to: 'top' }),
+  });
+  expect(answer.status).toBe(200);
+  await expectOutline(app, `
+    Mine
+    A boat`);
+  await expect(bullet(app, 'A boat').locator('.idea')).toBeVisible();
+  await bullet(app, 'A boat').locator('> .line').hover();
+  await bullet(app, 'A boat').locator('> .line .more').click();
+  await expect(app.locator('.menu p')).toContainText('Added by Robo.');
+  await app.keyboard.press('Escape');
+  await app.goto(`${server.url}/#/settings`);
+  await expect(app.locator('.entry', { hasText: 'Added “A boat”' })).toContainText('Robo');
+  await app.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(app.locator('.undone')).toHaveText('Undone');
+  await app.goto(`${server.url}/#/`);
+  await expectOutline(app, 'Mine');
+  await app.goto(`${server.url}/#/settings`);
+  await app.locator('.entry', { hasText: 'Robo' }).first().getByRole('button', { name: 'Remove' }).click();
+  await expect(app.locator('.toast')).toContainText('no access any more');
+});
+
+test('a program connects through the browser', async ({ app, server }) => {
+  await synced(app);
+  const program = createServer((req, res) => { got(new URL(req.url!, 'http://x')); res.setHeader('content-type', 'text/html').end('You can close this'); });
+  let got: (u: URL) => void = () => {};
+  const answered = new Promise<URL>((r) => { got = (u) => u.pathname === '/callback' && r(u); });
+  await new Promise<void>((r) => program.listen(0, r));
+  const redirect = `http://localhost:${(program.address() as AddressInfo).port}/callback`;
+  const client = await (await fetch(`${server.url}/oauth/register`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Claude', redirect_uris: [redirect] }),
+  })).json() as { client_id: string };
+  const ask = new URLSearchParams({ response_type: 'code', client_id: client.client_id, redirect_uri: redirect, state: 's', code_challenge: 'x'.repeat(43), code_challenge_method: 'S256' });
+  // The service worker of the app must not answer this with the app itself.
+  await app.waitForFunction(() => navigator.serviceWorker.ready.then(() => true));
+  await app.goto(`${server.url}/oauth/authorize?${ask}`);
+  await expect(app.getByRole('heading')).toHaveText('Connect to your outline?');
+  await app.getByLabel('Your Swanflowy password').fill('wrong');
+  await app.getByRole('radio', { name: 'Only read' }).check();
+  await app.getByRole('button', { name: 'Connect' }).click();
+  await expect(app.getByRole('alert')).toHaveText('Wrong password');
+  await expect(app.getByRole('radio', { name: 'Only read' })).toBeChecked();
+  await app.getByLabel('Your Swanflowy password').fill(PASSWORD);
+  await app.getByRole('button', { name: 'Connect' }).click();
+  await expect(app.locator('body')).toHaveText('You can close this');
+  expect((await answered).searchParams.get('code')).toBeTruthy();
+  program.close();
+});
+
+test('on a phone', async ({ device }) => {
+  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
+  const phone = await device({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
+  await phone.getByRole('button', { name: 'Quick add' }).tap();
+  await phone.keyboard.type('buy milk today');
+  await box(phone).getByRole('button', { name: 'Add', exact: true }).tap();
+  await openSide(phone);
+  await side(phone, 'Today').tap();
+  await expect.poll(() => entries(phone)).toEqual(['buy milk']);
+  await phone.getByRole('button', { name: 'Actions for buy milk' }).tap();
+  // All of the menu fits, down to the last line.
+  await expect(inMenu(phone, 'Delete')).toBeInViewport({ ratio: 1 });
+  await inMenu(phone, 'Priority 2').tap();
+  await expect(phone.locator('.entry')).toHaveClass(/p2/);
+});

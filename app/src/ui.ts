@@ -1,0 +1,135 @@
+import { formatDate, isDay, ROOT, type Capture, type TextField } from '@swanflowy/core';
+import { SystemBars, SystemBarsStyle } from '@capacitor/core';
+import { isNative, messageOf } from './data/api.ts';
+import { createStore } from './store.ts';
+
+export type Page = 'outline' | 'today' | 'upcoming' | 'ideas' | 'journal' | 'trash' | 'settings';
+export type Theme = 'auto' | 'light' | 'dark';
+
+export interface PickerRequest {
+  mode: 'jump' | 'move' | 'mirror' | 'add';
+  ids: string[];
+}
+
+/** The box for writing something down quickly. */
+export interface CaptureRequest {
+  as: Capture;
+  /** The bullet to put it in; the inbox or the list of ideas when absent. */
+  to?: string;
+  /** To-dos without a date of their own are for today. */
+  today?: boolean;
+  text?: string;
+  files?: File[];
+  /** Start listening right away. */
+  voice?: boolean;
+  /** Tells a new request from a changed one. */
+  n?: number;
+}
+
+export interface UiState {
+  page: Page;
+  /** The bullet that is opened as the top of the page. */
+  root: string;
+  query: string;
+  showDone: boolean;
+  theme: Theme;
+  sidebar: boolean;
+  /** First and last selected row; null while editing text normally. */
+  selection: { anchor: string; head: string } | null;
+  /** The keys of the rows selected one by one, by touch; null while a tap does what it normally does. */
+  picked: string[] | null;
+  menu: { key: string; x: number; y: number } | null;
+  picker: PickerRequest | null;
+  /** `seen` is the text that `start` and `end` are about; it may change while the dialog is open. */
+  datePicker: { key: string; field: TextField; seen: string; start: number; end: number; date: string | null; repeat: string | null } | null;
+  /** The bullet whose earlier versions are shown. */
+  history: string | null;
+  /** The check-in that is being changed, or a new one. */
+  checkIn: { id?: string } | null;
+  capture: CaptureRequest | null;
+  help: boolean;
+  /** The text being edited. */
+  editing: { key: string; field: TextField } | null;
+  toast: { text: string; action?: { label: string; run: () => void } } | null;
+  /** Bumped when something outside the outline changes what is shown. */
+  tick: number;
+}
+
+/** Small things that this device remembers. Not all browsers allow it, and nothing depends on it. */
+export const saved = (key: string) => {
+  try {
+    return localStorage.getItem(`swanflowy.${key}`);
+  } catch {
+    return null;
+  }
+};
+export const save = (key: string, value: string) => {
+  try {
+    localStorage.setItem(`swanflowy.${key}`, value);
+  } catch { /* it is asked again next time */ }
+};
+
+/** The boxes that lie over the page, all closed. The quick box is not one of them: it stays open below the others. */
+export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, help: false } satisfies Partial<UiState>;
+
+/** Nothing selected, in either way. */
+export const UNSELECTED = { selection: null, picked: null } satisfies Partial<UiState>;
+
+export const ui = createStore<UiState>({
+  ...CLOSED, ...UNSELECTED, page: 'outline', root: ROOT, query: '', showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
+  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, capture: null, editing: null, toast: null, tick: 0,
+});
+
+/** The box on top, if one is open. Keys are for that one then, and not for the bullets behind it. */
+export function openBox(): keyof typeof CLOSED | 'capture' | null {
+  const state = ui.get();
+  return (Object.keys(CLOSED) as (keyof typeof CLOSED)[]).find((box) => state[box]) ?? (state.capture && 'capture');
+}
+
+export const closeBox = () => ui.set(openBox() === 'capture' ? { capture: null } : CLOSED);
+
+export const redraw = () => ui.set({ tick: ui.get().tick + 1 });
+
+export function applyTheme() {
+  const { theme } = ui.get();
+  if (theme === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  // The clock and battery at the top of a phone have to stay readable.
+  if (isNative) void SystemBars.setStyle({ style: { auto: SystemBarsStyle.Default, light: SystemBarsStyle.Light, dark: SystemBarsStyle.Dark }[theme] });
+}
+
+export function setPreference(patch: Partial<Pick<UiState, 'showDone' | 'theme' | 'sidebar'>>) {
+  ui.set(patch);
+  if (patch.showDone !== undefined) save('showDone', patch.showDone ? 'yes' : 'no');
+  if (patch.sidebar !== undefined) save('sidebar', patch.sidebar ? 'yes' : 'no');
+  if (patch.theme !== undefined) {
+    save('theme', patch.theme);
+    applyTheme();
+  }
+}
+
+// ---- toasts --------------------------------------------------------------------
+
+let toastTimer: ReturnType<typeof setTimeout>;
+export function toast(text: string, action?: { label: string; run: () => void }, ms = 6000) {
+  clearTimeout(toastTimer);
+  ui.set({ toast: { text, action } });
+  if (ms) toastTimer = setTimeout(() => ui.set({ toast: null }), ms);
+}
+
+export const fail = (error: unknown, otherwise?: string) => toast(messageOf(error, otherwise));
+
+// ---- the quick box --------------------------------------------------------------
+
+let captures = 0;
+function captureFor({ page, root }: UiState): CaptureRequest {
+  if (page === 'ideas') return { as: 'idea' };
+  if (page === 'today') return { as: 'todo', today: true };
+  if (page === 'journal') return { as: 'note', to: formatDate(new Date()) };
+  return root === ROOT ? { as: 'todo' } : { as: isDay(root) ? 'note' : 'todo', to: root };
+}
+
+/** Opens the quick box, set up for the page it is opened from. */
+export function openCapture(request?: CaptureRequest) {
+  ui.set({ ...CLOSED, capture: { n: ++captures, ...(request ?? captureFor(ui.get())) } });
+}

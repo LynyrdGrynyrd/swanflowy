@@ -1,0 +1,98 @@
+import { siblingsBetween, type Draft, type Layout, type Row, type SearchResult, type TextField } from '@swanflowy/core';
+import { outline } from './data/engine.ts';
+import { redraw, ui } from './ui.ts';
+
+/** What is on screen right now. Set by the outline view; read by keyboard and pointer handlers. */
+export const live: { layout: Layout; search: SearchResult | null } = {
+  layout: { rows: [], boards: new Map(), byKey: new Map() }, search: null,
+};
+
+/** Bullets checked off a moment ago: shown a little longer, so that they do not vanish under the finger. */
+export const linger = new Set<string>();
+
+/** The key of the opened bullet's own row, at the top of the page. */
+export const TITLE = 'title';
+/** It can be edited like any other, but it has no place among the rows: it cannot be moved, selected or deleted there. */
+export const isTitle = (row: Row) => row.key === TITLE;
+export const titleRow = (id: string): Row =>
+  ({ key: TITLE, id, cid: id, depth: -1, parent: null, hasChildren: false, open: true, loop: false, board: false });
+
+// ---- rows -----------------------------------------------------------------------
+
+/** Bullets the user cannot see should not get in the way of moving others. */
+export const visible = (id: string) => ui.get().showDone || linger.has(id) || outline.content(id)?.done === null;
+
+export function rowOf(key: string): Row | undefined {
+  const { root, page } = ui.get();
+  if (page !== 'outline') {
+    // Lists such as Today name a bullet by its id. The actions for rows work on this.
+    return outline.get(key) && { key, id: key, cid: key, depth: 0, parent: null, hasChildren: false, open: false, loop: false, board: false };
+  }
+  return key === TITLE ? titleRow(root) : live.layout.byKey.get(key);
+}
+
+/** Whether a row is drawn as a column of a board; the rows in it are its cards. */
+export const isColumn = (row: Row) => live.layout.boards.get(row.parent?.key ?? '')?.some((c) => c.row.key === row.key) ?? false;
+export const isCard = (row: Row) => row.parent !== null && isColumn(row.parent);
+
+/** What is picked, in the order of the page: `byKey` has all children of a bullet before what is in them. */
+function pickedRows(picked: ReadonlySet<string>): Row[] {
+  const { rows, boards } = live.layout;
+  const onBoard = (key: string) => (boards.get(key) ?? []).flatMap((c) => [c.row, ...c.cards]);
+  return [...onBoard(''), ...rows.flatMap((r) => [r, ...onBoard(r.key)])].filter((r) => picked.has(r.key));
+}
+
+/** The bullets that are selected as a whole. Those that were picked can be anywhere on the page. */
+export function selectedRows(): Row[] {
+  const { selection, picked } = ui.get();
+  if (picked) return pickedRows(new Set(picked));
+  const a = selection && live.layout.byKey.get(selection.anchor);
+  const b = selection && live.layout.byKey.get(selection.head);
+  return a && b ? siblingsBetween(live.layout.byKey.values(), a, b) : [];
+}
+
+/**
+ * For what takes a bullet along with everything in it, such as moving: without the rows inside another one of them, and
+ * with a bullet that a mirror shows once more only once.
+ */
+export function outermost(rows: Row[]): Row[] {
+  const keys = new Set(rows.map((r) => r.key));
+  const isInside = ({ parent }: Row): boolean => parent !== null && (keys.has(parent.key) || isInside(parent));
+  const seen = new Set<string>();
+  return rows.filter((r) => !isInside(r) && !seen.has(r.id) && seen.add(r.id));
+}
+
+// ---- caret ------------------------------------------------------------------------
+
+export interface FocusTarget {
+  id: string;
+  /** Preferred row when the bullet is shown in several places. */
+  key?: string;
+  field?: TextField;
+  at?: number | 'end';
+}
+let wanted: FocusTarget | null = null;
+
+export function focusLater(target: FocusTarget) {
+  // Only the outline has a caret to place.
+  if (ui.get().page !== 'outline') return;
+  wanted = target;
+  redraw();
+}
+
+export function takeFocus(): FocusTarget | null {
+  const target = wanted;
+  wanted = null;
+  return target;
+}
+
+export const peekFocus = () => wanted;
+
+/** Makes an edit, and then puts the caret where it belongs. */
+export function run(drafts: Draft[], focus?: FocusTarget): boolean {
+  if (!drafts.length) return false;
+  for (const d of drafts) if (d.t === 'create' || d.t === 'move') live.search?.keep.add(d.id);
+  outline.run(drafts);
+  if (focus) focusLater(focus);
+  return true;
+}

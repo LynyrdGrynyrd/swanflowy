@@ -1,0 +1,26 @@
+# Nothing to edit here: your own settings go into a file `.env`. See .env.example.
+services:
+  swanflowy:
+    # The ready-made version from GitHub. `docker compose up --build` makes it from the files here instead, and so does
+    # Docker by itself when it can't get that one.
+    image: ghcr.io/lynyrdgrynyrd/swanflowy
+    build: .
+    container_name: swanflowy
+    restart: unless-stopped
+    ports:
+      - "${LISTEN:-8420}:8420"
+    volumes:
+      - ${DATA_FOLDER:-./data}:/data
+      # Without a second folder this is the first one again, and nothing uses it.
+      - ${BACKUP_FOLDER:-${DATA_FOLDER:-./data}}:/backup
+    user: ${OWNER:-1000:1000}
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      BACKUP_DIR: ${BACKUP_FOLDER:+/backup}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-95}
+    # It needs nothing of the system but its data folder.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

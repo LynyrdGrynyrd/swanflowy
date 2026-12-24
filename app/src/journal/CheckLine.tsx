@@ -1,0 +1,123 @@
+import { useState } from 'react';
+import { Minus, Plus } from 'lucide-react';
+import { checkedOn, checkIn, checkIns, isDay, nodeLink, readDay, readNumber, titleOf, type CheckIn, type Node } from '@swanflowy/core';
+import { go } from '../address.ts';
+import { outline } from '../data/engine.ts';
+import { useOutlineVersion } from '../panels/chrome.tsx';
+import { run } from '../screen.ts';
+import { openCapture } from '../ui.ts';
+
+const FACES = ['awful', 'bad', 'okay', 'good', 'great'];
+const MOUTHS = ['M8 16.5q4-4 8 0', 'M8.5 15.8q3.5-2 7 0', 'M8.5 15h7', 'M8.5 14.2q3.5 2 7 0', 'M8 13.5q4 4.5 8 0'];
+
+export const Face = ({ value, size = 22 }: { value: number; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" role="img" aria-label={faceOf(value)}>
+    <circle cx="12" cy="12" r="9.5" />
+    <path d={MOUTHS[toFace(value) - 1]} />
+    <path d="M9 9.5h.01M15 9.5h.01" strokeWidth="2.4" />
+  </svg>
+);
+const toFace = (value: number) => Math.min(5, Math.max(1, Math.round(value)));
+const faceOf = (value: number) => FACES[toFace(value) - 1]!;
+
+/** A name in the middle of a sentence. One like "TV" stays as it is. */
+export const inside = (name: string) => (/^\p{Lu}(?!\p{Lu})/u.test(name) ? name[0]!.toLowerCase() + name.slice(1) : name);
+
+/** What was checked in, in words: "good", "walk", "2 coffee", "7.5 h sleep". */
+export function inWords({ name, kind, unit }: CheckIn, value: number): string {
+  if (kind === 'faces') return faceOf(value);
+  if (kind === 'yes') return value ? inside(name) : `no ${inside(name)}`;
+  return [value, unit, inside(name)].filter((part) => part !== '').join(' ');
+}
+
+/** Everything that can be checked in, for one day. */
+export function CheckLine({ day }: { day: string }) {
+  useOutlineVersion();
+  const all = checkIns(outline);
+  if (!all.length) return null;
+  return (
+    <div className="check-line" role="group" aria-label="Check-ins">
+      {all.map((c) => {
+        const Control = CONTROLS[c.kind];
+        return <Control key={c.id} c={c} value={checkedOn(outline, day, c)} set={(v) => run(checkIn(outline, day, c, v))} />;
+      })}
+    </div>
+  );
+}
+
+interface Control {
+  c: CheckIn;
+  value: number | null;
+  /** With null it is as if it was never checked in. */
+  set: (value: number | null) => void;
+}
+
+const Faces = ({ c, value, set }: Control) => (
+  <span className="faces" role="group" aria-label={c.name}>
+    {FACES.map((face, i) => (
+      <button key={face} aria-pressed={value === i + 1} aria-label={`${c.name}: ${face}`} title={`${c.name}: ${face}`} onClick={() => set(value === i + 1 ? null : i + 1)}><Face value={i + 1} /></button>
+    ))}
+  </span>
+);
+
+const YesOrNo = ({ c, value, set }: Control) => <button className="pill" aria-pressed={!!value} onClick={() => set(value ? null : 1)}>{c.name}</button>;
+
+const Count = ({ c, value, set }: Control) => (
+  <span className={`pill${value ? ' on' : ''}`}>
+    {!!value && <button aria-label={`One less: ${c.name}`} onClick={() => set(value > 1 ? value - 1 : null)}><Minus size={15} /></button>}
+    <button aria-label={`One more: ${c.name}, now ${value ?? 0}`} onClick={() => set((value ?? 0) + 1)}>
+      {c.goal?.per === 'day' ? <span><b>{value ?? 0}</b> of {c.goal.n} {inside(c.name)}</span> : value ? <span><b>{value}</b> {inside(c.name)}</span> : c.name}
+      <Plus size={15} />
+    </button>
+  </span>
+);
+
+function Amount({ c, value, set }: Control) {
+  const [editing, setEditing] = useState(false);
+  const what = `${c.unit ? `${c.unit} ` : ''}${inside(c.name)}`;
+  if (!editing) return <button className="pill" aria-pressed={value !== null} onClick={() => setEditing(true)}>{value === null ? c.name : <span><b>{value}</b> {what}</span>}</button>;
+  return (
+    <label className="pill">
+      <input
+        autoFocus inputMode="decimal" size={4} defaultValue={value ?? ''} aria-label={c.unit ? `${c.name} in ${c.unit}` : c.name} onFocus={(e) => e.target.select()}
+        onBlur={(e) => {
+          const v = readNumber(e.target.value);
+          if (v !== undefined) set(v);
+          setEditing(false);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') e.currentTarget.value = String(value ?? '');
+          if (e.key === 'Escape' || e.key === 'Enter') e.currentTarget.blur();
+        }}
+      />
+      {what}
+    </label>
+  );
+}
+
+const CONTROLS = { faces: Faces, yes: YesOrNo, count: Count, number: Amount };
+
+/** What was written on a day, as plain lines. */
+export const Written = ({ nodes, most }: { nodes: readonly Node[]; most: number }) => (
+  <>
+    {nodes.slice(0, most).map((n) => <p key={n.id}>{titleOf(n.text) || n.files[0]?.name || '…'}</p>)}
+    {nodes.length > most && <p className="rest">and {nodes.length - most} more</p>}
+  </>
+);
+
+/** The part of the page of today that is not about what has to be done. */
+export function AboutToday({ day }: { day: string }) {
+  useOutlineVersion();
+  const { written } = readDay(outline, day);
+  const link = nodeLink(day);
+  return (
+    <div className="about">
+      <CheckLine day={day} />
+      {written.length > 0 && <a className="written" href={link} onClick={(e) => { e.preventDefault(); go(link); }}><Written nodes={written} most={3} /></a>}
+      <button className="jot" onClick={() => openCapture({ as: 'note', to: day })}>{written.length ? 'Write more about today…' : 'Write about today…'}</button>
+    </div>
+  );
+}
+
+/** Below the title of an opened bullet, when that is a day. */
+export const AboutDay = ({ id }: { id: string }) => (isDay(id) ? <CheckLine day={id} /> : null);

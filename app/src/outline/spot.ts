@@ -1,0 +1,62 @@
+import type { Row, TextField } from '@swanflowy/core';
+import { rowOf, takeFocus, TITLE } from '../screen.ts';
+import { ui } from '../ui.ts';
+
+/** The part of the page with the outline in it, and how to listen to it for as long as it is there. */
+export interface Area {
+  root: HTMLElement;
+  signal: AbortSignal;
+  on: <K extends keyof HTMLElementEventMap>(type: K, fn: (e: HTMLElementEventMap[K]) => void) => void;
+}
+
+/** A text on the page that can be edited, and the bullet it belongs to. */
+export interface Spot {
+  el: HTMLElement;
+  row: Row;
+  field: TextField;
+}
+
+/** The row that something on the page belongs to. */
+export const rowAt = (target: EventTarget | null): Row | undefined =>
+  rowOf((target instanceof Element && target.closest<HTMLElement>('[data-key]')?.dataset.key) || '');
+
+export function spotOf(target: EventTarget | null): Spot | null {
+  const el = target instanceof Element ? target.closest<HTMLElement>('[data-field]') : null;
+  const row = el && rowAt(el);
+  return row ? { el, row, field: el.dataset.field as TextField } : null;
+}
+
+export const activeSpot = () => spotOf(document.activeElement);
+
+export const editableOf = (root: ParentNode, key: string, field: TextField): HTMLElement | null =>
+  root.querySelector(`[data-key="${CSS.escape(key)}"]`)
+    ?.querySelector<HTMLElement>(`:scope > [data-field=${field}], :scope > .line > .body > [data-field=${field}]`) ?? null;
+
+/** The bullet above or below in the order of the page, boards included. */
+export function rowBeside(root: ParentNode, key: string, dir: -1 | 1): Spot | null {
+  const all = [...root.querySelectorAll<HTMLElement>('[data-field=text]')];
+  const own = editableOf(root, key, 'text');
+  return own && spotOf(all[all.indexOf(own) + dir] ?? null);
+}
+
+/** Selects whole bullets, from one to another. The title of the page is not one of them. */
+export function selectBetween(root: HTMLElement, anchor: string, head: string) {
+  if (anchor === TITLE || head === TITLE) return;
+  (document.activeElement as HTMLElement | null)?.blur();
+  getSelection()?.removeAllRanges();
+  ui.set({ selection: { anchor, head } });
+  root.querySelector(`[data-key="${CSS.escape(head)}"]`)?.scrollIntoView({ block: 'nearest' });
+}
+
+/** Selects one more bullet by touch, wherever it is, or takes it out again. The first one starts this, without the last it ends. */
+export function pick({ key }: Row) {
+  const { picked } = ui.get();
+  if (!picked) {
+    // The keyboard goes away, and does not come back for a caret that was still to be placed.
+    (document.activeElement as HTMLElement | null)?.blur();
+    takeFocus();
+  }
+  const keys = new Set(picked);
+  if (!keys.delete(key)) keys.add(key);
+  ui.set({ selection: null, picked: keys.size ? [...keys] : null });
+}

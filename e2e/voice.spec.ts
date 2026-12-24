@@ -1,0 +1,85 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { formatDate } from '@swanflowy/core';
+import { expect, expectOutline, test as base } from './fixtures.ts';
+
+/** Stands in for the service that turns speech into text. */
+const test = base.extend<{ service: { url: string; text: string | null; heard: number[] } }>({
+  service: async ({}, use) => {
+    const service = { url: '', text: '' as string | null, heard: [] as number[] };
+    const http = createServer((req, res) => {
+      let size = 0;
+      req.on('data', (c: Buffer) => { size += c.length; }).on('end', () => {
+        service.heard.push(size);
+        res.writeHead(service.text === null ? 500 : 200, { 'content-type': 'application/json' }).end(JSON.stringify(service.text === null ? {} : { text: service.text }));
+      });
+    });
+    await new Promise<void>((r) => http.listen(0, '127.0.0.1', r));
+    service.url = `http://127.0.0.1:${(http.address() as AddressInfo).port}/v1`;
+    await use(service);
+    http.close();
+  },
+});
+
+test('speak: set up, record, add, and nothing gets lost when the service fails', async ({ app, server, service, problems }) => {
+  const box = app.getByRole('dialog', { name: 'Quick add' });
+  await app.keyboard.press('Control+j');
+  await box.getByRole('button', { name: 'Speak' }).click();
+  await expect(box.getByRole('alert')).toContainText('needs a service');
+  await box.getByRole('button', { name: 'Set up' }).click();
+  await app.getByLabel('Service', { exact: true }).fill(service.url);
+  await app.getByLabel('API key').fill('k-123');
+  await app.locator('form', { has: app.getByLabel('API key') }).getByRole('button', { name: 'Save' }).click();
+  await expect(app.getByLabel('API key')).toHaveAttribute('placeholder', 'Saved on your server');
+  await app.goto(`${server.url}/#/`);
+
+  service.text = 'Remind me to call Ana tomorrow at nine.';
+  await app.keyboard.press('Control+j');
+  await box.getByRole('button', { name: 'Speak' }).click();
+  await expect(box.getByRole('status')).toHaveText('0:01');
+  await box.getByRole('button', { name: 'Stop' }).click();
+  await expect(box.getByRole('textbox')).toHaveValue('Call Ana tomorrow at 9');
+  await expect(box.locator('.chips')).toContainText('Tomorrow 9:00');
+  expect(service.heard[0]).toBeGreaterThan(1000);
+
+  // Adding while still speaking takes along what is being said.
+  service.text = 'Buy milk.';
+  await box.getByRole('button', { name: 'Speak' }).click();
+  await expect(box.getByRole('status')).toHaveText('0:01');
+  await box.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(box).toHaveCount(0);
+  const tomorrow = new Date(Date.now() + 86_400_000);
+  await expectOutline(app, `
+    Inbox
+      Call Ana @${formatDate(tomorrow)} 09:00
+      Buy milk`);
+
+  service.text = null;
+  await app.keyboard.press('Control+j');
+  await box.getByRole('radio', { name: 'Note' }).click();
+  await box.getByRole('button', { name: 'Speak' }).click();
+  await expect(box.getByRole('status')).toHaveText('0:01');
+  await box.getByRole('button', { name: 'Stop' }).click();
+  await expect(box.getByRole('alert')).toContainText('error 500');
+  service.text = 'It works again.';
+  await box.getByRole('button', { name: 'Try again' }).click();
+  await expect(box.getByRole('textbox')).toHaveValue('It works again');
+  service.text = null;
+  await box.getByRole('button', { name: 'Speak' }).click();
+  await expect(box.getByRole('status')).toHaveText('0:01');
+  await box.getByRole('button', { name: 'Stop' }).click();
+  await expect(box.getByRole('alert')).toBeVisible();
+  await box.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(app.locator('.files').first()).toContainText('Voice note');
+
+  // Escape first ends the listening, and then closes the box.
+  await app.keyboard.press('Control+j');
+  await box.getByRole('button', { name: 'Speak' }).click();
+  await expect(box.getByRole('status')).toHaveText('0:01');
+  await box.getByRole('textbox').press('Escape');
+  await expect(box.getByRole('button', { name: 'Speak' })).toBeVisible();
+  await app.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  // The browser itself reports the two failed requests.
+  problems.splice(0, problems.length, ...problems.filter((p) => !/status of 424/.test(p)));
+});

@@ -1,0 +1,186 @@
+package app.swanflowy;
+
+import android.app.AlarmManager;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.drawable.Icon;
+import android.os.Build;
+import android.text.format.DateFormat;
+import android.util.Log;
+import app.swanflowy.Agenda.Item;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * Keeps the reminders on the phone and shows them on time, also when the app is closed. There is one alarm, for the
+ * first reminder; when it goes off, the next one is set.
+ */
+final class Reminders {
+
+    static final String REVEAL = "app.swanflowy.REVEAL";
+    private static final String CHANNEL = "reminders";
+    private static final String LIST = "list";
+    /** The buttons on a notification. */
+    static final String DONE = "app.swanflowy.DONE";
+    static final String SNOOZE = "app.swanflowy.SNOOZE";
+    private static final long HOUR = 60 * 60 * 1000;
+    private static final String ANSWERED = "answered";
+
+    private Reminders() {}
+
+    static SharedPreferences store(Context context) {
+        return context.getSharedPreferences("reminders", Context.MODE_PRIVATE);
+    }
+
+    static List<Item> parse(JSONArray array) throws JSONException {
+        List<Item> items = new ArrayList<>();
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject o = array.getJSONObject(i);
+            items.add(new Item(o.getString("id"), o.getString("at"), o.getString("title"), o.optString("of", o.getString("at"))));
+        }
+        return items;
+    }
+
+    static synchronized void update(Context context, List<Item> fresh, boolean keep) {
+        save(context, Agenda.update(load(context), fresh, keep, System.currentTimeMillis(), ZoneId.systemDefault()));
+        run(context);
+    }
+
+    /** Shows what is due and sets the alarm for what comes next. */
+    static synchronized void run(Context context) {
+        long now = System.currentTimeMillis();
+        ZoneId zone = ZoneId.systemDefault();
+        List<Item> items = load(context);
+        for (Item item : Agenda.due(items, now, zone)) show(context, item, item.time(zone));
+        List<Item> later = Agenda.later(items, now, zone);
+        if (later.size() != items.size()) save(context, later);
+
+        AlarmManager alarms = context.getSystemService(AlarmManager.class);
+        PendingIntent wake = PendingIntent.getBroadcast(
+            context, 0, new Intent(context, ReminderReceiver.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        Long next = Agenda.next(later, now, zone);
+        if (next == null) alarms.cancel(wake);
+        else if (isExact(context)) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, wake);
+        else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, wake);
+    }
+
+    /** One of the buttons was pressed. */
+    static synchronized void press(Context context, Intent intent) {
+        Item item = new Item(intent.getStringExtra("id"), intent.getStringExtra("at"), intent.getStringExtra("title"), intent.getStringExtra("of"));
+        context.getSystemService(NotificationManager.class).cancel(item.key().hashCode());
+        long now = System.currentTimeMillis();
+        List<Item> items = load(context);
+        items.removeIf((other) -> other.isAbout(item.id(), item.of()));
+        if (SNOOZE.equals(intent.getAction())) items.add(new Item(item.id(), Agenda.wall(now + HOUR, ZoneId.systemDefault()), item.title(), item.of()));
+        save(context, items);
+        run(context);
+        if (!DONE.equals(intent.getAction())) return;
+        try {
+            JSONArray answered = answered(context);
+            answered.put(
+                new JSONObject().put("id", item.id()).put("at", item.of()).put("time", now).put("now", Agenda.wall(now, ZoneId.systemDefault()))
+            );
+            store(context).edit().putString(ANSWERED, answered.toString()).commit();
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        RefreshWorker.soon(context);
+    }
+
+    /** What was marked as done here and is not in the outline yet, as far as this side knows. */
+    static synchronized JSONArray answered(Context context) {
+        try {
+            return new JSONArray(store(context).getString(ANSWERED, "[]"));
+        } catch (JSONException e) {
+            return new JSONArray();
+        }
+    }
+
+    /** These have arrived. Others may have been added meanwhile. */
+    static synchronized void arrived(Context context, JSONArray done) {
+        Set<String> gone = new HashSet<>();
+        for (int i = 0; i < done.length(); i++) gone.add(done.opt(i).toString());
+        JSONArray left = new JSONArray(), answered = answered(context);
+        for (int i = 0; i < answered.length(); i++) if (!gone.contains(answered.opt(i).toString())) left.put(answered.opt(i));
+        store(context).edit().putString(ANSWERED, left.toString()).commit();
+    }
+
+    static boolean isExact(Context context) {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.S || context.getSystemService(AlarmManager.class).canScheduleExactAlarms();
+    }
+
+    private static void show(Context context, Item item, long time) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        NotificationChannel channel = new NotificationChannel(
+            CHANNEL, context.getString(R.string.reminders), NotificationManager.IMPORTANCE_HIGH
+        );
+        channel.enableVibration(true);
+        manager.createNotificationChannel(channel);
+
+        int number = item.key().hashCode();
+        Intent open = new Intent(context, MainActivity.class)
+            .putExtra(REVEAL, item.id())
+            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        manager.notify(
+            number,
+            new android.app.Notification.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_reminder)
+                .setColor(context.getColor(R.color.ic_launcher_background))
+                .setContentTitle(item.title())
+                .setContentText(DateFormat.getTimeFormat(context).format(new Date(time)))
+                .setCategory(android.app.Notification.CATEGORY_REMINDER)
+                .setWhen(time)
+                .setShowWhen(true)
+                .setAutoCancel(true)
+                .addAction(button(context, item, DONE, R.string.done))
+                .addAction(button(context, item, SNOOZE, R.string.snooze))
+                .setContentIntent(
+                    PendingIntent.getActivity(context, number, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
+                )
+                .build()
+        );
+    }
+
+    private static android.app.Notification.Action button(Context context, Item item, String action, int label) {
+        Intent press = new Intent(context, ReminderReceiver.class)
+            .setAction(action)
+            .putExtra("id", item.id()).putExtra("at", item.at()).putExtra("title", item.title()).putExtra("of", item.of());
+        PendingIntent intent = PendingIntent.getBroadcast(
+            context, item.key().hashCode(), press, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        return new android.app.Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_reminder), context.getString(label), intent).build();
+    }
+
+    private static List<Item> load(Context context) {
+        try {
+            return parse(new JSONArray(store(context).getString(LIST, "[]")));
+        } catch (JSONException e) {
+            Log.e("Swanflowy", "Could not read the reminders", e);
+            return new ArrayList<>();
+        }
+    }
+
+    private static void save(Context context, List<Item> items) {
+        JSONArray array = new JSONArray();
+        try {
+            for (Item item : items) {
+                array.put(new JSONObject().put("id", item.id()).put("at", item.at()).put("title", item.title()).put("of", item.of()));
+            }
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        store(context).edit().putString(LIST, array.toString()).commit();
+    }
+}

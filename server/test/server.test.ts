@@ -1,0 +1,624 @@
+import { createHash } from 'node:crypto';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { request as rawRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { create, formatDate, insertTrees, orderAfter, Outline, purge, remove, ROOT, type SyncResponse, type Version } from '@swanflowy/core';
+import { Agents } from '../src/agents.ts';
+import { createApp } from '../src/app.ts';
+import { Auth } from '../src/auth.ts';
+import { Backups, makeBackup, pruneBackups, restoreBackup } from '../src/backups.ts';
+import { Database } from '../src/db.ts';
+import { Desk } from '../src/desk.ts';
+import { Files } from '../src/files.ts';
+import { listen, OPTIONS, PASSWORD, shut } from './helpers.ts';
+
+let dir: string;
+let db: Database;
+let base: string;
+let stop: () => Promise<void>;
+
+async function start(options: { trustProxy?: boolean; backups?: Backups } = {}) {
+  db = new Database(join(dir, 'data'));
+  const app = createApp({ db, staticDir: join(dir, 'web'), ...OPTIONS, ...options });
+  base = await listen(app);
+  stop = () => shut(app).then(() => db.close());
+}
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'swanflowy-'));
+  mkdirSync(join(dir, 'web', 'assets'), { recursive: true });
+  writeFileSync(join(dir, 'web', 'index.html'), '<title>Swanflowy</title>');
+  writeFileSync(join(dir, 'web', 'assets', 'a.js'), 'x');
+  writeFileSync(join(dir, 'secret.txt'), 'secret');
+  await start();
+});
+afterEach(async () => {
+  await stop();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const call = (path: string, init: RequestInit & { token?: string; json?: unknown } = {}) => {
+  const { token, json, ...rest } = init;
+  return fetch(base + path, {
+    ...rest,
+    method: init.method ?? (json === undefined ? 'GET' : 'POST'),
+    headers: {
+      'x-swanflowy': '1', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(json === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(init.headers as Record<string, string>),
+    },
+    body: json === undefined ? init.body : JSON.stringify(json),
+  });
+};
+async function setUp(): Promise<string> {
+  const r = await call('/api/setup', { json: { code: new Auth(db).setupCode(), password: PASSWORD, token: true, device: 'first' } });
+  expect(r.status).toBe(200);
+  return ((await r.json()) as { token: string }).token;
+}
+async function sync(o: Outline, token: string) {
+  for (let i = 0; i < 50; i++) {
+    const request = o.nextRequest();
+    const r = await call('/api/sync', { json: request, token });
+    expect(r.status).toBe(200);
+    const response = (await r.json()) as SyncResponse;
+    o.receive(request, response);
+    if (!response.more && !response.reset && !o.pendingCount) return;
+  }
+  throw new Error('did not settle');
+}
+const add = (o: Outline, text: string, parent = ROOT) => {
+  const made = create(parent, orderAfter(o, parent, o.children(parent).at(-1) ?? null), { text });
+  o.run([made.draft]);
+  return made.id;
+};
+const texts = (o: Outline) => [...o.walk()].map((n) => n.text);
+
+describe('signing in', () => {
+  it('needs the setup code from the log for the first password', async () => {
+    expect(await (await call('/api/status')).json()).toMatchObject({ setUp: false, signedIn: false });
+    expect((await call('/api/setup', { json: { code: 'WRONG', password: PASSWORD } })).status).toBe(401);
+    expect((await call('/api/setup', { json: { code: new Auth(db).setupCode(), password: 'short' } })).status).toBe(400);
+    await setUp();
+    expect((await call('/api/setup', { json: { code: 'x', password: PASSWORD } })).status).toBe(409);
+  });
+
+  it('gives browsers a locked-down cookie', async () => {
+    await setUp();
+    const r = await call('/api/login', { json: { password: PASSWORD }, headers: { 'x-forwarded-proto': 'https' } });
+    const cookie = r.headers.get('set-cookie')!;
+    expect(cookie).toMatch(/HttpOnly/);
+    expect(cookie).toMatch(/SameSite=Strict/);
+    expect(cookie).toMatch(/Secure/);
+    expect(await r.json()).toEqual({});
+    const jar = cookie.split(';')[0]!;
+    expect((await call('/api/reminders', { headers: { cookie: jar } })).status).toBe(200);
+    // Another website could make the browser send the cookie, but not the header.
+    const forged = await fetch(`${base}/api/sync`, { method: 'POST', headers: { cookie: jar }, body: '{}' });
+    expect(forged.status).toBe(403);
+    await call('/api/logout', { json: {}, headers: { cookie: jar } });
+    expect((await call('/api/reminders', { headers: { cookie: jar } })).status).toBe(401);
+  });
+
+  it('refuses everything else without signing in', async () => {
+    await setUp();
+    for (const path of ['/api/reminders', '/api/sessions', '/api/wait?cursor=0', `/api/files/${'a'.repeat(64)}`]) {
+      expect((await call(path)).status).toBe(401);
+      expect((await call(path, { token: 'made-up' })).status).toBe(401);
+    }
+    expect((await call('/api/sync', { json: { ops: [] } })).status).toBe(401);
+  });
+
+  it('slows down guessing, even for the right password', async () => {
+    await setUp();
+    const codes: number[] = [];
+    for (let i = 0; i < 7; i++) codes.push((await call('/api/login', { json: { password: `guess number ${i}` } })).status);
+    expect(codes).toEqual([401, 401, 401, 401, 401, 429, 429]);
+    const r = await call('/api/login', { json: { password: PASSWORD } });
+    expect(r.status).toBe(429);
+    expect(Number(r.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+
+  it('changing the password signs out other devices', async () => {
+    const first = await setUp();
+    const { token: second } = (await (await call('/api/login', { json: { password: PASSWORD, token: true, device: 'phone' } })).json()) as { token: string };
+    expect(await (await call('/api/sessions', { token: first })).json()).toHaveLength(2);
+    expect((await call('/api/password', { token: first, json: { current: 'nope nope nope', password: 'another long one' } })).status).toBe(403);
+    expect((await call('/api/password', { token: first, json: { current: PASSWORD, password: 'another long one' } })).status).toBe(200);
+    expect((await call('/api/sessions', { token: second })).status).toBe(401);
+    expect((await call('/api/sessions', { token: first })).status).toBe(200);
+  });
+
+  it('stores no usable password or token', async () => {
+    const token = await setUp();
+    const rows = JSON.stringify([db.query('SELECT * FROM meta').all(), db.query('SELECT * FROM sessions').all()]);
+    expect(rows).not.toContain(PASSWORD);
+    expect(rows).not.toContain(token);
+  });
+
+  it('answers the Android app but no other website', async () => {
+    const ok = await call('/api/sync', { method: 'OPTIONS', headers: { origin: 'https://localhost' } });
+    expect(ok.status).toBe(204);
+    expect(ok.headers.get('access-control-allow-origin')).toBe('https://localhost');
+    const other = await call('/api/status', { headers: { origin: 'https://evil.example' } });
+    expect(other.headers.get('access-control-allow-origin')).toBeNull();
+  });
+});
+
+describe('syncing over http', () => {
+  it('carries edits between devices and wakes a waiting one', async () => {
+    const token = await setUp();
+    const a = new Outline();
+    const b = new Outline();
+    add(a, 'hello');
+    await sync(a, token);
+    await sync(b, token);
+    expect(texts(b)).toEqual(['hello']);
+    expect(await (await call(`/api/wait?cursor=${b.cursor}`, { token })).json()).toEqual({ changed: false });
+    const waiting = call(`/api/wait?cursor=${b.cursor}`, { token }).then((r) => r.json());
+    await new Promise((r) => setTimeout(r, 50));
+    add(a, 'world');
+    await sync(a, token);
+    expect(await waiting).toEqual({ changed: true });
+    await sync(b, token);
+    expect(texts(b)).toEqual(['hello', 'world']);
+  });
+
+  it('applies a resent request once', async () => {
+    const token = await setUp();
+    const a = new Outline();
+    const id = add(a, 'one');
+    await sync(a, token);
+    a.run([{ t: 'text', id, f: 'text', base: 'one', v: 'one two' }]);
+    const request = a.nextRequest();
+    await call('/api/sync', { json: request, token });
+    await sync(a, token);
+    expect(texts(a)).toEqual(['one two']);
+  });
+
+  it('handles an outline larger than one page, and survives a restart', async () => {
+    const token = await setUp();
+    const a = new Outline();
+    a.run(insertTrees(a, Array.from({ length: 5000 }, (_, i) => ({ text: `n${i}`, children: [] })), ROOT, null).drafts);
+    await sync(a, token);
+    await stop();
+    await start();
+    const b = new Outline();
+    await sync(b, token);
+    expect(texts(b)).toEqual(texts(a));
+  });
+
+  it('ignores malformed edits without getting stuck on them', async () => {
+    const token = await setUp();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const a = new Outline();
+    add(a, 'good');
+    const request = a.nextRequest();
+    const bad = [
+      { op: 'b1', t: 'create', id: 'x', ts: 1, node: { text: 5 } }, { op: 'b2', t: 'set', id: 'x', ts: 1, f: 'text', v: 'x' },
+      { op: 'b3', t: 'set', id: 'x', ts: 1, f: '__proto__', v: true }, { op: 'b4', t: 'nonsense', id: 'x', ts: 1 }, null, 7,
+    ];
+    const r = (await (await call('/api/sync', { json: { ...request, ops: [...bad, ...request.ops] }, token })).json()) as SyncResponse;
+    expect(r.acked).toEqual(expect.arrayContaining(['b1', 'b2', 'b3', 'b4', request.ops[0]!.op]));
+    expect(r.refused).toEqual(['b1', 'b2', 'b3', 'b4']);
+    expect(r.rows.map((n) => n.text)).toEqual(['good']);
+    expect(log).toHaveBeenCalledTimes(6);
+    log.mockRestore();
+  });
+});
+
+describe('attachments', () => {
+  const body = 'file content';
+  const hash = createHash('sha256').update(body).digest('hex');
+  it('stores and returns files, never as something a browser would run', async () => {
+    const token = await setUp();
+    expect((await call(`/api/files/${hash}`, { token })).status).toBe(404);
+    expect((await call(`/api/files/${hash}`, { token, method: 'PUT', body })).status).toBe(201);
+    expect((await call(`/api/files/${hash}`, { token, method: 'PUT', body })).status).toBe(200);
+    const r = await call(`/api/files/${hash}`, { token });
+    expect(await r.text()).toBe(body);
+    expect(r.headers.get('content-type')).toBe('application/octet-stream');
+    expect(r.headers.get('content-disposition')).toBe('attachment');
+  });
+  it('refuses damaged and oversized uploads and leaves nothing behind', async () => {
+    const token = await setUp();
+    expect((await call(`/api/files/${'0'.repeat(64)}`, { token, method: 'PUT', body })).status).toBe(400);
+    expect((await call(`/api/files/${hash}`, { token, method: 'PUT', body: 'x'.repeat(5000) })).status).toBe(413);
+    expect(readdirSync(join(dir, 'data', 'files'))).toEqual([]);
+  });
+  it('cleans up only old files no bullet uses, even ones in the trash', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    const id = add(o, 'pic');
+    const used = createHash('sha256').update('used').digest('hex');
+    const prune = () => new Files(db.dir).prune(db.filesInUse());
+    o.run([{ t: 'file+', id, file: { id: 'f', hash: used, name: 'a', type: 'text/plain', size: 4 } }]);
+    o.run(remove(o, [id]));
+    await sync(o, token);
+    await call(`/api/files/${used}`, { token, method: 'PUT', body: 'used' });
+    await call(`/api/files/${hash}`, { token, method: 'PUT', body });
+    expect(prune()).toBe(0);
+    for (const h of [used, hash]) utimesSync(join(dir, 'data', 'files', h.slice(0, 2), h), 1, 1);
+    expect(prune()).toBe(1);
+    expect((await call(`/api/files/${used}`, { token })).status).toBe(200);
+    // Taking it out by mistake leaves plenty of time to undo that.
+    o.run([{ t: 'file-', id, file: o.get(id)!.files[0]! }]);
+    await sync(o, token);
+    expect(prune()).toBe(0);
+  });
+  it('is not stopped by an upload that is under way, or that was never finished', async () => {
+    await setUp();
+    const at = join(dir, 'data', 'files');
+    writeFileSync(join(at, 'now.partial'), 'x');
+    writeFileSync(join(at, 'broken off.partial'), 'x');
+    utimesSync(join(at, 'broken off.partial'), 1, 1);
+    db.query('INSERT INTO applied_ops VALUES (?, ?)').run('long ago', 1);
+    const backups = new Backups(db, null);
+    await backups.run();
+    expect(backups.status().problem).toBeNull();
+    expect(readdirSync(at)).toEqual(['now.partial']);
+    expect(db.query('SELECT COUNT(*) AS n FROM applied_ops').get()!.n).toBe(0);
+  });
+});
+
+describe('reminders', () => {
+  it('lists upcoming times of open bullets', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    const soon = formatDate(new Date(Date.now() + 3_600_000), true);
+    add(o, `call @${soon}`);
+    const done = add(o, `done @${soon}`);
+    const gone = add(o, 'gone');
+    add(o, `inside @${soon}`, gone);
+    add(o, 'old @2020-01-01 09:00');
+    add(o, 'no time @2090-01-01');
+    o.run([{ t: 'set', id: done, f: 'done', v: 1 }, ...remove(o, [gone])]);
+    await sync(o, token);
+    expect(await (await call('/api/reminders', { token })).json()).toMatchObject([{ at: soon, title: 'call' }]);
+  });
+  it('takes what was done on a notification, wherever the phone is, and only once', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    const id = add(o, 'water @2026-12-23 23:30 every day');
+    const once = add(o, 'call @2026-12-23 09:00');
+    const other = add(o, 'moved @2026-12-24 09:00');
+    await sync(o, token);
+    // Half past eleven in the evening there, which is another day here.
+    const time = Date.now() - 1000;
+    const press = (id: string, at: string) => ({ id, at, time, now: '2026-12-23 23:31' });
+    const done = [press(id, '2026-12-23 23:30'), press(once, '2026-12-23 09:00'), press(other, '2026-12-23 09:00'), press('gone', '2026-12-23 09:00'), 'nonsense', { id }];
+    for (let i = 0; i < 2; i++) expect((await call('/api/reminders', { token, json: { done } })).status).toBe(200);
+    expect(await (await call('/api/reminders', { token, json: {} })).json()).toEqual(db.reminders());
+    await sync(o, token);
+    expect(o.get(id)).toMatchObject({ text: 'water @2026-12-24 23:30 every day', done: null, lastDone: time });
+    expect(o.get(once)!.done).toBe(time);
+    expect(o.get(other)!.done).toBeNull();
+    expect(new Desk(db).log()).toEqual([]);
+  });
+});
+
+describe('what bullets have said', () => {
+  const MINUTE = 60_000;
+  let token: string;
+  let o: Outline;
+  const pass = (minutes: number) => vi.setSystemTime(Date.now() + minutes * MINUTE);
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    token = await setUp();
+    o = new Outline();
+  });
+  afterEach(() => void vi.useRealTimers());
+  const write = async (id: string, v: string, minutes: number, f: 'text' | 'note' = 'text') => {
+    pass(minutes);
+    o.run([{ t: 'text', id, f, base: o.get(id)![f], v }]);
+    await sync(o, token);
+  };
+  const versions = async (id: string) => {
+    const r = await call(`/api/versions/${id}`, { token });
+    expect(r.status).toBe(200);
+    return (await r.json()) as Version[];
+  };
+  const said = async (id: string) => (await versions(id)).map((v) => v.text + (v.note && ` | ${v.note}`));
+
+  it('has a version once when it was put back and that was undone', async () => {
+    const [rome, ben] = ['Call Ana about the trip to Rome', 'Call Ben'];
+    const id = add(o, '');
+    for (const v of [rome, ben, rome, ben]) await write(id, v, 1);
+    expect(await said(id)).toEqual([ben, rome]);
+  });
+
+  it('has one version for each time that somebody worked on it', async () => {
+    const id = add(o, '');
+    for (const v of ['Call', 'Call Ana', 'Call Ana about the trip to Rome']) await write(id, v, 1);
+    expect(await said(id)).toEqual(['Call Ana about the trip to Rome']);
+    // All of it gone by accident, a moment later.
+    await write(id, '', 1);
+    await write(id, 'x', 1);
+    expect(await said(id)).toEqual(['x', 'Call Ana about the trip to Rome']);
+    await write(id, 'x and y', 60);
+    await write(id, 'ask for a window', 1, 'note');
+    o.run([{ t: 'set', id, f: 'priority', v: 1 }]);
+    await sync(o, token);
+    const all = await versions(id);
+    expect(all.map((v) => v.text)).toEqual(['x and y', 'x', 'Call Ana about the trip to Rome']);
+    expect(all[0]).toEqual({ at: Date.now(), text: 'x and y', note: 'ask for a window' });
+    // The text and the note, put back together.
+    pass(1);
+    const now = o.get(id)!;
+    o.run([{ t: 'text', id, f: 'text', base: now.text, v: 'Call Ana about the trip to Rome' }, { t: 'text', id, f: 'note', base: now.note, v: '' }]);
+    await sync(o, token);
+    expect(await said(id)).toEqual(['Call Ana about the trip to Rome', 'x and y | ask for a window', 'x', 'Call Ana about the trip to Rome']);
+  });
+
+  it('keeps what was written while another device was offline', async () => {
+    const first = 'Pack the big tent and the stove, then leave early';
+    const id = add(o, first);
+    const other = new Outline();
+    await sync(o, token);
+    await sync(other, token);
+    pass(60);
+    other.run([{ t: 'text', id, f: 'text', base: first, v: 'Pack, then leave early' }]);
+    await write(id, `${first} on Monday`, 60);
+    await sync(other, token);
+    expect(await said(id)).toEqual(['Pack, then leave early on Monday', `${first} on Monday`, first]);
+  });
+
+  it('starts with what a bullet said before there was a history', async () => {
+    const id = add(o, 'from long ago');
+    await sync(o, token);
+    const written = Date.now();
+    await write(id, 'from today', 200);
+    expect(await versions(id)).toEqual([{ at: Date.now(), text: 'from today', note: '' }, { at: written, text: 'from long ago', note: '' }]);
+  });
+
+  it('is only for the owner, is not endless, and goes with the bullet', async () => {
+    const id = add(o, 'v');
+    for (let i = 0; i < 110; i++) await write(id, `v${i}`, 11);
+    expect(await said(id)).toHaveLength(100);
+    expect((await said(id))[0]).toBe('v109');
+    const agent = new Agents(db).create('Agent', 'write').token;
+    for (const token of [undefined, agent]) expect((await call(`/api/versions/${id}`, { token })).status).toBe(401);
+    expect(await versions('nothing')).toEqual([]);
+    db.query('UPDATE versions SET at = 1 WHERE text = ?').run('v50');
+    db.clearOld();
+    expect(await said(id)).toHaveLength(99);
+    o.run(remove(o, [id]));
+    o.run(purge(o, id));
+    await sync(o, token);
+    expect(await versions(id)).toEqual([]);
+  });
+});
+
+describe('a second backup folder', () => {
+  const content = Buffer.from('a holiday picture');
+  const hash = createHash('sha256').update(content).digest('hex');
+  const listed = (folder: string) => readdirSync(folder, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort();
+
+  it('has everything that is needed when the first disk is gone', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    const id = add(o, 'precious');
+    o.run([{ t: 'file+', id, file: { id: 'f', hash, name: 'a.txt', type: 'text/plain', size: content.length } }]);
+    await call(`/api/files/${hash}`, { token, method: 'PUT', body: content });
+    await sync(o, token);
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    const backups = new Backups(db, second);
+    await backups.run();
+    expect(backups.status()).toMatchObject({ made: expect.any(Number), second: { copied: expect.any(Number) }, problem: null });
+    const late = add(o, 'written after the last backup');
+
+    await stop();
+    rmSync(join(dir, 'data'), { recursive: true });
+    cpSync(second, join(dir, 'data'), { recursive: true });
+    const file = readdirSync(join(dir, 'data', 'backups')).find((f) => f.endsWith('.db'))!;
+    expect(restoreBackup(join(dir, 'data'), join(dir, 'data', 'backups', file), true)).toBeNull();
+    await start();
+    const fresh = new Outline();
+    await sync(fresh, token);
+    expect(fresh.get(id)!.text).toBe('precious');
+    expect(await (await call(`/api/files/${hash}`, { token })).text()).toBe('a holiday picture');
+    await sync(o, token);
+    await sync(fresh, token);
+    expect(fresh.get(late)!.text).toBe('written after the last backup');
+  });
+
+  it('never loses an attachment there, and lets old backups go', async () => {
+    await setUp();
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    const at = join(dir, 'data', 'files', hash.slice(0, 2));
+    mkdirSync(at, { recursive: true });
+    writeFileSync(join(at, hash), content);
+    const backups = new Backups(db, second);
+    await backups.run();
+    expect(listed(join(second, 'files'))).toEqual([hash]);
+    rmSync(join(at, hash));
+    for (let d = 1; d <= 28; d++) writeFileSync(join(second, 'backups', `swanflowy-2025-01-${String(d).padStart(2, '0')}.db`), '');
+    writeFileSync(join(second, 'backups', 'swanflowy-2025-01-29.db.partial'), 'half');
+    writeFileSync(join(second, 'my own file.txt'), 'x');
+    await backups.run();
+    expect(listed(join(second, 'files'))).toEqual([hash]);
+    // The first of the month and the last fourteen days, today included.
+    expect(listed(join(second, 'backups')).filter((f) => f.endsWith('.db'))).toHaveLength(1 + 13 + 1);
+    expect(existsSync(join(second, 'my own file.txt'))).toBe(true);
+  });
+
+  it('says so when the folder is not there, instead of filling an empty place', async () => {
+    const second = join(dir, 'not mounted');
+    const backups = new Backups(db, second);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await backups.run();
+    expect(log).toHaveBeenCalled();
+    expect(existsSync(second)).toBe(false);
+    await stop();
+    await start({ backups });
+    const token = await setUp();
+    expect((await call('/api/backups')).status).toBe(401);
+    expect(await (await call('/api/backups', { token })).json()).toMatchObject({ second: { copied: null }, problem: expect.stringMatching(/second folder fails: ENOENT/) });
+    mkdirSync(second);
+    await backups.run();
+    expect(backups.status().problem).toBeNull();
+    log.mockRestore();
+  });
+});
+
+describe('backups', () => {
+  it('writes one a day, prunes old ones, and can be restored', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    const id = add(o, 'precious');
+    await sync(o, token);
+    const lost = new Agents(db).create('Lost', 'write');
+    const file = makeBackup(db, '2026-01-02')!;
+    expect(makeBackup(db, '2026-01-02')).toBeNull();
+    expect(readFileSync(file.replace('.db', '.opml'), 'utf8')).toContain('text="precious"');
+    const backups = join(dir, 'data', 'backups');
+    for (let m = 1; m <= 12; m++) for (let d = 1; d <= 28; d++) {
+      writeFileSync(join(backups, `swanflowy-2025-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}.db`), '');
+    }
+    pruneBackups(db.dir);
+    expect(readdirSync(backups).filter((f) => f.endsWith('.db'))).toHaveLength(14 + 11);
+
+    o.run([{ t: 'text', id, f: 'text', base: 'precious', v: 'ruined' }]);
+    const extra = add(o, 'written after the backup');
+    await sync(o, token);
+    new Agents(db).remove(lost.agent.id);
+    const newer = new Agents(db).create('Newer', 'read');
+    await stop();
+    restoreBackup(join(dir, 'data'), file);
+    await start();
+    // Going back does not let anyone in who was removed since.
+    expect(new Agents(db).find(lost.token)).toBeNull();
+    expect(new Agents(db).find(newer.token)).toMatchObject({ name: 'Newer' });
+    // A device that is ahead of the restored server adds what is missing and takes the restored text.
+    await sync(o, token);
+    expect(o.get(id)!.text).toBe('precious');
+    expect(o.get(extra)!.text).toBe('written after the backup');
+    expect(readdirSync(backups).some((f) => f.startsWith('before-restore-'))).toBe(true);
+
+    // A backup from before agents could be shown the journal.
+    await stop();
+    const older = join(dir, 'older.db');
+    copyFileSync(file, older);
+    const sql = new DatabaseSync(older);
+    sql.exec('ALTER TABLE agents DROP COLUMN journal');
+    sql.close();
+    restoreBackup(join(dir, 'data'), older);
+    await start();
+    expect(new Agents(db).find(newer.token)).toMatchObject({ name: 'Newer', journal: false });
+
+    await stop();
+    writeFileSync(join(dir, 'data', 'swanflowy.db'), 'not a database any more, '.repeat(500));
+    const aside = restoreBackup(join(dir, 'data'), file);
+    await start();
+    expect(readFileSync(aside!, 'utf8')).toContain('not a database any more');
+    const fresh = new Outline();
+    await sync(fresh, token);
+    expect(fresh.get(id)!.text).toBe('precious');
+  });
+});
+
+describe('the daily clean-up', () => {
+  it('forgets devices, programs and log entries after their time, and keeps the rest', async () => {
+    const token = await setUp();
+    const agents = new Agents(db);
+    const key = agents.create('Key', 'read');
+    agents.connect('Forgotten', 'read', 'claude.ai', 'x');
+    agents.connect('In use', 'read', 'claude.ai', 'x');
+    const auth = new Auth(db);
+    auth.createSession('Old phone');
+    const days = (n: number) => Date.now() - n * 86_400_000;
+    db.query(`UPDATE sessions SET seen = ? WHERE name = 'Old phone'`).run(days(181));
+    db.query(`UPDATE agents SET created = ?`).run(days(400));
+    db.query(`UPDATE agents SET seen = ? WHERE name = 'In use'`).run(days(179));
+    for (const [what, age] of [['long ago', 91], ['lately', 89]] as const) {
+      db.query('INSERT INTO agent_log (at, agent, what) VALUES (?, ?, ?)').run(days(age), 'Key', what);
+    }
+    await new Backups(db, null).run();
+    expect(auth.sessions()).toHaveLength(1);
+    expect((await call('/api/sessions', { token })).status).toBe(200);
+    expect(agents.list().map((a) => a.name).sort()).toEqual(['In use', 'Key']);
+    expect(agents.find(key.token)).not.toBeNull();
+    expect(new Desk(db).log().map((l) => l.what)).toEqual(['lately']);
+  });
+});
+
+describe('a server that went back in time', () => {
+  const edit = (o: Outline, id: string, v: string) => o.run([{ t: 'text', id, f: 'text', base: o.get(id)!.text, v }]);
+
+  it('has the newest state again when an earlier copy of the data folder was put back', async () => {
+    const token = await setUp();
+    const phone = new Outline();
+    const laptop = new Outline();
+    const plan = add(phone, 'Plan v1');
+    const done = add(phone, 'to check');
+    await sync(phone, token);
+    await sync(laptop, token);
+    await stop();
+    cpSync(join(dir, 'data'), join(dir, 'copy'), { recursive: true });
+    await start();
+    // An ordinary restart is nothing special.
+    const request = laptop.nextRequest();
+    expect(await (await call('/api/sync', { json: request, token })).json()).not.toHaveProperty('reset');
+    for (const v of ['Plan v2', 'Plan v3']) {
+      edit(phone, plan, v);
+      phone.run([{ t: 'set', id: done, f: 'done', v: 5 }]);
+      await sync(phone, token);
+    }
+    await stop();
+    rmSync(join(dir, 'data'), { recursive: true });
+    cpSync(join(dir, 'copy'), join(dir, 'data'), { recursive: true });
+    await start();
+    // New edits come in before the phone connects, so the count alone does not show that something is missing.
+    for (let i = 0; i < 20; i++) add(laptop, `new ${i}`);
+    await sync(laptop, token);
+    expect(laptop.get(plan)!.text).toBe('Plan v1');
+    await sync(phone, token);
+    await sync(laptop, token);
+    for (const o of [phone, laptop]) {
+      expect(o.get(plan)!.text).toBe('Plan v3');
+      expect(o.get(done)!.done).toBe(5);
+      expect(o.children(ROOT)).toHaveLength(22);
+    }
+  });
+
+  it('keeps what devices have that is newer than a backup: in a list, or in its place after a broken disk', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    const id = add(o, 'Plan v1');
+    await sync(o, token);
+    const file = makeBackup(db, '2026-01-02')!;
+    edit(o, id, 'Plan v2');
+    await sync(o, token);
+    await stop();
+    restoreBackup(join(dir, 'data'), file);
+    await start();
+    await sync(o, token);
+    expect(texts(o)).toEqual(['Newer versions', 'Plan v2', 'Plan v1']);
+    await stop();
+    restoreBackup(join(dir, 'data'), file, true);
+    await start();
+    edit(o, id, 'Plan v3');
+    await sync(o, token);
+    expect(o.get(id)!.text).toBe('Plan v3');
+  });
+});
+
+describe('the web app', () => {
+  it('is served with strict headers and nothing outside its folder', async () => {
+    const page = await fetch(`${base}/`);
+    expect(await page.text()).toContain('Swanflowy');
+    expect(page.headers.get('content-security-policy')).toContain("script-src 'self'");
+    expect((await fetch(`${base}/assets/a.js`)).headers.get('cache-control')).toContain('immutable');
+    expect((await fetch(`${base}/missing.js`)).status).toBe(404);
+    // fetch would tidy these paths up, so send them as they are.
+    for (const path of ['/../secret.txt', '/%2e%2e/secret.txt', '/assets/..%2f..%2fsecret.txt', '/..%5csecret.txt']) {
+      const body = await new Promise<string>((resolve, reject) => {
+        rawRequest(base, { path }, (r) => { let s = ''; r.on('data', (c) => (s += c)).on('end', () => resolve(s)); }).on('error', reject).end();
+      });
+      expect(body).not.toBe('secret');
+    }
+  });
+});

@@ -1,0 +1,281 @@
+import { describe, expect, it } from 'vitest';
+import {
+  addTo, agenda, captured, datesIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, moveDue, nextDue, Outline, setDone, splitDue, parseDue, parseInline, parseQuery,
+  purge, readTask, remindersIn, remove, ROOT, spoken, toggleDone, toOpml, fromOpml, toText, withDue, type Tree,
+} from '../src/index.ts';
+
+const NOW = new Date(2026, 11, 23, 10, 0); // a Wednesday
+const build = (trees: Tree[]) => {
+  const o = new Outline({ now: () => NOW.getTime() });
+  o.run(insertTrees(o, trees, ROOT, null).drafts);
+  return o;
+};
+const find = (o: Outline, text: string) => [...o.walk()].find((n) => n.text.startsWith(text))!;
+
+describe('repeating dates', () => {
+  it.each([
+    ['every day', '2026-12-23 every day'],
+    ['every day 9am', '2026-12-24 09:00 every day'],
+    ['daily at 5pm', '2026-12-23 17:00 every day'],
+    ['every morning', '2026-12-24 09:00 every day'],
+    ['every mon, wed and fri', '2026-12-23 every mon, wed, fri'],
+    ['every monday 8:30', '2026-12-28 08:30 every mon'],
+    ['every weekday', '2026-12-23 every weekday'],
+    ['every other friday', '2026-12-25 every 2 weeks'],
+    ['every 3 months from jan 5', '2027-01-05 every 3 months'],
+    ['every quarter', '2026-12-23 every 3 months'],
+    ['every 15th', '2027-01-15 every 15th'],
+    ['the first of every month', '2027-01-01 every 1st'],
+    ['every month on the last day', '2026-12-31 every last day'],
+    ['every month starting dec 31', '2026-12-31 every 31st'],
+    ['every third friday', '2027-01-15 every 3rd fri'],
+    ['every last friday of every month', '2026-12-25 every last fri'],
+    ['every jan 15', '2027-01-15 every year'],
+    ['every! 2 weeks', '2026-12-23 every! 2 weeks'],
+    ['2026-12-30 14:00 every week', '2026-12-30 14:00 every week'],
+    ['tomorrow 5pm', '2026-12-24 17:00'],
+  ])('reads %s', (typed, stored) => expect(parseDue(typed, NOW)).toBe(stored));
+
+  it.each(['every', 'every blue moon', 'every 0 days', 'every 45th', 'everything', 'hello'])('does not make a date of "%s"', (s) => {
+    expect(parseDue(s, NOW)).toBeNull();
+  });
+
+  it.each([
+    ['2026-12-23', 'every day', '2026-12-24'],
+    ['2026-12-20 09:00', 'every day', '2026-12-24 09:00'], // what was missed is skipped
+    ['2026-12-25', 'every week', '2027-01-01'], // done early
+    ['2026-12-01', 'every 2 weeks', '2026-12-29'],
+    ['2026-12-01', 'every! 2 weeks', '2027-01-06'], // counted from today
+    ['2027-01-31', 'every 31st', '2027-02-28'],
+    ['2027-02-28', 'every 31st', '2027-03-31'],
+    ['2027-01-31', 'every last day', '2027-02-28'],
+    ['2026-12-25', 'every weekday', '2026-12-28'],
+    ['2026-12-23', 'every mon, wed, fri', '2026-12-25'],
+    ['2026-12-18', 'every 3rd fri', '2027-01-15'],
+    ['2026-12-25', 'every last fri', '2027-01-29'],
+  ])('after %s %s comes %s', (date, repeat, next) => expect(nextDue(date, repeat, NOW)).toBe(`${next} ${repeat}`));
+
+  it('comes back to its own day after a month that is too short, or after it was moved once', () => {
+    const chain = (due: string, times: number) => Array.from({ length: times }, () => {
+      const { day, repeat } = splitDue(due);
+      return (due = nextDue(day, repeat!, new Date(`${day}T12:00`))!);
+    });
+    expect(chain('2027-01-31 every 3 months', 4)).toEqual([
+      '2027-04-30 every 3 months from 2027-01-31', '2027-07-31 every 3 months', '2027-10-31 every 3 months', '2028-01-31 every 3 months',
+    ]);
+    expect(chain('2027-01-31 every month', 3)).toEqual(['2027-02-28 every month from 2027-01-31', '2027-03-31 every month', '2027-04-30 every month from 2027-03-31']);
+    expect(chain('2028-02-29 every year', 4).at(-1)).toBe('2032-02-29 every year');
+    const late = moveDue('2027-02-01 every month', '2027-02-04');
+    expect(late).toBe('2027-02-04 every month from 2027-02-01');
+    expect(chain(late, 1)).toEqual(['2027-03-01 every month']);
+    expect(chain(moveDue(late, '2027-02-20'), 1)).toEqual(['2027-03-01 every month']);
+    expect(chain(moveDue('2027-01-04 09:00 every 2 weeks', '2027-01-06 09:00'), 1)).toEqual(['2027-01-18 every 2 weeks']);
+    expect(moveDue(late, '2027-02-01')).toBe('2027-02-01 every month');
+  });
+  it('moves without a word when the day does not matter', () => {
+    expect(moveDue('2027-02-01 every day', '2027-02-04')).toBe('2027-02-04 every day');
+    expect(moveDue('2027-02-01 09:00 every mon', '2027-02-04 09:00')).toBe('2027-02-04 09:00 every mon');
+    expect(moveDue('2027-02-01 every! 2 weeks', '2027-02-04')).toBe('2027-02-04 every! 2 weeks');
+    expect(moveDue('2027-02-01', '2027-02-04')).toBe('2027-02-04');
+  });
+  it('says which day it counts from, and reads that back', () => {
+    const stored = '2027-04-30 09:00 every 3 months from 2027-01-31';
+    expect(parseDue(stored, NOW)).toBe(stored);
+    expect(parseInline(`Pay @${stored}, all of it`).find((s) => s.date)).toMatchObject({ date: '2027-04-30 09:00', repeat: 'every 3 months from 2027-01-31' });
+    expect(parseDue('every 3 months from 2027-01-05 at 9am', NOW)).toBe('2027-01-05 09:00 every 3 months');
+    expect(parseDue('2027-02-28 every month from 2027-01-31', NOW)).toBe('2027-02-28 every 31st');
+    expect(['every 3 months', 'every 2 weeks', 'every year', 'every 3 days'].map((r) => describeRepeat(`${r} from 2027-02-01`)))
+      .toEqual(['every 3 months on the 1st', 'every 2 weeks on Monday', 'every year on February 1', 'every 3 days']);
+  });
+
+  it('is one piece of the text, and stays a plain date for reminders and search', () => {
+    const text = 'Pay rent @2027-01-01 09:00 every month, then breathe';
+    expect(parseInline(text).map((s) => s.text).join('')).toBe(text);
+    expect(parseInline(text).find((s) => s.date)).toMatchObject({ date: '2027-01-01 09:00', repeat: 'every month' });
+    expect(datesIn(text)).toEqual(['2027-01-01 09:00']);
+    expect(remindersIn({ id: 'x', text, note: '' })).toEqual([{ id: 'x', at: '2027-01-01 09:00', title: 'Pay rent , then breathe' }]);
+    expect(dueIn({ text: 'a @2027-01-01 everyone', note: '' })).toMatchObject({ repeat: null, end: 13 });
+  });
+
+  it('completing moves to the next date and opens the steps again; undo puts it all back', () => {
+    const o = build(fromText('- [ ] Water plants @2026-12-22 every 3 days\n  - [x] kitchen\n  - [ ] balcony\n- [ ] once @2026-12-22'));
+    const before = toText(o, o.children(ROOT));
+    o.run(toggleDone(o, [find(o, 'Water').id], NOW));
+    expect(toText(o, o.children(ROOT))).toBe('- [ ] Water plants @2026-12-25 every 3 days\n  - [ ] kitchen\n  - [ ] balcony\n- [ ] once @2026-12-22');
+    o.undo();
+    expect(toText(o, o.children(ROOT))).toBe(before);
+    o.run(toggleDone(o, [find(o, 'once').id], NOW));
+    expect(find(o, 'once').done).toBe(NOW.getTime());
+  });
+  it('completed together with its steps, these are open for the next time', () => {
+    const o = build(fromText('- [ ] Clean @2026-12-22 every week\n  - [ ] kitchen\n    - [ ] sink\n  - [ ] filter @2026-12-22 every month\n- [ ] once'));
+    const ids = ['sink', 'once', 'kitchen', 'filter', 'Clean'].map((text) => find(o, text).id);
+    for (const order of [ids, [...ids].reverse()]) {
+      o.run(toggleDone(o, order, NOW));
+      expect(toText(o, o.children(ROOT))).toBe('- [ ] Clean @2026-12-29 every week\n  - [ ] kitchen\n    - [ ] sink\n  - [ ] filter @2027-01-22 every month\n- [x] once');
+      o.undo();
+    }
+  });
+  it('is among what was finished today, and can be put back from there', () => {
+    const o = build(fromText('- [ ] Rent @2026-12-20 09:00 every month'));
+    const rent = () => find(o, 'Rent');
+    expect(finishedToday(o, NOW)).toEqual([]);
+    o.run(toggleDone(o, [rent().id], NOW));
+    expect(rent()).toMatchObject({ text: 'Rent @2027-01-20 09:00 every month', done: null });
+    expect(finishedToday(o, NOW)).toEqual([rent()]);
+    expect(finishedToday(o, new Date(2026, 11, 24, 0, 1))).toEqual([]);
+    o.run(setDone(o, [rent().id], false, NOW));
+    expect(rent().text).toBe('Rent @2026-12-23 09:00 every month from 2027-01-20');
+    expect(finishedToday(o, NOW)).toEqual([]);
+    o.run(toggleDone(o, [rent().id], NOW));
+    expect(rent().text).toBe('Rent @2027-01-20 09:00 every month');
+    // It was not finished today, so there is nothing to put back.
+    expect(setDone(o, [rent().id], false, new Date(2026, 11, 25))).toEqual([]);
+  });
+});
+
+describe('writing a task down', () => {
+  const read = (s: string, keep: string[] = []) => {
+    const { text, priority } = readTask(s, NOW, keep);
+    return priority ? [text, priority] : text;
+  };
+  it.each([
+    ['call the dentist tomorrow at 9', 'call the dentist @2026-12-24 09:00'],
+    ['Call Ana on Friday at 3 p.m. about the lease', 'Call Ana @2026-12-25 15:00 about the lease'],
+    ['pay rent every month starting jan 1 p1', ['pay rent @2027-01-01 every month', 1]],
+    ['submit report by next tuesday!', 'submit report @2026-12-29!'],
+    ['p2 water the plants every 3 days', ['@', 2]],
+    ['take out the trash tonight', 'take out the trash @2026-12-23 19:00'],
+    ['stretch in 30 minutes', 'stretch @2026-12-23 10:30'],
+    ['renew passport by the 5th', 'renew passport @2027-01-05'],
+    ['book flights Dec 28 #travel', 'book flights @2026-12-28 #travel'],
+    ['call Bo the day after tomorrow', 'call Bo @2026-12-25'],
+    ['meeting 9/11 @ 15:00', 'meeting @2027-09-11 15:00'],
+    ['change the filter every two weeks', 'change the filter @2026-12-23 every 2 weeks'],
+    ['party on 27/1', 'party @2027-01-27'],
+  ] as [string, string | [string, number]][])('%s', (typed, expected) => {
+    const got = read(typed);
+    if (Array.isArray(expected) && expected[0] === '@') expect(got).toEqual(['water the plants @2026-12-23 every 3 days', 2]);
+    else expect(got).toEqual(expected);
+  });
+  it.each([
+    'call Tom about the sun roof', 'buy 1/2 lb of butter', 'read chapter 3 of the may issue', 'see https://x.com/today', 'try #tomorrow', 'pick size 5 a',
+    'the 2nd floor light', 'watch day of the jackal', 'march in the parade', 'good morning message', 'buy 3 d batteries', 'second opinion',
+  ])('leaves "%s" alone', (s) => expect(read(s)).toBe(s));
+  it('respects what the user said is not a date, and a date that is already there', () => {
+    expect(read('watch Friday Night Lights', ['Friday Night'])).toBe('watch Friday Night Lights');
+    expect(read('call @2027-02-01 not tomorrow')).toBe('call @2027-02-01 not tomorrow');
+  });
+
+  it('files lines as to-dos, a note, or an idea', () => {
+    const flat = (ts: Tree[]): unknown => ts.map((t) => [t.kind ?? 'bullet', t.text, ...(t.children.length ? [flat(t.children)] : [])]);
+    expect(flat(captured('milk\neggs tomorrow', 'todo', { now: NOW }))).toEqual([['todo', 'milk'], ['todo', 'eggs @2026-12-24']]);
+    expect(flat(captured('Paint colors\ngreen today\nblue', 'note', { now: NOW }))).toEqual([['bullet', 'Paint colors', [['bullet', 'green today'], ['bullet', 'blue']]]]);
+    expect(flat(captured('a boat', 'idea'))).toEqual([['idea', 'a boat']]);
+    expect(captured('  \n ', 'note')).toEqual([]);
+  });
+
+  it('makes the inbox when needed, puts the newest on top, and brings it back from the trash', () => {
+    const o = build(fromText('- existing'));
+    const add = (s: string) => o.run(addTo(o, INBOX, captured(s, 'note')).drafts);
+    add('one');
+    add('two');
+    expect(toText(o, o.children(ROOT))).toBe('- Inbox\n  - two\n  - one\n- existing');
+    o.run(remove(o, [INBOX]));
+    add('three');
+    expect(toText(o, o.children(ROOT))).toBe('- Inbox\n  - three\n  - two\n  - one\n- existing');
+    o.run(remove(o, [INBOX]));
+    o.run(purge(o, INBOX));
+    add('four');
+    expect(toText(o, o.children(ROOT))).toBe('- Inbox\n  - four\n- existing');
+  });
+});
+
+describe('what is due', () => {
+  const o = build(fromText(`- [ ] late @2026-12-20
+- [ ] !1 later but urgent @2026-12-20
+- a meeting that passed @2026-12-20
+- [ ] no time @2026-12-23
+- [ ] !2 urgent @2026-12-23
+- lunch @2026-12-23 12:00
+- [x] finished @2026-12-23
+- [ ] far @2027-03-01
+- [ ] tomorrow @2026-12-24 every week
+- [ ] someday
+- [?] an idea
+- plain note`));
+  const names = (ts: { node: { text: string } }[]) => ts.map((t) => t.node.text.replace(/ @.*/, ''));
+  it('sorts by day, then time, then priority', () => {
+    const a = agenda(o, NOW);
+    expect(names(a.overdue)).toEqual(['later but urgent', 'late']);
+    expect(names(a.today)).toEqual(['lunch', 'urgent', 'no time']);
+    expect(a.later.map((d) => [d.day, names(d.tasks)])).toEqual([['2026-12-24', ['tomorrow']], ['2027-03-01', ['far']]]);
+    expect(names(a.undated)).toEqual(['someday']);
+  });
+  it('lists something with several dates on each of them', () => {
+    const a = agenda(build(fromText('- trip @2026-12-20 to @2026-12-23, back @2026-12-26\n- [ ] report @2026-12-20 and @2026-12-21')), NOW);
+    expect([a.overdue, a.today, ...a.later.map((d) => d.tasks)].map((l) => l.map((t) => `${t.node.text.slice(0, 4)} ${t.due!.date}`)))
+      .toEqual([['repo 2026-12-20'], ['trip 2026-12-23'], ['trip 2026-12-26']]);
+  });
+  it('remembers what was finished today, the last one first', () => {
+    let now = NOW.getTime() - 24 * 3600_000;
+    const done = new Outline({ now: () => now });
+    done.run(insertTrees(done, fromText('- [ ] yesterday\n- [ ] early\n- [ ] late\n- [ ] open'), ROOT, null).drafts);
+    for (const [name, at] of [['yesterday', now], ['early', NOW.getTime()], ['late', NOW.getTime() + 1000]] as const) {
+      now = at;
+      done.run([{ t: 'set', id: find(done, name).id, f: 'done', v: at }]);
+    }
+    expect(finishedToday(done, NOW).map((n) => n.text)).toEqual(['late', 'early']);
+  });
+  it('is described for people', () => {
+    expect(describeDue('2026-12-24 09:00 every week', NOW, 'en-US')).toMatch(/^Tomorrow 9:00\sAM, every week$/);
+    expect(describeDue('2026-12-23 every! 2 weeks', NOW)).toBe('Today, 2 weeks after it is done');
+    expect(describeDue('2026-12-23 every! month', NOW)).toBe('Today, a month after it is done');
+  });
+  it('is found by searching', () => {
+    const hits = (q: string) => [...o.walk()].filter(parseQuery(q, NOW)!.test).map((n) => n.text.replace(/ @.*/, ''));
+    expect(hits('priority:1')).toEqual(['later but urgent']);
+    expect(hits('p:any is:todo')).toEqual(['later but urgent', 'urgent']);
+    expect(hits('is:idea')).toEqual(['an idea']);
+    expect(hits('is:repeating')).toEqual(['tomorrow']);
+  });
+  it('changes a date in place', () => {
+    expect(withDue({ text: 'a @2026-12-20 09:00 every week b', note: '' }, '2027-01-01')).toEqual({ field: 'text', v: 'a @2027-01-01 b' });
+    expect(withDue({ text: 'a @2026-12-20 b', note: '' }, null).v).toBe('a b');
+    expect(withDue({ text: 'a', note: '' }, '2027-01-01').v).toBe('a @2027-01-01');
+    expect(withDue({ text: 'a', note: 'by @2027-01-01' }, '2027-02-01')).toEqual({ field: 'note', v: 'by @2027-02-01' });
+  });
+});
+
+describe('dictated to-dos', () => {
+  it.each([
+    ['Buy milk.', 'Buy milk'],
+    ['Remind me to call the plumber on Friday at 3 p.m.', 'Call the plumber @2026-12-25 15:00'],
+    ['Tomorrow at nine, call Bob.', 'Call Bob @2026-12-24 09:00'],
+    ['Water the plants every three days.', 'Water the plants @2026-12-23 every 3 days'],
+    ['Pick up the kids at 3:30 this afternoon.', 'Pick up the kids @2026-12-23 15:30'],
+    ['In two weeks, check the filter.', 'Check the filter @2027-01-06'],
+    ['Call the bank. The number is 555.', 'Call the bank. The number is 555.'],
+    ['Look at one of the bikes', 'Look at one of the bikes'],
+  ])('%s', (said, text) => expect(readTask(spoken(said, 'todo'), NOW).text).toBe(text));
+  it('hears priorities, and leaves notes alone', () => {
+    expect(readTask(spoken('Take out the trash every Monday, high priority.', 'todo'), NOW)).toMatchObject({ text: 'Take out the trash @2026-12-28 every mon', priority: 1 });
+    expect(spoken('Remind me to look at three boats.', 'note')).toBe('Remind me to look at three boats');
+  });
+});
+
+describe('ideas and formats', () => {
+  it('brings back one that was left alone for weeks', () => {
+    const o = build([{ text: 'old', kind: 'idea', updated: NOW.getTime() - 30 * 86_400_000, children: [] }, { text: 'new', kind: 'idea', updated: NOW.getTime(), children: [] }]);
+    expect(ideas(o).map((n) => n.text)).toEqual(['new', 'old']);
+    expect(ideaToRevisit(o, NOW)!.text).toBe('old');
+    expect(ideaToRevisit(build(fromText('- x')), NOW)).toBeNull();
+  });
+  it('writes ideas and priorities so that they read back the same', () => {
+    const text = '- [?] a boat\n- [ ] !1 now\n- !3 plain\n  > note\n- [x] !2 done';
+    const o = build(fromText(text));
+    expect(toText(o, o.children(ROOT))).toBe(text);
+    const back = build(fromOpml(toOpml(o, o.children(ROOT))));
+    expect(toText(back, back.children(ROOT)).replace('[x]', '[ ]')).toBe(text.replace('[x]', '[ ]'));
+  });
+});

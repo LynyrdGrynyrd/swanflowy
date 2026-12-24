@@ -1,0 +1,207 @@
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import {
+  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, House, Inbox, IndentDecrease, IndentIncrease, Keyboard, Menu, MoreVertical,
+  Paperclip, Plus, RefreshCw, Search, Smartphone, Star, StickyNote, Undo2, X,
+} from 'lucide-react';
+import { agenda, isDay, LISTS, nodeLink, ROOT, INBOX, type Node } from '@swanflowy/core';
+import { go, setQuery } from '../address.ts';
+import { isNative } from '../data/api.ts';
+import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
+import { MOD } from '../keys.ts';
+import { indentRows, outdentRows, pickFiles, shiftRows, toggleDoneRows, undo } from '../outline/actions.ts';
+import { addDate, commandsFor, editNote } from '../outline/commands.ts';
+import { nameOf } from '../outline/names.ts';
+import { isTitle, live, rowOf, selectedRows } from '../screen.ts';
+import { useStore } from '../store.ts';
+import { openCapture, setPreference, toast, ui, UNSELECTED, type Page } from '../ui.ts';
+import { PLACES } from './places.ts';
+
+export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
+
+const SYNC: Record<SyncState, [typeof CloudCheck, string]> = {
+  local: [Smartphone, 'Kept on this phone only'], syncing: [RefreshCw, 'Syncing…'], synced: [CloudCheck, 'Everything is synced'],
+  offline: [CloudOff, 'Offline. Your edits are kept here and will sync later.'], 'signed-out': [CloudAlert, 'Not signed in'], error: [CloudAlert, 'Syncing failed'],
+};
+
+function SyncBadge() {
+  const { state, message, diskProblem, files, fileProblem } = useStore(sync, (s) => s);
+  const waiting = useSyncExternalStore(outline.subscribe, () => outline.pendingCount);
+  const refused = useSyncExternalStore(outline.subscribe, () => outline.refusedCount);
+  // The last keystrokes are on their way for a moment.
+  const sending = state === 'synced' && waiting > refused;
+  const stuck = state === 'synced' && (refused > 0 || fileProblem !== '');
+  const bad = diskProblem !== '' || stuck;
+  const [Icon, text] = SYNC[bad ? 'error' : state];
+  const detail = diskProblem ? `This device can’t save your edits: ${diskProblem}`
+    : sending ? 'Saving…'
+    : stuck && refused ? `Your server did not accept ${refused} edit${refused > 1 ? 's' : ''}. They are kept on this device. Update the server, or shorten the text if it is very long.`
+    : state === 'synced' && files ? `${files} attachment${files > 1 ? 's are' : ' is'} only on this device so far. ${fileProblem}`.trim()
+    : `${text}${message && state !== 'synced' ? ` (${message})` : ''}${waiting && state !== 'local' ? ` ${waiting} edit${waiting > 1 ? 's' : ''} waiting.` : ''}`;
+  return (
+    <button className={`icon sync ${bad ? 'error' : state}`} title={detail} aria-label={detail} onClick={() => { void syncNow(); toast(detail); }}>
+      <Icon size={18} />
+    </button>
+  );
+}
+
+export function TopBar() {
+  const { page, root, query } = useStore(ui, (s) => s);
+  useOutlineVersion();
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (field.current && document.activeElement !== field.current) field.current.value = query;
+  }, [query]);
+  const trail = root === ROOT ? [] : outline.ancestors(root);
+  return (
+    <header className="topbar">
+      <button className="icon" aria-label="Menu" title="Menu" onClick={() => setPreference({ sidebar: !ui.get().sidebar })}><Menu size={19} /></button>
+      <nav className="trail" aria-label="Where you are">
+        {page !== 'outline' ? <span>{PLACES[page].name}</span> : (
+          <>
+            <a href="#/" aria-label="Home" className="home">{root === ROOT ? 'Home' : <House size={16} />}</a>
+            {trail.map((n) => <a key={n.id} href={nodeLink(n.id)}>{nameOf(n.id)}</a>)}
+          </>
+        )}
+      </nav>
+      <button className="icon add-top" aria-label="Quick add" title={`Quick add (${MOD}J)`} onClick={() => openCapture()}><Plus size={20} /></button>
+      <label className={`search${query ? ' active' : ''}`}>
+        <Search size={16} />
+        <input
+          ref={field} type="search" placeholder="Search" aria-label="Search" defaultValue={query} enterKeyHint="search" autoCapitalize="none"
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.currentTarget.value = '';
+              setQuery('');
+              e.currentTarget.blur();
+            } else if (e.key === 'Enter' || e.key === 'ArrowDown') {
+              e.preventDefault();
+              document.querySelector<HTMLElement>('.rows [data-field=text]')?.focus();
+            }
+          }}
+        />
+        {query && <button aria-label="Clear search" onClick={() => { field.current!.value = ''; setQuery(''); }}><X size={15} /></button>}
+      </label>
+      <SyncBadge />
+    </header>
+  );
+}
+
+export function Sidebar() {
+  const { page, root, showDone, sidebar } = useStore(ui, (s) => s);
+  useOutlineVersion();
+  const marked = [...outline.walkMarked()];
+  const starred = marked.filter((n) => n.starred !== null && !n.mirrorOf).sort((a, b) => a.starred! - b.starred! || outline.compare(a.id, b.id));
+  const lists: Node[] = [];
+  for (const id of outline.children(ROOT)) {
+    const n = outline.content(id);
+    if (n?.text && !(n.id in LISTS) && outline.children(n.id).length && (showDone || n.done === null)) lists.push(n);
+    if (lists.length === 30) break;
+  }
+  // Nobody sees the numbers while the sidebar is closed.
+  const { overdue, today } = sidebar ? agenda(outline, new Date(), marked) : { overdue: [], today: [] };
+  const waiting = outline.children(INBOX).filter((id) => outline.content(id)?.done === null).length;
+  const link = (to: string, on: boolean, icon: React.ReactNode, text: string, count = 0) => (
+    <a key={to} href={to} aria-current={on ? 'page' : undefined} onClick={(e) => {
+      e.preventDefault();
+      go(to);
+      if (innerWidth <= 900) setPreference({ sidebar: false });
+    }}>{icon}<span>{text}</span>{count > 0 && <small>{count}</small>}</a>
+  );
+  const place = (at: Page, count = 0) => {
+    const { name, to, icon: Icon } = PLACES[at];
+    const isHere = page === 'outline' && isDay(root) ? at === 'journal' : page === at && (at !== 'outline' || root === ROOT);
+    return link(to, isHere, <Icon size={17} />, name, count);
+  };
+  return (
+    <>
+      {sidebar && <div className="veil side" onClick={() => setPreference({ sidebar: false })} />}
+      <aside className={sidebar ? 'open' : ''} inert={!sidebar}>
+        {place('outline')}
+        {outline.get(INBOX) && !outline.isDeleted(INBOX) && link('#/inbox', page === 'outline' && root === INBOX, <Inbox size={17} />, 'Inbox', waiting)}
+        {place('today', overdue.length + today.length)}
+        {place('upcoming')}
+        {place('ideas')}
+        {place('journal')}
+        {starred.length > 0 && <h2>Starred</h2>}
+        {starred.map((n) => link(nodeLink(n.id), root === n.id, <Star size={15} />, nameOf(n.id)))}
+        {lists.length > 0 && <h2>Lists</h2>}
+        {lists.map((n) => link(nodeLink(n.id), page === 'outline' && root === n.id, <i className="dot" />, nameOf(n.id)))}
+        <div className="foot">
+          <label className="switch"><input type="checkbox" checked={showDone} onChange={(e) => setPreference({ showDone: e.target.checked })} />Show completed</label>
+          {place('trash')}
+          {place('settings')}
+          {!isNative && <button onClick={() => ui.set({ help: true })}><Keyboard size={17} /><span>Keyboard and search</span></button>}
+        </div>
+      </aside>
+    </>
+  );
+}
+
+/** On a phone, writing something down is one tap away on every page. */
+export function AddBubble() {
+  const busy = useStore(ui, (s) => s.editing !== null || s.selection !== null || s.picked !== null || s.sidebar);
+  return busy ? null : <button className="bubble" aria-label="Quick add" onClick={() => openCapture()}><Plus size={26} /></button>;
+}
+
+const button = (label: string, icon: React.ReactNode, act: () => void, off = false) => (
+  <button key={label} aria-label={label} title={label} disabled={off} onClick={act}>{icon}</button>
+);
+const openMenu = (key: string) => ui.set({ menu: { key, x: innerWidth, y: (visualViewport?.height ?? innerHeight) - 60 } });
+
+/** Editing buttons above a phone's keyboard, for what a hardware keyboard has shortcuts for. */
+export function Toolbar() {
+  const editing = useStore(ui, (s) => s.editing);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!editing || !vv) return;
+    // Where the page does not shrink for the keyboard, lift the bar by what the keyboard covers.
+    const lift = () => ref.current?.style.setProperty('--lift', `${Math.max(0, innerHeight - vv.height - vv.offsetTop)}px`);
+    lift();
+    vv.addEventListener('resize', lift);
+    vv.addEventListener('scroll', lift);
+    return () => {
+      vv.removeEventListener('resize', lift);
+      vv.removeEventListener('scroll', lift);
+    };
+  }, [editing !== null]);
+  if (!editing) return null;
+  const row = rowOf(editing.key);
+  if (!row) return null;
+  const title = isTitle(row);
+  return (
+    <div className="toolbar" ref={ref} role="toolbar" aria-label="Edit bullet" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
+      {button('Outdent', <IndentDecrease size={20} />, () => outdentRows([row]), title || !row.parent)}
+      {button('Indent', <IndentIncrease size={20} />, () => indentRows([row]), title)}
+      {button('Move up', <ArrowUp size={20} />, () => shiftRows([row], -1), title)}
+      {button('Move down', <ArrowDown size={20} />, () => shiftRows([row], 1), title)}
+      {button('Complete', <Check size={20} />, () => toggleDoneRows([row]))}
+      {button('Note', <StickyNote size={19} />, () => editNote(row))}
+      {button('Date', <CalendarDays size={19} />, () => addDate(row))}
+      {button('Attach', <Paperclip size={19} />, () => pickFiles(row))}
+      {button('Undo', <Undo2 size={20} />, undo)}
+      {button('More', <MoreVertical size={20} />, () => openMenu(row.key))}
+    </div>
+  );
+}
+
+/** What can be done with the bullets that were picked by touch, in the place of the editing buttons. */
+export function PickBar() {
+  // Which rows there are depends on more than what is picked.
+  const { picked } = useStore(ui, (s) => s);
+  useOutlineVersion();
+  if (!picked) return null;
+  // Those in a bullet that was folded since are left alone until they are back in sight.
+  const count = picked.filter((key) => live.layout.byKey.has(key)).length;
+  const rows = selectedRows();
+  const commands = count ? commandsFor(rows) : [];
+  return (
+    <div className="toolbar" role="toolbar" aria-label="Selected bullets">
+      {button('Stop selecting', <X size={20} />, () => ui.set(UNSELECTED))}
+      <span role="status">{count} selected</span>
+      {['move', 'done', 'delete'].map((id) => commands.find((c) => c.id === id)).map((c) => c && button(c.label, <c.icon size={20} />, () => c.run(rows)))}
+      {count > 0 && button('More', <MoreVertical size={20} />, () => openMenu(rows[0]!.key))}
+    </div>
+  );
+}

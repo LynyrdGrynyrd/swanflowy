@@ -1,0 +1,563 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Client, StreamableHTTPClientTransport, type OAuthClientProvider } from '@modelcontextprotocol/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { addTo, checkIn, formatDate, fromText, IDEAS, INBOX, insertTrees, JOURNAL, mirror, moveTo, Outline, ROOT, toText, type SyncResponse, type Access } from '@swanflowy/core';
+import { Agents } from '../src/agents.ts';
+import { createApp } from '../src/app.ts';
+import { Auth } from '../src/auth.ts';
+import { Database } from '../src/db.ts';
+import { listen, OPTIONS, PASSWORD, shut } from './helpers.ts';
+
+const VERSION = '2026-07-28';
+let dir: string;
+let db: Database;
+let base: string;
+let owner: string;
+let app: ReturnType<typeof createApp>;
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'swanflowy-'));
+  mkdirSync(join(dir, 'web'));
+  writeFileSync(join(dir, 'web', 'index.html'), '<title>Swanflowy</title>');
+  db = new Database(join(dir, 'data'));
+  app = createApp({ db, staticDir: join(dir, 'web'), ...OPTIONS });
+  base = await listen(app);
+  const auth = new Auth(db);
+  await auth.setPassword(PASSWORD);
+  owner = auth.createSession('laptop');
+});
+afterEach(async () => {
+  vi.useRealTimers();
+  await shut(app);
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const post = (path: string, json: unknown, headers: Record<string, string> = {}) =>
+  fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(json) });
+const asOwner = async (method: string, path: string, json?: unknown) => {
+  const r = await fetch(base + path, {
+    method, headers: { authorization: `Bearer ${owner}`, 'x-swanflowy': '1', 'content-type': 'application/json' }, body: json === undefined ? undefined : JSON.stringify(json),
+  });
+  return { status: r.status, body: (await r.json()) as any };
+};
+const newKey = async (access: Access, name = 'Robo') => (await asOwner('POST', '/api/agents', { name, access })).body.token as string;
+
+/** The owner's own device. */
+class Device {
+  o = new Outline();
+  async sync() {
+    for (let round = 0; round < 50; round++) {
+      const request = this.o.nextRequest();
+      const response = (await asOwner('POST', '/api/sync', request)).body as SyncResponse;
+      this.o.receive(request, response);
+      if (!response.more && !response.reset && !this.o.pendingCount) return this;
+    }
+    throw new Error('It never finishes syncing');
+  }
+  async write(text: string) {
+    await this.sync();
+    this.o.run(insertTrees(this.o, fromText(text), ROOT, this.o.children(ROOT).at(-1) ?? null).drafts);
+    return this.sync();
+  }
+  async text() {
+    await this.sync();
+    return toText(this.o, this.o.children(ROOT));
+  }
+  id = (text: string) => [...this.o.walk()].find((n) => n.text.startsWith(text))!.id;
+}
+
+const use = (token: string) => async (tool: string, args: unknown = {}) => {
+  const r = await post(`/api/v1/${tool}`, args, { authorization: `Bearer ${token}` });
+  const body = (await r.json()) as any;
+  return r.ok ? body : { status: r.status, error: body.error };
+};
+
+describe('tools', () => {
+  it('add to the inbox and the ideas list, and are signed', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- Projects\n  - Kitchen');
+    await act('add', { text: 'Buy tiles\n  > for the wall\n  - white', kind: 'todo', due: 'tomorrow 5pm', priority: 1 });
+    await act('add', { text: 'A boat\nA cabin', kind: 'idea' });
+    await act('add', { text: '- [ ] Paint @2027-01-05', to: me.id('Kitchen') });
+    const tomorrow = formatDate(new Date(Date.now() + 86_400_000));
+    expect(await me.text()).toBe(`- Ideas
+  - [?] A boat
+  - [?] A cabin
+- Inbox
+  - [ ] !1 Buy tiles @${tomorrow} 17:00
+    > for the wall
+    - white
+- Projects
+  - Kitchen
+    - [ ] Paint @2027-01-05`);
+    expect(me.o.get(me.id('white'))!.by).toBe('Robo');
+    expect(me.o.get(me.id('Kitchen'))!.by).toBeUndefined();
+    expect([me.o.get(IDEAS)?.text, me.o.get(INBOX)?.text]).toEqual(['Ideas', 'Inbox']);
+  });
+
+  it('find and read', async () => {
+    const act = use(await newKey('read'));
+    const me = await new Device().write('- Projects\n  - [ ] Kitchen #home\n    > with a note\n    - tiles\n    - [x] old thing\n  - Garden');
+    const found = await act('search', { query: 'kitchen is:todo' });
+    expect(found).toMatchObject({ total: 1, results: [{ title: 'Kitchen #home', kind: 'todo', path: ['Projects'], url: `${base}/#/${me.id('Kitchen')}` }] });
+    expect((await act('search', { query: 'what about garden furniture' })).note).toMatch(/some of them/);
+    expect((await act('search', { query: 'zebra' })).total).toBe(0);
+    expect((await act('search', { query: 'x '.repeat(300) })).error).toMatch(/500 characters at most/);
+    const short = (t: string) => me.id(t).slice(0, 7);
+    const read = await act('fetch', { id: short('Kitchen') });
+    expect(read.id).toBe(me.id('Kitchen'));
+    expect(read.text).toBe(`- [ ] Kitchen #home {${short('Kitchen')}}\n  > with a note\n  - tiles {${short('tiles')}}\n  (1 completed, not shown)`);
+    expect((await act('fetch', { id: 'top', depth: 1 })).text).toBe(`- Projects {${short('Projects')}}\n  (2 more inside)`);
+    expect((await act('fetch', { id: `${base}/#/${me.id('Garden')}` })).title).toBe('Garden');
+    expect(await act('fetch', { id: 'inbox' })).toMatchObject({ status: 400, error: expect.stringMatching(/no inbox yet/) });
+  });
+
+  it('list what is due', async () => {
+    const act = use(await newKey('read'));
+    const day = (n: number) => formatDate(new Date(Date.now() + n * 86_400_000));
+    await new Device().write(`- [ ] late @${day(-2)}\n- [ ] now @${day(0)}\n- [ ] soon @${day(3)}\n- [ ] far @${day(30)}\n- [ ] whenever`);
+    const got = await act('tasks');
+    expect([got.overdue, got.today, got.later.flatMap((d: any) => d.tasks), got.undated].map((l) => l.map((t: any) => t.text.split(' ')[0])))
+      .toEqual([['late'], ['now'], ['soon'], ['whenever']]);
+    expect(got.text).toMatch(/^Now: \w+day \d{4}-/);
+    expect((await act('tasks', { days: 60, undated: false })).later).toHaveLength(2);
+  });
+
+  it('change, complete, move and delete, and each of these can be undone', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- [ ] Call Ana @2026-01-05 09:00 every week\n- [ ] Milk\n- Shop\n  - inside');
+    const start = await me.text();
+    await act('update', { id: me.id('Milk'), text: 'Oat milk', priority: 2, due: '2027-02-01', note: 'the blue one', starred: true });
+    await act('complete', { ids: [me.id('Call')] });
+    await act('move', { ids: [me.id('Milk')], to: me.id('Shop'), position: 'first' });
+    const after = await me.text();
+    expect(after).toMatch(/^- \[ \] Call Ana @20\d\d-\d\d-\d\d 09:00 every week\n- Shop\n  - \[ \] !2 Oat milk @2027-02-01\n    > the blue one\n  - inside$/);
+    expect(after).not.toContain('2026-01-05');
+    const shop = me.id('Shop');
+    await act('delete', { ids: [shop, me.id('inside')] });
+    expect(await me.text()).toMatch(/^- \[ \] Call Ana.*$/);
+    expect(await act('fetch', { id: shop })).toMatchObject({ status: 400 });
+
+    const { log } = (await asOwner('GET', '/api/agents')).body;
+    expect(log.map((l: any) => l.what)).toEqual(['Deleted “Shop”, with 2 inside', 'Moved “Oat milk” to “Shop”', 'Completed “Call Ana”', 'Changed “Milk”']);
+    for (const { n } of log) expect((await asOwner('POST', `/api/agents/log/${n}/undo`)).status).toBe(200);
+    expect(await me.text()).toBe(start);
+    expect((await asOwner('POST', `/api/agents/log/${log[0].n}/undo`)).status).toBe(409);
+  });
+
+  it('complete something that repeats together with its steps', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- [ ] Clean @2026-01-05 every week\n  - [ ] kitchen');
+    const { text } = await act('complete', { ids: [me.id('Clean'), me.id('kitchen')] });
+    expect(text).toMatch(/Clean .*\(repeats; next 20\d\d-\d\d-\d\d\)\n.*kitchen.*\(open again, with what repeats around it\)$/);
+    expect(await me.text()).toMatch(/^- \[ \] Clean @20\d\d-\d\d-\d\d every week\n  - \[ \] kitchen$/);
+  });
+
+  it('merge a change with what the owner typed after it was read', async () => {
+    const d = new Device();
+    const { ids: [id], drafts } = insertTrees(d.o, [{ text: 'Trip to Oslo', note: 'Book a hotel', children: [] }], ROOT, null);
+    d.o.run(drafts);
+    await d.sync();
+    const act = use(await newKey('write'));
+    await act('fetch', { id });
+    d.o.run([{ t: 'text', id: id!, f: 'note', base: 'Book a hotel', v: 'Book a hotel\nBooking ref XK42PQ' }]);
+    d.o.run([{ t: 'text', id: id!, f: 'text', base: 'Trip to Oslo', v: 'Trip to Oslo and Bergen' }]);
+    await d.sync();
+    await act('update', { id, text: 'Trip to Oslo @2027-03-01', note: 'Book a quiet hotel' });
+    await d.sync();
+    expect(d.o.get(id!)!.note).toBe('Book a quiet hotel\nBooking ref XK42PQ');
+    expect(d.o.get(id!)!.text).toContain('and Bergen');
+    expect(d.o.get(id!)!.text).toContain('@2027-03-01');
+  });
+
+  it('leave the owner’s own bullets alone when something is undone', async () => {
+    const d = new Device();
+    const act = use(await newKey('write'));
+    await act('add', { text: '- [ ] plan the party\n  - [ ] cake' });
+    await d.sync();
+    const [task] = d.o.children(INBOX);
+    const mine = insertTrees(d.o, [{ text: 'invite Kim', children: [{ text: 'and Lee', children: [] }] }], task!, null);
+    d.o.run(mine.drafts);
+    d.o.run(insertTrees(d.o, [{ text: 'my own', children: [] }], INBOX, null).drafts);
+    await d.sync();
+    const [entry] = (await asOwner('GET', '/api/agents')).body.log;
+    expect((await asOwner('POST', `/api/agents/log/${entry.n}/undo`)).status).toBe(200);
+    await d.sync();
+    expect([...d.o.walk()].map((n) => n.text)).toEqual(['Inbox', 'my own', 'invite Kim', 'and Lee']);
+  });
+
+  it('say what is wrong with a request, and refuse nonsense', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- a\n  - b');
+    const problem = async (tool: string, args: unknown) => (await act(tool, args)).error as string;
+    expect(await problem('add', { content: 'x' })).toMatch(/Unknown argument "content".*text, kind/);
+    expect(await problem('add', {})).toMatch(/"text" is missing/);
+    expect(await problem('add', { text: 'x', due: 'blursday' })).toMatch(/Could not read “blursday”/);
+    expect(await problem('update', { id: 'nope' })).toMatch(/no bullet/);
+    expect(await problem('update', { id: me.id('a'), priority: 9 })).toMatch(/from 0 to 3/);
+    expect(await problem('move', { ids: [me.id('a')], to: me.id('b') })).toMatch(/inside itself/);
+    expect(await problem('delete', { ids: ['top'] })).toMatch(/top of the outline/);
+    expect(await problem('explode', {})).toMatch(/no tool called/);
+    expect(await me.text()).toBe('- a\n  - b');
+    // A copied line does not bring its id along; other braces stay.
+    await act('add', { text: `a {${me.id('a').slice(0, 7)}}\nuse {example}`, to: 'top' });
+    expect(await me.text()).toBe('- a\n  - b\n- a\n- use {example}');
+    // Also when the id is one of the few with a hyphen.
+    await act('add', { text: 'A boat', kind: 'idea' });
+    const { added } = await act('add', { text: `Ideas {${IDEAS}}`, to: me.id('a') }) as { added: { text: string }[] };
+    expect(JSON.stringify(added)).not.toContain(IDEAS);
+  });
+
+  it('respect what each agent may do', async () => {
+    const me = await new Device().write('- a');
+    const [reader, adder] = [use(await newKey('read')), use(await newKey('add', 'Adder'))];
+    expect(await reader('add', { text: 'x' })).toMatchObject({ error: expect.stringMatching(/read, not change/) });
+    expect(await adder('add', { text: 'x', to: 'top' })).toMatchObject({ added: [{ text: 'x', by: 'Adder' }] });
+    expect(await adder('delete', { ids: [me.id('a')] })).toMatchObject({ error: expect.stringMatching(/not change what is there/) });
+    expect(await me.text()).toBe('- a\n- x');
+  });
+
+  it('do not see the journal in any way, until the owner shows it to them', async () => {
+    const today = formatDate(new Date());
+    const me = await new Device().write('- Projects\n  - Kitchen\n- Public thing\n- Box');
+    me.o.run(checkIn(me.o, today, { key: 'mood', kind: 'faces' }, 2));
+    const made = addTo(me.o, today, fromText(`- [ ] secret plan @${today}\n  - secret detail\n- [?] secret idea`));
+    me.o.run(made.drafts);
+    const secret = made.ids[0]!;
+    me.o.run(mirror(me.o, secret, me.id('Projects'), null).drafts);
+    me.o.run(mirror(me.o, me.id('Public thing'), today, null).drafts);
+    me.o.run(moveTo(me.o, [JOURNAL], me.id('Box'), null));
+    const before = await me.text();
+    expect(before).toContain('secret detail');
+
+    const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Robo', access: 'write' })).body;
+    expect(agent.journal).toBe(false);
+    const act = use(token);
+    const copy = me.o.mirrorsOf(secret)[0]!;
+    const ids = [secret, secret.slice(0, 7), copy, me.id('secret detail'), today, 'journal', 'Check-ins', `${base}/#/${today}`];
+    const asked: [string, unknown][] = [
+      ...['secret', '#mood', 'is:todo', 'is:idea', 'date:today', 'changed:1d'].map((query): [string, unknown] => ['search', { query }]),
+      ['fetch', { id: 'top', depth: 9 }], ['fetch', { id: me.id('Projects') }], ['fetch', { id: me.id('Box') }], ['tasks', {}],
+      ...ids.flatMap((id): [string, unknown][] => [
+        ['fetch', { id }], ['update', { id, note: 'mine' }], ['complete', { ids: [id] }], ['delete', { ids: [id] }], ['add', { text: 'x', to: id }],
+        ['move', { ids: [id], to: 'top' }], ['move', { ids: [me.id('Kitchen')], to: id }], ['move', { ids: [me.id('Kitchen')], to: 'top', after: id }],
+      ]),
+    ];
+    for (const [tool, args] of asked) {
+      const answer = await act(tool, args);
+      expect(JSON.stringify(answer), `${tool} ${JSON.stringify(args)}`).not.toMatch(/secret|mood|more inside|completed, not|December|"kind":"idea"/);
+      if (!['search', 'tasks'].includes(tool) && !/Projects|Box|top/.test(JSON.stringify(answer))) expect(answer.status, `${tool} ${JSON.stringify(args)}`).toBe(400);
+    }
+    expect((await act('fetch', { id: 'journal' })).error).toMatch(/private.*Settings, Agents/);
+    expect((await act('delete', { ids: [me.id('Box')] })).error).toMatch(/the journal is in it/);
+    expect((await act('search', { query: 'public' })).total).toBe(1);
+    expect(await me.text()).toBe(before);
+
+    // Changing what it may do is not showing it the journal.
+    await asOwner('POST', `/api/agents/${agent.id}`, { access: 'add' });
+    expect((await act('search', { query: 'secret' })).total).toBe(0);
+    await asOwner('POST', `/api/agents/${agent.id}`, { access: 'write', journal: true });
+    expect((await asOwner('GET', '/api/agents')).body.agents).toMatchObject([{ access: 'write', journal: true }]);
+    expect((await act('search', { query: 'secret is:todo' })).total).toBe(1);
+    expect((await act('fetch', { id: today })).metadata.note).toBe('#mood:2');
+    await act('add', { text: 'from an agent', to: 'journal' });
+    await act('add', { text: 'long ago', to: '2020-02-29' });
+    await me.sync();
+    expect(me.o.get(me.o.children(today).at(-1)!)!.text).toBe('from an agent');
+    expect(me.o.get(me.o.children('2020-02-29')[0]!)!.by).toBe('Robo');
+    expect(me.o.children(JOURNAL).at(-1)).toBe('2020-02-29');
+    expect((await act('delete', { ids: ['journal'] })).error).toMatch(/cannot be deleted/);
+    expect((await act('fetch', { id: '2020-03-01' })).error).toMatch(/nothing in the journal/);
+
+    await asOwner('POST', `/api/agents/${agent.id}`, { journal: false });
+    expect((await act('search', { query: 'secret' })).total).toBe(0);
+  });
+});
+
+describe('access', () => {
+  it('needs a key; the owner\'s own session or cookie is not one', async () => {
+    const r = await post('/mcp', {});
+    expect(r.status).toBe(401);
+    expect(r.headers.get('www-authenticate')).toBe(`Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"`);
+    expect((await post('/mcp', {}, { authorization: `Bearer ${owner}` })).status).toBe(401);
+    expect((await post('/api/v1/tasks', {}, { cookie: `swanflowy=${owner}`, 'x-swanflowy': '1' })).status).toBe(401);
+    // And a key does not open the rest.
+    const key = await newKey('write');
+    for (const path of ['/api/agents', '/api/sessions']) {
+      expect((await fetch(base + path, { headers: { authorization: `Bearer ${key}` } })).status).toBe(401);
+    }
+    expect((await fetch(`${base}/api/agents`)).status).toBe(401);
+  });
+
+  it('ends when the key is removed, and can be changed', async () => {
+    const act = use(await newKey('read'));
+    const { agents } = (await asOwner('GET', '/api/agents')).body;
+    expect(agents).toMatchObject([{ name: 'Robo', access: 'read', client: null }]);
+    expect(JSON.stringify(agents)).not.toMatch(/swan_|hash/);
+    await asOwner('POST', `/api/agents/${agents[0].id}`, { access: 'add' });
+    expect((await act('add', { text: 'x' })).added).toHaveLength(1);
+    await asOwner('DELETE', `/api/agents/${agents[0].id}`);
+    expect((await act('tasks')).status).toBe(401);
+  });
+
+  it('refuses other websites', async () => {
+    const authorization = `Bearer ${await newKey('read')}`;
+    expect((await post('/api/v1/tasks', {}, { authorization, origin: 'https://evil.example' })).status).toBe(403);
+    expect((await post('/api/v1/tasks', {}, { authorization, origin: 'null' })).status).toBe(403);
+    expect((await post('/api/v1/tasks', {}, { authorization, origin: base })).status).toBe(200);
+    expect((await post('/api/v1/tasks', {}, { 'x-api-key': authorization.slice(7) })).status).toBe(200);
+  });
+});
+
+describe('MCP', () => {
+  const connect = async (token: string, versionNegotiation: { mode: 'auto' | 'legacy' | { pin: string } }) => {
+    const client = new Client({ name: 'test', version: '1' }, { versionNegotiation });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { authProvider: { token: async () => token } }));
+    return client;
+  };
+
+  it.each([['modern', { mode: { pin: VERSION } }], ['modern', { mode: 'auto' }], ['legacy', { mode: 'legacy' }]] as const)(
+    'works with the official client: %s, %j', async (era, negotiation) => {
+      const client = await connect(await newKey('write'), negotiation);
+      expect(client.getProtocolEra()).toBe(era);
+      expect(client.getInstructions()).toMatch(/endless tree/);
+      const { tools } = await client.listTools();
+      expect(tools.map((t) => t.name)).toEqual(['search', 'fetch', 'tasks', 'add', 'update', 'complete', 'move', 'delete']);
+      const added = await client.callTool({ name: 'add', arguments: { text: 'Hello', kind: 'todo' } });
+      expect((added.content as any)[0].text).toMatch(/^Added to “Inbox”:\n- \[ \] Hello \{\w{7}\}$/);
+      const found = await client.callTool({ name: 'search', arguments: { query: 'hello' } });
+      expect(found.structuredContent).toEqual(JSON.parse((found.content as any)[0].text));
+      expect(found.structuredContent).toMatchObject({ results: [{ title: 'Hello' }] });
+      const failed = await client.callTool({ name: 'fetch', arguments: { id: 'nope' } });
+      expect(failed).toMatchObject({ isError: true, content: [{ text: 'There is no bullet with the id nope' }] });
+      await expect(client.callTool({ name: 'explode', arguments: {} })).rejects.toThrow(/Unknown tool/);
+      await client.close();
+    });
+
+  it('lists only the tools that the agent may use', async () => {
+    const client = await connect(await newKey('add'), { mode: 'auto' });
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['search', 'fetch', 'tasks', 'add']);
+    await expect(client.callTool({ name: 'delete', arguments: { ids: ['x'] } })).rejects.toThrow(/Unknown tool/);
+    await client.close();
+  });
+
+  it('answers odd requests as the specification says', async () => {
+    const authorization = `Bearer ${await newKey('read')}`;
+    const meta = { _meta: { 'io.modelcontextprotocol/protocolVersion': VERSION, 'io.modelcontextprotocol/clientCapabilities': {} } };
+    const send = async (json: unknown, headers: Record<string, string> = {}) => {
+      const r = await post('/mcp', json, { authorization, accept: 'application/json, text/event-stream', ...headers });
+      const text = await r.text();
+      return { status: r.status, body: text ? JSON.parse(text) : undefined };
+    };
+    const request = (method: string, params: object = meta) => ({ jsonrpc: '2.0', id: 1, method, params });
+    const h = (method: string, more = {}) => ({ 'mcp-protocol-version': VERSION, 'mcp-method': method, ...more });
+
+    const call = { ...meta, name: 'tasks', arguments: {} };
+    expect((await send(request('tools/call', call), h('tools/call', { 'mcp-name': 'tasks' }))).status).toBe(200);
+    expect((await send(request('tools/call', call), h('tools/call', { 'mcp-name': `=?base64?${btoa('tasks')}?=` }))).status).toBe(200);
+    for (const headers of [h('tools/call'), h('tools/call', { 'mcp-name': 'add' }), h('tools/list', { 'mcp-name': 'tasks' }), {}]) {
+      expect(await send(request('tools/call', call), headers)).toMatchObject({ status: 400, body: { id: 1, error: { code: -32020 } } });
+    }
+    const old = { _meta: { 'io.modelcontextprotocol/protocolVersion': '2030-01-01' } };
+    expect(await send(request('tools/list', old), { ...h('tools/list'), 'mcp-protocol-version': '2030-01-01' }))
+      .toMatchObject({ status: 400, body: { error: { code: -32022, data: { requested: '2030-01-01', supported: expect.arrayContaining([VERSION]) } } } });
+    expect(await send(request('resources/list'), h('resources/list'))).toMatchObject({ status: 404, body: { error: { code: -32601 } } });
+    expect(await send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: meta }, h('notifications/cancelled'))).toEqual({ status: 202, body: undefined });
+    expect(await send({ jsonrpc: '2.0', id: 1 })).toMatchObject({ status: 400, body: { error: { code: -32600 } } });
+    expect(await send([request('ping', {}), request('tools/list', {})])).toMatchObject({ status: 200, body: [{ result: {} }, { result: { tools: {} } }] });
+    expect((await fetch(`${base}/mcp`, { headers: { authorization } })).status).toBe(405);
+  });
+});
+
+describe('signing in through a browser', () => {
+  /** Plays both the program and the person with the browser. */
+  const provider = (redirectUrl = 'http://localhost:9999/callback') => {
+    const kept: Record<string, any> = {};
+    const p: OAuthClientProvider = {
+      redirectUrl,
+      clientMetadata: { client_name: 'Claude <b>', redirect_uris: [redirectUrl] },
+      state: () => 'the-state',
+      clientInformation: () => kept.client, saveClientInformation: (v) => void (kept.client = v),
+      tokens: () => kept.tokens, saveTokens: (v) => void (kept.tokens = v),
+      redirectToAuthorization: (url) => void (kept.url = url),
+      saveCodeVerifier: (v) => void (kept.verifier = v), codeVerifier: () => kept.verifier,
+      saveDiscoveryState: (v) => void (kept.discovery = v), discoveryState: () => kept.discovery,
+    };
+    return { p, kept };
+  };
+  const answerPage = async (url: URL, fields: Record<string, string>) => {
+    const page = await fetch(url);
+    const html = await page.text();
+    const hidden = [...html.matchAll(/type="hidden" name="(\w+)" value="([^"]*)"/g)].map((m) => [m[1]!, m[2]!.replace(/&#(\d+);/g, (_, c) => String.fromCharCode(c))]);
+    const r = await fetch(`${base}/oauth/authorize`, { method: 'POST', redirect: 'manual', body: new URLSearchParams([...hidden, ...Object.entries(fields)] as [string, string][]) });
+    return { page, html, status: r.status, location: r.headers.get('location'), text: await r.text() };
+  };
+  const begin = async (redirectUrl?: string) => {
+    const { p, kept } = provider(redirectUrl);
+    const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { authProvider: p });
+    await expect(new Client({ name: 't', version: '1' }).connect(transport)).rejects.toThrow();
+    return { p, kept, transport };
+  };
+  const connectAll = async () => {
+    const { p, kept, transport } = await begin();
+    const done = await answerPage(kept.url, { password: PASSWORD, access: 'add', answer: 'yes' });
+    expect(done.status).toBe(303);
+    const back = new URL(done.location!);
+    expect(back.searchParams.get('state')).toBe('the-state');
+    expect(back.searchParams.get('iss')).toBe(base);
+    await transport.finishAuth(back.searchParams);
+    return { p, kept, back };
+  };
+  const token = async (fields: Record<string, string>) => {
+    const r = await fetch(`${base}/oauth/token`, { method: 'POST', body: new URLSearchParams(fields) });
+    return { status: r.status, body: (await r.json()) as any };
+  };
+
+  it('lets the official client in, with what the owner chose', async () => {
+    const { p } = await connectAll();
+    const client = new Client({ name: 't', version: '1' }, { versionNegotiation: { mode: 'auto' } });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { authProvider: p }));
+    expect((await client.listTools()).tools).toHaveLength(4);
+    expect(new Agents(db).list()).toMatchObject([{ name: 'Claude <b>', access: 'add', client: 'a program on this computer' }]);
+    await client.close();
+  });
+
+  it('shows who asks, safely, and wants the password', async () => {
+    const { kept } = await begin();
+    const wrong = await answerPage(kept.url, { password: 'nope', access: 'read', answer: 'yes' });
+    expect(wrong.html).toContain('Claude &#60;b&#62;');
+    expect(wrong.html).toContain('a program on this computer');
+    expect(wrong.page.headers.get('content-security-policy')).toContain("form-action 'self' http://localhost:9999;");
+    expect(wrong.page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect([wrong.status, wrong.location]).toEqual([401, null]);
+    expect(wrong.text).toContain('Wrong password');
+    expect(wrong.html).not.toContain(' checked'); // the owner has to choose
+    expect(wrong.text).toMatch(/value="read" required checked/);
+    const no = await answerPage(kept.url, { answer: 'no' });
+    expect(new URL(no.location!).searchParams.get('error')).toBe('access_denied');
+    for (let i = 0; i < 5; i++) await answerPage(kept.url, { password: 'nope', access: 'read', answer: 'yes' });
+    expect((await answerPage(kept.url, { password: PASSWORD, access: 'read', answer: 'yes' })).status).toBe(429);
+  });
+
+  it('sends the answer only to an address that was registered', async () => {
+    const { kept } = await begin();
+    const to = async (uri: string) => {
+      const url = new URL(kept.url);
+      url.searchParams.set('redirect_uri', uri);
+      const r = await fetch(url, { redirect: 'manual' });
+      return r.status;
+    };
+    expect(await to('http://localhost:1234/callback')).toBe(200); // whatever port is free
+    for (const bad of ['http://localhost:9999/other', 'https://evil.example/callback', 'http://localhost.evil.example:9999/callback', 'javascript:alert(1)']) expect(await to(bad)).toBe(400);
+    const register = async (uri: string) => (await post('/oauth/register', { redirect_uris: [uri] })).status;
+    for (const fine of ['https://claude.ai/api/mcp/auth_callback', 'cursor://anysphere.cursor-mcp/oauth/callback', 'http://127.0.0.1/cb']) expect(await register(fine)).toBe(201);
+    for (const bad of ['http://evil.example/cb', 'javascript:alert(1)', 'data:text/html,x', 'https://a.b/#x', 'https://a"b/', 'nonsense']) expect(await register(bad)).toBe(400);
+    // Nobody can make up a client id.
+    const forged = new URL(kept.url);
+    forged.searchParams.set('client_id', `${Buffer.from(JSON.stringify(['x', ['https://evil.example/']])).toString('base64url')}.${'a'.repeat(27)}`);
+    expect((await fetch(forged)).status).toBe(400);
+  });
+
+  it('gives tokens once, only to the program that asked', async () => {
+    const { kept, back } = await connectAll();
+    const again = { grant_type: 'authorization_code', code: back.searchParams.get('code')!, client_id: kept.client.client_id, code_verifier: kept.verifier, redirect_uri: 'http://localhost:9999/callback' };
+    expect(await token(again)).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
+    const fresh = await answerPage(kept.url, { password: PASSWORD, access: 'read', answer: 'yes' });
+    const code = new URL(fresh.location!).searchParams.get('code')!;
+    expect(await token({ ...again, code, code_verifier: 'wrong' })).toMatchObject({ body: { error: 'invalid_grant' } });
+    expect(await token({ ...again, code })).toMatchObject({ body: { error: 'invalid_grant' } }); // the wrong try used it up
+    const url = new URL(kept.url);
+    url.searchParams.delete('code_challenge');
+    // Not sent on: a link to this server must not lead anywhere else by itself.
+    const refused = await fetch(url, { redirect: 'manual' });
+    expect([refused.status, refused.headers.get('location')]).toEqual([400, null]);
+    expect(await refused.text()).toContain('invalid_request');
+  });
+
+  it('takes the answer only from its own page', async () => {
+    const { kept } = await begin();
+    const send = async (headers: Record<string, string>, password = PASSWORD) =>
+      (await fetch(`${base}/oauth/authorize`, {
+        method: 'POST', redirect: 'manual', headers, body: new URLSearchParams([...kept.url.searchParams, ['access', 'read'], ['answer', 'yes'], ['password', password]]),
+      })).status;
+    for (let i = 0; i < 8; i++) {
+      for (const other of [{ 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'same-site' }, { origin: 'https://evil.example' }, { origin: 'null' }]) expect(await send(other as any, 'nope')).toBe(403);
+    }
+    // None of that counts as the owner's own mistakes.
+    expect(await send({ 'sec-fetch-site': 'same-origin' })).toBe(303);
+    expect(await send({ origin: base })).toBe(303);
+  });
+
+  it('disconnects a program when somebody else uses a copy of its token', async () => {
+    const { kept } = await connectAll();
+    const client_id = kept.client.client_id as string;
+    const works = async (t: string) => (await post('/api/v1/tasks', {}, { authorization: `Bearer ${t}` })).status === 200;
+    const renew = async (refresh_token: string) => (await token({ grant_type: 'refresh_token', refresh_token, client_id })).body;
+    const thief = await renew(kept.tokens.refresh_token);
+    expect(await works(thief.access_token)).toBe(true);
+    // Two windows of one program that renew at the same time are no theft.
+    expect((await renew(kept.tokens.refresh_token)).error).toBe('invalid_grant');
+    expect(await works(thief.access_token)).toBe(true);
+    const later = await renew(thief.refresh_token);
+    expect(await works(later.access_token)).toBe(true);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 5 * 60_000 });
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await renew(`${kept.tokens.refresh_token.slice(0, -1)}_`)).error).toBe('invalid_grant'); // made up
+    expect(await works(later.access_token)).toBe(true);
+    expect((await renew(kept.tokens.refresh_token)).error).toBe('invalid_grant');
+    expect(await works(later.access_token)).toBe(false);
+    expect(new Agents(db).list()).toEqual([]);
+    expect(said.mock.calls[0]![0]).toContain('used again');
+    said.mockRestore();
+  });
+
+  it('ends with the password, unless the owner wants to keep it', async () => {
+    const { kept } = await connectAll();
+    const code = new URL((await answerPage(kept.url, { password: PASSWORD, access: 'write', answer: 'yes' })).location!).searchParams.get('code')!;
+    const change = (current: string, password: string, more = {}) => asOwner('POST', '/api/password', { current, password, ...more });
+    expect((await change(PASSWORD, 'another long password', { keepAgents: true })).status).toBe(200);
+    expect(new Agents(db).list()).toHaveLength(1);
+    // A code from before cannot be used after.
+    expect(await token({ grant_type: 'authorization_code', code, client_id: kept.client.client_id, code_verifier: kept.verifier })).toMatchObject({ body: { error: 'invalid_grant' } });
+    expect((await change('another long password', PASSWORD)).status).toBe(200);
+    expect(new Agents(db).list()).toEqual([]);
+    await newKey('write');
+    new Auth(db).reset();
+    expect(new Agents(db).list()).toEqual([]);
+  });
+
+  it('renews tokens, even when an answer got lost, until the owner removes the connection', async () => {
+    const { kept } = await connectAll();
+    const [old, client_id] = [kept.tokens, kept.client.client_id as string];
+    const works = async (t: string) => (await post('/api/v1/tasks', {}, { authorization: `Bearer ${t}` })).status === 200;
+    expect(await works(old.access_token)).toBe(true);
+    const renew = (refresh_token: string, id = client_id) => token({ grant_type: 'refresh_token', refresh_token, client_id: id });
+    expect((await renew(old.refresh_token, 'someone else')).status).toBe(400);
+    await renew(old.refresh_token); // never arrives
+    const next = (await renew(old.refresh_token)).body;
+    expect(await works(old.access_token)).toBe(false);
+    expect(await works(next.access_token)).toBe(true);
+    expect((await renew(old.refresh_token)).body.error).toBe('invalid_grant');
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 25 * 3_600_000 });
+    expect(await works(next.access_token)).toBe(false);
+    const last = (await renew(next.refresh_token)).body;
+    expect(await works(last.access_token)).toBe(true);
+    const agents = new Agents(db);
+    agents.remove(agents.list()[0]!.id);
+    expect((await renew(last.refresh_token)).status).toBe(400);
+  });
+
+  it('describes itself where programs look for it, and nowhere else', async () => {
+    const get = async (path: string, headers = {}) => {
+      const r = await fetch(base + path, { headers });
+      return r.status === 200 ? ((await r.json()) as any) : r.status;
+    };
+    expect(await get('/.well-known/oauth-protected-resource/mcp')).toMatchObject({ resource: `${base}/mcp`, authorization_servers: [base] });
+    expect(await get('/.well-known/oauth-authorization-server', { 'x-forwarded-proto': 'https' })).toMatchObject({ issuer: base.replace('http', 'https') });
+    expect(await get('/.well-known/openid-configuration')).toBe(404);
+    expect((await get('/api/v1/openapi.json')).paths['/add'].post.requestBody.content['application/json'].schema.required).toEqual(['text']);
+  });
+});

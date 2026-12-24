@@ -1,0 +1,233 @@
+import { describeDate, describeRepeat, formatDate, hasTime, parseDate, REPEAT, splitDue } from './dates.ts';
+import { ROOT } from './types.ts';
+
+/**
+ * Inline markup. Bullets are stored as plain text with light markdown, so the
+ * data stays readable without this app and merging works on ordinary words:
+ *
+ *   **bold** *italic* ~~strike~~ ==highlight== `code` [label](url)
+ *   #tag #sleep:7.5 @person @2026-12-25 @2026-12-25 09:00 @2026-12-25 every week
+ */
+export type Style = 'b' | 'i' | 's' | 'hl' | 'code';
+
+export interface Segment {
+  text: string;
+  styles: Style[];
+  /** Markup characters, only shown while the bullet is being edited. */
+  syntax?: true;
+  tag?: string;
+  mention?: string;
+  /** "2026-12-25" or "2026-12-25 09:00". */
+  date?: string;
+  /** How the date repeats: "every week". */
+  repeat?: string;
+  href?: string;
+}
+
+const DATE = String.raw`@\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?(?![\d-])(?: ${REPEAT})?`;
+const PATTERN = new RegExp(
+  [
+    '(?<code>`[^`]+`)',
+    String.raw`(?<link>\[[^\[\]]+\]\([^\s()]*(?:\([^\s()]*\)[^\s()]*)*\))`,
+    String.raw`(?<url>https?://[^\s<>"]*[^\s<>".,;:!?'()\[\]*~=])`,
+    String.raw`(?<open>\*\*(?=\S)|~~(?=\S)|==(?=[^\s=]))`,
+    String.raw`(?<i>\*(?=[^\s*])(?:[^*]*[^\s*])?\*)`,
+    `(?<![\\p{L}\\p{N}_@/&])(?<date>${DATE})`,
+    String.raw`(?<![\p{L}\p{N}_#/&])(?<tag>#[\p{L}\p{N}_][\p{L}\p{N}_:-]*(?:(?<=:\d+)\.\d+)?)`,
+    String.raw`(?<![\p{L}\p{N}_@/&.])(?<mention>@[\p{L}_][\p{L}\p{N}_:-]*)`,
+  ].join('|'),
+  'gu',
+);
+
+/**
+ * The marks that can span other marks: what ends them, or the end of the line.
+ * Looking for that separately keeps the work in proportion to the text. As one
+ * expression, a long line full of unfinished marks would take minutes.
+ */
+const MARKS: Record<string, { style: Style; end: RegExp }> = {
+  '**': { style: 'b', end: /(?<=\S)\*\*(?!\*)|[\n\r\u2028\u2029]/gu },
+  '~~': { style: 's', end: /(?<=\S)~~|[\n\r\u2028\u2029]/gu },
+  '==': { style: 'hl', end: /(?<=[^\s=])==|[\n\r\u2028\u2029]/gu },
+};
+
+/** Splits text into styled pieces whose `text` joined together is exactly the input. */
+export function parseInline(text: string, styles: Style[] = [], href?: string): Segment[] {
+  const out: Segment[] = [];
+  const plain = (t: string) => {
+    if (t) out.push(href === undefined ? { text: t, styles } : { text: t, styles, href });
+  };
+  const syntax = (t: string) => out.push({ text: t, styles, syntax: true });
+  // Nobody writes this; it takes something like a line of thousands of asterisks.
+  if (styles.length >= 12) {
+    plain(text);
+    return out;
+  }
+  let last = 0;
+  let from = 0;
+  /** Up to where each mark is known to have no end. */
+  const unfinished: Record<string, number> = {};
+  for (;;) {
+    // Pieces inside this one use the same expression, so its place has to be set again.
+    PATTERN.lastIndex = from;
+    const m = PATTERN.exec(text);
+    if (!m) break;
+    const g = m.groups!;
+    let all = m[0];
+    if (g.open) {
+      from = m.index + 1;
+      if (from <= (unfinished[g.open] ?? 0)) continue;
+      const { end } = MARKS[g.open]!;
+      end.lastIndex = m.index + 2;
+      const close = end.exec(text);
+      if (close?.[0] !== g.open) {
+        unfinished[g.open] = close?.index ?? text.length;
+        continue;
+      }
+      all = text.slice(m.index, close.index + 2);
+    }
+    from = m.index + all.length;
+    plain(text.slice(last, m.index));
+    last = m.index + all.length;
+    const wrapped = (mark: string, style: Style) => {
+      syntax(mark);
+      out.push(...parseInline(all.slice(mark.length, -mark.length), [...styles, style], href));
+      syntax(mark);
+    };
+    if (g.code) {
+      syntax('`');
+      out.push({ text: all.slice(1, -1), styles: [...styles, 'code'], ...(href === undefined ? {} : { href }) });
+      syntax('`');
+    } else if (g.link) {
+      const split = all.indexOf('](');
+      syntax('[');
+      out.push(...parseInline(all.slice(1, split), styles, all.slice(split + 2, -1)));
+      syntax(all.slice(split));
+    } else if (g.open) wrapped(g.open, MARKS[g.open]!.style);
+    else if (g.i) wrapped('*', 'i');
+    else if (href !== undefined) plain(all);
+    else if (g.url) out.push({ text: all, styles, href: all });
+    else if (g.date) {
+      const { date, repeat } = splitDue(all.slice(1));
+      out.push({ text: all, styles, date, ...(repeat ? { repeat } : {}) });
+    }
+    else if (g.tag) out.push({ text: all, styles, tag: all });
+    else out.push({ text: all, styles, mention: all });
+  }
+  plain(text.slice(last));
+  return out;
+}
+
+/** The text as it reads, without markup characters. */
+export function plainText(text: string): string {
+  if (!/[`[*~=]/.test(text)) return text;
+  return parseInline(text).map((s) => (s.syntax ? '' : s.text)).join('');
+}
+
+export function tagsIn(text: string): string[] {
+  if (!text.includes('#') && !text.includes('@')) return [];
+  return parseInline(text).flatMap((s) => s.tag ?? s.mention ?? []);
+}
+
+export interface DateInText {
+  /** "2026-12-25" or "2026-12-25 09:00". */
+  date: string;
+  repeat: string | null;
+  /** Where it stands. */
+  start: number;
+  end: number;
+}
+export interface Due extends DateInText {
+  field: 'text' | 'note';
+}
+
+/** Everything written like a date, also when there is no such day. */
+export function datesWritten(text: string): DateInText[] {
+  if (!text.includes('@')) return [];
+  const out: DateInText[] = [];
+  let start = 0;
+  for (const s of parseInline(text)) {
+    const end = start + s.text.length;
+    if (s.date) out.push({ date: s.date, repeat: s.repeat ?? null, start, end });
+    start = end;
+  }
+  return out;
+}
+
+export const datesIn = (text: string): string[] => datesWritten(text).map((d) => d.date).filter(isRealDate);
+
+/** All dates in the text, and then those in the note. The first one is when it is due. */
+export function duesIn(node: { text: string; note: string }): Due[] {
+  return (['text', 'note'] as const).flatMap((field) => datesWritten(node[field]).filter((d) => isRealDate(d.date)).map((d) => ({ ...d, field })));
+}
+export const dueIn = (node: { text: string; note: string }): Due | null => duesIn(node)[0] ?? null;
+
+/** The text with its date replaced, added, or (null) removed. `due` is what goes behind the @. */
+export function withDue(node: { text: string; note: string }, due: string | null): { field: 'text' | 'note'; v: string } {
+  const now = dueIn(node);
+  const text = node[now?.field ?? 'text'];
+  if (now && due !== null) return { field: now.field, v: `${text.slice(0, now.start)}@${due}${text.slice(now.end)}` };
+  if (now) return { field: now.field, v: `${text.slice(0, now.start).trimEnd()} ${text.slice(now.end).trimStart()}`.trim() };
+  return { field: 'text', v: due === null ? text : `${text.trimEnd()} @${due}`.trimStart() };
+}
+
+/** What can stand behind an @, for people: "Tomorrow 9:00 AM, every week". */
+export function describeDue(due: string, now = new Date(), locale?: string): string {
+  const { date, repeat } = splitDue(due);
+  return describeDate(date, now, locale) + (repeat ? `, ${describeRepeat(repeat)}` : '');
+}
+
+/** The text of a bullet has no line breaks, unless it is code. */
+export const oneLine = (text: string) => text.replace(/\s*\n\s*/g, ' ');
+
+/** The text without its dates and markup characters, for places that show the date separately. */
+export const titleOf = (text: string) =>
+  parseInline(text).map((s) => (s.syntax || s.date ? '' : s.text)).join('').replace(/\s+/g, ' ').trim();
+
+function isRealDate(value: string): boolean {
+  const d = parseDate(value);
+  return !Number.isNaN(d.getTime()) && formatDate(d, hasTime(value)) === value;
+}
+
+// ---- links to bullets ------------------------------------------------------------
+
+/** What an id is made of. The lists that Swanflowy makes itself have a hyphen in theirs: "idea-list". */
+const ID = String.raw`[\w-]{1,64}`;
+const WHOLE_ID = new RegExp(`^${ID}$`);
+const LINK = new RegExp(`^#/(${ID})$`);
+const LINKS = new RegExp(String.raw`\]\(#/(${ID})\)`, 'g');
+
+export const isId = (v: unknown): v is string => typeof v === 'string' && WHOLE_ID.test(v);
+
+/** Where a link to a bullet leads, which is also the address of its page. */
+export const nodeLink = (id: string) => `#/${id === ROOT ? '' : id}`;
+
+/** The bullet that a link leads to; null when it leads somewhere else. */
+export const linkedId = (href: string): string | null => href.match(LINK)?.[1] ?? null;
+
+/** Points links in a text at the new ids of bullets that got one. */
+export const relink = (text: string, renamed: ReadonlyMap<string, string>) =>
+  text.replace(LINKS, (all, id: string) => (renamed.has(id) ? `](${nodeLink(renamed.get(id)!)})` : all));
+
+/** A link as it is written in a bullet. */
+export function link(label: string, href: string): string {
+  const spaceless = href.replace(/\s/g, '%20');
+  // The end of the address has to be found again.
+  const address = /^[^()]*(\([^()]*\)[^()]*)*$/.test(spaceless) ? spaceless : spaceless.replace(/\(/g, '%28').replace(/\)/g, '%29');
+  return `[${label.replace(/[[\]]/g, '').trim() || 'link'}](${address})`;
+}
+
+// ---- reminders ----------------------------------------------------------------
+
+export interface Reminder {
+  id: string;
+  /** Local wall-clock time, "2026-12-25 09:00". */
+  at: string;
+  title: string;
+}
+
+/** A date with a time of day is a reminder. */
+export function remindersIn(node: { id: string; text: string; note: string }): Reminder[] {
+  const times = new Set([...datesIn(node.text), ...datesIn(node.note)].filter(hasTime));
+  if (!times.size) return [];
+  return [...times].map((at) => ({ id: node.id, at, title: titleOf(node.text) || 'Reminder' }));
+}

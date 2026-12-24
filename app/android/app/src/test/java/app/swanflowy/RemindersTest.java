@@ -1,0 +1,280 @@
+package app.swanflowy;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
+
+import android.app.AlarmManager;
+import android.app.Application;
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.content.Intent;
+import androidx.work.ListenableWorker;
+import androidx.work.WorkInfo;
+import androidx.work.WorkManager;
+import androidx.work.testing.TestWorkerBuilder;
+import androidx.work.testing.WorkManagerTestInitHelper;
+import app.swanflowy.Agenda.Item;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+
+/** The reminders together with Android's own alarms and notifications. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 36)
+public class RemindersTest {
+
+    private Application app;
+    private NotificationManager notifications;
+
+    @Before
+    public void start() {
+        app = RuntimeEnvironment.getApplication();
+        notifications = app.getSystemService(NotificationManager.class);
+        WorkManagerTestInitHelper.initializeTestWorkManager(app);
+    }
+
+    private static String minutesFromNow(int minutes) {
+        return LocalDateTime.now().plusMinutes(minutes).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+    }
+
+    private static Item item(String id, int minutes) {
+        return new Item(id, minutesFromNow(minutes), "Title of " + id);
+    }
+
+    /** As if the item had been handed over before its time. */
+    private void know(Item... items) throws Exception {
+        JSONArray array = new JSONArray();
+        for (Item i : items) array.put(new JSONObject().put("id", i.id()).put("at", i.at()).put("title", i.title()).put("of", i.of()));
+        Reminders.store(app).edit().putString("list", array.toString()).commit();
+    }
+
+    private Long alarm() {
+        var next = shadowOf(app.getSystemService(AlarmManager.class)).peekNextScheduledAlarm();
+        return next == null ? null : next.getTriggerAtMs();
+    }
+
+    private List<String> shown() {
+        List<String> titles = new ArrayList<>();
+        for (Notification n : shadowOf(notifications).getAllNotifications()) titles.add(n.extras.getString(Notification.EXTRA_TITLE));
+        return titles;
+    }
+
+    @Test
+    public void setsOneAlarmForTheFirstReminder() {
+        Item soon = item("soon", 10);
+        Reminders.update(app, List.of(item("later", 60), soon), false);
+        assertEquals(soon.time(ZoneId.systemDefault()), alarm());
+        assertEquals(1, shadowOf(app.getSystemService(AlarmManager.class)).getScheduledAlarms().size());
+        assertEquals(List.of(), shown());
+        Reminders.update(app, List.of(), false);
+        assertNull(alarm());
+    }
+
+    @Test
+    public void theAlarmShowsWhatIsDueOnceAndSetsTheNext() throws Exception {
+        Item now = item("now", -1), later = item("later", 60);
+        know(now, later);
+        new ReminderReceiver().onReceive(app, new Intent());
+        assertEquals(List.of("Title of now"), shown());
+        assertEquals(later.time(ZoneId.systemDefault()), alarm());
+
+        notifications.cancelAll();
+        Reminders.update(app, List.of(now, later), false);
+        new ReminderReceiver().onReceive(app, new Intent(Intent.ACTION_BOOT_COMPLETED));
+        assertEquals(List.of(), shown());
+        assertEquals(later.time(ZoneId.systemDefault()), alarm());
+    }
+
+    @Test
+    public void tappingOpensTheBullet() throws Exception {
+        know(item("one", -1), item("two", -2));
+        Reminders.run(app);
+        assertEquals(2, shown().size());
+        List<String> ids = new ArrayList<>();
+        for (Notification n : shadowOf(notifications).getAllNotifications()) {
+            Intent open = shadowOf(n.contentIntent).getSavedIntent();
+            assertEquals(MainActivity.class.getName(), open.getComponent().getClassName());
+            ids.add(open.getStringExtra(Reminders.REVEAL));
+        }
+        ids.sort(null);
+        assertEquals(List.of("one", "two"), ids);
+    }
+
+    /** Presses a button on the only notification there is. */
+    private void press(String label) {
+        for (Notification.Action a : shadowOf(notifications).getAllNotifications().get(0).actions) {
+            if (label.equals(a.title.toString())) new ReminderReceiver().onReceive(app, shadowOf(a.actionIntent).getSavedIntent());
+        }
+        assertEquals(List.of(), shown());
+    }
+
+    private int waiting() throws Exception {
+        return (int) WorkManager.getInstance(app).getWorkInfosForUniqueWork("answer").get().stream().filter((w) -> w.getState() == WorkInfo.State.ENQUEUED).count();
+    }
+
+    @Test
+    public void snoozesForAnHourAsOftenAsYouLike() throws Exception {
+        Item now = item("tea", -1);
+        know(now);
+        Reminders.run(app);
+        press("In an hour");
+        JSONObject later = stored().getJSONObject(0);
+        assertEquals(1, stored().length());
+        assertEquals(now.at(), later.getString("of"));
+        long wait = alarm() - System.currentTimeMillis();
+        assertTrue(wait > 58 * 60_000 && wait <= 60 * 60_000);
+        assertEquals(0, Reminders.answered(app).length());
+
+        // An hour later.
+        know(new Item("tea", item("tea", 0).at(), "Tea", now.at()));
+        Reminders.run(app);
+        assertEquals(List.of("Tea"), shown());
+        press("Done");
+        assertEquals(0, stored().length());
+        // It is about the time that the bullet has, not about when it was shown.
+        assertEquals(now.at(), Reminders.answered(app).getJSONObject(0).getString("at"));
+    }
+
+    @Test
+    public void tellsTheServerWhatWasDone() throws Exception {
+        Item water = item("water", -1);
+        String next = item("water", 1440).at();
+        int[] status = { 200 };
+        List<String> asked = new ArrayList<>();
+        ServerSocket server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress());
+        Thread thread = new Thread(() -> {
+            try {
+                for (;;) answer(server.accept(), status[0], "[{\"id\":\"water\",\"at\":\"" + next + "\",\"title\":\"Water\"}]", asked);
+            } catch (IOException e) {
+                // closed: the test is over
+            }
+        });
+        know(water);
+        Reminders.run(app);
+        press("Done");
+        assertEquals("without a server the app has to do it", 0, waiting());
+
+        Reminders.store(app).edit().putString("url", "http://127.0.0.1:1").putString("token", "secret").commit();
+        refresh(); // nobody is there
+        assertEquals(1, Reminders.answered(app).length());
+        Reminders.store(app).edit().putString("url", "http://127.0.0.1:" + server.getLocalPort()).commit();
+        thread.start();
+        try {
+            status[0] = 404; // a server from before there were buttons
+            refresh();
+            assertEquals(1, Reminders.answered(app).length());
+
+            status[0] = 200;
+            Reminders.store(app).edit().putBoolean("unsent", true).commit();
+            refresh();
+            assertEquals("the app may know more about it", 1, Reminders.answered(app).length());
+            Reminders.store(app).edit().putBoolean("unsent", false).commit();
+            refresh();
+            assertEquals(0, Reminders.answered(app).length());
+            assertEquals(new Item("water", next, "Water").time(ZoneId.systemDefault()), alarm());
+            refresh();
+            assertEquals(List.of("POST", "POST", "POST", "GET"), asked.stream().map((a) -> a.split(" ")[0]).toList());
+        } finally {
+            server.close();
+        }
+
+        know(water);
+        Reminders.run(app);
+        press("Done");
+        assertEquals(1, waiting());
+        JSONArray sent = Reminders.answered(app);
+        know(item("other", -1));
+        Reminders.run(app);
+        press("Done");
+        Reminders.arrived(app, sent);
+        assertEquals("other", Reminders.answered(app).getJSONObject(0).getString("id"));
+        assertEquals(1, Reminders.answered(app).length());
+    }
+
+    @Test
+    public void fetchesRemindersOfOtherDevices() throws Exception {
+        Item mine = item("mine", 30), theirs = item("theirs", 20);
+        int[] status = { 200 };
+        List<String> asked = new ArrayList<>();
+        ServerSocket server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress());
+        Thread thread = new Thread(() -> {
+            try {
+                for (;;) answer(server.accept(), status[0], "[{\"id\":\"theirs\",\"at\":\"" + theirs.at() + "\",\"title\":\"Thé 🍵\"}]", asked);
+            } catch (IOException e) {
+                // closed: the test is over
+            }
+        });
+        thread.start();
+        try {
+            know(mine);
+            Reminders.store(app).edit().putString("url", "http://127.0.0.1:" + server.getLocalPort())
+                .putString("token", "secret").putBoolean("unsent", true).commit();
+
+            status[0] = 401;
+            refresh();
+            assertEquals(1, stored().length());
+
+            status[0] = 200;
+            refresh();
+            assertEquals(theirs.time(ZoneId.systemDefault()), alarm());
+            assertEquals(2, stored().length()); // mine is not on the server yet
+            assertEquals("Thé 🍵", stored().getJSONObject(0).getString("title"));
+
+            Reminders.store(app).edit().putBoolean("unsent", false).commit();
+            refresh();
+            assertEquals(1, stored().length());
+            String request = "GET /api/reminders HTTP/1.1, Authorization: Bearer secret, X-Swanflowy: 1";
+            assertEquals(List.of(request, request, request), asked);
+        } finally {
+            server.close();
+        }
+        refresh(); // without a server nothing is lost
+        assertEquals(1, stored().length());
+        assertNotNull(alarm());
+    }
+
+    private static void answer(Socket socket, int status, String json, List<String> asked) throws IOException {
+        try (socket) {
+            BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+            List<String> lines = new ArrayList<>();
+            for (String line; !(line = in.readLine()).isEmpty(); ) {
+                if (line.matches("(GET|POST|Authorization:|X-Swanflowy:) .*")) lines.add(line);
+            }
+            asked.add(String.join(", ", lines));
+            byte[] body = json.getBytes(StandardCharsets.UTF_8);
+            String head = "HTTP/1.1 " + status + " x\r\nConnection: close\r\nContent-Length: " + body.length + "\r\n\r\n";
+            socket.getOutputStream().write(head.getBytes(StandardCharsets.UTF_8));
+            socket.getOutputStream().write(body);
+        }
+    }
+
+    private JSONArray stored() throws Exception {
+        return new JSONArray(Reminders.store(app).getString("list", "[]"));
+    }
+
+    private void refresh() {
+        var result = TestWorkerBuilder.from(app, RefreshWorker.class, Executors.newSingleThreadExecutor()).build().doWork();
+        assertEquals(ListenableWorker.Result.success(), result);
+    }
+}

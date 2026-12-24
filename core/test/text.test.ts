@@ -1,0 +1,212 @@
+import { describe, expect, it } from 'vitest';
+import * as fc from 'fast-check';
+import {
+  compareTexts, create, describeDate, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
+  parseQuery, parseWhen, plainText, relink, remindersIn, ROOT, search, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
+} from '../src/index.ts';
+
+const styled = (s: string) => parseInline(s).filter((x) => !x.syntax).map((x) => [x.text, x.styles.join('+')]);
+
+describe('markup', () => {
+  it('splits into pieces that always add up to the original text', async () => {
+    const bits = fc.constantFrom('**', '*', '~~', '==', '`', '[', '](', ')', 'http://x.y', '#a', '@b', '@2026-12-25', ' 09:00', ' ', 'word', '\n');
+    await fc.assert(fc.property(fc.array(bits, { maxLength: 25 }), (parts) => {
+      const text = parts.join('');
+      expect(parseInline(text).map((s) => s.text).join('')).toBe(text);
+    }), { numRuns: 3000 });
+  });
+  it('reads nested formatting', () => {
+    expect(styled('a **b *c* d** e')).toEqual([['a ', ''], ['b ', 'b'], ['c', 'b+i'], [' d', 'b'], [' e', '']]);
+    expect(styled('2 * 3 * 4')).toEqual([['2 * 3 * 4', '']]);
+    expect(plainText('see [the **docs**](https://a.b/c_(d)) `x*y*z`')).toBe('see the docs x*y*z');
+  });
+  it('finds tags but not in urls, addresses or numbers', () => {
+    expect(tagsIn('#work a#b me@x.com https://a.b/#frag @Ann (#two) &#39;')).toEqual(['#work', '@Ann', '#two']);
+  });
+  it('leaves trailing punctuation out of links', () => {
+    expect(parseInline('go to https://a.b/c.').find((s) => s.href)!.href).toBe('https://a.b/c');
+  });
+  it('knows a link to a bullet, the lists with a name of their own included', () => {
+    expect(['#/Ab12', nodeLink(IDEAS), nodeLink(ROOT), '#/a/b', 'https://x.y/#/Ab12'].map(linkedId)).toEqual(['Ab12', IDEAS, null, null, null]);
+    const text = `[a](${nodeLink(IDEAS)}) [b](#/other) [c](https://x.y)`;
+    expect(relink(text, new Map([[IDEAS, 'new-1']]))).toBe('[a](#/new-1) [b](#/other) [c](https://x.y)');
+    expect(parseInline(link('a [b]', nodeLink(IDEAS))).find((s) => s.href)).toMatchObject({ text: 'a b', href: '#/idea-list' });
+    expect(link('[]', '#/x')).toBe('[link](#/x)');
+  });
+  it('makes reminders from dates that have a time', () => {
+    expect(remindersIn({ id: 'x', text: 'Call **Bo** @2026-12-25 09:00 or @2026-12-26', note: '' }))
+      .toEqual([{ id: 'x', at: '2026-12-25 09:00', title: 'Call Bo or' }]);
+    expect(remindersIn({ id: 'x', text: '@2026-02-31 09:00', note: '' })).toEqual([]);
+  });
+});
+
+it('writes links that can be read back, whatever the address', () => {
+  for (const href of ['https://example.org/Tea_(plant)', 'https://example.org/a(b', 'https://example.org/a b)', '#/abc']) {
+    const [found] = parseInline(link('a [label]', href)).filter((s) => s.href);
+    expect(found).toMatchObject({ text: 'a label' });
+    expect(decodeURIComponent(found!.href!)).toBe(href);
+  }
+});
+
+it('marks the words that another text does not have', () => {
+  const marked = (text: string, other: string) => compareTexts(text, other).map((p) => (p.gone ? `[${p.text}]` : p.text)).join('');
+  expect(marked('call Ana on Monday about Rome', 'call Ben on Monday')).toBe('call [Ana] on Monday[ about Rome]');
+  expect(marked('same', 'same and more')).toBe('same');
+  expect(marked('gone', '')).toBe('[gone]');
+  expect(marked('', 'new')).toBe('');
+});
+
+describe('dates', () => {
+  const now = new Date(2026, 11, 23, 14, 30); // a Wednesday
+  it.each([
+    ['today', '2026-12-23'], ['tomorrow 5pm', '2026-12-24 17:00'], ['fri', '2026-12-25'], ['next fri', '2027-01-01'],
+    ['mon', '2026-12-28'], ['next mon', '2026-12-28'], ['wed', '2026-12-30'], ['in 3 days', '2026-12-26'], ['2w', '2027-01-06'],
+    ['dec 25', '2026-12-25'], ['25 dec at 9:30', '2026-12-25 09:30'], ['jan 2', '2027-01-02'], ['1/15', '2027-01-15'],
+    ['2027-03-01 14:00', '2027-03-01 14:00'], ['5pm', '2026-12-23 17:00'], ['9am', '2026-12-24 09:00'], ['12am tomorrow', '2026-12-24 00:00'],
+    ['next week', '2026-12-28'], ['noon', '2026-12-24 12:00'],
+    ['day after tomorrow', '2026-12-25'], ['the day after tomorrow at 9:15', '2026-12-25 09:15'], ['in two days at 10:00', '2026-12-25 10:00'],
+    ['in three weeks', '2027-01-13'], ['in a year', '2027-12-23'], ['2 years', '2028-12-23'], ['this weekend', '2026-12-26'],
+    ['end of month', '2026-12-31'], ['at the end of the year', '2026-12-31'], ['on 27 jan', '2027-01-27'], ['by 27 jan 5pm', '2027-01-27 17:00'],
+    ['27/1', '2027-01-27'], ['25/12/2027', '2027-12-25'], ['9/11 @ 15:00', '2027-09-11 15:00'], ['today @ 3pm', '2026-12-23 15:00'],
+    ['feb 29', '2028-02-29'], ['the 5th', '2027-01-05'], ['31st', '2026-12-31'],
+  ])('%s', (input, want) => expect(parseWhen(input, now)).toBe(want));
+  it.each(['', 'someone', 'feb 30', '25:00', 'ma', '13/45', 'maybe', '2027-13-05', '2027-02-29', '13/13', 'in two minds'])('rejects %j', (input) => expect(parseWhen(input, now)).toBeNull());
+  it('stays in the month it counts to, however short', () => {
+    const jan = new Date(2027, 0, 31, 9);
+    expect(parseWhen('in 1 month', jan)).toBe('2027-02-28');
+    expect(parseWhen('the 30th', jan)).toBe('2027-03-30');
+    expect(parseWhen('this weekend', jan)).toBe('2027-01-31');
+  });
+  it('takes a date apart, and puts it together again', () => {
+    expect(splitDue('2026-12-25 09:00 every! 2 weeks')).toEqual({ date: '2026-12-25 09:00', day: '2026-12-25', time: '09:00', repeat: 'every! 2 weeks' });
+    expect(splitDue('2026-12-25 every mon, fri')).toEqual({ date: '2026-12-25', day: '2026-12-25', time: '', repeat: 'every mon, fri' });
+    expect(splitDue('2026-12-25')).toEqual({ date: '2026-12-25', day: '2026-12-25', time: '', repeat: null });
+    for (const due of ['2026-12-25 09:00 every week', '2026-12-25 every week', '2026-12-25 09:00', '2026-12-25']) {
+      const { day, time, repeat } = splitDue(due);
+      expect(joinDue(day, time, repeat)).toBe(due);
+    }
+  });
+  it('describes days near today by name', () => {
+    expect(describeDate('2026-12-24', now, 'en-US')).toBe('Tomorrow');
+    expect(describeDate('2027-01-05 09:00', now, 'en-US')).toMatch(/^Tue, Jan 5, 2027 9:00\sAM$/);
+  });
+});
+
+describe('ordering', () => {
+  it('always finds room between neighbours', () => {
+    const keys = [orderBetween(null, null)];
+    for (let i = 0; i < 3000; i++) {
+      const at = (i * 7919) % (keys.length + 1);
+      const key = orderBetween(keys[at - 1] ?? null, keys[at] ?? null);
+      if (at > 0) expect(key > keys[at - 1]!).toBe(true);
+      if (at < keys.length) expect(key < keys[at]!).toBe(true);
+      keys.splice(at, 0, key);
+    }
+    const many = ordersBetween(keys[4]!, keys[5]!, 500);
+    expect([keys[4], ...many, keys[5]]).toEqual([keys[4], ...many, keys[5]].sort());
+  });
+});
+
+const build = (trees: Tree[]) => {
+  const o = new Outline();
+  o.run(insertTrees(o, trees, ROOT, null).drafts);
+  return o;
+};
+const lines = (o: Outline, q?: string, root = ROOT, showDone = true) => {
+  const query = q === undefined ? null : parseQuery(q);
+  return layout(o, root, { showDone, search: query && search(o, root, query, showDone) }).rows
+    .map((r) => '  '.repeat(r.depth) + o.get(r.cid)!.text);
+};
+
+describe('rows and search', () => {
+  const o = build(fromText(`- Home
+  - fix sink #repair
+    - buy washer
+  - paint fence #repair:outside
+- Work
+  - [x] send résumé
+  - meeting @2026-12-25 10:00
+    > bring slides`));
+  it('shows matches with the bullets above them', () => {
+    expect(lines(o, 'washer')).toEqual(['Home', '  fix sink #repair', '    buy washer']);
+    expect(lines(o, '#repair ')).toEqual(['Home', '  fix sink #repair', '  paint fence #repair:outside']);
+    expect(lines(o, '#rep')).toHaveLength(3);
+    expect(lines(o, '#repair -fence')).toEqual(['Home', '  fix sink #repair']);
+    expect(lines(o, 'washer OR slides')).toHaveLength(5);
+    expect(lines(o, '"buy wash"')).toHaveLength(3);
+    expect(lines(o, 'resume')).toEqual(['Work', '  send résumé']);
+    expect(lines(o, 'has:note')).toEqual(['Work', '  meeting @2026-12-25 10:00']);
+    expect(lines(o, 'after:2026-12-24 before:2026-12-26')).toHaveLength(2);
+    expect(lines(o, 'resume', ROOT, false)).toEqual([]);
+    expect(lines(o, 'is:done', ROOT, false)).toHaveLength(2);
+  });
+  it('shows a mirrored list in both places and stops at loops', () => {
+    const m = build(fromText('- a\n  - x\n- b'));
+    const [a, b] = m.children(ROOT) as [string, string];
+    const made = mirror(m, a, b, null);
+    m.run([...made.drafts, { t: 'set', id: made.id, f: 'collapsed', v: false }]);
+    expect(lines(m)).toEqual(['a', '  x', 'b', '  a', '    x']);
+    expect(new Set(layout(m, ROOT, { showDone: true }).rows.map((r) => r.key)).size).toBe(5);
+    const x = m.children(a)[0]!;
+    m.run([create(x, 'a0', { mirrorOf: a }).draft]);
+    expect(lines(m)).toEqual(['a', '  x', '    a', 'b', '  a', '    x', '      a']);
+  });
+  it('ranks better names first when jumping', () => {
+    const j = build(fromText('- the workshop notes\n- Work\n- work in progress\n- homework'));
+    expect(findBullets(j, 'work').map((n) => n.text)[0]).toBe('Work');
+    expect(findBullets(j, 'work').at(-1)!.text).toBe('homework');
+  });
+});
+
+describe('import and export', () => {
+  it('reads what WorkFlowy exports', () => {
+    const [t, u] = fromOpml(`<?xml version="1.0"?><opml version="2.0"><head></head><body>
+      <outline text="Trip &lt;b&gt;soon&lt;/b&gt; &lt;time startYear=&quot;2026&quot; startMonth=&quot;5&quot; startDay=&quot;3&quot;&gt;Sun, May 3&lt;/time&gt;" _note="line 1&#10;line 2">
+        <outline _complete="true" text="a &amp;amp; b &gt; c" /></outline>
+      <outline text="&lt;a href=&quot;https://x.y&quot;&gt;site&lt;/a&gt;"/></body></opml>`);
+    expect(t!.text).toBe('Trip **soon** @2026-05-03');
+    expect(t!.note).toBe('line 1\nline 2');
+    expect(t!.children[0]).toMatchObject({ text: 'a & b > c' });
+    expect(t!.children[0]!.done).toBeTruthy();
+    expect(u!.text).toBe('[site](https://x.y)');
+  });
+  it('gets everything back from its own OPML', () => {
+    const src = build([
+      { text: 'a <b> & "c"', note: 'n1\nn2', kind: 'h1', ref: 'one', starred: 5, children: [{ text: 'kid', done: 4, collapsed: true, children: [{ text: 'deep', children: [] }] }] },
+      { text: 'see [a](#/one)', view: 'board', children: [{ mirrorRef: 'one', children: [] }], files: [{ id: 'f', hash: 'a1'.repeat(32), name: 'p.png', type: 'image/png', size: 1 }] },
+      { text: 'if x:\n\treturn 1', kind: 'code', children: [] },
+    ]);
+    const opml = toOpml(src, src.children(ROOT));
+    const back = build(fromOpml(opml));
+    const strip = (o: Outline) => {
+      const index = new Map([...o.walk()].map((n, i) => [n.id, i]));
+      return [...o.walk()].map((n) => ({
+        text: n.text.replace(/#\/(\w+)/, (_, id) => `#/${index.get(id)}`), note: n.note, kind: n.kind, view: n.view, files: n.files,
+        collapsed: n.collapsed, done: n.done !== null, starred: n.starred !== null, parent: index.get(n.parent), mirrorOf: n.mirrorOf && index.get(n.mirrorOf),
+      }));
+    };
+    expect(strip(back)).toEqual(strip(src));
+  });
+  it('is quick with long lines of unfinished marks', () => {
+    const start = performance.now();
+    for (const bad of ['**a ', '~~a ', '==a ', 'x** **a ', '*', '**a ~~a ==a ', '[a](b(', '`a ', '@2026-12-25 every mon,']) {
+      const line = bad.repeat(Math.ceil(100_000 / bad.length));
+      expect(parseInline(line).map((s) => s.text).join('')).toBe(line);
+    }
+    // It takes well under a second. When the work grew with the square of the length, it took minutes.
+    expect(performance.now() - start).toBeLessThan(5000);
+    // An unfinished mark on one line says nothing about the next.
+    expect(styled('**a\n**b** ==c').filter(([, s]) => s)).toEqual([['b', 'b']]);
+  });
+  it('reads pasted lists of many styles', () => {
+    const shape = (ts: Tree[]): unknown => ts.map((t) => (t.children.length ? [t.text, shape(t.children)] : t.text));
+    expect(shape(fromText('one\n\ttwo\n\t\tthree\nfour'))).toEqual([['one', [['two', ['three']]]], 'four']);
+    expect(shape(fromText('* a\n    * b\n  * c\n• d'))).toEqual([['a', ['b', 'c']], 'd']);
+    expect(shape(fromText('-5 degrees\n#tag stays'))).toEqual(['-5 degrees', '#tag stays']);
+  });
+  it('writes text that reads back the same', () => {
+    const text = '- [ ] a\n  > note\n  - ## b\n- [x] c';
+    const o = build(fromText(text));
+    expect(toText(o, o.children(ROOT))).toBe(text);
+  });
+});

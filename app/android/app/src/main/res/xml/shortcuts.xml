@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="speak" android:enabled="true" android:icon="@drawable/ic_mic" android:shortcutShortLabel="@string/speak">
+        <intent android:action="app.swanflowy.ADD" android:targetPackage="app.swanflowy" android:targetClass="app.swanflowy.MainActivity">
+            <extra android:name="as" android:value="todo" />
+            <extra android:name="voice" android:value="true" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="note" android:enabled="true" android:icon="@drawable/ic_note" android:shortcutShortLabel="@string/add_note">
+        <intent android:action="app.swanflowy.ADD" android:targetPackage="app.swanflowy" android:targetClass="app.swanflowy.MainActivity">
+            <extra android:name="as" android:value="note" />
+            <extra android:name="voice" android:value="false" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="todo" android:enabled="true" android:icon="@drawable/ic_add" android:shortcutShortLabel="@string/add_todo">
+        <intent android:action="app.swanflowy.ADD" android:targetPackage="app.swanflowy" android:targetClass="app.swanflowy.MainActivity">
+            <extra android:name="as" android:value="todo" />
+            <extra android:name="voice" android:value="false" />
+        </intent>
+    </shortcut>
+</shortcuts>

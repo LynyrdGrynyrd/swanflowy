@@ -1,0 +1,358 @@
+import { devices, type Locator, type Page } from '@playwright/test';
+import { formatDate } from '@swanflowy/core';
+import { bullet, expect, expectOutline, focusedText, inMenu, outlineOf, synced, test, write } from './fixtures.ts';
+
+/** Selecting bullets one by one, by touch. */
+
+const HOUSE = `
+  Kitchen
+    Milk
+    Bread
+      Rye
+    Salt
+  Garden
+    Soil
+    Seeds
+  Shed
+`;
+
+const bar = (page: Page) => page.getByRole('toolbar', { name: 'Selected bullets' });
+const count = (page: Page) => bar(page).getByRole('status');
+const act = (page: Page, name: string) => bar(page).getByRole('button', { name }).tap();
+
+/** A finger on a part of the page, whatever it is that takes the tap. */
+async function touchAt(part: Locator) {
+  const box = (await part.boundingBox())!;
+  await part.page().touchscreen.tap(box.x + Math.min(12, box.width / 2), box.y + box.height / 2);
+}
+const touch = (page: Page, text: string, part = '.text') => touchAt(bullet(page, text).locator(`> .line ${part}`).first());
+
+async function openMenu(page: Page, text: string) {
+  await touch(page, text);
+  await page.getByRole('toolbar', { name: 'Edit bullet' }).getByRole('button', { name: 'More' }).tap();
+}
+
+async function moveTo(page: Page, target: string) {
+  await act(page, 'Move to…');
+  await page.getByRole('combobox', { name: 'Move to…' }).fill(target);
+  await page.keyboard.press('Enter');
+}
+
+async function pick(page: Page, first: string, ...others: string[]) {
+  await openMenu(page, first);
+  await inMenu(page, 'Select several').tap();
+  for (const text of others) await touch(page, text);
+  await expect(count(page)).toHaveText(`${others.length + 1} selected`);
+}
+
+/** Undo is with the editing buttons. */
+async function undo(page: Page, near: string) {
+  await touch(page, near);
+  await page.getByRole('button', { name: 'Undo' }).tap();
+  await page.locator(':focus').evaluate((el) => el.blur());
+}
+
+test('bullets that are apart move together, in the order of the page, and one undo brings them back', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  await write(phone, HOUSE);
+  await touch(phone, 'Milk');
+  await expect.poll(() => focusedText(phone)).toMatch(/\|/);
+  // Not in the order in which they are.
+  await pick(phone, 'Seeds', 'Salt', 'Rye', 'Milk');
+  expect(await focusedText(phone)).toBe(null);
+  await expect(phone.getByRole('toolbar')).toHaveCount(1);
+  await expect(phone.getByRole('button', { name: 'Quick add' })).toHaveCount(0);
+  await expectOutline(phone, `
+    Kitchen
+      > Milk
+      Bread
+        > Rye
+      > Salt
+    Garden
+      Soil
+      > Seeds
+    Shed
+  `);
+  await moveTo(phone, 'Shed');
+  await expectOutline(phone, `
+    Kitchen
+      Bread
+    Garden
+      Soil
+    Shed
+      Milk
+      Rye
+      Salt
+      Seeds
+  `);
+  await expect(bar(phone)).toHaveCount(0);
+  await undo(phone, 'Garden');
+  await expectOutline(phone, HOUSE);
+});
+
+test('a bullet and what is in it, both selected, move and go as one', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  await write(phone, HOUSE);
+  await pick(phone, 'Rye', 'Bread', 'Soil');
+  await moveTo(phone, 'Shed');
+  await expectOutline(phone, `
+    Kitchen
+      Milk
+      Salt
+    Garden
+      Seeds
+    Shed
+      Bread
+        Rye
+      Soil
+  `);
+  await undo(phone, 'Garden');
+  await expectOutline(phone, HOUSE);
+  await pick(phone, 'Rye', 'Bread', 'Soil');
+  await act(phone, 'Delete');
+  await expect(phone.locator('.toast')).toContainText('Deleted 3 bullets');
+  await expect(bar(phone)).toHaveCount(0);
+  await expectOutline(phone, `
+    Kitchen
+      Milk
+      Salt
+    Garden
+      Seeds
+    Shed
+  `);
+  await phone.locator('.toast').getByRole('button', { name: 'Undo' }).tap();
+  await expectOutline(phone, HOUSE);
+  // What does nothing to the bullets inside is done to each one that is selected.
+  await pick(phone, 'Rye', 'Bread', 'Soil');
+  await act(phone, 'More');
+  await expect(phone.getByRole('menu').locator('strong')).toHaveText('3 bullets');
+  await inMenu(phone, 'Priority 1').tap();
+  await expect(phone.locator('.line.p1')).toHaveCount(3);
+  await act(phone, 'Complete');
+  await expectOutline(phone, `
+    Kitchen
+      Milk
+      x Bread
+        x Rye
+      Salt
+    Garden
+      x Soil
+      Seeds
+    Shed
+  `);
+});
+
+test('the same bullet selected in a mirror and in its original', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  await write(phone, `
+    Soup
+      Salt
+    Lunch
+    Shed
+  `);
+  await openMenu(phone, 'Soup');
+  await inMenu(phone, 'Mirror to…').tap();
+  await phone.getByRole('combobox', { name: 'Mirror to…' }).fill('Lunch');
+  await phone.keyboard.press('Enter');
+  await phone.locator('.row').filter({ has: phone.locator('.mirror') }).getByRole('button', { name: 'Expand' }).tap();
+  const both = `
+    Soup
+      Salt
+    Lunch
+      ~ Soup
+        Salt
+    Shed
+  `;
+  await expectOutline(phone, both);
+  const touchLine = (n: number) => touchAt(phone.locator('.rows > .row .text').nth(n));
+  await pick(phone, 'Salt');
+  await touchLine(4);
+  await expect(count(phone)).toHaveText('2 selected');
+  await moveTo(phone, 'Shed');
+  await expectOutline(phone, `
+    Soup
+    Lunch
+      ~ Soup
+    Shed
+      Salt
+  `);
+  await undo(phone, 'Shed');
+  await expectOutline(phone, both);
+  // The bullet itself and its mirror.
+  await pick(phone, 'Soup');
+  await touchLine(3);
+  await moveTo(phone, 'Shed');
+  await expectOutline(phone, `
+    Lunch
+    Shed
+      Soup
+        Salt
+      ~ Soup
+        Salt
+  `);
+  await undo(phone, 'Lunch');
+  await expectOutline(phone, both);
+  await pick(phone, 'Soup');
+  await touchLine(3);
+  await act(phone, 'Delete');
+  await expectOutline(phone, `
+    Lunch
+    Shed
+  `);
+  await phone.locator('.toast').getByRole('button', { name: 'Undo' }).tap();
+  await expectOutline(phone, both);
+});
+
+test('completing bullets that are apart, and the menu for them', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  await write(phone, HOUSE);
+  await pick(phone, 'Milk', 'Seeds');
+  await act(phone, 'More');
+  await expect(phone.getByRole('menu').locator('strong')).toHaveText('2 bullets');
+  await expect(inMenu(phone, 'Copy as text')).toBeVisible();
+  // Their copies would all go to the last one. The rest is for one bullet.
+  for (const name of ['Duplicate', 'Select several', 'Add note', 'Open']) await expect(phone.getByRole('menuitem', { name })).toHaveCount(0);
+  await inMenu(phone, 'Priority 1').tap();
+  await expect(phone.locator('.line.p1')).toHaveCount(2);
+  await expect(count(phone)).toHaveText('2 selected');
+  await act(phone, 'Complete');
+  await expect(bar(phone)).toHaveCount(0);
+  const done = `
+    Kitchen
+      x Milk
+      Bread
+        Rye
+      Salt
+    Garden
+      Soil
+      x Seeds
+    Shed
+  `;
+  await expectOutline(phone, done);
+  await undo(phone, 'Garden');
+  await expectOutline(phone, HOUSE);
+  await pick(phone, 'Milk');
+  await act(phone, 'Complete');
+  // With one that is still open among them, they are all completed.
+  await pick(phone, 'Milk', 'Seeds');
+  await act(phone, 'Complete');
+  await expectOutline(phone, done);
+  await pick(phone, 'Seeds', 'Milk');
+  await act(phone, 'Uncomplete');
+  await expectOutline(phone, HOUSE);
+  // Those of one list can be duplicated.
+  await pick(phone, 'Milk', 'Salt');
+  await act(phone, 'More');
+  await inMenu(phone, 'Duplicate').tap();
+  await expect.poll(async () => (await outlineOf(phone)).slice(1, 7)).toEqual(['  Milk', '  Bread', '    Rye', '  Salt', '  Milk', '  Salt']);
+  await expect(bar(phone)).toHaveCount(0);
+});
+
+test('a tap only selects until that ends, and then edits again', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  await write(phone, `
+    Kitchen
+      Milk #shop
+      Bread
+    Garden
+  `);
+  const marks = () => outlineOf(phone);
+  await openMenu(phone, 'Milk');
+  await inMenu(phone, 'To-do').tap();
+  await pick(phone, 'Garden');
+  // The checkbox, a tag and the dot are part of the bullet now.
+  for (const part of ['.check', '.tag', '.bullet']) {
+    await touch(phone, 'Milk', part);
+    await expect(count(phone)).toHaveText('2 selected');
+    await touch(phone, 'Milk');
+    await expect(count(phone)).toHaveText('1 selected');
+  }
+  expect(new URL(phone.url()).hash).toBe('');
+  expect(await marks()).toEqual(['Kitchen', '  Milk #shop', '  Bread', '> Garden']);
+  // What is folded away is not part of it, until it is back.
+  await touch(phone, 'Bread');
+  await phone.getByRole('button', { name: 'Collapse' }).tap();
+  await expect(count(phone)).toHaveText('1 selected');
+  await touch(phone, 'Garden');
+  await expect(count(phone)).toHaveText('0 selected');
+  await expect(bar(phone).getByRole('button')).toHaveCount(1);
+  await phone.getByRole('button', { name: 'Expand' }).tap();
+  await expect(count(phone)).toHaveText('1 selected');
+
+  // Taking out the last one.
+  await touch(phone, 'Bread');
+  await expect(bar(phone)).toHaveCount(0);
+  await touch(phone, 'Bread');
+  await expect.poll(() => focusedText(phone)).toMatch(/\|/);
+  // The button.
+  await pick(phone, 'Bread', 'Garden');
+  await act(phone, 'Stop selecting');
+  await expect(bar(phone)).toHaveCount(0);
+  expect(await marks()).toEqual(['Kitchen', '  Milk #shop', '  Bread', 'Garden']);
+  await touch(phone, 'Garden');
+  await expect.poll(() => focusedText(phone)).toMatch(/\|/);
+  // Started from the / list, and ended with Escape.
+  await phone.keyboard.press('End');
+  await phone.keyboard.type(' /sel');
+  await phone.getByRole('option', { name: 'Select several' }).tap();
+  await expect(count(phone)).toHaveText('1 selected');
+  expect(await focusedText(phone)).toBe(null);
+  await phone.keyboard.press('Escape');
+  await expect(bar(phone)).toHaveCount(0);
+  // Going somewhere else.
+  await pick(phone, 'Bread', 'Garden');
+  await phone.evaluate(() => { location.hash = '#/today'; });
+  await expect(phone.locator('.page')).toBeVisible();
+  await phone.goBack();
+  await expect.poll(marks).toEqual(['Kitchen', '  Milk #shop', '  Bread', 'Garden']);
+  await expect(bar(phone)).toHaveCount(0);
+});
+
+test('cards of different columns, and where selecting several is not offered', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  await write(phone, `
+    Plan
+      Now
+        Paint
+        Sand
+      Later
+        Dig
+  `);
+  await openMenu(phone, 'Plan');
+  await inMenu(phone, 'Show as board').tap();
+  const card = (text: string) => phone.locator('.card', { hasText: text });
+  await card('Dig').locator('.text').tap();
+  await phone.getByRole('button', { name: 'More', exact: true }).tap();
+  await inMenu(phone, 'Select several').tap();
+  await card('Paint').tap();
+  await expect(phone.locator('.card.selected')).toHaveCount(2);
+  await moveTo(phone, 'Later');
+  await expect(phone.locator('.column').nth(1).locator('.card .text')).toHaveText(['Paint', 'Dig']);
+  // In an opened bullet its title cannot be selected.
+  await phone.locator('.column-title .bullet').first().tap();
+  const title = phone.locator('.title .text');
+  await expect(title).toHaveText('Now');
+  await title.tap();
+  await phone.getByRole('button', { name: 'More', exact: true }).tap();
+  await expect(inMenu(phone, 'Complete')).toBeVisible();
+  await expect(phone.getByRole('menuitem', { name: 'Select several' })).toHaveCount(0);
+  await phone.locator('.veil').tap({ position: { x: 200, y: 20 } });
+  await pick(phone, 'Sand');
+  await touchAt(title);
+  await expect(count(phone)).toHaveText('1 selected');
+  expect(await focusedText(phone)).toBe(null);
+});
+
+test('with a mouse, and in lists, there is no such line in the menu', async ({ app, device }) => {
+  await write(app, `Call Ana @${formatDate(new Date())}`);
+  await synced(app);
+  await bullet(app, 'Call Ana').locator('> .line').hover();
+  await bullet(app, 'Call Ana').locator('.more').click();
+  await expect(inMenu(app, 'Copy as text')).toBeVisible();
+  await expect(app.getByRole('menuitem', { name: 'Select several' })).toHaveCount(0);
+  const phone = await device(devices['Pixel 7']);
+  await phone.evaluate(() => { location.hash = '#/today'; });
+  await phone.getByRole('button', { name: /^Actions for/ }).tap();
+  await expect(inMenu(phone, 'Copy as text')).toBeVisible();
+  await expect(phone.getByRole('menuitem', { name: 'Select several' })).toHaveCount(0);
+});

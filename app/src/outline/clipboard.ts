@@ -1,0 +1,71 @@
+import { fromOpml, fromText, oneLine, toOpml } from '@swanflowy/core';
+import { outline } from '../data/engine.ts';
+import { live, selectedRows } from '../screen.ts';
+import { openBox, toast, ui } from '../ui.ts';
+import { attachFiles, pasteTrees, removeRows, replaceText, textOf } from './actions.ts';
+import { caretIn } from './caret.ts';
+import { rowAt, spotOf, type Area } from './spot.ts';
+import { fromWebPage } from './webpage.ts';
+
+const OPML = 'text/x-opml';
+
+/** Copy, cut and paste, and files that are dropped. */
+export function attachClipboard({ on, signal }: Area) {
+  const copy = (e: ClipboardEvent) => {
+    if (!ui.get().selection || openBox() || (e.target instanceof Element && e.target.closest('input, textarea'))) return;
+    const rows = selectedRows();
+    if (!rows.length) return;
+    e.preventDefault();
+    e.clipboardData?.setData('text/plain', textOf(rows));
+    // For pasting here: with attachments and all. A copy does not go into the sidebar once more.
+    const opml = toOpml(outline, rows.map((r) => r.id));
+    e.clipboardData?.setData(OPML, e.type === 'cut' ? opml : opml.replaceAll(' _starred="true"', ''));
+    if (e.type === 'cut') removeRows(rows);
+    else toast(`Copied ${rows.length} bullet${rows.length > 1 ? 's' : ''}`, undefined, 2000);
+  };
+  document.addEventListener('copy', copy, { signal });
+  document.addEventListener('cut', copy, { signal });
+
+  on('paste', (e) => {
+    const spot = spotOf(e.target);
+    const data = e.clipboardData;
+    if (!spot || !data) return;
+    e.preventDefault();
+    const html = data.getData('text/html');
+    const text = data.getData('text/plain').replace(/\r\n?/g, '\n');
+    // Word and Excel add a picture of the text to it.
+    if (data.files.length && !(html && text.trim())) return void attachFiles(spot.row, data.files);
+    const node = outline.get(spot.row.cid)!;
+    // Notes and code take the text as it is.
+    const isLine = spot.field === 'text' && node.kind !== 'code';
+    const opml = data.getData(OPML);
+    if (opml && isLine) return pasteTrees(spot.row, fromOpml(opml));
+    const isUrl = /^https?:\/\/\S+$/.test(text.trim());
+    const copied = isLine && !isUrl ? fromWebPage(html) : null;
+    // Part of a line goes into the line.
+    const words = copied?.[0]?.text;
+    const isPart = copied ? copied.length === 1 && !copied[0]!.children.length && !words?.includes('\n') : !text.trim().includes('\n');
+    if (isLine && !isPart) return pasteTrees(spot.row, copied ?? fromText(text));
+    const caret = caretIn(spot.el);
+    if (!(text || words) || !caret) return;
+    const picked = node[spot.field].slice(caret.start, caret.end);
+    if (isUrl && picked && !/[[\]\n]/.test(picked)) {
+      replaceText(spot.row, spot.field, caret.start, caret.end, `[${picked}](${text.trim()})`, false);
+    } else {
+      const plain = isLine ? oneLine(text.replace(/^\s*\n|\n\s*$/g, '')) : text;
+      const insert = words ? plain.replace(/\S(.*\S)?/, () => words) || words : plain;
+      replaceText(spot.row, spot.field, caret.start, caret.end, insert, false);
+    }
+  });
+
+  on('dragover', (e) => {
+    if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+  });
+  on('drop', (e) => {
+    const files = e.dataTransfer?.files;
+    if (!files?.length) return;
+    e.preventDefault();
+    const row = rowAt(e.target) ?? live.layout.rows.at(-1);
+    if (row) void attachFiles(row, files);
+  });
+}

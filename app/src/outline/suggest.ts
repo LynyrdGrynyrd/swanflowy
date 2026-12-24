@@ -1,0 +1,135 @@
+import type { LucideIcon } from 'lucide-react';
+import { describeDue, findBullets, fold, link, nodeLink, parseDue, splitDue, tagsIn, type Node, type Row, type TextField } from '@swanflowy/core';
+import { outline } from '../data/engine.ts';
+import { run } from '../screen.ts';
+import { createStore } from '../store.ts';
+import { toast, ui } from '../ui.ts';
+import { replaceText } from './actions.ts';
+import { caretIn, caretRect } from './caret.ts';
+import { commandsFor } from './commands.ts';
+import { nameOf, pathOf } from './names.ts';
+import { mirrorInto } from './place.ts';
+import type { Spot } from './spot.ts';
+
+export interface Suggestion {
+  label: string;
+  icon?: LucideIcon;
+  detail?: string;
+  pick: () => void;
+}
+
+/** The little list that appears while typing # @ / [[ or ((. */
+export const suggest = createStore({ items: [] as Suggestion[], index: 0, x: 0, y: 0, top: 0 });
+
+const hide = () => suggest.get().items.length && suggest.set({ items: [] });
+
+/** This runs for every letter; bullets are replaced when they change, so what was read stays true. */
+const read = new WeakMap<Node, string[]>();
+function tagsOf(node: Node): string[] {
+  let tags = read.get(node);
+  if (!tags) read.set(node, (tags = [...tagsIn(node.text), ...tagsIn(node.note)]));
+  return tags;
+}
+
+function countTags(sign: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const node of sign === '@' ? outline.walkMarked() : outline.walkTagged()) {
+    for (const tag of tagsOf(node)) if (tag.startsWith(sign)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  }
+  return counts;
+}
+
+const matchingTags = (typed: string, counts: Map<string, number>) => {
+  const want = fold(typed);
+  return [...counts].filter(([t]) => fold(t).startsWith(want) && t !== typed).sort((a, b) => b[1] - a[1]).slice(0, 7);
+};
+
+export function updateSuggest(spot: Spot | null) {
+  if (!spot) return hide();
+  const { el, row, field } = spot;
+  const caret = caretIn(el);
+  if (!caret || caret.start !== caret.end) return hide();
+  const text = outline.get(row.cid)?.[field] ?? '';
+  const before = text.slice(0, caret.start);
+  const at = caret.start;
+  const put = (from: number, insert: string) => () => replaceText(row, field, from, at, insert);
+  let items: Suggestion[] = [];
+  let m: RegExpMatchArray | null;
+  // After a tag that is already complete, Enter starts a new bullet; it must not pick a longer tag.
+  let complete = false;
+
+  if ((m = before.match(/\[\[([^[\]]*)$/)) || (m = before.match(/\(\(([^()]*)$/))) {
+    const from = m.index!;
+    const mirror = m[0].startsWith('((');
+    items = findBullets(outline, m[1]!, 8, (n) => n.id !== row.cid && (!mirror || !outline.isInside(row.id, n.id))).map((n) => ({
+      label: nameOf(n.id), detail: pathOf(n.id),
+      pick: mirror ? () => mirrorHere(row, field, from, at, n.id)
+        : put(from, link(nameOf(n.id), nodeLink(n.id))),
+    }));
+  } else if ((m = before.match(/(?:^|[\s(])(#[\p{L}\p{N}_:-]*)$/u))) {
+    const typed = m[1]!;
+    const counts = countTags('#');
+    complete = counts.get(typed)! > 1;
+    items = matchingTags(typed, counts).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(at - typed.length, tag) }));
+  } else if ((m = before.match(/(?:^|[\s(])@([^\s@][^@]{0,40}|)$/))) {
+    const typed = m[1]!;
+    const from = at - typed.length - 1;
+    const now = new Date();
+    const dates = typed ? [typed] : ['today', 'tomorrow', 'next week'];
+    if (!/^\d{4}-\d{2}-\d{2}/.test(typed) || / every/.test(typed)) {
+      for (const d of dates) {
+        const value = parseDue(d, now);
+        if (value && value !== typed) items.push({ label: describeDue(value, now), detail: splitDue(value).date, pick: put(from, `@${value}`) });
+      }
+      if (!typed) items.push({ label: 'Pick a date…', pick: () => ui.set({ datePicker: { key: row.key, field, seen: outline.get(row.cid)![field], start: from, end: at, date: null, repeat: null } }) });
+    }
+    const counts = countTags('@');
+    complete = counts.get(`@${typed}`)! > 1;
+    if (!typed.includes(' ')) items.push(...matchingTags(`@${typed}`, counts).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(from, tag) })));
+  } else if (field === 'text' && (m = before.match(/(?:^|\s)\/([a-z0-9 ]{0,16})$/i))) {
+    const typed = m[1]!.toLowerCase();
+    const from = at - typed.length - 1;
+    items = commandsFor([row])
+      .filter((c) => !c.current)
+      .filter((c) => c.label.toLowerCase().includes(typed.trim()) || c.words?.includes(typed.trim()))
+      .sort((a, b) => Number(b.label.toLowerCase().startsWith(typed)) - Number(a.label.toLowerCase().startsWith(typed)))
+      .slice(0, typed ? 8 : 30)
+      .map((c) => ({
+        label: c.label, icon: c.icon, detail: matchMedia('(pointer: coarse)').matches ? undefined : c.keys,
+        pick: () => {
+          run([{ t: 'text', id: row.cid, f: 'text', base: text, v: (text.slice(0, from) + text.slice(at)).trimEnd() }], { id: row.id, key: row.key, at: from });
+          c.run([row]);
+        },
+      }));
+  }
+  if (!items.length) return hide();
+  const rect = caretRect(el);
+  suggest.set({ items, index: complete ? -1 : 0, x: rect.left, y: rect.bottom, top: rect.top });
+}
+
+function mirrorHere(row: Row, field: TextField, from: number, to: number, source: string) {
+  if (field !== 'text') return toast('Mirrors go in a bullet of their own, not in a note');
+  const text = outline.get(row.cid)!.text;
+  const rest = (text.slice(0, from) + text.slice(to)).trim();
+  mirrorInto(row, rest, source);
+}
+
+/** Lets the list react to a key first. Returns whether it did. */
+export function suggestKey(key: string): boolean {
+  const { items, index } = suggest.get();
+  if (!items.length) return false;
+  if (key === 'ArrowDown') suggest.set({ index: (index + 1) % items.length });
+  else if (key === 'ArrowUp') suggest.set({ index: index <= 0 ? items.length - 1 : index - 1 });
+  else if (key === 'Enter' && index < 0) {
+    hide();
+    return false;
+  } else if (key === 'Enter' || key === 'Tab') {
+    hide();
+    items[Math.max(index, 0)]!.pick();
+  } else if (key === 'Escape') hide();
+  else {
+    if (key === 'ArrowLeft' || key === 'ArrowRight') hide();
+    return false;
+  }
+  return true;
+}

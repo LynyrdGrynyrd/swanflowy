@@ -1,0 +1,98 @@
+// What the server tells the app, besides the outline itself. Both sides use these, so they cannot drift apart.
+
+/** Which edits this version knows. Goes up when an older server would not understand a new one. */
+export const SYNC_VERSION = 4;
+
+export const MIN_PASSWORD = 10;
+
+/** GET /api/status, the only answer that needs no sign-in. */
+export interface ServerStatus {
+  app: string;
+  version: string;
+  /** The SYNC_VERSION of the server; absent in the first version. */
+  sync?: number;
+  setUp: boolean;
+  signedIn: boolean;
+}
+
+/** A signed-in device. */
+export interface Session {
+  id: string;
+  name: string;
+  created: number;
+  seen: number;
+}
+/** GET /api/sessions */
+export type SessionList = (Session & { current: boolean })[];
+
+/** What an agent may do. Each level includes the ones before it. */
+export type Access = 'read' | 'add' | 'write';
+
+export interface Agent {
+  id: string;
+  name: string;
+  access: Access;
+  /** Whether it can see the journal, which is hidden from agents otherwise. */
+  journal: boolean;
+  /** Where it signed in from, such as "claude.ai"; null when it was given a key. */
+  client: string | null;
+  created: number;
+  seen: number | null;
+}
+
+/** Something an agent did. */
+export interface LogEntry {
+  n: number;
+  at: number;
+  agent: string;
+  what: string;
+  node: string | null;
+  canUndo: boolean;
+}
+
+/** GET /api/agents */
+export interface AgentList {
+  agents: Agent[];
+  log: LogEntry[];
+}
+/** POST /api/agents. The key is shown once, and never again. */
+export interface NewAgent {
+  agent: Agent;
+  token: string;
+}
+
+/** GET and POST /api/voice. Never includes the key itself. */
+export interface VoiceSettings {
+  url: string;
+  model: string;
+  hasKey: boolean;
+  ready: boolean;
+}
+
+/** "Done" on a notification, while the app was closed. */
+export interface Answered {
+  /** The reminder: its bullet and its time. */
+  id: string;
+  at: string;
+  /** When it was pressed, and what the clock said there: the server may be in another time zone. */
+  time: number;
+  now: string;
+}
+
+/** GET /api/versions/<bullet>: what it has said, the newest first. */
+export interface Version {
+  /** When it was written. */
+  at: number;
+  text: string;
+  note: string;
+}
+
+/** GET /api/backups */
+export interface BackupStatus {
+  /** When the last one was made on the server itself. */
+  made: number | null;
+  /** The second place, and when it last had everything. */
+  second: { copied: number | null } | null;
+  /** What the owner has to look at; null when all is well. */
+  problem: string | null;
+}

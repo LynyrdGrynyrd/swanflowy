@@ -1,0 +1,104 @@
+import { makeZip } from '../app/test/make-zip.ts';
+import { bullet, expect, expectOutline, PNG, synced, test } from './fixtures.ts';
+
+test('import a Google Keep export as it is, pictures included', async ({ app, server }) => {
+  const note = (n: object) => JSON.stringify({ isTrashed: false, isArchived: false, isPinned: false, userEditedTimestampUsec: 1.7e15, createdTimestampUsec: 1.6e15, ...n });
+  const zip = makeZip({
+    'Takeout/Keep/Paint.json': note({ title: 'Paint', textContent: 'green\nblue', labels: [{ name: 'House' }], attachments: [{ filePath: 'abc.jpeg', mimetype: 'image/png' }] }),
+    'Takeout/Keep/Paint.html': '<p>green</p>', 'Takeout/Keep/abc.jpg': PNG, 'Takeout/Keep/Labels.txt': 'House', 'Takeout/archive_browser.html': '',
+    'Takeout/Keep/Shop.json': note({ title: 'Shop', isPinned: true, listContent: [{ text: 'milk', isChecked: true }, { text: 'bread', isChecked: false }] }),
+  });
+  await app.goto(`${server.url}/#/settings`);
+  await app.getByText('From Google Keep').click();
+  const [chooser] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('button', { name: 'Choose the export' }).click()]);
+  await chooser.setFiles({ name: 'takeout.zip', mimeType: 'application/zip', buffer: zip });
+  await expect(app.locator('.toast')).toContainText('Imported 2 notes');
+  await expectOutline(app, `
+    + Shop
+    + Paint #House`);
+  await expect(bullet(app, 'Paint').locator('img')).toBeVisible();
+  await bullet(app, 'Shop').getByRole('button', { name: 'Expand' }).click();
+  await expectOutline(app, `
+    Shop
+      x milk
+      bread
+    + Paint #House`);
+});
+
+test('import from Todoist, and take it back', async ({ app, server }) => {
+  let token = '';
+  await app.route('**/api/import/todoist', async (route) => {
+    token = (route.request().postDataJSON() as { token: string }).token;
+    await route.fulfill({ json: {
+      inbox: null, projects: [{ id: 'p', name: 'Work' }], sections: [], notes: [],
+      items: [{ id: '1', project_id: 'p', content: 'Report', priority: 4, due: { date: '2030-01-07', string: 'every monday', is_recurring: true } }],
+    } });
+  });
+  await app.goto(`${server.url}/#/settings`);
+  await app.getByText('From Todoist', { exact: true }).click();
+  await app.getByLabel('API token').fill('secret-token');
+  await app.getByRole('button', { name: 'Import from Todoist' }).click();
+  await expect(app.locator('.toast')).toContainText('Imported 1 task');
+  expect(token).toBe('secret-token');
+  await expectOutline(app, `
+    Work
+      Report @2030-01-07 every mon`);
+  await app.locator('.toast button').first().click();
+  await app.goto(`${server.url}/#/`);
+  await expect(app.locator('.rows .row')).toHaveCount(0);
+});
+
+test('import a journal from a spreadsheet, into the days that are there', async ({ app, server }) => {
+  await app.goto(`${server.url}/#/today`);
+  await app.getByRole('button', { name: 'Write about today…' }).click();
+  await app.keyboard.type('Already here');
+  await app.keyboard.press('Control+Enter');
+  const load = async (csv: string) => {
+    await app.goto(`${server.url}/#/settings`);
+    const part = app.locator('details', { hasText: 'A journal, from a spreadsheet' });
+    if ((await part.getAttribute('open')) === null) await part.locator('summary').click();
+    const [chooser] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('button', { name: 'Import a journal' }).click()]);
+    await chooser.setFiles({ name: 'journal.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  };
+  await load('name,text\nx,y');
+  await expect(app.locator('.toast')).toContainText('one has to be “date”');
+  const csv = 'date,Mood,"Coffee (count, at most 3 a day)",text\n2026-03-01,4,2,"Snow\nSoup"\n2026-03-02,3,0,\nsomeday,1,1,';
+  await load(csv);
+  await expect(app.locator('.toast')).toContainText('Imported 2 days. 1 line has no date like 2026-12-31');
+  await expect(app.locator('.page h1')).toHaveText('Journal');
+  await expect(app.locator('.day h2')).toHaveText([/^Today/, /Mar 2.*0 coffee/, /Mar 1.*2 coffee/]);
+  await expect(app.locator('.day p')).toHaveText(['Already here', 'Snow', 'Soup']);
+  await app.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await expect(app.locator('.day')).toHaveCount(1);
+  await expect(app.locator('.chips')).toHaveCount(0);
+  await app.goto(`${server.url}/#/trash`);
+  await expect(app.locator('.page')).toContainText('March 1, 2026');
+  await load(csv);
+  // More than half a year ago: go back to it, with only those days below.
+  const cell = app.locator('[data-day="2026-03-01"]');
+  await expect(cell).toHaveCount(0);
+  while (!(await cell.count())) await app.getByRole('button', { name: 'Earlier' }).click();
+  await expect(cell).toHaveAttribute('data-level', '4');
+  await expect(app.locator('.looking-back p')).toHaveCount(0);
+  await expect(app.locator('.day h2')).toHaveText([/Mar 2/, /Mar 1/]);
+  await app.getByRole('button', { name: 'Later' }).click();
+  await load(csv);
+  await expect(app.locator('.toast')).toContainText('There is nothing new in that file');
+});
+
+test('a bookmark saves the page you are reading', async ({ app, server }) => {
+  await app.goto(`${server.url}/#/settings`);
+  const address = await app.getByText('Save to Swanflowy').getAttribute('href');
+  // Another site, with the bookmark as a link on it: a click there runs it in that page, like the bookmarks bar does.
+  await app.context().route('https://example.com/**', (route) => route.fulfill({
+    contentType: 'text/html', body: `<title>Heat pumps & "you": 100% #1</title><p>Skip this.</p><p id="p">They are quiet.</p><a href="${address}">save</a>`,
+  }));
+  const site = await app.context().newPage();
+  await site.goto('https://example.com/pumps?a=1&b=2');
+  await site.evaluate(() => getSelection()!.selectAllChildren(document.getElementById('p')!));
+  const [added] = await Promise.all([app.context().waitForEvent('page'), site.evaluate(() => document.querySelector('a')!.click())]);
+  await expect(added.getByLabel('What is on your mind?')).toHaveValue('Heat pumps & "you": 100% #1\nhttps://example.com/pumps?a=1&b=2\nThey are quiet.');
+  await added.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(added.locator('.toast')).toContainText('Added to Inbox');
+  await synced(added);
+});

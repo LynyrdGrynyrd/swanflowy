@@ -1,0 +1,235 @@
+import type { Page } from '@playwright/test';
+import { bullet, caretIn, expect, expectOutline, menu, outlineOf, PASSWORD, synced, test, write } from './fixtures.ts';
+
+const attach = async (app: Page, text: string, buffer = Buffer.from('hello')) => {
+  const row = bullet(app, text);
+  await row.hover();
+  await row.locator('.more').click();
+  const [chooser] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('menuitem', { name: 'Attach' }).click()]);
+  await chooser.setFiles([{ name: 'notes.txt', mimeType: 'text/plain', buffer }]);
+};
+/** Starts again from what is stored on the device, without help from the server. */
+const restartOffline = async (app: Page) => {
+  await app.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await app.context().setOffline(true);
+  await app.reload();
+};
+
+test('typing goes on when the browser drops the storage', async ({ app, device, server }) => {
+  const other = await device();
+  await write(app, `
+    Shopping
+      Milk
+  `);
+  await synced(app);
+  const cdp = await app.context().newCDPSession(app);
+  await cdp.send('Storage.clearDataForOrigin', { origin: server.url, storageTypes: 'indexeddb' });
+  await caretIn(app, 'Shopping');
+  await app.keyboard.type(' list for Ana', { delay: 20 });
+  const all = `
+    Shopping list for Ana
+      Milk
+  `;
+  await expectOutline(app, all);
+  await expectOutline(other, all);
+  await synced(app);
+  await restartOffline(app);
+  await expectOutline(app, all);
+});
+
+test('nothing is missing on the device after writing to it failed for a while', async ({ app, device, problems }) => {
+  const other = await device();
+  await write(app, 'First');
+  await synced(app);
+  await app.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    const w = window as unknown as { mend: () => void };
+    w.mend = () => (IDBObjectStore.prototype.put = put);
+    IDBObjectStore.prototype.put = () => { throw new DOMException('The disk is full', 'QuotaExceededError'); };
+  });
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('Second');
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /can’t save your edits: The disk is full/);
+  // It still reaches the server, and what others write still arrives.
+  await expectOutline(other, `
+    First
+    Second
+  `);
+  await caretIn(other, 'Second');
+  await other.keyboard.press('Enter');
+  await other.keyboard.type('Third');
+  const all = `
+    First
+    Second
+    Third
+  `;
+  await expectOutline(app, all);
+  await app.evaluate(() => (window as unknown as { mend: () => void }).mend());
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', 'Everything is synced', { timeout: 15_000 });
+  await restartOffline(app);
+  await expectOutline(app, all);
+  expect(problems).toEqual([]);
+});
+
+test('signing out empties the device, also with another tab open', async ({ app }) => {
+  const all = `
+    One
+    Two
+    Three
+  `;
+  await write(app, all);
+  await synced(app);
+  const second = await app.context().newPage();
+  await second.goto(app.url());
+  await expectOutline(second, all);
+  await synced(second);
+  await app.locator('aside').getByText('Settings').click();
+  await app.getByRole('button', { name: 'Sign out here' }).click();
+  await app.getByRole('button', { name: 'Sign out', exact: true }).click();
+  for (const page of [app, second]) await expect(page.locator('.welcome')).toBeVisible();
+  expect(await second.evaluate(() => new Promise((done, fail) => {
+    const open = indexedDB.open('swanflowy');
+    open.onerror = fail;
+    open.onsuccess = () => {
+      const count = open.result.transaction('nodes').objectStore('nodes').count();
+      count.onsuccess = () => { open.result.close(); done(count.result); };
+    };
+  }))).toBe(0);
+  await second.getByLabel(/password/i).fill(PASSWORD);
+  await second.getByRole('button', { name: 'Sign in' }).click();
+  await expectOutline(second, all);
+  await caretIn(second, 'Two');
+  await second.keyboard.type(' and a half');
+  await synced(second);
+  await restartOffline(second);
+  await expectOutline(second, `
+    One
+    Two and a half
+    Three
+  `);
+});
+
+test('edits wait for a server that is too old, and those it does not accept stay here', async ({ app, device }) => {
+  const other = await device();
+  await write(app, 'Known');
+  await synced(app);
+  await app.route('**/api/status', (r) => r.fulfill({ json: { app: 'swanflowy', version: '0.1.0', setUp: true, signedIn: true } }));
+  await app.reload();
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /server still runs version 0\.1\.0/);
+  await caretIn(app, 'Known');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('Waiting');
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /edits? waiting/);
+  expect(await outlineOf(other)).toEqual(['Known']);
+  await app.unroute('**/api/status');
+  // Now one that does not know this kind of edit.
+  let knows = false;
+  await app.route('**/api/sync', async (route) => {
+    const body = route.request().postDataJSON() as { ops: { op: string; node?: { text: string } }[] };
+    const refused = knows ? [] : body.ops.filter((o) => JSON.stringify(o).includes('Waiting')).map((o) => o.op);
+    const response = await route.fetch({ postData: { ...body, ops: body.ops.filter((o) => !refused.includes(o.op)) } });
+    const answer = (await response.json()) as { acked: string[] };
+    await route.fulfill({ json: { ...answer, refused, acked: [...answer.acked, ...refused] } });
+  });
+  await app.reload();
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /did not accept \d edit.*kept on this device/);
+  await expectOutline(app, `
+    Known
+    Waiting
+  `);
+  knows = true;
+  await app.reload();
+  await expectOutline(other, `
+    Known
+    Waiting
+  `);
+  await synced(app);
+});
+
+test('an attachment that the server did not take is not lost by signing out unawares', async ({ app }) => {
+  await write(app, 'Photos');
+  await synced(app);
+  await app.route('**/api/files/*', (r) => r.fulfill({ status: 413, json: { error: 'Files can be up to 1 MB' } }));
+  await attach(app, 'Photos');
+  await expect(app.locator('.attachment')).toContainText('notes.txt');
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 attachment is only on this device so far\. It is too large/);
+  await app.locator('aside').getByText('Settings').click();
+  await app.getByRole('button', { name: 'Sign out here' }).click();
+  await expect(app.getByRole('button', { name: 'Sign out and lose 1 attachment' })).toBeVisible();
+});
+
+test('cutting and pasting a bullet moves its attachments too', async ({ app }) => {
+  await write(app, `
+    Invoice
+    Archive
+  `);
+  await attach(app, 'Invoice');
+  await expect(app.locator('.attachment')).toContainText('notes.txt');
+  await caretIn(app, 'Invoice');
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('Control+x');
+  await expectOutline(app, 'Archive');
+  await caretIn(app, 'Archive');
+  await app.keyboard.press('Control+v');
+  await expectOutline(app, `
+    Archive
+    Invoice
+  `);
+  await expect(bullet(app, 'Invoice').locator('.attachment')).toContainText('notes.txt');
+});
+
+test('Backspace does not empty a bullet that is mirrored elsewhere', async ({ app }) => {
+  await write(app, `
+    Above
+    Recipe
+    Kitchen
+  `);
+  await menu(app, 'Recipe', 'Mirror');
+  await app.keyboard.type('Kitchen');
+  await app.keyboard.press('Enter');
+  const before = await outlineOf(app);
+  await caretIn(app, 'Recipe', 0);
+  await app.keyboard.press('Backspace');
+  await app.waitForTimeout(200);
+  expect(await outlineOf(app)).toEqual(before);
+});
+
+test('choosing a date keeps what another device types meanwhile', async ({ app, device }) => {
+  await write(app, 'Dentist @2030-01-03');
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('Escape');
+  await synced(app);
+  const other = await device();
+  await bullet(app, 'Dentist').locator('.date').click();
+  await caretIn(other, 'Dentist', 0);
+  await other.keyboard.type('Call the ');
+  await expect.poll(async () => (await outlineOf(app))[0]).toMatch(/^Call the Dentist/);
+  await app.getByLabel('Type a date').fill('5 jan 2030');
+  await app.keyboard.press('Enter');
+  await expect.poll(async () => (await outlineOf(other))[0]?.trim()).toBe('Call the Dentist @2030-01-05');
+});
+
+test('an earlier version of a bullet can be put back', async ({ app }) => {
+  await write(app, 'Call Ana about the trip to Rome');
+  await synced(app);
+  await caretIn(app, 'Call Ana');
+  await app.keyboard.press('Control+a');
+  await app.keyboard.type('Call Ben');
+  await menu(app, 'Call Ben', 'History…');
+  const history = app.getByRole('dialog', { name: 'History' });
+  await expect(history.locator('section p')).toHaveText(['Call Ana about the trip to Rome']);
+  await expect(history.locator('mark')).toHaveText(['Ana about the trip to Rome']);
+  await history.getByRole('button', { name: 'Restore' }).click();
+  await expect(history).toHaveCount(0);
+  await expectOutline(app, 'Call Ana about the trip to Rome');
+  await synced(app);
+  await app.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+  await expectOutline(app, 'Call Ben');
+  await menu(app, 'Call Ben', 'History…');
+  await expect(history.locator('section')).toHaveCount(1);
+  await app.keyboard.press('Escape');
+  await synced(app);
+  await app.context().setOffline(true);
+  await menu(app, 'Call Ben', 'History…');
+  await expect(history).toContainText('Can’t reach the server');
+});

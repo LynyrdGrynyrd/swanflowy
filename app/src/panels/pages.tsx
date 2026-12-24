@@ -1,0 +1,202 @@
+import { memo, useState } from 'react';
+import { CalendarDays, CalendarRange, Lightbulb, PartyPopper, Plus, Repeat, Sun, Trash2 } from 'lucide-react';
+import {
+  agenda, DAY, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
+  openList, purge, redate, setDone, splitDue, tagsIn, titleOf, type Node, type Task,
+} from '@swanflowy/core';
+import { reveal } from '../address.ts';
+import { outline } from '../data/engine.ts';
+import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/actions.ts';
+import { addDate } from '../outline/commands.ts';
+import { Fold } from '../outline/Fold.tsx';
+import { leave } from '../outline/motion.ts';
+import { nameOf, pathOf } from '../outline/names.ts';
+import { CheckMark } from '../outline/RowView.tsx';
+import { AboutToday } from '../journal/CheckLine.tsx';
+import { rowOf, run } from '../screen.ts';
+import { openCapture, toast, ui } from '../ui.ts';
+import { useOutlineVersion } from './chrome.tsx';
+import { Empty } from './Empty.tsx';
+
+/** One bullet outside the outline: check it off, change its date, or go to where it is. */
+const Entry = memo(function Entry({ node, when, repeat, detail, path, done = false }: { node: Node; when?: string; repeat?: string | null; detail?: string; path: string; done?: boolean }) {
+  const title = titleOf(node.text) || 'Untitled';
+  const menu = (x: number, y: number) => ui.set({ menu: { key: node.id, x, y } });
+  const small = [detail, path, node.by && `added by ${node.by}`].filter(Boolean).join('  ·  ');
+  return (
+    <div className={`entry${node.priority ? ` p${node.priority}` : ''}${done ? ' done' : ''}`} data-id={node.id} onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
+      {node.kind === 'idea' ? <Lightbulb className="idea" size={17} aria-label="Idea" /> : (
+        <button className="check" role="checkbox" aria-checked={done} aria-label={`${done ? 'Reopen' : 'Complete'} ${title}`}
+          onClick={(e) => {
+            if (done) return void run(setDone(outline, [node.id], false));
+            leave(e.currentTarget.parentElement!);
+            toggleDoneRows([rowOf(node.id)!]);
+          }}>
+          <CheckMark />
+        </button>
+      )}
+      <button className="what" onClick={() => reveal(node.id)}>
+        <span>{title}</span>
+        {small && <small>{small}</small>}
+      </button>
+      {node.kind !== 'idea' && !done && (
+        <button className="when" title={repeat ? describeRepeat(repeat) : 'Change the date'} aria-label={[`Date of ${title}`, when].filter(Boolean).join(': ')} onClick={() => addDate(rowOf(node.id)!)}>
+          {repeat && <Repeat size={13} aria-label={describeRepeat(repeat)} />}{when || (!repeat && <CalendarDays size={16} />)}
+        </button>
+      )}
+      <button className="more" aria-label={`Actions for ${title}`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.right, r.bottom); }}><i /><i /><i /></button>
+    </div>
+  );
+});
+
+const timeOf = (t: Task) => (t.due ? describeTime(t.due.date) : '');
+const entries = (tasks: Task[], when: (t: Task) => string = timeOf) =>
+  tasks.map((t) => <Entry key={t.node.id + (t.due?.date ?? '')} node={t.node} path={pathOf(t.node.id)} when={when(t)} repeat={t.due?.repeat} />);
+/** Something that repeats is done for now. */
+const again = (n: Node) => (n.done === null ? `next ${describeDate(dueIn(n)?.date ?? formatDate(new Date()))}` : undefined);
+const AddButton = ({ label }: { label: string }) => <button className="start" onClick={() => openCapture()}><Plus size={16} />{label}</button>;
+
+export function Today() {
+  useOutlineVersion();
+  const marked = [...outline.walkMarked()].sort((a, b) => outline.compare(a.id, b.id));
+  const { overdue, today } = agenda(outline, new Date(), marked);
+  const finished = finishedToday(outline);
+  const catchUp = () => {
+    const day = formatDate(new Date());
+    run(overdue.map(({ node, due }) => redate(node, moveDue(joinDue(due!.date, due!.repeat), joinDue(day, splitDue(due!.date).time)))));
+    toast(`Moved ${overdue.length} to today`, { label: 'Undo', run: undo });
+  };
+  return (
+    <div className="page">
+      <h1>Today</h1>
+      <AboutToday day={formatDate(new Date())} />
+      {overdue.length > 0 && (
+        <section className="overdue">
+          <header><h2>Overdue</h2><button onClick={catchUp}>Move all to today</button></header>
+          {entries(overdue, (t) => describeDate(t.due!.date))}
+        </section>
+      )}
+      <section>
+        <h2>{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
+        {entries(today)}
+        {!today.length && (
+          overdue.length ? <p>Nothing else for today.</p>
+          : finished.length ? <Empty icon={PartyPopper} title="All done for today">{finished.length === 1 ? 'One thing finished.' : `${finished.length} things finished.`} The rest of the day is yours.</Empty>
+          : <Empty icon={Sun} title="Nothing is due today">Type @today or @tomorrow 5pm in any bullet, and it shows up here on its day.</Empty>
+        )}
+      </section>
+      <AddButton label="Add to-do" />
+      {finished.length > 0 && (
+        <Fold title={`Done today (${finished.length})`}>{() => finished.map((n) => <Entry key={n.id} node={n} done detail={again(n)} path={pathOf(n.id)} />)}</Fold>
+      )}
+    </div>
+  );
+}
+
+export function Upcoming() {
+  useOutlineVersion();
+  const { later, undated } = agenda(outline);
+  return (
+    <div className="page">
+      <h1>Upcoming</h1>
+      {!later.length && <Empty icon={CalendarRange} title="Nothing planned">Bullets with a date show up here. Type @ in a bullet to add one, like @tomorrow 5pm or @every monday.</Empty>}
+      {later.map(({ day, tasks }) => (
+        <section key={day}>
+          <h2>{describeDate(day)}</h2>
+          {entries(tasks)}
+        </section>
+      ))}
+      {undated.length > 0 && (
+        <Fold title={`To-dos without a date (${undated.length})`} unfolded={!later.length}>{() => entries(undated)}</Fold>
+      )}
+      <AddButton label="Add to-do" />
+    </div>
+  );
+}
+
+const age = (ms: number) => {
+  const days = Math.round((Date.now() - ms) / DAY);
+  const [n, unit] = days < 60 ? [Math.round(days / 7), 'week'] : days < 700 ? [Math.round(days / 30.4), 'month'] : [Math.round(days / 365), 'year'];
+  return n === 1 ? `a ${unit}` : `${n} ${unit}s`;
+};
+
+export function Ideas() {
+  useOutlineVersion();
+  const [tag, setTag] = useState<string | null>(null);
+  const all = ideas(outline);
+  const counts = new Map<string, number>();
+  for (const n of all) for (const t of new Set(tagsIn(n.text))) counts.set(t, (counts.get(t) ?? 0) + 1);
+  const shown = tag && counts.has(tag) ? all.filter((n) => tagsIn(n.text).includes(tag)) : all;
+  const again = ideaToRevisit(outline);
+  const toTask = (n: Node) => {
+    const move = n.parent === IDEAS ? [...openList(outline, INBOX), ...moveTo(outline, [n.id], INBOX, null)] : [];
+    run([...move, { t: 'set', id: n.id, f: 'kind', v: 'todo' }]);
+    toast('It is a to-do now', { label: 'Show', run: () => reveal(n.id) });
+  };
+  return (
+    <div className="page">
+      <h1>Ideas</h1>
+      {!all.length && <p className="empty">For what you are curious about, not what you have to do: things to read, try, buy, build or look into one day.</p>}
+      {again && (
+        <section className="again">
+          <h2>Still interesting?</h2>
+          <button className="what" onClick={() => reveal(again.id)}><span>{titleOf(again.text)}</span></button>
+          <p>You left this alone for {age(again.updated)}.</p>
+          <div className="buttons">
+            <button className="primary" onClick={() => toTask(again)}>Make it a to-do</button>
+            <button onClick={() => run([{ t: 'set', id: again.id, f: 'kind', v: 'idea' }])}>Keep it</button>
+            <button onClick={() => { removeRows([rowOf(again.id)!]); toast('Let go', { label: 'Undo', run: undo }); }}>Let it go</button>
+          </div>
+        </section>
+      )}
+      {counts.size > 0 && (
+        <div className="chips" role="group" aria-label="Tags">
+          {[...counts].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([t, n]) => (
+            <button key={t} aria-pressed={tag === t} onClick={() => setTag(tag === t ? null : t)}>{t} <small>{n}</small></button>
+          ))}
+        </div>
+      )}
+      <section>{shown.map((n) => <Entry key={n.id} node={n} detail={inside(n)} path={n.parent === IDEAS ? '' : pathOf(n.id)} />)}</section>
+      <AddButton label="Add idea" />
+    </div>
+  );
+}
+
+const inside = (n: Node) => {
+  const kids = outline.children(n.id).length;
+  return kids ? `${kids} inside` : undefined;
+};
+
+export function Trash() {
+  useOutlineVersion();
+  const [sure, setSure] = useState<string | null>(null);
+  const items = outline.trash();
+  const forever = (ids: string[]) => {
+    for (const id of ids) if (outline.get(id)) outline.run(purge(outline, id), { undo: false });
+    setSure(null);
+  };
+  const ask = (key: string, label: string, act: () => void) => sure === key
+    ? <button className="danger" onClick={act} onBlur={() => setSure(null)}>Really delete forever</button>
+    : <button onClick={() => setSure(key)}>{label}</button>;
+  return (
+    <div className="page">
+      <h1>Trash</h1>
+      {items.length === 0 ? <Empty icon={Trash2} title="The trash is empty">Deleted bullets wait here until you restore them or delete them for good.</Empty>
+        : <div className="page-actions">{ask('all', 'Empty trash', () => forever(outline.trash(true).map((n) => n.id)))}</div>}
+      {items.map((n) => {
+        const shown = outline.content(n.id) ?? n;
+        const inside = n.mirrorOf ? 0 : [...outline.walk(n.id)].length;
+        return (
+          <div className="entry" key={n.id}>
+            <div className="what">
+              <span>{nameOf(shown.id)}{n.mirrorOf && ' (mirror)'}</span>
+              <small>{[inside && `${inside} inside`, describeMoment(n.deleted!)].filter(Boolean).join('  ·  ')}</small>
+            </div>
+            <button onClick={() => { restoreFromTrash(n.id); toast('Restored', { label: 'Show', run: () => reveal(n.id) }); }}>Restore</button>
+            {ask(n.id, 'Delete forever', () => forever([n.id]))}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
