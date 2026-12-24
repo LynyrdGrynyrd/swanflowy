@@ -33,10 +33,13 @@ function upcoming(): Reminder[] {
   return out.sort((a, b) => (a.at < b.at ? -1 : 1)).slice(0, 200);
 }
 
-/** What keeps this device from the reminders that there are, unless its owner said not to want them here. */
-export async function reminderProblem(): Promise<'ask' | 'denied' | null> {
+/**
+ * What keeps this device from the reminders that there are, unless its owner said not to want them here. Goes by the last
+ * answer of `permissionState`, so that Today can show it at once.
+ */
+export function reminderProblem(): 'ask' | 'denied' | null {
   if (saved('reminders') === 'no' || !upcoming().length) return null;
-  const state = await permissionState();
+  const state = isNative ? saved('permission') : browserPermission();
   return state === 'ask' || state === 'denied' ? state : null;
 }
 export const declineReminders = () => save('reminders', 'no');
@@ -44,7 +47,9 @@ export const declineReminders = () => save('reminders', 'no');
 let offered = false;
 /** Ask whether to notify. The next message replaces the question, so Today keeps asking until there is an answer. */
 async function offer() {
-  if (offered || ui.get().page === 'today' || (await reminderProblem()) !== 'ask') return;
+  if (offered || ui.get().page === 'today') return;
+  await permissionState();
+  if (reminderProblem() !== 'ask') return;
   offered = true;
   toast('Get a notification when it is time?', { label: 'Allow', run: () => void askPermission() }, 0);
 }
@@ -119,15 +124,23 @@ export function startReminders() {
   }
 }
 
-export async function permissionState(): Promise<Permission> {
-  if (isNative) return (await plugin.permission()).state;
+function browserPermission(): Permission {
   if (!('Notification' in window) || !isSecureContext) return 'unavailable';
   return { granted: 'granted', denied: 'denied', default: 'ask' }[Notification.permission] as Permission;
 }
 
+export async function permissionState(): Promise<Permission> {
+  if (!isNative) return browserPermission();
+  const { state } = await plugin.permission();
+  save('permission', state);
+  return state;
+}
+
 export async function askPermission(): Promise<Permission> {
-  if (isNative) return (await plugin.request()).state;
-  await Notification.requestPermission();
-  plan();
+  if (isNative) await plugin.request();
+  else {
+    await Notification.requestPermission();
+    plan();
+  }
   return permissionState();
 }
