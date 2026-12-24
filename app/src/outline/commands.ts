@@ -11,7 +11,7 @@ import { toast, ui } from '../ui.ts';
 import {
   duplicateRows, pickFiles, removeRows, setKind, setPriority, textOf, toggleBoard, toggleDoneRows, toggleStar, undo,
 } from './actions.ts';
-import { nameOf } from './names.ts';
+import { labelOf } from './names.ts';
 import { pick } from './spot.ts';
 
 export interface Command {
@@ -121,7 +121,7 @@ function deep(row: Row, collapsed: boolean) {
 }
 
 async function copyLink(row: Row) {
-  await write(link(nameOf(row.cid), nodeLink(row.cid)), 'Link copied. Paste it into any bullet.');
+  await write(link(labelOf(row.cid), nodeLink(row.cid)), 'Link copied. Paste it into any bullet.');
 }
 
 async function write(text: string, message: string) {

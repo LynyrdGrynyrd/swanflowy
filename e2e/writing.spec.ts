@@ -1,4 +1,4 @@
-import { bullet, caretIn, expect, expectOutline, focusedText, outlineOf, paste, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, menu, outlineOf, paste, test, write } from './fixtures.ts';
 
 test('type an outline with the keyboard only', async ({ app }) => {
   await app.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
@@ -512,4 +512,23 @@ test('a date is a word, also while its bullet is edited', async ({ app }) => {
   await expect(raw('Plain')).toBeHidden();
   await app.keyboard.press('Enter');
   await expect.poll(async () => (await outlineOf(app)).slice(3)).toEqual(['Plain @2030-01-05 09:00 more', '']);
+});
+
+test('a bullet with a date is called by it in words, and a link to it leaves the date out', async ({ app }) => {
+  await write(app, `
+    Dentist @2031-01-03
+    See
+  `);
+  await app.keyboard.press('Control+k');
+  await app.keyboard.type('dentist');
+  await expect(app.locator('.results')).toContainText('Dentist Fri, Jan 3, 2031');
+  await app.keyboard.press('Escape');
+  await caretIn(app, 'See');
+  await app.keyboard.press('End');
+  await app.keyboard.type(' [[dent');
+  await app.keyboard.press('Enter');
+  await expect.poll(async () => (await outlineOf(app))[1]).toMatch(/^See \[Dentist\]\(/);
+  await menu(app, 'Dentist', 'Delete');
+  await app.locator('aside').getByRole('link', { name: 'Trash' }).click();
+  await expect(app.locator('main')).toContainText('Dentist Fri, Jan 3, 2031');
 });
