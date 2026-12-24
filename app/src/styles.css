@@ -397,6 +397,29 @@ button.danger { background: var(--danger); color: var(--bg); }
 .new-year p { margin-top: 6px; color: var(--soft); }
 .new-year .buttons { margin-top: 16px; }
 .new-year button:first-child { background: var(--accent); color: var(--accent-ink); }
+/* The end of the day. */
+.closing { display: flex; flex-direction: column; min-height: min(440px, 100%); padding: 18px 20px 0; overflow-x: hidden; }
+.closing h2 { font-size: 1.15rem; outline: none; }
+.closing.end { text-align: center; }
+.closing.end h2 { margin-top: auto; }
+.closing > p { margin: 4px 0 8px; color: var(--soft); }
+.closing > p b { font-weight: 600; color: var(--ink); }
+.closing .about { margin: 14px 0; }
+.closing .entry { flex-wrap: wrap; }
+.closing .entry .buttons { width: 100%; margin: 0 0 4px calc(var(--box) + 12px); gap: 6px; }
+.closing .entry .buttons button { padding: 6px 11px; color: var(--soft); font-size: 15px; font-weight: 500; }
+.closing button.entry { width: calc(100% + 12px); flex: none; text-align: left; }
+/* Large text puts the day below the words. */
+.closing button.entry .what { flex-basis: 45%; }
+.closing button.entry .when { min-height: 0; margin-left: auto; }
+.closing button.entry > svg { flex: none; color: var(--flag, var(--faint)); }
+.closing .entry[aria-pressed='true'] { background: var(--select); }
+.closing .entry[aria-pressed='true'] > svg { fill: color-mix(in srgb, var(--flag) 25%, transparent); }
+.closing form { display: flex; gap: 8px; margin: 4px 0 8px; }
+.closing form input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--faint); border-radius: 9px; background: var(--bg); font-size: 16px; }
+.closing form button { padding: 7px 13px; border-radius: 9px; background: var(--panel); font-weight: 550; }
+.closing .actions { position: sticky; bottom: 0; margin: auto -20px 0; padding: 12px 20px 16px; background: var(--raised); }
+.shell:has(> .veil > .closing) > .toast { top: calc(14px + env(safe-area-inset-top)); bottom: auto; }
 .check-in .drop { margin-right: auto; color: var(--danger); }
 .goal { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .goal input { width: 5.5em; }
@@ -484,6 +507,9 @@ kbd { font: inherit; }
     padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); max-width: 560px; margin-inline: auto;
   }
   .menu, .sheet { animation: slide-up 0.24s cubic-bezier(0.2, 0.9, 0.3, 1); }
+  /* What goes on to the next step is always in the same place, under the thumb. */
+  .closing { min-height: 100%; }
+  .veil:has(> .closing) { padding-bottom: calc(16px + var(--lift, 0px)); }
   .veil:has(> .sheet) { align-items: end; padding: 0 0 var(--lift, 0px); }
   .sheet { border-radius: 18px 18px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
   .menu > strong { display: block; padding: 4px 10px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -553,6 +579,9 @@ kbd { font: inherit; }
 .page .ask :is(header button, .no) { flex: none; color: var(--soft); font-weight: 400; }
 .ask .no:not(:hover) { background: none; }
 .ask p { margin: 2px 0 0; }
+/* This line goes with the one above it. */
+.about:has(+ .jot) { margin-bottom: 0; }
+.about + .jot { margin-bottom: 26px; }
 .check-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 10px; }
 .title .check-line { margin: 10px 0 0; }
 .faces { display: flex; margin: 0 4px 0 -7px; }

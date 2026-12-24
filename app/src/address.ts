@@ -32,7 +32,7 @@ function readAddress() {
   const root = id === ROOT || outline.get(id) !== undefined ? id : ROOT;
   if (page === 'outline' && ui.get().page === 'outline') depart(ui.get().root, root);
   ui.set({
-    page, root, query: new URLSearchParams(params).get('q') ?? '', from: (history.state as { from?: string } | null)?.from ?? root, ...UNSELECTED, ...CLOSED,
+    page, root, query: new URLSearchParams(params).get('q') ?? '', from: (history.state as { from?: string } | null)?.from ?? root, ...UNSELECTED, ...CLOSED, closing: null,
     ...(innerWidth <= 900 ? { sidebar: false } : {}),
   });
 }

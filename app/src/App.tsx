@@ -15,6 +15,7 @@ import { activeSpot } from './outline/spot.ts';
 import { AddPage } from './panels/AddPage.tsx';
 import { CaptureBox } from './panels/Capture.tsx';
 import { AddBubble, liftAboveKeyboard, PickBar, Sidebar, Toolbar, TopBar, useOutlineVersion } from './panels/chrome.tsx';
+import { CloseDay } from './panels/CloseDay.tsx';
 import { ConnectForm, Welcome } from './panels/Connect.tsx';
 import { ContextMenu, DatePicker, Enlarged, Help, History, Picker, SuggestList, Toast } from './panels/overlays.tsx';
 import { NewYear } from './panels/NewYear.tsx';
@@ -126,6 +127,7 @@ function Main() {
       <SuggestList />
       <AddBubble />
       <ContextMenu />
+      <CloseDay />
       <CaptureBox />
       <Sheet />
       <Picker />
