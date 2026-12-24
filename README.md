@@ -19,7 +19,7 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - Links: save the page you are reading, or twenty open tabs at once. They get their titles by themselves,
   and with a key from OpenAI also a tag and a line about the page
 - Pages for your goals, for what matters to you, and for little moments with someone, such as a child
-- A private page that no agent sees, with pages ready to fill in: for a sitter, an emergency binder, and the house
+- A private page that no agent sees, with pages ready to fill in: for a sitter, an emergency binder, the house, and your plans
 - Any page as one file, for somebody who does not have Swanflowy: every browser opens it, and prints it
 - Voice notes, turned into text by the phone itself or by a service such as OpenAI
 - Agents: an MCP server and a web API, with access per agent and undo for everything they do
@@ -272,8 +272,9 @@ encrypted: who can read the server's disk or its backups can read it, so passwor
 
 *Ready to fill in*, in the same place, puts a page there that asks for what is worth writing down: *For a sitter*, an
 *Emergency binder* after [Ready.gov](https://www.ready.gov/financial-preparedness), and *House*, with what is in it and what
-needs care now and then. They are ordinary bullets: change them as you like, and move one out of *Private* when an agent may
-help with it.
+needs care now and then. *Plans* has a place for this quarter and this week, and *Plan the week* with its steps, for every
+Sunday evening; tap its date for another day. They are ordinary bullets: change them as you like, and move one out of
+*Private* when an agent may help with it.
 
 *Share as a file* in the menu of any bullet makes one file of it and all that is in it. It opens in every browser, on any
 phone, without a connection, and prints well. Phone numbers in it can be tapped. Pictures are in it, made smaller and without

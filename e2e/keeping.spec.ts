@@ -80,3 +80,16 @@ test('a search is kept in the menu under a name of its own', async ({ app }) => 
   await search.fill('#outside -shed');
   await expect(app.getByRole('button', { name: 'Keep this search' })).toBeVisible();
 });
+
+test('a page for plans comes with a to-do for every week', async ({ app }) => {
+  await app.getByRole('button', { name: 'Add a page…' }).click();
+  await app.getByRole('dialog', { name: 'Add a page' }).getByRole('button', { name: 'Plans' }).click();
+  await expect(app.locator('.title .text')).toHaveText('Plans');
+  await expect(app.locator('.rows .kind-h2 .text')).toHaveText(['This quarter', 'This week', 'Earlier']);
+  await expect(side(app, 'Plans')).toHaveAttribute('aria-current', 'page');
+  // On another day it is as easy to change as any date.
+  const date = bullet(app, 'Plan the week').locator('> .line .date');
+  await expect(date).toContainText('19:00 every sun');
+  await date.click();
+  await expect(app.getByLabel('Repeat')).toHaveValue('every sun');
+});
