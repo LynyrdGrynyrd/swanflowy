@@ -2,7 +2,7 @@ import { addressOf, link, tagsIn, type Draft, type Node, type Outline, type Serv
 import type { Database } from './db.ts';
 import type { Desk } from './desk.ts';
 import { isAboutInput, type Voice } from './voice.ts';
-import { readPage, type WebPage } from './webpage.ts';
+import { onOneLine, readPage, type WebPage } from './webpage.ts';
 
 /** An address may still be being typed: it is only looked at when nothing has changed for this long. */
 const QUIET = 5000;
@@ -172,4 +172,4 @@ export function readAnswer(answer: string, known: Map<string, string>): { tags: 
 
 /** On one line, with nothing that would be a link, a tag, a date or a style. */
 const withoutMarks = (text: string) =>
-  text.replace(/https?:\/\//gi, '').replace(/[[\]`*<>]|==+|~~+/g, ' ').replace(/(?<![\p{L}\p{N}])[#@]+/gu, '').replace(/\s+/g, ' ').trim();
+  onOneLine(text).replace(/https?:\/\//gi, '').replace(/[[\]`*<>]|==+|~~+/g, ' ').replace(/(?<![\p{L}\p{N}])[#@]+/gu, '').replace(/\s+/g, ' ').trim();
