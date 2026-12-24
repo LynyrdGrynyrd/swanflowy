@@ -8,7 +8,7 @@ import { test as base, expect, type BrowserContextOptions, type Page } from '@pl
 
 export { expect };
 export const PASSWORD = 'correct horse battery';
-const serverFile = fileURLToPath(new URL('../server/dist/server.js', import.meta.url));
+export const HERE = fileURLToPath(new URL('..', import.meta.url));
 
 const freePort = () => new Promise<number>((done) => {
   const probe = createServer().listen(0, () => {
@@ -24,6 +24,8 @@ export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAA
 export class TestServer {
   url = '';
   code = '';
+  /** The folders in which this server, and the app that it hands out, were built. */
+  builtIn = { server: HERE, app: HERE };
   readonly dir = mkdtempSync(join(tmpdir(), 'swanflowy-e2e-'));
   private child?: ChildProcess;
   private port = 0;
@@ -31,7 +33,9 @@ export class TestServer {
   async start() {
     this.port ||= await freePort();
     this.url = `http://localhost:${this.port}`;
-    this.child = spawn(process.execPath, [serverFile], { env: { ...process.env, DATA_DIR: this.dir, PORT: String(this.port) } });
+    this.child = spawn(process.execPath, [join(this.builtIn.server, 'server/dist/server.js')], {
+      env: { ...process.env, DATA_DIR: this.dir, PORT: String(this.port), STATIC_DIR: join(this.builtIn.app, 'app/dist') },
+    });
     await new Promise<void>((done, fail) => {
       let out = '';
       this.child!.stdout!.on('data', (d) => {
