@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bookmark } from 'lucide-react';
 import { formatDate, fromJournalTable, fromOpml, fromText, fromTodoist, insertTrees, isDay, remove, ROOT, toOpml, toText, type TodoistData, type Tree } from '@swanflowy/core';
-import { go, openBullet } from '../address.ts';
+import { go, openBullet, START } from '../address.ts';
+import { isNative } from '../data/api.ts';
+import { bringBack } from '../data/copy.ts';
 import { api, outline } from '../data/engine.ts';
 import { chooseFiles, saveFile } from '../data/files.ts';
 import { readKeep } from '../data/keep.ts';
 import { undo } from '../outline/actions.ts';
 import { fail, toast } from '../ui.ts';
+import { useCopy } from './OnlyHere.tsx';
 import { PLACES } from './places.ts';
 
 /** Everything that is imported goes into one new bullet, to sort out from there. */
@@ -31,6 +34,18 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
       const { trees, tasks } = await readKeep(files, (n, all) => n % 20 === 0 && setBusy(`Reading ${n} of ${all}…`));
       if (!tasks) return toast('There are no Keep notes in there. Choose the .zip that Google Takeout made.');
       put('Google Keep', trees, () => `Imported ${tasks} ${tasks === 1 ? 'note' : 'notes'}`);
+    } finally {
+      setBusy('');
+    }
+  };
+  const copy = async (file: File) => {
+    setBusy('Reading…');
+    try {
+      const { bullets, damaged, missing } = await bringBack(file, setBusy);
+      if (bullets) go(START);
+      const left = [damaged && `${damaged} damaged ${damaged === 1 ? 'bullet' : 'bullets'} left out`, missing && `${missing} ${missing === 1 ? 'file was' : 'files were'} not in it`].filter(Boolean);
+      const what = bullets ? `Brought back ${bullets} ${bullets === 1 ? 'bullet' : 'bullets'}` : 'All of that copy is here already, or in the trash';
+      toast([what, ...left].join('. '), bullets ? { label: 'Undo', run: undo } : undefined, 12_000);
     } finally {
       setBusy('');
     }
@@ -66,6 +81,11 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
     <div className="transfer">
       <p>What you import goes into one new bullet, or into the days of your journal. You can undo it, and nothing changes in the other app.</p>
       <details name="import">
+        <summary>From a copy of Swanflowy</summary>
+        <p>The .zip from <i>Save a copy</i>. Everything goes back to where it was. What you have here stays as it is.</p>
+        <button className="primary" disabled={busy !== ''} onClick={() => chooseFiles(([file]) => void copy(file!).catch(fail), { accept: '.zip,application/zip', multiple: false })}>{busy || 'Choose the copy'}</button>
+      </details>
+      <details name="import">
         <summary>From Todoist</summary>
         {!hasServer ? <p>Connect this phone to your server first.</p> : (
           <form className="stack" onSubmit={(e) => void todoist(e)}>
@@ -98,15 +118,29 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
 export function Export() {
   const day = () => formatDate(new Date());
   const top = () => outline.children(ROOT);
+  const { busy, copy } = useCopy();
+  const safe = useKept();
   return (
     <>
-      <p>An export contains all bullets but not the attached files.</p>
+      <p>A copy has everything in it: bullets, journal, trash, photos and files. Keep it somewhere else than on this device. Anyone who has the file can read it.</p>
+      {safe !== null && <p>{safe ? 'Android keeps what is in this app, also when space runs low.' : 'Android may clear this app when space runs low, so a copy matters.'}</p>}
+      <div className="buttons"><button className="primary" disabled={busy !== ''} onClick={() => void copy()}>{busy || 'Save a copy'}</button></div>
+      <p>For other apps, there are only the bullets, without files:</p>
       <div className="buttons">
         <button onClick={() => void saveFile(`swanflowy-${day()}.opml`, new Blob([toOpml(outline, top())], { type: 'text/x-opml' })).catch(fail)}>Export OPML</button>
         <button onClick={() => void saveFile(`swanflowy-${day()}.txt`, new Blob([toText(outline, top())], { type: 'text/plain' })).catch(fail)}>Export text</button>
       </div>
     </>
   );
+}
+
+/** Whether Android agreed not to clear what this app stores. The app asks at each start. Null where that is not the question. */
+function useKept(): boolean | null {
+  const [kept, setKept] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (isNative) void (navigator.storage?.persisted?.() ?? Promise.resolve(false)).then(setKept, () => setKept(false));
+  }, []);
+  return kept;
 }
 
 /** A bookmark that opens quick add with the page you are reading: its title, its address, and what you selected in it. */

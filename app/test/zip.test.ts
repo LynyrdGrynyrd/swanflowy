@@ -1,5 +1,6 @@
+import { crc32 } from 'node:zlib';
 import { expect, it } from 'vitest';
-import { readZip } from '../src/data/zip.ts';
+import { readZip, writeZip } from '../src/data/zip.ts';
 import { makeZip } from './make-zip.ts';
 
 const blob = (b: Buffer) => new Blob([new Uint8Array(b)]);
@@ -14,4 +15,17 @@ it.each([{}, { stored: true }, { comment: 'made by hand' }])('reads the files in
 it('refuses what is not a whole zip', async () => {
   await expect(readZip(new Blob(['hello']))).rejects.toThrow('not a zip');
   await expect(readZip(blob(makeZip({ a: 'b' }).subarray(0, 40)))).rejects.toThrow('not a zip');
+});
+
+it('writes a zip that it can read again, and that others can too', async () => {
+  const photo = new Uint8Array(70_000).map((_, i) => (i * 7) % 256);
+  const zip = await writeZip([{ name: 'a.json', blob: new Blob(['{"a":1}']) }, { name: 'files/Café.jpg', blob: new Blob([photo]) }, { name: 'empty', blob: new Blob([]) }]);
+  const files = await readZip(zip);
+  expect(files.map((f) => f.name)).toEqual(['a.json', 'files/Café.jpg', 'empty']);
+  expect(new Uint8Array(await (await files[1]!.read()).arrayBuffer())).toEqual(photo);
+  expect(await (await files[0]!.read()).text()).toBe('{"a":1}');
+  // Others refuse a file whose checksum is wrong: it stands 14 bytes after the start of each.
+  const view = new DataView(await zip.arrayBuffer());
+  expect(view.getUint32(14, true)).toBe(crc32('{"a":1}'));
+  expect(view.getUint32(30 + 6 + 7 + 14, true)).toBe(crc32(photo));
 });

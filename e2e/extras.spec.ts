@@ -103,7 +103,7 @@ test('export and import', async ({ app }) => {
   await app.keyboard.press('Shift+Enter');
   await app.keyboard.type('window seat');
   await app.locator('aside').getByText('Settings').click();
-  await part(app, 'Export');
+  await part(app, 'Copy and export');
   const [saved] = await Promise.all([app.waitForEvent('download'), app.getByRole('button', { name: 'Export OPML' }).first().click()]);
   const path = await saved.path();
   await part(app, 'Bring things over');

@@ -229,6 +229,32 @@ test('an agent with a key: its work shows up at once, signed, and can be undone'
   await expect(app.locator('.toast')).toContainText('no access any more');
 });
 
+test('all that an agent did in one go can be undone with one tap', async ({ app, server }) => {
+  await write(app, Array.from({ length: 12 }, (_, i) => `line ${i}`).join('\n'));
+  await synced(app);
+  const headers = { 'x-swanflowy': '1' };
+  const { token } = await (await app.request.post(`${server.url}/api/agents`, { data: { name: 'Wild', access: 'write' }, headers })).json();
+  const ids = await app.evaluate(() => [...document.querySelectorAll('.rows > .row')].map((r) => r.getAttribute('data-key')));
+  for (const id of ids) {
+    const answer = await fetch(`${server.url}/api/v1/update`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ id, text: 'gone' }),
+    });
+    expect(answer.status, await answer.text()).toBe(200);
+  }
+  await expect.poll(async () => new Set(await outlineOf(app))).toEqual(new Set(['gone']));
+  await app.goto(`${server.url}/#/settings`);
+  await part(app, 'Agents');
+  const run = app.getByRole('button', { name: '12 changes' });
+  await run.click();
+  await expect(app.locator('.run .entry')).toHaveCount(12);
+  await app.locator('.run').getByRole('button', { name: 'Undo', exact: true }).first().click();
+  await app.getByRole('button', { name: 'Undo the other 11' }).click();
+  await expect(app.locator('.toast')).toContainText('Took back 11 changes by Wild');
+  await expect(app.locator('.run .undone')).toHaveCount(12);
+  await app.goto(`${server.url}/#/`);
+  await expect.poll(() => outlineOf(app)).toEqual(ids.map((_, i) => `line ${i}`));
+});
+
 test('a program connects through the browser', async ({ app, server }) => {
   await synced(app);
   const program = createServer((req, res) => { got(new URL(req.url!, 'http://x')); res.setHeader('content-type', 'text/html').end('You can close this'); });

@@ -1,6 +1,9 @@
-import { DAY, isShared, moveTo, Outline, type Agent, type Draft, type LogEntry, type Node, type TextField } from '@swanflowy/core';
+import { DAY, isShared, moveTo, Outline, type Agent, type AgentRun, type Draft, type LogEntry, type Node, type TextField, type UndoRun } from '@swanflowy/core';
 import type { Database } from './db.ts';
 import { withoutJournal } from './private.ts';
+
+/** An agent that did nothing for this long has begun something new. */
+const PAUSE = 10 * 60_000;
 
 /** What an agent was last shown of a bullet. */
 export type Seen = Map<string, Partial<Record<TextField, string>>>;
@@ -58,20 +61,47 @@ export class Desk {
       .map(({ u, ...row }) => ({ ...(row as unknown as LogEntry), canUndo: u === 1 }));
   }
 
+  /** The same by stretches of work, so that a hundred changes can be undone at once. All of them count, the latest are named. */
+  runs(limit = 30, named = 100): AgentRun[] {
+    const runs: AgentRun[] = [];
+    const current = new Map<string, AgentRun>();
+    for (const entry of this.log(-1)) {
+      let run = current.get(entry.agent);
+      if (!run || run.since - entry.at > PAUSE) {
+        if (runs.length === limit) continue;
+        run = { agent: entry.agent, from: entry.n, to: entry.n, since: entry.at, at: entry.at, count: 0, left: 0, log: [] };
+        runs.push(run);
+        current.set(entry.agent, run);
+      }
+      Object.assign(run, { from: entry.n, since: entry.at, count: run.count + 1, left: run.left + (entry.canUndo ? 1 : 0) });
+      if (run.log.length < named) run.log.push(entry);
+    }
+    return runs;
+  }
+
   /** The log goes back three months. */
   clearOld(): void {
     this.db.query('DELETE FROM agent_log WHERE at < ?').run(Date.now() - 90 * DAY);
   }
 
   undo(n: number): boolean {
-    const row = this.db.query('SELECT undo FROM agent_log WHERE n = ?').get(n);
-    if (!row?.undo) return false;
+    return this.takeBack(this.db.query('SELECT n, undo FROM agent_log WHERE n = ? AND undo IS NOT NULL').all(n)) > 0;
+  }
+
+  undoRun({ agent, from, to }: UndoRun): number {
+    return this.takeBack(this.db.query('SELECT n, undo FROM agent_log WHERE agent = ? AND n BETWEEN ? AND ? AND undo IS NOT NULL ORDER BY n DESC').all(agent, from, to));
+  }
+
+  /** The latest first: what came after something was built on it. */
+  private takeBack(entries: Record<string, unknown>[]): number {
     this.sync();
-    const drafts = JSON.parse(row.undo as string) as Draft[];
-    this.outline.run([...this.moveOut(drafts), ...drafts], { undo: false });
+    for (const { undo } of entries) {
+      const drafts = JSON.parse(undo as string) as Draft[];
+      this.outline.run([...this.moveOut(drafts), ...drafts], { undo: false });
+    }
     this.sync();
-    this.db.query('UPDATE agent_log SET undo = NULL WHERE n = ?').run(n);
-    return true;
+    for (const { n } of entries) this.db.query('UPDATE agent_log SET undo = NULL WHERE n = ?').run(n as number);
+    return entries.length;
   }
 
   /** What others have put into bullets that are about to go stays, in their place. */

@@ -210,6 +210,16 @@ export class Outline {
     return this.view.size;
   }
 
+  /** Every bullet, also the ones in the trash. */
+  all(): Node[] {
+    return [...this.view.values()];
+  }
+
+  /** Whether a bullet with this id was deleted for good. A new one can't have it, except for the lists and days with fixed ids. */
+  isPurged(id: string): boolean {
+    return this.latest(id)?.purged === true;
+  }
+
   get pendingCount(): number {
     return this.pending.size;
   }
@@ -635,9 +645,14 @@ export class Outline {
     this.lastN = Math.max(this.lastN, entry.n);
   }
 
-  private compute(id: string): Node | undefined {
+  private latest(id: string): Node | undefined {
     let row = this.base.get(id);
     for (const opId of this.pendingById.get(id) ?? []) row = applyToRow(row, this.pending.get(opId)!.op);
+    return row;
+  }
+
+  private compute(id: string): Node | undefined {
+    const row = this.latest(id);
     return row?.purged ? undefined : row;
   }
 

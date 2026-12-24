@@ -1,7 +1,11 @@
-import { isId, isKind, isOrder, type Answered, type FileRef, type Kind, type Node, type Op, type Priority, type ScalarField } from '@swanflowy/core';
-import { isObject } from './http.ts';
+import type { Answered } from './answers.ts';
+import { isOrder } from './order.ts';
+import { isId } from './text.ts';
+import { isKind, type FileRef, type Kind, type Node, type Op, type Priority, type ScalarField } from './types.ts';
 
-/** Checks edits before they reach the database, so that a faulty client cannot store rows that break others. */
+/** Checks what comes from outside, edits for the server and copies for the app, so that nothing is stored that breaks the rest. */
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const isTimeOrNull = (v: unknown): v is number | null => v === null || isTime(v);
@@ -24,7 +28,7 @@ function file(v: unknown): FileRef | null {
   return { id: v.id, hash: v.hash, name: v.name.slice(0, 500), type: v.type.slice(0, 200), size: v.size, ...size };
 }
 
-function node(v: unknown, id: string): Node | null {
+export function readNode(v: unknown, id: string): Node | null {
   if (!isObject(v) || !isId(v.parent) || v.parent === id || typeof v.order !== 'string' || !isOrder(v.order) || !isText(v.text) || !isText(v.note)) return null;
   if (!isTime(v.created) || !isTime(v.updated) || !(v.mirrorOf === null || (isId(v.mirrorOf) && v.mirrorOf !== id))) return null;
   for (const [field, ok] of Object.entries(SCALARS)) if (!ok(v[field])) return null;
@@ -52,7 +56,7 @@ export function readOp(v: unknown): Op | null {
   const base = { op: v.op, id: v.id, ts: v.ts };
   switch (v.t) {
     case 'create': {
-      const n = node(v.node, v.id);
+      const n = readNode(v.node, v.id);
       return n && { ...base, t: 'create', node: n, ...(v.again === true ? { again: true } : {}) };
     }
     case 'set':
