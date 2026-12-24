@@ -43,19 +43,27 @@ const lookupOnly = (allowed: typeof isPublic): LookupFunction => (host, options,
     else done(null, found[0]!.address, 4);
   });
 
-/** Opens a page, without anything that says who asks. `host` is where it ended up. */
-async function open(address: string, signal: AbortSignal, allowed: typeof isPublic): Promise<{ response: IncomingMessage; host: string }> {
+interface Opening {
+  headers: Record<string, string>;
+  signal: AbortSignal;
+  /** Only tests open others than public addresses. */
+  allowed?: typeof isPublic;
+  /** The owner chose this one, so it may be at home. But it can't lead to another one there. */
+  chosen?: boolean;
+}
+
+/** Opens an address on the internet, and follows where it leads. `host` is where it ended up. */
+export async function open(address: string, { headers: asked, signal, allowed = isPublic, chosen = false }: Opening): Promise<{ response: IncomingMessage; host: string }> {
   let url = new URL(address);
+  const own = chosen ? url.hostname : null;
   for (let left = REDIRECTS; ; left--) {
     if (!/^https?:$/.test(url.protocol) || url.username || url.password) throw new Error('It can’t be opened');
+    const isOwn = url.hostname === own;
     // For a number there is nothing to look up.
-    if (isIP(url.hostname.replace(/^\[|\]$/g, '')) && !allowed(url.hostname)) throw new Error('It is not on the internet');
+    if (!isOwn && isIP(url.hostname.replace(/^\[|\]$/g, '')) && !allowed(url.hostname)) throw new Error('It is not on the internet');
     const get = url.protocol === 'https:' ? getSecure : getPlain;
     const response = await new Promise<IncomingMessage>((done, fail) => {
-      get(url, {
-        lookup: lookupOnly(allowed), signal, agent: false,
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; LinkTitle/1.0)', Accept: 'text/html', 'Accept-Encoding': 'gzip, br', 'Accept-Language': 'en-US,en;q=0.8' },
-      }, done).on('error', fail);
+      get(url, { ...(isOwn ? {} : { lookup: lookupOnly(allowed) }), signal, agent: false, headers: { ...asked, 'Accept-Encoding': 'gzip, br' } }, done).on('error', fail);
     });
     const { statusCode = 0, headers } = response;
     if (statusCode < 300 || statusCode > 399 || !headers.location) return { response, host: url.hostname };
@@ -65,20 +73,27 @@ async function open(address: string, signal: AbortSignal, allowed: typeof isPubl
   }
 }
 
-/** Reads its head, or all of it for the words too; null when there is no page for us. Only tests open others than public addresses. */
+/** What it answers, unpacked. */
+export function bodyOf(response: IncomingMessage): AsyncIterable<Buffer> {
+  const unpack = { gzip: createGunzip, br: createBrotliDecompress, deflate: createInflate }[response.headers['content-encoding'] ?? ''];
+  // Without a listener, what goes wrong when we stop reading would stop the server.
+  return unpack ? pipeline(response, unpack(), () => {}) : response;
+}
+
+/** Nothing here says who asks. */
+const ASKED = { 'User-Agent': 'Mozilla/5.0 (compatible; LinkTitle/1.0)', Accept: 'text/html', 'Accept-Language': 'en-US,en;q=0.8' };
+
+/** Reads its head, or all of it for the words too; null when there is no page for us. */
 export async function readPage(address: string, withText: boolean, signal: AbortSignal, allowed = isPublic): Promise<WebPage | null> {
-  const { response, host } = await open(address, signal, allowed);
+  const { response, host } = await open(address, { headers: ASKED, signal, allowed });
   const type = response.headers['content-type'] ?? '';
   if (response.statusCode !== 200 || !/^text\/html|^application\/xhtml/i.test(type)) {
     response.destroy();
     return null;
   }
-  const unpack = { gzip: createGunzip, br: createBrotliDecompress, deflate: createInflate }[response.headers['content-encoding'] ?? ''];
-  // Without a listener, what goes wrong when we stop reading would stop the server.
-  const body = unpack ? pipeline(response, unpack(), () => {}) : response;
   const parts: Buffer[] = [];
   let size = 0;
-  for await (const part of body as AsyncIterable<Buffer>) {
+  for await (const part of bodyOf(response)) {
     parts.push(part);
     size += part.length;
     if (size > MOST || (!withText && part.includes('</head'))) break;

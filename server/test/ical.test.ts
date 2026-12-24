@@ -186,7 +186,7 @@ describe('a calendar that is not right', () => {
     for (const parts of [
       many(3000, 'DTSTART:00010101T000000', 'RRULE:FREQ=DAILY;COUNT=999999999;BYMONTH=2;BYMONTHDAY=31'), many(3000, 'DTSTART:19000101T000000', 'DURATION:P99999D', 'RRULE:FREQ=DAILY'),
       many(20, 'DTSTART;TZID=X:20260101T000000', `EXDATE:${'20260101T000000,'.repeat(5000)}`, `RRULE:FREQ=DAILY;BYDAY=${'1MO,'.repeat(5000)}`),
-      ['BEGIN:VEVENT\n'.repeat(200_000)], [`SUMMARY${';X="'.repeat(200_000)}`], [event(`SUMMARY:${'\\'.repeat(1_000_000)}`, `DTSTART:${'1'.repeat(1_000_000)}`)], [`${' \n'.repeat(500_000)}`],
+      [Array.from({ length: 200_000 }, (_, i) => event(`DTSTART;TZID=X${i}:20261225T000000`)).join('\n')], ['BEGIN:VEVENT\n'.repeat(200_000)], [`SUMMARY${';X="'.repeat(200_000)}`], [event(`SUMMARY:${'\\'.repeat(1_000_000)}`, `DTSTART:${'1'.repeat(1_000_000)}`)], [`${' \n'.repeat(500_000)}`],
     ]) {
       try {
         on('2026-12-25', '2027-01-25', ...parts);

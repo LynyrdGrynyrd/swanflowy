@@ -123,13 +123,24 @@ describe('the calendars of the owner', () => {
   });
 
   it('can have an address that begins with webcal', async () => {
-    const visited: string[] = [];
-    vi.stubGlobal('fetch', async (to: string) => (visited.push(to), new Response(calendar('Dentist'))));
-    try {
-      expect(await new Calendars(dir).change({ address: 'webcal://example.com/published/1' })).toMatchObject([{ name: 'example.com', host: 'example.com' }]);
-      expect(visited).toEqual(['https://example.com/published/1']);
-    } finally {
-      vi.unstubAllGlobals();
+    const said: (string | number)[] = [];
+    feed.on('connection', (socket) => socket.once('data', (data) => said.push(data[0]!)));
+    expect(await problem(new Calendars(dir).change({ address: url.replace('http:', 'webcal:') }))).toBe(`424 The server can’t reach ${new URL(url).host}`);
+    // That is how https begins, which nobody here understands.
+    expect(said).toEqual([0x16]);
+  });
+
+  it('can move, but not to somewhere else at home', async () => {
+    const { port } = new URL(url);
+    const add = (host: string, to: string) => {
+      asked = [];
+      answer = (req, res) => (req.url === '/new' ? res.end(calendar('Dentist')) : res.writeHead(302, { location: to }).end());
+      return problem(new Calendars(mkdtempSync(join(dir, 'x'))).change({ address: `http://${host}:${port}/old` }));
+    };
+    expect(await add('127.0.0.1', '/new')).toBe('none');
+    for (const [host, other] of [['127.0.0.1', 'localhost'], ['localhost', '127.0.0.1']] as const) {
+      expect(await add(host, `http://${other}:${port}/new`)).toBe(`424 The server can’t reach ${host}:${port}`);
+      expect(asked.map((req) => req.url)).toEqual(['/old']);
     }
   });
 });

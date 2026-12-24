@@ -99,7 +99,11 @@ export function readCalendar(file: Buffer, owner = ''): Event[] {
     const name = head.match(/;TZID=("[^"]*"|[^;]*)/i)?.[1]?.replaceAll('"', '');
     if (!name) return null;
     let zone = zones.get(name);
-    if (zone === undefined) zones.set(name, zone = zoneNamed(WINDOWS_ZONES.get(name.replace(' Standard Time', '')) ?? name) ?? zoneFrom(described.get(name), spend));
+    if (zone === undefined) {
+      // To find out about a zone takes as long as looking at many days.
+      spend(1000);
+      zones.set(name, zone = zoneNamed(WINDOWS_ZONES.get(name.replace(' Standard Time', '')) ?? name) ?? zoneFrom(described.get(name), spend));
+    }
     return zone;
   };
   const times = (lines: Line[] = [], otherwise: Zone | null = null) =>

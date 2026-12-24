@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
+import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { DAY, isDay, newId, type Appointment, type Appointments, type CalendarList } from '@swanflowy/core';
 import { HttpError } from './http.ts';
 import { appointmentsIn, readCalendar, type Event } from './ical.ts';
 import { keepSecret } from './secrets.ts';
+import { bodyOf, open } from './webpage.ts';
 
 /** Many years of meetings, with everybody who was invited, are a few megabytes. */
 const MOST = 20 * 1024 * 1024;
@@ -105,16 +107,20 @@ async function read({ url }: Source, known: Known): Promise<void> {
   const { host } = new URL(url);
   known.tried = Date.now();
   try {
-    const response = await fetch(url, { headers: known.marks, signal: AbortSignal.timeout(PATIENCE) }).catch(() => null);
-    if (!response) throw new Problem(`The server can’t reach ${host}`);
-    if (response.status !== 304) {
-      if (!response.ok) {
-        response.body?.cancel().catch(() => {});
-        const isGone = [401, 403, 404, 410].includes(response.status);
-        throw new Problem(isGone ? `${host} has no calendar at this address, or not any more` : `${host} answered with error ${response.status}`);
+    const signal = AbortSignal.timeout(PATIENCE);
+    const { response } = await open(url, { headers: { 'User-Agent': 'node', Accept: '*/*', ...known.marks }, signal, chosen: true }).catch(() => {
+      throw new Problem(`The server can’t reach ${host}`);
+    });
+    const { statusCode = 0, headers } = response;
+    if (statusCode === 304) response.destroy();
+    else {
+      if (statusCode !== 200) {
+        response.destroy();
+        const isGone = [401, 403, 404, 410].includes(statusCode);
+        throw new Problem(isGone ? `${host} has no calendar at this address, or not any more` : `${host} answered with error ${statusCode}`);
       }
-      known.events = eventsIn(await bodyOf(response), url);
-      const [tag, changed] = [response.headers.get('etag'), response.headers.get('last-modified')];
+      known.events = eventsIn(await fileIn(response), url);
+      const [tag, changed] = [headers.etag, headers['last-modified']];
       known.marks = { ...(tag ? { 'if-none-match': tag } : {}), ...(changed ? { 'if-modified-since': changed } : {}) };
     }
     known.read = Date.now();
@@ -125,10 +131,10 @@ async function read({ url }: Source, known: Known): Promise<void> {
   }
 }
 
-async function bodyOf(response: Response): Promise<Buffer> {
-  const parts: Uint8Array[] = [];
+async function fileIn(response: IncomingMessage): Promise<Buffer> {
+  const parts: Buffer[] = [];
   let size = 0;
-  for await (const part of response.body ?? []) {
+  for await (const part of bodyOf(response)) {
     parts.push(part);
     size += part.length;
     if (size > MOST) throw new Problem(`This calendar is larger than ${MOST / 1024 / 1024} MB`);
