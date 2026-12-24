@@ -13,6 +13,8 @@ interface Drop {
 }
 
 const THICK = 3;
+/** This close to the edge, or beyond it, it scrolls. */
+const EDGE = 60;
 
 /** Drag bullets by their dot, within lists, within boards and between them. */
 export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], onStart: () => void) {
@@ -22,6 +24,8 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
   let drop: Drop | null = null;
   let last = down;
   let frame = 0;
+  /** The board it was last over. */
+  let board: Element | null = null;
   const marker = document.createElement('div');
   marker.className = 'drop-line';
   const ghost = document.createElement('div');
@@ -50,10 +54,14 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
   };
 
   const scroll = () => {
-    const edge = 70;
-    const by = last.clientY < edge ? last.clientY - edge : last.clientY > innerHeight - edge ? last.clientY - innerHeight + edge : 0;
-    if (by) {
-      scrollBy(0, by / 5);
+    const by = (at: number, start: number, end: number) => (at < start + EDGE ? Math.max(-EDGE, at - start - EDGE) : Math.max(0, Math.min(EDGE, at - end + EDGE)));
+    const down = by(last.clientY, 0, innerHeight);
+    board = document.elementFromPoint(last.clientX, last.clientY)?.closest('.board') ?? board;
+    const box = board?.getBoundingClientRect();
+    const across = box && last.clientY > box.top && last.clientY < box.bottom ? by(last.clientX, box.left, box.right) : 0;
+    if (down || across) {
+      scrollBy(0, down / 5);
+      board?.scrollBy(across / 5, 0);
       place();
     }
     frame = requestAnimationFrame(scroll);

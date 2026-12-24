@@ -49,9 +49,10 @@ export function TopBar() {
   useOutlineVersion();
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (field.current && document.activeElement !== field.current) field.current.value = query;
+    if (field.current && field.current.value !== query) field.current.value = query;
   }, [query]);
   const trail = root === ROOT ? [] : outline.ancestors(root);
+  const search = page === 'outline' && root !== ROOT ? 'Search here' : 'Search';
   return (
     <header className="topbar">
       <button className="icon" aria-label="Menu" title="Menu" onClick={() => setPreference({ sidebar: !ui.get().sidebar })}><Menu size={19} /></button>
@@ -67,7 +68,7 @@ export function TopBar() {
       <label className={`search${query ? ' active' : ''}`}>
         <Search size={16} />
         <input
-          ref={field} type="search" placeholder="Search" aria-label="Search" defaultValue={query} enterKeyHint="search" autoCapitalize="none"
+          ref={field} type="search" placeholder={search} aria-label={search} defaultValue={query} enterKeyHint="search" autoCapitalize="none"
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
@@ -131,7 +132,7 @@ export function Sidebar() {
           <label className="switch"><input type="checkbox" checked={showDone} onChange={(e) => setPreference({ showDone: e.target.checked })} />Show completed</label>
           {place('trash')}
           {place('settings')}
-          {!isNative && <button onClick={() => ui.set({ help: true })}><Keyboard size={17} /><span>Keyboard and search</span></button>}
+          {!isNative && !matchMedia('(pointer: coarse)').matches && <button onClick={() => ui.set({ help: true })}><Keyboard size={17} /><span>Keyboard and search</span></button>}
         </div>
       </aside>
     </>
@@ -140,7 +141,7 @@ export function Sidebar() {
 
 /** On a phone, writing something down is one tap away on every page. */
 export function AddBubble() {
-  const busy = useStore(ui, (s) => s.editing !== null || s.selection !== null || s.picked !== null || s.sidebar);
+  const busy = useStore(ui, (s) => s.editing !== null || s.selection !== null || s.picked !== null || s.sidebar || s.page === 'settings' || s.page === 'trash');
   return busy ? null : <button className="bubble" aria-label="Quick add" onClick={() => openCapture()}><Plus size={26} /></button>;
 }
 

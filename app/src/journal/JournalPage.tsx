@@ -11,7 +11,7 @@ import { Empty } from '../panels/Empty.tsx';
 import { run } from '../screen.ts';
 import { ui } from '../ui.ts';
 import { saveCheckIn } from './CheckInDialog.tsx';
-import { Face, inside, inWords, Written } from './CheckLine.tsx';
+import { CheckLine, Face, inside, inWords, Jot, Written } from './CheckLine.tsx';
 
 /** To begin with. Anything else can be made, and these can be changed. */
 const STARTERS: Pick<CheckIn, 'name' | 'kind' | 'unit' | 'goal'>[] = [
@@ -31,10 +31,15 @@ export function JournalPage() {
   const from = addDays(parseDate(weekOf(formatDate(new Date()), firstDayOfWeek())), -7 * (WEEKS - 1 + back * STEP));
   const until = formatDate(addDays(from, 7 * WEEKS - 1));
   const entries = back ? days.filter((d) => d.day <= until) : days;
+  const today = formatDate(new Date());
   const edit = (id?: string) => ui.set({ checkIn: { id } });
   return (
     <div className="page journal">
       <h1>Journal</h1>
+      <div className="about">
+        {!days.length && <CheckLine day={today} />}
+        <Jot day={today} more={days.some((d) => d.day === today && d.written.length > 0)} />
+      </div>
       {all.length > 0 && (
         <div className="chips" role="group" aria-label="Check-ins">
           {all.map((c) => (
@@ -53,7 +58,7 @@ export function JournalPage() {
       )}
       {!days.length && (
         <Empty icon={Book} title="Nothing here yet">
-          {all.length ? 'Your check-ins are on the Today page now, one tap each. What you check in or write there comes together here.'
+          {all.length ? 'Check in above, one tap each. It is on the Today page too, and all your days come together here.'
             : 'Write a line about your day, or check in with one tap: how you feel, how you slept, whether you went out. Choose what to begin with:'}
         </Empty>
       )}

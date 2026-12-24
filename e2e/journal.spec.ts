@@ -28,7 +28,7 @@ test('check in on Today, write about it, and read it back in the journal', async
   await go(app, '#/journal');
   await press(app, 'Mood');
   await press(app, 'Walk');
-  await expect(app.locator('.empty')).toContainText('on the Today page now');
+  await expect(app.locator('.empty')).toContainText('on the Today page too');
   await make(app, 'Coffee', 'Count', ['At most', '3', 'a day']);
   await make(app, 'Sleep', 'Number', undefined, 'h');
 

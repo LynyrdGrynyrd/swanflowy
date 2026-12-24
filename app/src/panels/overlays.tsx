@@ -12,6 +12,7 @@ import { nameOf, pathOf } from '../outline/names.ts';
 import { mirrorTo, moveInto } from '../outline/place.ts';
 import { suggest } from '../outline/suggest.ts';
 import { inPieces } from '../pieces.ts';
+import { permissionState, type Permission } from '../reminders.ts';
 import { focusLater, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { toast, ui } from '../ui.ts';
@@ -313,14 +314,22 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
             {repeats.map((r) => <option key={r} value={r}>{describeRepeat(r).replace(/^e/, 'E')}</option>)}
           </select>
         </label>
+        <p className="chosen">{describeDue(guess ?? due, now)}{splitDue(guess ?? due).time && <Silent />}</p>
         <div className="actions">
           {target.date && <button type="button" onClick={clear}>Remove</button>}
           <button type="button" onClick={close}>Cancel</button>
-          <button className="primary">{describeDue(guess ?? due, now)}</button>
+          <button className="primary">Save</button>
         </div>
       </form></div>
     </Veil>
   );
+}
+
+/** For a date with a time, when nothing will happen at that time. */
+function Silent() {
+  const [state, setState] = useState<Permission>('unknown');
+  useEffect(() => void permissionState().then(setState), []);
+  return ['ask', 'denied', 'unavailable'].includes(state) && <small>Notifications are off, so this device will not remind you. See Settings.</small>;
 }
 
 export function History() {
