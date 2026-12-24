@@ -83,12 +83,29 @@ export interface NewAgent {
   token: string;
 }
 
-/** GET and POST /api/voice. Never includes the key itself. */
+/** A service that turns speech into text, without the key itself. */
+export interface VoiceService {
+  id: string;
+  /** What the owner calls it, to tell two keys for the same service apart. */
+  name: string;
+  url: string;
+  model: string;
+  hasKey: boolean;
+  /** What went wrong the last time. */
+  problem?: string;
+}
+
+/**
+ * GET and POST /api/voice: the services in the order in which they are tried. Before version 0.12 there was only one;
+ * what it was is still there, for older apps.
+ */
 export interface VoiceSettings {
   url: string;
   model: string;
   hasKey: boolean;
+  /** Whether there is one that can be used. */
   ready: boolean;
+  services?: VoiceService[];
 }
 
 /** "Done" on a notification, while the app was closed. */

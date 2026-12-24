@@ -3,19 +3,23 @@ import { isDay, parseDate } from './dates.ts';
 import { blankNode } from './id.ts';
 import type { Outline } from './outline.ts';
 import type { Capture } from './tasks.ts';
-import { CHECK_INS, IDEAS, INBOX, JOURNAL, NOTES, ROOT, type Draft } from './types.ts';
+import { CHECK_INS, GOALS, IDEAS, INBOX, JOURNAL, MOMENTS, NOTES, ROOT, VALUES, type Draft } from './types.ts';
 
-/** The lists that have a name before there is anything in them. New things go at their top. */
+/** The lists that have a name before there is anything in them. */
 export const LISTS: Record<string, string> = {
-  [INBOX]: 'Inbox', [NOTES]: 'Notes', [IDEAS]: 'Ideas', [JOURNAL]: 'Journal', [CHECK_INS]: 'Check-ins',
+  [INBOX]: 'Inbox', [NOTES]: 'Notes', [IDEAS]: 'Ideas', [JOURNAL]: 'Journal', [CHECK_INS]: 'Check-ins', [GOALS]: 'Goals', [VALUES]: 'Values', [MOMENTS]: 'Moments',
 };
+/** Whether a bullet is a page of moments with someone. */
+export const isMoments = (o: Outline, id: string) => o.get(id)?.parent === MOMENTS;
+/** Where the newest comes first. */
+const goesFirst = (o: Outline, id: string) => id === INBOX || id === NOTES || id === IDEAS || isMoments(o, id);
 /** Where something goes when nobody says where. */
 export const LIST_FOR: Record<Capture, string> = { todo: INBOX, note: NOTES, idea: IDEAS };
 /** What such a list, or a day in the journal, is called when it is made. */
 export const nameOfList = (id: string): string | undefined => LISTS[id] ?? (isDay(id) ? nameOfDay(id) : undefined);
 
 /** Puts new bullets into a bullet, or into a list or a day of the journal, which are made when there is none yet. */
-export function addTo(o: Outline, parent: string, trees: Tree[], where = parent in LISTS ? 'first' : 'last'): { drafts: Draft[]; ids: string[] } {
+export function addTo(o: Outline, parent: string, trees: Tree[], where = goesFirst(o, parent) ? 'first' : 'last'): { drafts: Draft[]; ids: string[] } {
   // Notes can be long. Folded, their list stays a list of titles.
   const folded = parent === NOTES ? trees.map((t) => ({ ...t, collapsed: t.children.length > 0 })) : trees;
   const made = insertTrees(o, folded, parent, where === 'first' ? null : (o.children(parent).at(-1) ?? null));

@@ -1,16 +1,18 @@
 import { Component, useEffect, useState } from 'react';
 import { App as NativeApp } from '@capacitor/app';
-import { formatDate, isDay, nodeLink, ROOT } from '@swanflowy/core';
+import { formatDate, isDay, isMoments, nodeLink, ROOT } from '@swanflowy/core';
 import { closeTop, go, linkTo, openBullet, reveal, setQuery, START } from './address.ts';
 import { isNative } from './data/api.ts';
 import { askServer, disk, outline, sync, syncNow } from './data/engine.ts';
 import { CheckInDialog } from './journal/CheckInDialog.tsx';
 import { JournalPage } from './journal/JournalPage.tsx';
+import { Trends } from './journal/Trends.tsx';
 import { hasMod } from './keys.ts';
 import { redo, undo } from './outline/actions.ts';
 import { nameOf } from './outline/names.ts';
 import { OutlineView } from './outline/OutlineView.tsx';
 import { activeSpot } from './outline/spot.ts';
+import { AddPage } from './panels/AddPage.tsx';
 import { CaptureBox } from './panels/Capture.tsx';
 import { AddBubble, liftAboveKeyboard, PickBar, Sidebar, Toolbar, TopBar, useOutlineVersion } from './panels/chrome.tsx';
 import { ConnectForm, Welcome } from './panels/Connect.tsx';
@@ -114,6 +116,7 @@ function Main() {
         {page === 'upcoming' && <Upcoming key={day} />}
         {page === 'ideas' && <Ideas key={day} />}
         {page === 'journal' && <JournalPage key={day} />}
+        {page === 'trends' && <Trends key={day} />}
         {page === 'trash' && <Trash />}
         {page === 'settings' && <SettingsPage />}
       </main>
@@ -129,6 +132,7 @@ function Main() {
       <Enlarged />
       <History />
       <CheckInDialog />
+      <AddPage />
       <Help />
       <Toast />
     </div>
@@ -200,7 +204,7 @@ function globalKeys() {
         if (key === 'arrowright' && spot && !isTitle(spot.row)) return () => openBullet(spot.row.cid, 'end');
         if (key === 'arrowleft') {
           const { root } = ui.get();
-          return root === ROOT ? () => {} : isDay(root) || isApart(root) ? goUp : () => reveal(root);
+          return root === ROOT ? () => {} : isDay(root) || isApart(root) || isMoments(outline, root) ? goUp : () => reveal(root);
         }
       }
       if (e.key === 'Escape' && !typing && !openBox() && ui.get().picked) return () => ui.set(UNSELECTED);
@@ -222,7 +226,7 @@ function backButton() {
     const s = ui.get();
     if (closeTop()) return;
     if (s.query) setQuery('');
-    else if (s.page === 'outline' && s.root !== ROOT && !isApart(s.root)) goUp();
+    else if (s.page === 'outline' && s.root !== ROOT && !isApart(s.root) && !isMoments(outline, s.root)) goUp();
     else if (location.hash !== START) go(START);
     else void NativeApp.minimizeApp();
   });

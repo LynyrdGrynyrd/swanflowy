@@ -1,9 +1,10 @@
-import { isDay, LIST_FOR, ROOT, type Capture, type FileRef, type TextField } from '@swanflowy/core';
+import { GOALS, isDay, isMoments, LIST_FOR, ROOT, VALUES, type Capture, type CheckIn, type FileRef, type TextField } from '@swanflowy/core';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { isNative, messageOf } from './data/api.ts';
+import { outline } from './data/engine.ts';
 import { createStore } from './store.ts';
 
-export type Page = 'outline' | 'today' | 'upcoming' | 'ideas' | 'journal' | 'trash' | 'settings';
+export type Page = 'outline' | 'today' | 'upcoming' | 'ideas' | 'journal' | 'trends' | 'trash' | 'settings';
 export type Theme = 'auto' | 'light' | 'dark';
 
 export interface PickerRequest {
@@ -20,6 +21,8 @@ export interface CaptureRequest {
   today?: boolean;
   text?: string;
   files?: File[];
+  /** The question of the journal that this answers. */
+  answers?: Pick<CheckIn, 'key' | 'question'>;
   /** Start listening right away. */
   voice?: boolean;
   /** Tells a new request from a changed one. */
@@ -51,6 +54,8 @@ export interface UiState {
   sheet: string | null;
   /** The check-in that is being changed, or a new one. */
   checkIn: { id?: string } | null;
+  /** Choosing a page to add to the menu. */
+  addPage: boolean;
   capture: CaptureRequest | null;
   /** The picture that is shown on the whole screen. */
   picture: FileRef | null;
@@ -79,7 +84,7 @@ export const save = (key: string, value: string) => {
 };
 
 /** The boxes that lie over the page, all closed, the lowest last. The quick box is not one of them: it stays open below the others. */
-export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, picture: null, help: false, sheet: null } satisfies Partial<UiState>;
+export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, addPage: false, picture: null, help: false, sheet: null } satisfies Partial<UiState>;
 
 /** Nothing selected, in either way. */
 export const UNSELECTED = { selection: null, picked: null } satisfies Partial<UiState>;
@@ -138,7 +143,7 @@ function captureFor({ page, root }: UiState): CaptureRequest {
   if (page === 'ideas') return { as: 'idea' };
   if (page === 'today') return { as: 'todo', today: true };
   const kind = (Object.keys(LIST_FOR) as Capture[]).find((k) => LIST_FOR[k] === root);
-  return kind || root === ROOT ? { as: kind ?? 'todo' } : { as: isDay(root) ? 'note' : 'todo', to: root };
+  return kind || root === ROOT ? { as: kind ?? 'todo' } : { as: isDay(root) || root === GOALS || root === VALUES || isMoments(outline, root) ? 'note' : 'todo', to: root };
 }
 
 /** Opens the quick box, set up for the page it is opened from. */

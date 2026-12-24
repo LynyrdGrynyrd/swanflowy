@@ -2,7 +2,7 @@ import {
   CalendarDays, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff,
   Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, Paperclip, Quote, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
 } from 'lucide-react';
-import { dueIn, isDay, link, LISTS, nodeLink, remove, ROOT, setCollapsedDeep, type Kind, type Row } from '@swanflowy/core';
+import { dueIn, GOALS, isDay, link, LISTS, nodeLink, remove, ROOT, setCollapsedDeep, VALUES, type Kind, type Row } from '@swanflowy/core';
 import { go, linkTo, openBullet, reveal } from '../address.ts';
 import { connected, outline } from '../data/engine.ts';
 import { ALT, MOD, SHIFT } from '../keys.ts';
@@ -50,6 +50,8 @@ export function commandsFor(rows: Row[]): Command[] {
   if (!node) return [];
   // The app's own lists and the days stay where they are.
   const canGo = !title || !(row.cid === ROOT || row.cid in LISTS || isDay(row.cid));
+  // These two were added to the menu, and can be taken out again.
+  const canDelete = canGo || row.cid === GOALS || row.cid === VALUES;
   const outer = outermost(rows);
   const ids = outer.map((r) => r.id);
   const open = rows.some((r) => outline.get(r.cid)?.done === null);
@@ -84,7 +86,7 @@ export function commandsFor(rows: Row[]): Command[] {
     one && { id: 'link', icon: Link, group: 3, label: 'Copy link', words: 'url reference', run: () => copyLink(row) },
     { id: 'copy', icon: ClipboardCopy, group: 3, label: 'Copy as text', words: 'export clipboard', run: (r) => write(textOf(r), 'Copied') },
     one && connected() && { id: 'history', icon: History, group: 3, label: 'History…', words: 'versions earlier restore', run: () => ui.set({ history: row.cid }) },
-    canGo && { id: 'delete', icon: Trash2, group: 4, label: 'Delete', words: 'remove trash', keys: title ? undefined : `${MOD}${SHIFT}⌫`, run: title ? () => removeOpened(row) : (r) => removeRows(r) },
+    canDelete && { id: 'delete', icon: Trash2, group: 4, label: 'Delete', words: 'remove trash', keys: title ? undefined : `${MOD}${SHIFT}⌫`, run: title ? () => removeOpened(row) : (r) => removeRows(r) },
   ];
   const inOutline = ui.get().page === 'outline';
   return list.filter((c) => c !== false && (inOutline || !OUTLINE_ONLY.has(c.id))) as Command[];

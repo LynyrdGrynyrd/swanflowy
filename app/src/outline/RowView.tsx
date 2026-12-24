@@ -1,6 +1,6 @@
-import { memo, useCallback, useSyncExternalStore } from 'react';
-import { File as FileIcon, Lightbulb, X } from 'lucide-react';
-import { checkIns, formatDate, isDay, isOnlyCheckIns, nodeLink, NOTES, titleOf, type FileRef, type Node, type Row } from '@swanflowy/core';
+import { memo, useCallback, useState, useSyncExternalStore } from 'react';
+import { Download, File as FileIcon, Lightbulb, Play, X } from 'lucide-react';
+import { checkIns, describeDate, formatDate, isDay, isMoments, isOnlyCheckIns, nodeLink, NOTES, titleOf, type FileRef, type Node, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { openFile, showsInline, useFileUrl } from '../data/files.ts';
 import { DayInWords } from '../journal/CheckLine.tsx';
@@ -77,6 +77,7 @@ export function Texts({ row, node, readOnly, title }: { row: Row; node: Node; re
   const isChecks = isDay(node.id) && isOnlyCheckIns(node.note, checkIns(outline));
   return (
     <>
+      {isMoments(outline, node.parent) && <small className="written-on">{describeDate(formatDate(new Date(node.created)))}</small>}
       <Editable field="text" value={node.text} kind={node.kind} className="text" readOnly={readOnly} day={day} placeholder={title ? 'Untitled' : undefined} />
       {node.parent === NOTES && !title && !row.open && row.hasChildren && <FirstLine of={row.cid} />}
       {isChecks && !title && !editingNote && <DayInWords day={node.id} />}
@@ -97,7 +98,10 @@ export function Files({ node }: { node: Node }) {
   if (!node.files.length) return null;
   return (
     <div className="files">
-      {node.files.map((f) => showsInline(f) ? <Picture key={f.id} file={f} id={node.id} /> : <Attachment key={f.id} file={f} id={node.id} />)}
+      {node.files.map((f) => {
+        const Shown = showsInline(f) ? Picture : f.type.startsWith('audio/') ? Recording : Attachment;
+        return <Shown key={f.id} file={f} id={node.id} />;
+      })}
     </div>
   );
 }
@@ -117,6 +121,23 @@ function Picture({ file, id }: { file: FileRef; id: string }) {
       <button onClick={() => removeFile(id, file)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
     </figure>
   );
+}
+
+/** Something to listen to. It is only fetched when someone wants to hear it. */
+function Recording({ file, id }: { file: FileRef; id: string }) {
+  const [on, setOn] = useState(false);
+  return (
+    <span className="attachment">
+      {on ? <Player file={file} /> : <button onClick={() => setOn(true)} aria-label={`Play ${file.name}`}><Play size={15} />{file.name}<small>{sizeOf(file.size)}</small></button>}
+      {on && <button onClick={() => open(file)} aria-label={`Save ${file.name}`} title="Save"><Download size={15} /></button>}
+      <button onClick={() => removeFile(id, file)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
+    </span>
+  );
+}
+
+function Player({ file }: { file: FileRef }) {
+  const { url, error } = useFileUrl(file);
+  return url ? <audio src={url} controls autoPlay /> : <span className="hint">{error ?? 'Loading…'}</span>;
 }
 
 const sizeOf = (n: number) => (n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1000)} KB` : `${(n / 1e6).toFixed(1)} MB`);

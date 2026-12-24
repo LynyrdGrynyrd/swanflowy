@@ -1,4 +1,4 @@
-import { describeDate, formatDate, historyOf, isKept, levels, parseDate, soFar, type CheckIn, type Day } from '@swanflowy/core';
+import { addsUp, describeDate, formatDate, historyOf, isKept, levels, parseDate, soFar, type CheckIn, type Day } from '@swanflowy/core';
 import { openDay } from '../address.ts';
 import { firstDayOfWeek } from '../locale.ts';
 import { Face, inWords } from './CheckLine.tsx';
@@ -97,7 +97,7 @@ function Summary({ c, values, over }: { c: CheckIn; values: number[]; over: numb
   const on = `on ${some} of ${values.length} ${values.length === 1 ? 'day' : 'days'}`;
   return (
     <p>
-      {c.kind === 'yes' ? `${on[0]!.toUpperCase()}${on.slice(1)}.` : c.kind === 'count' ? `${number(sum)} in all, ${on}.`
+      {c.kind === 'yes' || c.kind === 'words' ? `${on[0]!.toUpperCase()}${on.slice(1)}.` : addsUp(c) ? `${number(sum)}${c.unit && ` ${c.unit}`} in all, ${on}.`
         : `${number(sum / values.length)}${c.unit && ` ${c.unit}`} on average.`}
       {over > 0 && <> <i data-level="over" />Over the limit on {over} {over === 1 ? 'day' : 'days'}.</>}
     </p>

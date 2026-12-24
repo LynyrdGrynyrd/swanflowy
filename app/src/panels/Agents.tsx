@@ -69,14 +69,14 @@ export function Agents() {
 
   return (
     <>
-      <p>Let AI agents and scripts work with your outline. Each gets access of its own, puts its name on what it adds, and can be undone below. The journal stays hidden from them until you allow it.</p>
+      <p>Let AI agents and scripts work with your outline. Each gets access of its own, puts its name on what it adds, and can be undone below. The journal and the moments you keep stay hidden from them until you allow it.</p>
       {!state && <p>The list is available when the server can be reached.</p>}
       {state?.agents.map((a) => (
         <div className="entry" key={a.id}>
           <div className="what">
             <span>{a.name}</span>
             <small>{[a.client && `signed in from ${a.client}`, a.seen ? `last used ${day(a.seen)}` : 'not used yet'].filter(Boolean).join('  ·  ')}</small>
-            <label><input type="checkbox" checked={a.journal} onChange={(e) => void send(`/api/agents/${a.id}`, { json: { journal: e.target.checked } })} />May see the journal</label>
+            <label><input type="checkbox" checked={a.journal} onChange={(e) => void send(`/api/agents/${a.id}`, { json: { journal: e.target.checked } })} />May see the journal and moments</label>
           </div>
           <select aria-label={`What ${a.name} may do`} value={a.access} onChange={(e) => void send(`/api/agents/${a.id}`, { json: { access: e.target.value } })}>
             {Object.entries(ACCESS).map(([v, label]) => <option key={v} value={v}>{label}</option>)}

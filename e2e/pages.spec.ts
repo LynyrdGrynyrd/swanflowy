@@ -1,0 +1,189 @@
+import { addDays, formatDate } from '@swanflowy/core';
+import { devices, type Page } from '@playwright/test';
+import { bullet, expect, expectOutline, menu, outlineOf, synced, test, write } from './fixtures.ts';
+
+const go = (page: Page, where: string) => page.evaluate((to) => { location.hash = to; }, where);
+const press = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true }).click();
+const inMenu = (page: Page, name: string) => page.locator('aside').getByRole('link', { name, exact: true });
+const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
+
+test('questions of the journal: asked on Today, answered in a line, and read together', async ({ app }) => {
+  await go(app, '#/journal');
+  await press(app, 'Mood');
+  await press(app, 'New check-in');
+  const dialog = app.getByRole('dialog', { name: 'New check-in' });
+  // What is suggested can be changed before it is added.
+  await dialog.getByRole('button', { name: 'Grateful for' }).click();
+  await expect(dialog.getByRole('radio', { name: 'In words' })).toBeChecked();
+  await dialog.getByLabel('Question').fill('What was good today?');
+  await press(app, 'Add');
+
+  await go(app, '#/today');
+  await expect(app.locator('.check-line')).toHaveText('awfulbadokaygoodgreat');
+  await press(app, 'What was good today?');
+  await expect(box(app)).toContainText('What was good today?');
+  await expect(box(app).getByRole('radio')).toHaveCount(0);
+  await app.keyboard.type('Soup\nThe walk home');
+  await app.keyboard.press('Control+Enter');
+  await expect(app.getByRole('button', { name: 'What was good today?' })).toHaveCount(0);
+  await press(app, 'Write more about today…');
+  await app.keyboard.type('It rained.');
+  await app.keyboard.press('Control+Enter');
+  await expect(app.locator('.written p')).toHaveText(['Grateful forSoup', 'The walk home', 'It rained.']);
+
+  await go(app, '#/journal');
+  await expect(app.locator('.day p')).toHaveCount(3);
+  await press(app, 'Grateful for');
+  await expect(app.locator('.day p')).toHaveText(['Grateful forSoup', 'The walk home']);
+  await expect(app.locator('.calendar p')).toHaveText('On 1 of 1 day.');
+  // An answer is a bullet of its day. Its question is asked there again as soon as it is gone.
+  await app.locator('.day').click();
+  await expectOutline(app, `
+    Soup | #grateful-for
+    The walk home | #grateful-for
+    It rained.`);
+  await menu(app, 'Soup', 'Delete');
+  await menu(app, 'The walk home', 'Delete');
+  await expect(app.locator('.title').getByRole('button', { name: 'What was good today?' })).toBeVisible();
+});
+
+test('a check-in that is in use only offers what its numbers still mean something in', async ({ app }) => {
+  await go(app, '#/journal');
+  for (const name of ['Drinks', 'Mood', 'Exercise']) await press(app, name);
+  const kinds = async (name: string) => {
+    if (await app.getByRole('button', { name, exact: true }).and(app.locator('.chips button')).count()) await app.locator('.chips').getByRole('button', { name, exact: true }).click();
+    await press(app, `${name}, change it`);
+    const all = await app.getByRole('dialog').getByRole('radio').allTextContents();
+    await press(app, 'Cancel');
+    return all;
+  };
+  expect(await kinds('Drinks')).toEqual(['Did it', 'How many', 'How much']);
+  expect(await kinds('Mood')).toEqual([]);
+  // Minutes of a week add up to the goal.
+  await go(app, '#/today');
+  await press(app, 'Exercise');
+  await app.keyboard.type('40');
+  await app.keyboard.press('Enter');
+  await go(app, '#/journal');
+  await app.locator('.chips').getByRole('button', { name: 'Exercise' }).click();
+  await expect(app.locator('.findings')).toContainText('40 this week. The goal is at least 150 a week.');
+});
+
+test('pages for goals, values and moments: only there for who adds them', async ({ app, device }) => {
+  await write(app, 'House');
+  for (const name of ['Goals', 'Values', 'Trends']) await expect(inMenu(app, name)).toHaveCount(0);
+  await press(app, 'Add a page…');
+  await press(app, /^Values/);
+  await expect(app.locator('.title .text')).toHaveText('Values');
+  await expect.poll(async () => (await outlineOf(app)).map((l) => l.trim())).toEqual(['Mine', '', 'Ours', '']);
+  await app.locator('.outline .row').nth(1).locator('.text').click();
+  await app.keyboard.type('Curiosity');
+  await synced(app);
+  // They are in the menu, not between the lists on Home, and on every device.
+  await go(app, '#/');
+  await expectOutline(app, '    House');
+  const phone = await device(devices['Pixel 7']);
+  await phone.getByRole('button', { name: 'Menu' }).click();
+  await inMenu(phone, 'Values').click();
+  await expect(phone.locator('.rows')).toContainText('Curiosity');
+
+  // Taken out of the menu, and brought back with what was in it.
+  await inMenu(app, 'Values').click();
+  await app.locator('.title .more').click();
+  await app.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(inMenu(app, 'Values')).toHaveCount(0);
+  await press(app, 'Add a page…');
+  await press(app, /^Values/);
+  await expect(bullet(app, 'Curiosity')).toBeVisible();
+});
+
+test('moments with someone: a page each, dated, and hidden from agents', async ({ app, server }) => {
+  await write(app, 'An old thought');
+  for (const name of ['Kim', 'Sam']) {
+    await press(app, 'Add a page…');
+    await app.getByLabel('Moments').fill(name);
+    await app.getByRole('dialog').getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(app.locator('.title .text')).toHaveText(name);
+  }
+  await inMenu(app, 'Kim').click();
+  await expect(app.locator('.keep')).toContainText('agents don’t see them');
+  await press(app, 'Write one down');
+  await expect(box(app)).toContainText('Goes to Kim');
+  await app.keyboard.type('Asked why the moon follows our car.');
+  await app.keyboard.press('Control+Enter');
+  await expect(app.locator('.outline .written-on')).toHaveText('Today');
+  await expectOutline(app, '    Asked why the moon follows our car.');
+  // The + of the app adds here too, and the newest is on top.
+  await app.keyboard.press('Control+j');
+  await expect(box(app)).toContainText('Goes to Kim');
+  await app.keyboard.type('First tooth');
+  await app.keyboard.press('Control+Enter');
+  await expectOutline(app, `
+    First tooth
+    Asked why the moon follows our car.`);
+
+  // Something from elsewhere can go to a person, not next to them.
+  await go(app, '#/');
+  await bullet(app, 'An old thought').locator('.text').click();
+  await app.keyboard.press('Control+Shift+m');
+  await app.getByLabel('Move to…').last().fill('moments');
+  await expect(app.locator('.results')).toContainText('No bullet has that name');
+  await app.getByLabel('Move to…').last().fill('sam');
+  await app.keyboard.press('Enter');
+  await inMenu(app, 'Sam').click();
+  await expectOutline(app, '    An old thought');
+  await go(app, '#/');
+
+  const { token } = await (await app.request.post(`${server.url}/api/agents`, { data: { name: 'Robo', access: 'read' }, headers: { 'x-swanflowy': '1' } })).json();
+  const total = async (query: string) => (await (await app.request.post(`${server.url}/api/v1/search`, { data: { query }, headers: { authorization: `Bearer ${token}` } })).json()).total;
+  await write(app, 'The moon tonight');
+  await synced(app);
+  await expect.poll(() => total('moon')).toBe(1);
+});
+
+test('trends and goals: by the week and the month, in a row, and how it is going', async ({ app, device }) => {
+  await go(app, '#/goals');
+  await go(app, '#/trends');
+  await expect(app.locator('.empty')).toContainText('Nothing to look back on yet');
+  await go(app, '#/journal');
+  for (const name of ['Walk', 'Mood']) await press(app, name);
+  await press(app, 'Walk, change it');
+  const change = app.getByRole('dialog');
+  await change.getByRole('combobox', { name: 'Goal' }).selectOption('At least');
+  await change.getByLabel('How many').fill('2');
+  await change.getByRole('button', { name: 'Save' }).click();
+  // Today and the two days before.
+  await press(app, 'Mood: good');
+  for (const n of [0, 1, 2]) {
+    await go(app, '#/journal');
+    const cell = app.locator(`[data-day="${formatDate(addDays(new Date(), -n))}"]`);
+    if (!(await cell.count())) await press(app, 'Previous month');
+    await cell.click();
+    await app.locator('.title .check-line').getByRole('button', { name: 'Walk' }).click();
+  }
+  await go(app, '#/journal');
+  await press(app, 'Trends');
+  await expect(app.locator('.trend h2')).toHaveText(['Walkat least 2 a week', 'Mood']);
+  const walk = app.locator('.trend').first();
+  await expect(walk.getByRole('img')).toHaveAccessibleName(/This week so far: \d days?$/);
+  await expect(walk.locator('.columns > span')).toHaveCount(12);
+  await app.getByRole('radio', { name: 'Months' }).click();
+  await expect(walk.locator('figcaption')).toHaveText(/^This month so far: .* days? a week$/);
+  await expect(app.locator('.trend').last().locator('figcaption')).toHaveText('This month so far: good (4) on average');
+  // Pointing at a column tells about that one.
+  await walk.locator('.columns > span').first().hover();
+  await expect(walk.locator('figcaption')).not.toContainText('so far');
+
+  await press(app, 'Add a page…');
+  await press(app, /^Goals/);
+  await expect(app.locator('.tracked a')).toHaveText([/^Walk\d this weekat least 2 a week/]);
+  expect((await outlineOf(app)).map((l) => l.trim())).toEqual(['Mine', '', 'Ours', '']);
+  await app.locator('.tracked a').click();
+  await expect(app.locator('.page h1')).toHaveText('Trends');
+
+  await synced(app);
+  const phone = await device(devices['Pixel 7']);
+  await go(phone, '#/trends');
+  await expect(phone.locator('.trend')).toHaveCount(2);
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

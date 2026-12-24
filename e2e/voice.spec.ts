@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { formatDate } from '@swanflowy/core';
-import { expect, expectOutline, test as base } from './fixtures.ts';
+import { expect, expectOutline, part, synced, test as base } from './fixtures.ts';
 
 /** Stands in for the service that turns speech into text. */
 const test = base.extend<{ service: { url: string; text: string | null; heard: number[] } }>({
@@ -36,6 +36,9 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   await app.getByLabel('Address').fill(service.url);
   await app.getByLabel('Key from OpenAI').fill('k-123');
   await app.locator('form', { has: app.getByLabel('Address') }).getByRole('button', { name: 'Save' }).click();
+  const entry = app.locator('.entry', { hasText: new URL(service.url).host });
+  await expect(entry).toBeVisible();
+  await entry.getByRole('button', { name: 'Change' }).click();
   await expect(app.getByLabel('Key', { exact: true })).toHaveAttribute('placeholder', 'Saved on your server');
   await app.goto(`${server.url}/#/`);
 
@@ -90,4 +93,73 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   await expect(box).toHaveCount(0);
   // The browser itself reports the two failed requests.
   problems.splice(0, problems.length, ...problems.filter((p) => !/status of 424/.test(p)));
+});
+
+test('several keys: the next one is tried when one does not work', async ({ app, server, service, problems }) => {
+  await app.goto(`${server.url}/#/settings`);
+  await part(app, 'Voice notes');
+  const add = async (name: string, url: string) => {
+    if (name) await app.getByRole('button', { name: 'Add another key' }).click();
+    await app.getByText('Another service').click();
+    await app.getByLabel(/^Key/).fill(`k-${name}`);
+    if (name) await app.getByLabel('Name').fill(name);
+    await app.getByLabel('Address').fill(url);
+    await app.locator('form.service').getByRole('button', { name: 'Save' }).click();
+    await expect(app.locator('form.service')).toHaveCount(0);
+  };
+  // Nothing answers at the first one.
+  await add('', 'http://127.0.0.1:9/v1');
+  await add('Second', service.url);
+  const entries = app.locator('.entry .what span');
+  await expect(entries).toHaveText(['127.0.0.1:9', 'Second']);
+
+  service.text = 'Buy milk.';
+  const box = app.getByRole('dialog', { name: 'Quick add' });
+  await app.keyboard.press('Control+j');
+  await box.getByRole('button', { name: 'Speak' }).click();
+  await expect(box.getByRole('status')).toHaveText('0:01');
+  await box.getByRole('button', { name: 'Stop' }).click();
+  await expect(box.getByRole('textbox')).toHaveValue('Buy milk');
+  await app.keyboard.press('Escape');
+  await app.reload();
+  await part(app, 'Voice notes');
+  await expect(app.locator('.entry').first()).toContainText('Last time:');
+
+  await app.getByRole('button', { name: 'Put first' }).click();
+  await expect(entries).toHaveText(['Second', '127.0.0.1:9']);
+  await app.locator('.entry').last().getByRole('button', { name: 'Remove' }).click();
+  await expect(entries).toHaveText(['Second']);
+  problems.splice(0);
+});
+
+test('a moment keeps the voice itself, also when nothing can write it down', async ({ app, server, service }) => {
+  const box = app.getByRole('dialog', { name: 'Quick add' });
+  const speak = async () => {
+    await app.getByRole('button', { name: 'Write one down' }).click();
+    await box.getByRole('button', { name: 'Speak' }).click();
+    await expect(box.getByRole('status')).toHaveText('0:01');
+  };
+  await app.getByRole('button', { name: 'Add a page…' }).click();
+  await app.getByLabel('Moments').fill('Kim');
+  await app.keyboard.press('Enter');
+  await expect(app.locator('.title .text')).toHaveText('Kim');
+  await speak();
+  await box.getByRole('button', { name: 'Add', exact: true }).click();
+  await expectOutline(app, '    Voice note');
+
+  // With a service the words are there too.
+  await app.request.post(`${server.url}/api/voice`, { data: { url: service.url, key: 'k' }, headers: { 'x-swanflowy': '1' } });
+  service.text = 'She asked why the moon follows us.';
+  await speak();
+  await box.getByRole('button', { name: 'Stop' }).click();
+  await expect(box.locator('.chips')).toContainText('Voice note');
+  await expect(box.getByRole('textbox')).toHaveValue('She asked why the moon follows us');
+  await box.getByRole('button', { name: 'Add', exact: true }).click();
+  await expectOutline(app, `
+    She asked why the moon follows us
+    Voice note`);
+  await synced(app);
+  await expect(app.locator('.attachment')).toHaveCount(2);
+  await app.getByRole('button', { name: /^Play Voice note/ }).first().click();
+  await expect.poll(() => app.locator('audio').evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThan(0);
 });

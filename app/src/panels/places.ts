@@ -1,5 +1,5 @@
-import { INBOX, NOTES } from '@swanflowy/core';
-import { Book, CalendarRange, House, Inbox, Lightbulb, NotebookText, Settings, Sun, Trash2, type LucideIcon } from 'lucide-react';
+import { GOALS, INBOX, NOTES, VALUES } from '@swanflowy/core';
+import { Book, CalendarRange, ChartColumn, Compass, House, Inbox, Lightbulb, NotebookText, Settings, Sun, Target, Trash2, type LucideIcon } from 'lucide-react';
 import type { Page } from '../ui.ts';
 
 export interface Place {
@@ -15,12 +15,15 @@ export const PLACES: Record<Page, Place> = {
   upcoming: { name: 'Upcoming', to: '#/upcoming', icon: CalendarRange },
   ideas: { name: 'Ideas', to: '#/ideas', icon: Lightbulb },
   journal: { name: 'Journal', to: '#/journal', icon: Book },
+  trends: { name: 'Trends', to: '#/trends', icon: ChartColumn },
   trash: { name: 'Trash', to: '#/trash', icon: Trash2 },
   settings: { name: 'Settings', to: '#/settings', icon: Settings },
 };
 
-/** Lists with a place in the menu, also before there is anything in them. */
+/** Lists with a place in the menu, and what they are for. The last two are only there for who adds them. */
 export const FIXED: Record<string, { icon: LucideIcon; about: string }> = {
   [INBOX]: { icon: Inbox, about: 'To-dos that you write down in a hurry wait here, until you move them to a list of your own.' },
   [NOTES]: { icon: NotebookText, about: 'What you write down, say or share as a note comes here, and so do the notes of your agents.' },
+  [GOALS]: { icon: Target, about: 'What you want to get done, learn or become. The goals of your check-ins are on top.' },
+  [VALUES]: { icon: Compass, about: 'What matters to you, by yourself or together with someone, to come back to when you decide something.' },
 };

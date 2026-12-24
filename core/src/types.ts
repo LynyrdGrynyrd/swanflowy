@@ -8,6 +8,10 @@ export const NOTES = 'notes';
 /** The journal, with a bullet for each day, and in it the list of what can be checked in. */
 export const JOURNAL = 'journal';
 export const CHECK_INS = 'check-ins';
+/** For who wants them: goals and values, and moments, with a bullet for each person that they are about. */
+export const GOALS = 'goals';
+export const VALUES = 'values';
+export const MOMENTS = 'moments';
 /** Where the newer versions of bullets go when the owner puts an old backup back. */
 export const NEWER = 'newer-versions';
 

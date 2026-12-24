@@ -1,4 +1,4 @@
-import { dueIn, formatDate, IDEAS, INBOX, isDay, JOURNAL, nodeLink, NOTES, openList, ROOT, type Node } from '@swanflowy/core';
+import { dueIn, formatDate, IDEAS, INBOX, isDay, JOURNAL, MOMENTS, nodeLink, NOTES, openList, ROOT, type Node } from '@swanflowy/core';
 import { isNative } from './data/api.ts';
 import { outline } from './data/engine.ts';
 import { depart } from './outline/motion.ts';
@@ -8,7 +8,7 @@ import { CLOSED, closeBox, openBox, openCapture, setPreference, ui, UNSELECTED, 
 
 // Where we are is kept in the address, so that Back works.
 
-const PAGES: readonly string[] = ['today', 'upcoming', 'ideas', 'journal', 'trash', 'settings'];
+const PAGES: readonly string[] = ['today', 'upcoming', 'ideas', 'journal', 'trends', 'trash', 'settings'];
 
 /** On a phone, what is due today comes first; the outline is for when there is time. */
 export const START = isNative || innerWidth <= 900 ? '#/today' : '#/';
@@ -156,7 +156,7 @@ export function reveal(id: string) {
   const node = outline.get(id);
   if (!node || outline.isDeleted(id)) return;
   // These have a page of their own instead of a row.
-  if (node.parent === JOURNAL || node.parent === IDEAS || isApart(id)) return go(linkTo(id));
+  if (node.parent === JOURNAL || node.parent === IDEAS || node.parent === MOMENTS || isApart(id)) return go(linkTo(id));
   go(nodeLink(node.parent));
   if (node.done !== null && !ui.get().showDone) setPreference({ showDone: true });
   focusLater({ id, at: endOf(node) });

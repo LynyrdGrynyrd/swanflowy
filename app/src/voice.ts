@@ -39,9 +39,15 @@ export async function canListen(): Promise<boolean> {
   return saved('speech') === 'yes';
 }
 
-/** `heard` gets the text so far while someone speaks, where that is possible. */
-export async function listen(heard: (text: string) => void): Promise<Listening> {
-  return (await usesPhone()) ? listenOnPhone(heard) : record();
+/** Whether what is said can be kept as a sound. Unlike turning it into text, that takes nothing but a microphone. */
+export const canRecord = () => !!navigator.mediaDevices && typeof MediaRecorder !== 'undefined';
+
+/**
+ * `heard` gets the text so far while someone speaks, where that is possible. With `keep` the recording is wanted too, so
+ * it is made here, where Android itself would only give the text; without a service there is just the recording.
+ */
+export async function listen(heard: (text: string) => void, keep?: (recording: File) => void): Promise<Listening> {
+  return !keep && (await usesPhone()) ? listenOnPhone(heard) : record(keep);
 }
 
 async function listenOnPhone(heard: (text: string) => void): Promise<Listening> {
@@ -66,22 +72,22 @@ async function listenOnPhone(heard: (text: string) => void): Promise<Listening> 
 
 const TYPES = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'];
 
-async function record(): Promise<Listening> {
+async function record(keep?: (recording: File) => void): Promise<Listening> {
   const settings = await api.json<VoiceSettings>('/api/voice', { timeout: 5000 }).catch((error: unknown) => {
     // Without a connection the recording can still be made; it is attached, or written down later.
-    if (error instanceof ApiError && error.status === 0) return null;
+    if (keep || (error instanceof ApiError && error.status === 0)) return null;
     throw error;
   });
-  if (settings && !settings.ready) throw new VoiceError('To turn speech into text, Swanflowy needs a service that does it.', null, true);
-  if (!navigator.mediaDevices || typeof MediaRecorder === 'undefined') {
+  if (!keep && settings && !settings.ready) throw new VoiceError('To turn speech into text, Swanflowy needs a service that does it.', null, true);
+  if (!canRecord()) {
     throw new VoiceError('Browsers only allow the microphone on https addresses. The Android app can always use it.');
   }
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: true, autoGainControl: true } }).catch((error: DOMException) => {
     throw new VoiceError(error.name === 'NotFoundError' ? 'There is no microphone' : 'Swanflowy is not allowed to use the microphone');
   });
   const type = TYPES.find((t) => MediaRecorder.isTypeSupported(t));
-  // Speech needs no more than this, and an hour stays well below what services accept.
-  const recorder = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: 32_000 });
+  // Speech needs no more than this, and an hour stays well below what services accept. A voice to keep may sound better.
+  const recorder = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: keep ? 64_000 : 32_000 });
   const parts: Blob[] = [];
   const recorded = new Promise<void>((resolve) => {
     recorder.ondataavailable = (e) => e.data.size && parts.push(e.data);
@@ -93,11 +99,14 @@ async function record(): Promise<Listening> {
   let cancelled = false;
   recorder.start(1000);
   const stop = () => { if (recorder.state !== 'inactive') recorder.stop(); };
-  const text = recorded.then(() => {
+  const text = recorded.then(async () => {
     if (cancelled || !parts.length) return '';
     const kind = (recorder.mimeType || 'audio/webm').split(';')[0]!;
     const time = formatDate(new Date(), true).replace(':', '.');
-    return transcribe(new File(parts, `Voice note ${time}.${kind === 'audio/mp4' ? 'm4a' : kind.slice(6)}`, { type: kind }));
+    const recording = new File(parts, `Voice note ${time}.${kind === 'audio/mp4' ? 'm4a' : kind.slice(6)}`, { type: kind });
+    const said = keep && !settings?.ready ? '' : await transcribe(recording);
+    keep?.(recording);
+    return said;
   });
   return { stop, cancel: () => { cancelled = true; stop(); }, recorded, text };
 }

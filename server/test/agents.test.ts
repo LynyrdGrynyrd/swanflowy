@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { Client, StreamableHTTPClientTransport, type OAuthClientProvider } from '@modelcontextprotocol/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { addTo, checkIn, formatDate, fromText, IDEAS, INBOX, insertTrees, JOURNAL, mirror, moveTo, Outline, ROOT, toText, type SyncResponse, type Access } from '@swanflowy/core';
+import { addTo, checkIn, formatDate, fromText, IDEAS, INBOX, insertTrees, JOURNAL, MOMENTS, mirror, moveTo, Outline, ROOT, toText, type SyncResponse, type Access } from '@swanflowy/core';
 import { Agents } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
@@ -270,7 +270,7 @@ describe('tools', () => {
     expect(await me.text()).toBe('- a\n- x');
   });
 
-  it('do not see the journal in any way, until the owner shows it to them', async () => {
+  it('do not see the journal or the moments in any way, until the owner shows them', async () => {
     const today = formatDate(new Date());
     const me = await new Device().write('- Projects\n  - Kitchen\n- Public thing\n- Box');
     me.o.run(checkIn(me.o, today, { key: 'mood', kind: 'faces' }, 2));
@@ -280,6 +280,8 @@ describe('tools', () => {
     me.o.run(mirror(me.o, secret, me.id('Projects'), null).drafts);
     me.o.run(mirror(me.o, me.id('Public thing'), today, null).drafts);
     me.o.run(moveTo(me.o, [JOURNAL], me.id('Box'), null));
+    me.o.run(addTo(me.o, MOMENTS, fromText('secret Kim\n  secret smile #kim')).drafts);
+    me.o.run(mirror(me.o, me.id('secret smile #kim'), me.id('Projects'), null).drafts);
     const before = await me.text();
     expect(before).toContain('secret detail');
 
@@ -287,9 +289,9 @@ describe('tools', () => {
     expect(agent.journal).toBe(false);
     const act = use(token);
     const copy = me.o.mirrorsOf(secret)[0]!;
-    const ids = [secret, secret.slice(0, 7), copy, me.id('secret detail'), today, 'journal', 'Check-ins', `${base}/#/${today}`];
+    const ids = [secret, secret.slice(0, 7), copy, me.id('secret detail'), today, 'journal', 'Check-ins', `${base}/#/${today}`, 'Moments', me.id('secret Kim'), me.id('secret smile #kim')];
     const asked: [string, unknown][] = [
-      ...['secret', '#mood', 'is:todo', 'is:idea', 'date:today', 'changed:1d'].map((query): [string, unknown] => ['search', { query }]),
+      ...['secret', '#mood', '#kim', 'is:todo', 'is:idea', 'date:today', 'changed:1d'].map((query): [string, unknown] => ['search', { query }]),
       ['fetch', { id: 'top', depth: 9 }], ['fetch', { id: me.id('Projects') }], ['fetch', { id: me.id('Box') }], ['tasks', {}],
       ...ids.flatMap((id): [string, unknown][] => [
         ['fetch', { id }], ['update', { id, note: 'mine' }], ['complete', { ids: [id] }], ['delete', { ids: [id] }], ['add', { text: 'x', to: id }],
@@ -299,9 +301,10 @@ describe('tools', () => {
     for (const [tool, args] of asked) {
       const answer = await act(tool, args);
       expect(JSON.stringify(answer), `${tool} ${JSON.stringify(args)}`).not.toMatch(/secret|mood|more inside|completed, not|December|"kind":"idea"/);
-      if (!['search', 'tasks'].includes(tool) && !/Projects|Box|top/.test(JSON.stringify(answer))) expect(answer.status, `${tool} ${JSON.stringify(args)}`).toBe(/is private/.test(answer.error) ? 403 : 400);
+      if (!['search', 'tasks'].includes(tool) && !/Projects|Box|top/.test(JSON.stringify(answer))) expect(answer.status, `${tool} ${JSON.stringify(args)}`).toBe(/ (is|are) private/.test(answer.error) ? 403 : 400);
     }
     expect((await act('fetch', { id: 'journal' })).error).toMatch(/private.*Settings, Agents/);
+    expect((await act('fetch', { id: 'moments' })).error).toMatch(/moments are private/);
     expect((await act('delete', { ids: [me.id('Box')] })).error).toMatch(/the journal is in it/);
     expect((await act('search', { query: 'public' })).total).toBe(1);
     expect(await me.text()).toBe(before);
@@ -319,7 +322,8 @@ describe('tools', () => {
     expect(me.o.get(me.o.children(today).at(-1)!)!.text).toBe('from an agent');
     expect(me.o.get(me.o.children('2020-02-29')[0]!)!.by).toBe('Robo');
     expect(me.o.children(JOURNAL).at(-1)).toBe('2020-02-29');
-    expect((await act('delete', { ids: ['journal'] })).error).toMatch(/cannot be deleted/);
+    for (const id of ['journal', 'moments']) expect((await act('delete', { ids: [id] })).error).toMatch(/cannot be deleted/);
+    expect((await act('fetch', { id: 'moments', depth: 3 })).text).toContain('secret smile');
     expect((await act('fetch', { id: '2020-03-01' })).error).toMatch(/nothing in the journal/);
 
     await asOwner('POST', `/api/agents/${agent.id}`, { journal: false });

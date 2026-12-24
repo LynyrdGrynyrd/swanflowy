@@ -11,7 +11,10 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - To-dos with dates, repeats, priorities and reminders; *Today* and *Upcoming* show them from everywhere in the outline.
   Tap one there to change it, or swipe it: to the right it is done, to the left it is for tomorrow. A phone starts on *Today*
 - *Ideas*: what you are curious about, not what you have to do. One that you left alone for long comes back with a question
-- *Journal*: check in with a tap on *Today* (a mood, a habit, a count, hours of sleep), write a line, and look back on half a year
+- *Journal*: check in with a tap on *Today* (a mood, a habit, a count, minutes of exercise), answer a question of your own in
+  a line, and look back on it all
+- *Trends*: every check-in by the week or the month, and how your goals are going
+- Pages for your goals, for what matters to you, and for little moments with someone, such as a child
 - Voice notes, turned into text by the phone itself or by a service such as OpenAI
 - Agents: an MCP server and a web API, with access per agent and undo for everything they do
 - Notes under bullets, hiding what is completed, stars
@@ -198,12 +201,19 @@ app first, which also deletes edits that were not synced. Every new APK needs a 
 
 ## Journal
 
-Open *Journal* and choose what to check in: five faces, yes or no, a count, or a number, with a goal if you like. From
-then on they are on the *Today* page, one tap each, with a place to write about the day. The *Journal* page has a
-calendar in the colors of one check-in, by month or a whole year, with how its goal is going and the days in words. With
-a goal of *at most*, the days over it are orange.
+Open *Journal* and choose what to check in: that you did it, how many, how much, how it was (five faces), or an answer in
+words, with a goal if you like. From then on they are on the *Today* page, one tap each, with a place to write about the
+day. The *Journal* page has a calendar in the colors of one check-in, by month or a whole year, with how its goal is going
+and the days in words. With a goal of *at most*, the days over it are orange.
 Click a day there to read it, or to fill it in later; a dot means that something was written.
 When a check-in is clearly higher or lower on days with another one, it says so. That is not proof that one causes the other.
+
+A check-in *in words* is a question that you answer in a line, such as "What are you grateful for today?". One of those to
+begin with is after *Homework for Life* by Matthew Dicks: if you had to tell a five-minute story about today, what moment
+would you choose? Choose a question on the *Journal* page to read only its answers, one day after the other.
+
+*Trends* has a chart for each check-in, over twelve weeks or twelve months and by day of the week, with how often you kept
+its goal, for how long in a row, and the last four weeks next to the four before.
 
 It is all made of ordinary bullets, so search, sync, export and backups include it. A day is a bullet in the list
 *Journal*, with its check-ins as tags in the note, such as `#mood:4 #walk #sleep:7.5`; `#mood:4` in the search box finds
@@ -211,6 +221,20 @@ those days. What can be checked in is the list *Check-ins*: search for it, and m
 
 Agents do not see any of this until you allow it for each one under *Settings → Agents*. It is not encrypted in any
 other way than the rest of the outline. On the phone, the lock under *Settings* covers all of it.
+
+## Goals, values and moments
+
+*Add a page…* in the menu adds what not everybody wants:
+
+- **Goals**: what you want to get done, with the goals of your check-ins on top
+- **Values**: what matters to you
+- **Moments**: a page for each person, for the little things that you want to keep: a line, a photo, your voice. Each has its
+  date. The microphone there keeps the recording itself, and adds what you said in words when
+  [a service](#voice-notes) can write it down
+
+*Goals* and *Values* begin with *Mine* and *Ours*, which you can change like any other bullet. All of these can be deleted in
+the menu behind their title. *Goals* and *Values* come back as they were when you add them again, for as long as they are in
+the *Trash*. Agents do not see the moments, unless you allow them to see the journal.
 
 ## Backups
 
@@ -253,7 +277,7 @@ the server notices that an older copy of the `data` folder was put back.
 ## Agents
 
 Under *Settings → Agents* you give each agent access of its own: to only read, to read and add, or to change things too.
-The journal is hidden from them, unless you tick *May see the journal*. What an agent adds carries its name, and *What
+The journal and the moments are hidden from them, unless you tick *May see the journal and moments*. What an agent adds carries its name, and *What
 they did* in the same place can undo each change, or all that an agent did in one go. Unless it names a place, its to-dos go to *Inbox*, its notes to *Notes*
 and its ideas to *Ideas*. Changing the password disconnects all agents unless you untick that;
 `reset-password` always does.
@@ -305,7 +329,10 @@ It is there once one of these can do it:
 - **With your own server.** *Another service*, in the same place, takes the address of any Whisper server that has OpenAI's
   `/v1/audio/transcriptions`, for example `http://192.168.1.10:8000/v1`.
 
-The key is kept in `data/voice.json`, which only the server can read and which is not part of the nightly backups.
+You can add several keys and services. The first one is used, and the next one when that does not work, for example because
+its credit is used up; the settings show what went wrong last time.
+
+The keys are kept in `data/voice.json`, which only the server can read and which is not part of the nightly backups.
 
 ## Bring things over
 
