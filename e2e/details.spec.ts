@@ -56,3 +56,32 @@ test('on a phone the writing goes on after choosing a priority', async ({ device
   await phone.keyboard.type('own b');
   await expect.poll(() => outlineOf(phone)).toEqual(['Brown bead', 'Milk']);
 });
+
+test('[x] makes a to-do that is done, and brackets work in a to-do too', async ({ app }) => {
+  await write(app, 'Paint');
+  await app.locator('aside').getByLabel('Show completed').uncheck();
+  await caretIn(app, 'Paint', 0);
+  await app.keyboard.type('[x] ');
+  await expect(bullet(app, 'Paint').getByRole('checkbox')).toBeChecked();
+  await expect.poll(() => focusedText(app)).toBe('|Paint');
+  // One Undo gives back what was typed, and it stays that way.
+  await app.keyboard.press('Control+z');
+  await expect.poll(() => outlineOf(app)).toEqual(['[x] Paint']);
+  await expect(bullet(app, 'Paint').getByRole('checkbox')).toHaveCount(0);
+  await app.keyboard.press('Control+Shift+z');
+  await expect(bullet(app, 'Paint').getByRole('checkbox')).toBeChecked();
+  // Backspace takes the box away.
+  await caretIn(app, 'Paint', 0);
+  await app.keyboard.press('Backspace');
+  await expectOutline(app, 'Paint');
+  await app.keyboard.type('[ ] ');
+  await expect(bullet(app, 'Paint').getByRole('checkbox')).not.toBeChecked();
+  await app.keyboard.type('[X] ');
+  await expectOutline(app, 'x Paint');
+  // Completed ones are hidden here, but not while somebody writes in them.
+  await app.waitForTimeout(1700);
+  await app.keyboard.type('Oil ');
+  await expectOutline(app, 'x Oil Paint');
+  await app.keyboard.press('Escape');
+  await expectOutline(app, '');
+});

@@ -66,7 +66,12 @@ export function enter(row: Row, offset: number) {
 export function joinUp(row: Row, above: Row | undefined): boolean {
   const node = nodeOf(row);
   if (isTitle(row)) return false;
-  if (node.kind !== 'bullet' && !isBroken(row)) return run([{ t: 'set', id: row.cid, f: 'kind', v: 'bullet' }], { id: row.id, key: row.key, at: 0 });
+  if (node.kind !== 'bullet' && !isBroken(row)) {
+    const plain: Draft[] = [{ t: 'set', id: row.cid, f: 'kind', v: 'bullet' }];
+    // Without its box it would only look crossed out.
+    if (node.kind === 'todo' && node.done !== null) plain.push({ t: 'set', id: row.cid, f: 'done', v: null });
+    return run(plain, { id: row.id, key: row.key, at: 0 });
+  }
   const bare = isBlank(node) && !outline.children(row.cid).length;
   if (bare || row.id !== row.cid) {
     if (row.id !== row.cid && node.text) return false; // a mirror is removed through the menu, not by accident
