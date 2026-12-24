@@ -239,7 +239,7 @@ test('completing bullets that are apart, and the menu for them', async ({ device
   await act(phone, 'Complete');
   await expectOutline(phone, done);
   await pick(phone, 'Seeds', 'Milk');
-  await act(phone, 'Uncomplete');
+  await act(phone, 'Reopen');
   await expectOutline(phone, HOUSE);
   // Those of one list can be duplicated.
   await pick(phone, 'Milk', 'Salt');
