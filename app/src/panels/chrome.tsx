@@ -15,9 +15,9 @@ import { setQuiet } from '../outline/motion.ts';
 import { nameOf } from '../outline/names.ts';
 import { caretNow, focusLater, isTitle, live, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
-import { openCapture, setPreference, toast, ui, UNSELECTED, type Page } from '../ui.ts';
+import { openCapture, setPreference, toast, ui, UNSELECTED } from '../ui.ts';
 import { keepCaret, Music } from './Music.tsx';
-import { ADDED, FIXED, PLACES } from './places.ts';
+import { ADDED, FIXED, PLACES, type Page } from './places.ts';
 
 export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
 

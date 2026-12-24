@@ -24,7 +24,7 @@ import { FillUpBox } from './panels/FillUp.tsx';
 import { NotSynced } from './panels/NotSynced.tsx';
 import { OnlyHere } from './panels/OnlyHere.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
-import { PLACES } from './panels/places.ts';
+import { PLACES, type Page } from './panels/places.ts';
 import { SettingsPage } from './panels/Settings.tsx';
 import { Sheet } from './panels/Sheet.tsx';
 import { isApart, isTitle, selectedRows } from './screen.ts';
@@ -100,6 +100,18 @@ export function App() {
 /** With only a keyboard: from the start of the window to what the page is about. */
 const skipToPage = () => document.querySelector<HTMLElement>('main :is(button, a[href], input, select, summary, [data-field]):not([tabindex="-1"])')?.focus();
 
+/** What is on each page. Those with a key begin again at midnight. */
+const PAGES: Record<Page, (day: string) => React.ReactNode> = {
+  outline: (day) => <OutlineView key={day} />,
+  today: (day) => <Today key={day} />,
+  upcoming: (day) => <Upcoming key={day} />,
+  ideas: (day) => <Ideas key={day} />,
+  journal: (day) => <JournalPage key={day} />,
+  trends: (day) => <Trends key={day} />,
+  trash: () => <Trash />,
+  settings: () => <SettingsPage />,
+};
+
 function Main() {
   const page = useStore(ui, (s) => s.page);
   const root = useStore(ui, (s) => s.root);
@@ -127,14 +139,7 @@ function Main() {
         )}
         <NotSynced day={day} />
         {page !== 'settings' && <OnlyHere />}
-        {page === 'outline' && <OutlineView key={day} />}
-        {page === 'today' && <Today key={day} />}
-        {page === 'upcoming' && <Upcoming key={day} />}
-        {page === 'ideas' && <Ideas key={day} />}
-        {page === 'journal' && <JournalPage key={day} />}
-        {page === 'trends' && <Trends key={day} />}
-        {page === 'trash' && <Trash />}
-        {page === 'settings' && <SettingsPage />}
+        {PAGES[page](day)}
       </main>
       <Toolbar />
       <PickBar />

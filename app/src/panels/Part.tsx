@@ -3,10 +3,10 @@ import { ApiError, messageOf } from '../data/api.ts';
 import { api } from '../data/engine.ts';
 import { Fold } from '../outline/Fold.tsx';
 import { useStore } from '../store.ts';
-import { save, saved, ui } from '../ui.ts';
+import { save, saved, ui, type PartName } from '../ui.ts';
 
 interface PartProps {
-  title: string;
+  title: PartName;
   /** How it stands, so that there is no need to open it for that. Null while that is not known yet: it has its place already. */
   now?: React.ReactNode;
   children: () => React.ReactNode;
@@ -35,7 +35,7 @@ export type OnServer<T> = ReturnType<typeof useServer<T>>;
 export const NoAnswer = ({ now }: { now: undefined | null | false }) => <p>{now === undefined ? 'One moment…' : 'This shows when the server can be reached.'}</p>;
 
 interface ServerPartProps<T> {
-  title: string;
+  title: PartName;
   value: Answer<T>;
   now: (value: T) => React.ReactNode;
   children: (value: T) => React.ReactNode;

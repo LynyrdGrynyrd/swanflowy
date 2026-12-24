@@ -3,12 +3,11 @@ import { isNative } from './data/api.ts';
 import { outline } from './data/engine.ts';
 import { depart, setQuiet } from './outline/motion.ts';
 import { suggest } from './outline/suggest.ts';
+import { PLACES, type Page } from './panels/places.ts';
 import { focusLater, isApart, TITLE } from './screen.ts';
-import { CLOSED, closeBox, openBox, openCapture, setPreference, ui, UNSELECTED, type Page } from './ui.ts';
+import { CLOSED, closeBox, openBox, openCapture, setPreference, ui, UNSELECTED, type PartName } from './ui.ts';
 
 // Where we are is kept in the address, so that Back works.
-
-const PAGES: readonly string[] = ['today', 'upcoming', 'ideas', 'journal', 'trends', 'trash', 'settings'];
 
 /** On a phone, what is due today comes first; the outline is for when there is time. */
 export const START = isNative || innerWidth <= 900 ? '#/today' : '#/';
@@ -27,7 +26,7 @@ function readAddress() {
   }
   // They are in the menu or the calendar from the beginning, and made when something is put in them.
   outline.preview(() => (path === INBOX || path === NOTES || (isDay(path) && !outline.get(path)) ? openList(outline, path) : []));
-  const page = (PAGES.includes(path) ? path : 'outline') as Page;
+  const page = Object.hasOwn(PLACES, path) ? path as Page : 'outline';
   const id = page === 'outline' && path ? outline.contentId(path) : ROOT;
   const root = id === ROOT || outline.get(id) !== undefined ? id : ROOT;
   if (page === 'outline' && ui.get().page === 'outline') depart(ui.get().root, root);
@@ -101,7 +100,7 @@ export function go(where: string) {
 }
 
 /** With one part of the settings open. */
-export function openSettings(part: string) {
+export function openSettings(part: PartName) {
   ui.set({ part });
   go('#/settings');
 }

@@ -2,11 +2,13 @@ import { isDay, isMoments, OWN, ROOT, type Capture, type CheckIn, type FileRef, 
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { isNative, messageOf } from './data/api.ts';
 import { outline } from './data/engine.ts';
-import { ADDED } from './panels/places.ts';
+import { ADDED, type Page } from './panels/places.ts';
 import { createStore } from './store.ts';
 
-export type Page = 'outline' | 'today' | 'upcoming' | 'ideas' | 'journal' | 'trends' | 'trash' | 'settings';
 export type Theme = 'auto' | 'light' | 'dark';
+/** The parts of the settings, by their titles. */
+export type PartName = 'Your server' | 'Appearance' | 'Reminders' | 'Add from anywhere' | 'Lock' | 'Save a web page' | 'Calendars' | 'Weather' | 'Links' | 'Voice notes'
+  | 'LubeLogger' | 'Backups' | 'Copy and export' | 'Bring things over' | 'Signing in' | 'Signed-in devices' | 'Agents';
 
 export interface PickerRequest {
   mode: 'jump' | 'move' | 'mirror' | 'add';
@@ -73,7 +75,7 @@ export interface UiState {
   editing: { key: string; field: TextField } | null;
   toast: { text: string; action?: { label: string; run: () => void } } | null;
   /** The part of the settings to open there. */
-  part: string;
+  part: PartName | '';
   /** Bumped when something outside the outline changes what is shown. */
   tick: number;
 }
