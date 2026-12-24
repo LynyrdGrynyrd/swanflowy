@@ -10,6 +10,7 @@ import type { Database } from './db.ts';
 import { Desk } from './desk.ts';
 import { Files } from './files.ts';
 import { bearerOf, HttpError, isSecure, json, readBody, readJson } from './http.ts';
+import { Keys } from './keys.ts';
 import { Links, type LinkOptions } from './links.ts';
 import { LubeLogger, type LubeLoggerOptions } from './lubelogger.ts';
 import { answer } from './mcp.ts';
@@ -20,7 +21,7 @@ import { PhoneSignIn } from './phone.ts';
 import { Static } from './static.ts';
 import { readTodoist } from './todoist.ts';
 import { runTool, ToolError } from './tools.ts';
-import { MAX_AUDIO, Voice } from './voice.ts';
+import { MAX_AUDIO, transcribe } from './voice.ts';
 import { Weather, type WeatherOptions } from './weather.ts';
 
 export interface AppOptions {
@@ -74,9 +75,9 @@ export function createApp(options: AppOptions): Server {
   const agents = new Agents(db);
   const desk = new Desk(db);
   const files = new Files(db.dir);
-  const voice = new Voice(db.dir);
+  const keys = new Keys(db.dir);
   const calendars = new Calendars(db.dir);
-  const links = new Links(db, desk, voice, options.links);
+  const links = new Links(db, desk, keys, options.links);
   const passkeys = new Passkeys(db);
   const proof: Proof = {
     ways: (req) => ({ passkey: passkeys.isAt(addressAsked(req)), password: !passkeys.only }), challenge: (purpose) => passkeys.challenge(purpose), check: checkOwner,
@@ -218,13 +219,13 @@ export function createApp(options: AppOptions): Server {
       return {};
     },
 
-    'GET /api/voice': () => voice.settings,
+    'GET /api/voice': () => keys.settings,
     'POST /api/voice': async ({ req }) => {
-      voice.change(await readJson(req));
+      keys.change(await readJson(req));
       links.again();
-      return voice.settings;
+      return keys.settings;
     },
-    'POST /api/transcribe': async ({ req }) => ({ text: await voice.transcribe(await readBody(req, MAX_AUDIO), req.headers['content-type'] ?? '') }),
+    'POST /api/transcribe': async ({ req }) => ({ text: await transcribe(keys, await readBody(req, MAX_AUDIO), req.headers['content-type'] ?? '') }),
     'GET /api/services': services,
     'POST /api/services': async ({ req }) => {
       const body = await readJson(req);

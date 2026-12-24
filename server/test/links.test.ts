@@ -8,8 +8,8 @@ import * as fc from 'fast-check';
 import { addTo, fromText, IDEAS, JOURNAL, NOTES, parseInline, PRIVATE, remove, setDone } from '@swanflowy/core';
 import { Database } from '../src/db.ts';
 import { Desk } from '../src/desk.ts';
+import { Keys } from '../src/keys.ts';
 import { Links, readAnswer, type LinkOptions } from '../src/links.ts';
-import { Voice } from '../src/voice.ts';
 import { isPublic, readPage, textIn, titleIn } from '../src/webpage.ts';
 import { listen, shut } from './helpers.ts';
 
@@ -132,7 +132,7 @@ describe('ideas that are a link', () => {
   let dir: string;
   let db: Database;
   let desk: Desk;
-  let voice: Voice;
+  let keys: Keys;
   let links: Links;
   let asked: string[];
   let answer: (address: string) => Promise<string>;
@@ -145,7 +145,7 @@ describe('ideas that are a link', () => {
       asked.push(address);
       return { title: await answer(address), text: withText ? 'Words of the page' : '' };
     };
-    links = new Links(db, desk, voice, { quiet: 30, read });
+    links = new Links(db, desk, keys, { quiet: 30, read });
     void links.run();
   };
   const add = (parent: string, text: string) => {
@@ -161,7 +161,7 @@ describe('ideas that are a link', () => {
     dir = mkdtempSync(join(tmpdir(), 'swanflowy-'));
     db = new Database(dir);
     desk = new Desk(db);
-    voice = new Voice(dir);
+    keys = new Keys(dir);
     asked = [];
     sent = [];
     openai = () => says(['home', 'heating'], 'How they work.');
@@ -232,14 +232,14 @@ describe('ideas that are a link', () => {
     await settled();
     expect(asked).toEqual([]);
     expect(links.change({ titles: 'yes' })).toMatchObject({ titles: false });
-    expect(new Links(db, desk, voice).settings).toMatchObject({ titles: false });
+    expect(new Links(db, desk, keys).settings).toMatchObject({ titles: false });
     links.change({ titles: true });
     await vi.waitFor(() => expect(textOf(id!)).toBe('[About /1](https://a.com/1)'));
   });
 
   describe('with tags and a line about the page', () => {
     beforeEach(() => {
-      voice.change({ key: 'k-1' });
+      keys.change({ key: 'k-1' });
       db.setMeta('tags', 'on');
     });
 
@@ -305,12 +305,12 @@ describe('ideas that are a link', () => {
     });
 
     it('get nothing when that is off, or there is no key from OpenAI', async () => {
-      voice.change({ url: 'http://nas.local/v1', key: 'k-2' });
+      keys.change({ url: 'http://nas.local/v1', key: 'k-2' });
       start();
       const [id] = add(IDEAS, '- [?] https://a.com/1');
       await vi.waitFor(() => expect(textOf(id!)).toBe('[About /1](https://a.com/1)'));
       expect(links.settings).toMatchObject({ tags: true, canTag: false });
-      voice.change({ id: 'new', key: 'k-3' });
+      keys.change({ id: 'new', key: 'k-3' });
       links.change({ tags: false });
       await settled();
       expect(sent).toEqual([]);

@@ -1,7 +1,7 @@
 import { addressOf, link, tagsIn, type Draft, type Node, type Outline, type Services } from '@swanflowy/core';
 import type { Database } from './db.ts';
 import type { Desk } from './desk.ts';
-import { isAboutInput, type Voice } from './voice.ts';
+import { ask, isAboutInput, tryEach, type Keys, type Service } from './keys.ts';
 import { onOneLine, readPage, type WebPage } from './webpage.ts';
 
 /** An address may still be being typed: it is only looked at when nothing has changed for this long. */
@@ -24,7 +24,7 @@ export interface LinkOptions { quiet?: number; read?: (address: string, withText
 export class Links {
   readonly #db: Database;
   readonly #desk: Desk;
-  readonly #voice: Voice;
+  readonly #keys: Keys;
   readonly #quiet: number;
   readonly #read: NonNullable<LinkOptions['read']>;
   readonly #tried = new Set<string>();
@@ -36,16 +36,16 @@ export class Links {
   #problem: string | undefined;
   #rest = 0;
 
-  constructor(db: Database, desk: Desk, voice: Voice, { quiet = QUIET, read = readPage }: LinkOptions = {}) {
+  constructor(db: Database, desk: Desk, keys: Keys, { quiet = QUIET, read = readPage }: LinkOptions = {}) {
     this.#db = db;
     this.#desk = desk;
-    this.#voice = voice;
+    this.#keys = keys;
     this.#quiet = quiet;
     this.#read = read;
   }
 
   get settings(): Services {
-    return { titles: this.#db.meta('titles') !== 'off', tags: this.#db.meta('tags') === 'on', canTag: this.#voice.canWrite, problem: this.#problem };
+    return { titles: this.#db.meta('titles') !== 'off', tags: this.#db.meta('tags') === 'on', canTag: this.#canWrite, problem: this.#problem };
   }
 
   change(to: Record<string, unknown>): Services {
@@ -87,8 +87,12 @@ export class Links {
     this.#stop.abort();
   }
 
+  get #canWrite(): boolean {
+    return this.#keys.forWriting.length > 0;
+  }
+
   get #writes(): boolean {
-    return this.settings.tags === true && this.#voice.canWrite && Date.now() >= this.#rest;
+    return this.settings.tags === true && this.#canWrite && Date.now() >= this.#rest;
   }
 
   async #lookUp(node: Node, signal: AbortSignal): Promise<void> {
@@ -111,7 +115,7 @@ export class Links {
 
     let answer: string;
     try {
-      answer = await this.#voice.write(ABOUT, `${page.title}\n\n${page.text}`, SHAPE, AbortSignal.any([signal, AbortSignal.timeout(WRITING)]));
+      answer = await describe(this.#keys.forWriting, `${page.title}\n\n${page.text}`, AbortSignal.any([signal, AbortSignal.timeout(WRITING)]));
       this.#problem = undefined;
     } catch (error) {
       if (signal.aborted) return;
@@ -136,6 +140,9 @@ const isOpen = (n: Node | undefined, text: string) => n?.text === text && n.done
 
 // ---- what a page is about ------------------------------------------------------------
 
+/** The smallest one there is: a page costs a fortieth of a cent. */
+const MODEL = 'gpt-6-luna';
+
 const ABOUT = `Somebody saved this web page to look at later. Say what it is about, so that they find it again.
 "topics": one to five words for its subject, from broad to narrow. Each is a single lowercase English word, such as "cooking" or "bread". No brands, and not what kind of page it is.
 "about": one plain sentence of at most 20 words, in the language of the page, with what the title does not say yet.
@@ -146,6 +153,20 @@ const SHAPE = {
   type: 'object', additionalProperties: false, required: ['topics', 'about'],
   properties: { topics: { type: 'array', items: { type: 'string' } }, about: { type: 'string' } },
 };
+
+/** What a language model says about a page, as JSON of this shape; empty when it would rather not. */
+function describe(services: Service[], page: string, signal: AbortSignal): Promise<string> {
+  const request = JSON.stringify({
+    model: MODEL, reasoning_effort: 'none', store: false, max_completion_tokens: 500,
+    messages: [{ role: 'developer', content: ABOUT }, { role: 'user', content: page }],
+    response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema: SHAPE } },
+  });
+  type Answer = { choices?: { message?: { content?: string | null } }[] };
+  return tryEach(services, (service) => ask(service, '/chat/completions', request, (answer) => {
+    const message = (answer as Answer).choices?.[0]?.message;
+    return message && (message.content ?? '');
+  }, signal));
+}
 
 /** The #tags in use, by how they are in lowercase. */
 function tagsOf(o: Outline): Map<string, string> {
