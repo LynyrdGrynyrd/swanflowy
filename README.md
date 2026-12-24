@@ -176,8 +176,8 @@ added twice. *Links* at the top of *Ideas* shows only these.
 An idea that is only an address gets the title of its page. Your server opens the page once for that, a few seconds after it
 got the idea; the site sees a visit from the server's address, and nothing about you. It only goes to addresses on the
 internet, never to one inside your network, and it leaves out what is in the journal, the moments and the private page. Some
-sites do not tell their title to a server, such as Amazon and Reddit; those keep the address. Sharing the page itself, from
-the app or with the bookmark, brings the title along. *Settings → Titles of links* turns this off.
+sites do not tell their title to a server; an idea for one of those keeps the address. Sharing the page itself, from its own
+app or with the bookmark, brings the title along. *Settings → Titles of links* turns this off.
 
 ## Android
 
