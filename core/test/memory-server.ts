@@ -1,4 +1,4 @@
-import { receiveOp, waitsFor, type Store } from '../src/apply.ts';
+import { receiveOp, waitsFor, withoutUnseen, type Store } from '../src/apply.ts';
 import { newId } from '../src/id.ts';
 import type { Node, Op, SyncRequest, SyncResponse } from '../src/types.ts';
 
@@ -38,7 +38,7 @@ export class MemoryServer implements Store {
     }
     const refused: string[] = [];
     const missing = new Set<string>();
-    for (const op of request.ops) {
+    for (const op of withoutUnseen(this, request.ops, request.cursor)) {
       if (waitsFor(op, missing, !this.accepts(op))) {
         refused.push(op.op);
         continue;

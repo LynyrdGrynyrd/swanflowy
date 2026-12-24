@@ -96,6 +96,14 @@ export interface Store {
   wentBack?: boolean;
 }
 
+/**
+ * What of these edits may be done, to be asked before the first one is. A device may not delete for good what changed after
+ * it last looked: somebody wrote something there that it has not seen. That waits in the trash, with the list it is in.
+ */
+export function withoutUnseen(store: Store, ops: Op[], cursor: number): Op[] {
+  return ops.filter((op) => op.t !== 'purge' || (store.get(op.id)?.seq ?? 0) <= cursor);
+}
+
 /** How far the clock of a device may be ahead of the server's. */
 const AHEAD = 60_000;
 

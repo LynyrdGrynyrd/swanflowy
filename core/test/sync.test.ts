@@ -389,6 +389,25 @@ describe('sync', () => {
     expect([...a.outline.walk()].map((n) => n.text)).toEqual(['trip', 'unseen']);
   });
 
+  it('never deletes words for good that the deleting device has not seen', () => {
+    const { a, b } = pair();
+    const list = add(a, 'trip');
+    const item = add(a, 'hotel', list);
+    add(a, 'flight', list);
+    settle(a, b);
+    type(b, item, 'hotel, booked, number 4711');
+    b.sync();
+    a.outline.run(remove(a.outline, [list]));
+    a.outline.run(purge(a.outline, list), { undo: false });
+    settle(a, b);
+    expect([...a.outline.walk()]).toEqual([]);
+    expect(a.outline.trash().map((n) => n.text)).toEqual(['trip']);
+    expect([...a.outline.walk(list)].map((n) => n.text)).toEqual(['hotel, booked, number 4711']);
+    a.outline.run(purge(a.outline, list), { undo: false });
+    settle(a, b);
+    expect(b.outline.trash()).toEqual([]);
+  });
+
   it('shows no loop when a clashing move arrives while ours is still unsent', () => {
     const { a, b } = pair();
     const x = add(a, 'x');

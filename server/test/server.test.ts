@@ -240,6 +240,22 @@ describe('syncing over http', () => {
     expect(db.filesInUse()).toContain(file.hash);
   });
 
+  it('leaves in the trash what a device deletes for good without having seen the last of it', async () => {
+    const token = await setUp();
+    const [phone, laptop] = [new Outline(), new Outline()];
+    const id = add(phone, 'Hotel', add(phone, 'Trip'));
+    await sync(phone, token);
+    await sync(laptop, token);
+    phone.run([{ t: 'text', id, f: 'text', base: 'Hotel', v: 'Hotel, booked' }]);
+    await sync(phone, token);
+    const list = laptop.get(id)!.parent;
+    laptop.run(remove(laptop, [list]));
+    laptop.run(purge(laptop, list));
+    await sync(laptop, token);
+    expect(laptop.trash().map((n) => n.id)).toEqual([list]);
+    expect(laptop.get(id)!.text).toBe('Hotel, booked');
+  });
+
   it('ignores malformed edits without getting stuck on them', async () => {
     const token = await setUp();
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});

@@ -3,8 +3,8 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import {
-  addressOf, compareSiblings, DAY, isInTrash, receiveOp, remindersIn, ROOT, toOpml, type Node, type Op, type Reminder, type Store, type SyncRequest,
-  type SyncResponse, type Version,
+  addressOf, compareSiblings, DAY, isInTrash, receiveOp, remindersIn, ROOT, toOpml, withoutUnseen, type Node, type Op, type Reminder, type Store,
+  type SyncRequest, type SyncResponse, type Version,
 } from '@swanflowy/core';
 
 const SCHEMA = `
@@ -208,7 +208,7 @@ export class Database implements Store {
     if (ops.length) {
       this.transaction(() => {
         const now = Date.now();
-        for (const op of ops) {
+        for (const op of withoutUnseen(this, ops, request.cursor)) {
           if (this.query('SELECT 1 FROM applied_ops WHERE op = ?').get(op.op)) continue;
           const before = op.t === 'text' && this.get(op.id);
           receiveOp(this, op, now);
