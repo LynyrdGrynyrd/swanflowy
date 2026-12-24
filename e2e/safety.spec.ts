@@ -222,6 +222,7 @@ test('an earlier version of a bullet can be put back', async ({ app }) => {
   await history.getByRole('button', { name: 'Restore' }).click();
   await expect(history).toHaveCount(0);
   await expectOutline(app, 'Call Ana about the trip to Rome');
+  await synced(app);
   await app.getByRole('status').getByRole('button', { name: 'Undo' }).click();
   await expectOutline(app, 'Call Ben');
   await menu(app, 'Call Ben', 'History…');

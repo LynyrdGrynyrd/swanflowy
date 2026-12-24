@@ -143,6 +143,40 @@ describe('sync', () => {
     );
   });
 
+  it('leaves a deleted list in the trash when something in it was brought back and that is undone', () => {
+    const server = new MemoryServer();
+    const d = new Device(server, () => 1_000_000);
+    const o = d.outline;
+    const list = create(ROOT, 'a0', { text: 'Old things' });
+    o.run([list.draft, ...checkIn(o, '2026-12-01', { key: 'walk', kind: 'yes' }, 1)]);
+    o.run(moveTo(o, ['journal'], list.id, null));
+    o.run(remove(o, [list.id]));
+    o.run(checkIn(o, '2026-12-01', { key: 'coffee', kind: 'count' }, 2));
+    expect(o.isDeleted('journal')).toBe(false);
+    o.undo();
+    const before = shape(o).map((n) => n.id);
+    expect(before).toEqual([list.id]);
+    d.sync();
+    expect(shape(o).map((n) => n.id)).toEqual(before);
+    // It is still a part of that list, not deleted by itself.
+    o.run(restore(o, list.id));
+    expect(o.isDeleted('journal')).toBe(false);
+  });
+
+  it('keeps what is checked in after the journal was deleted for good', () => {
+    const server = new MemoryServer();
+    const d = new Device(server, () => 1_000_000);
+    const o = d.outline;
+    const mood = (v: number) => checkIn(o, '2026-12-01', { key: 'mood', kind: 'count' }, v);
+    o.run(mood(4));
+    o.undo();
+    o.run(remove(o, ['journal']));
+    o.run(purge(o, 'journal'), { undo: false });
+    o.run(mood(2));
+    d.sync();
+    expect(o.get('2026-12-01')!.note).toBe('#mood:2');
+  });
+
   it('brings any mix of offline edits to the same valid outline on every device', async () => {
     await fc.assert(
       fc.property(fc.array(step, { minLength: 5, maxLength: 120 }), fc.constantFrom(0, -500_000, 500_000), (steps, skew) => {

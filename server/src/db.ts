@@ -135,7 +135,9 @@ export class Database implements Store {
   }
 
   versions(id: string): Version[] {
-    return this.query('SELECT at, text, note FROM versions WHERE node = ? ORDER BY n DESC').all(id) as unknown as Version[];
+    const all = this.query('SELECT at, text, note FROM versions WHERE node = ? ORDER BY n DESC').all(id) as unknown as Version[];
+    // One that was put back a moment after it was replaced is there twice in a row.
+    return all.filter(({ text, note }, i) => text !== all[i + 1]?.text || note !== all[i + 1]?.note);
   }
 
   hasLiveChildren(id: string): boolean {

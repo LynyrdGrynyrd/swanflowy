@@ -127,14 +127,12 @@ function takePlaceOf(o: Outline, node: Node, mirror: string, now: number): Draft
 export function restore(o: Outline, id: string): Draft[] {
   const node = o.get(id);
   if (!node) return [];
-  const drafts: Draft[] = [];
-  // Move first: undoing this must mark the bullet deleted before putting it back
-  // under a deleted parent, or that would look like new work there and revive it.
-  if (node.parent !== ROOT && (!o.get(node.parent) || o.isDeleted(node.parent))) {
-    drafts.push({ t: 'move', id, parent: ROOT, order: orderAfter(o, ROOT, null) });
-  }
-  drafts.push({ t: 'set', id, f: 'deleted', v: null });
-  return drafts;
+  const back: Draft = { t: 'set', id, f: 'deleted', v: null };
+  if (node.parent === ROOT || (o.get(node.parent) && !o.isDeleted(node.parent))) return [back];
+  // It moves while it is deleted itself, also when only the list around it was. Undoing this would otherwise put a
+  // bullet that is not deleted into a list that is, which looks like new work there and revives the list.
+  const drafts: Draft[] = [{ t: 'move', id, parent: ROOT, order: orderAfter(o, ROOT, null) }, back];
+  return node.deleted === null ? [{ t: 'set', id, f: 'deleted', v: Date.now() }, ...drafts] : drafts;
 }
 
 /**

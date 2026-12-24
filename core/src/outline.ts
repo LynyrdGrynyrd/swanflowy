@@ -358,7 +358,10 @@ export class Outline {
     // deletions: one that jumped ahead of edits made inside the deleted list
     // would look to the server as if those edits came later, and be undone.
     const foldable = !(op.t === 'set' && op.f === 'deleted');
-    for (const opId of foldable ? (this.pendingById.get(op.id) ?? []) : []) {
+    const own = foldable ? [...(this.pendingById.get(op.id) ?? [])] : [];
+    // A day or a list that was deleted for good can be made again. What is in the new one stays out of the old one.
+    const start = own.findLastIndex((x) => this.pending.get(x)!.op.t === 'purge') + 1;
+    for (const opId of own.slice(start)) {
       const entry = this.pending.get(opId)!;
       if (entry.tab !== this.tab || this.inFlight.has(opId)) continue;
       const prev = entry.op;

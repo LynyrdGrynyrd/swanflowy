@@ -321,6 +321,13 @@ describe('what bullets have said', () => {
   };
   const said = async (id: string) => (await versions(id)).map((v) => v.text + (v.note && ` | ${v.note}`));
 
+  it('has a version once when it was put back and that was undone', async () => {
+    const [rome, ben] = ['Call Ana about the trip to Rome', 'Call Ben'];
+    const id = add(o, '');
+    for (const v of [rome, ben, rome, ben]) await write(id, v, 1);
+    expect(await said(id)).toEqual([ben, rome]);
+  });
+
   it('has one version for each time that somebody worked on it', async () => {
     const id = add(o, '');
     for (const v of ['Call', 'Call Ana', 'Call Ana about the trip to Rome']) await write(id, v, 1);
