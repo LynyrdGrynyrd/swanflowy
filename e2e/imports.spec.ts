@@ -1,5 +1,5 @@
 import { makeZip } from '../app/test/make-zip.ts';
-import { bullet, expect, expectOutline, PNG, test } from './fixtures.ts';
+import { bullet, expect, expectOutline, PNG, synced, test } from './fixtures.ts';
 
 test('import a Google Keep export as it is, pictures included', async ({ app, server }) => {
   const note = (n: object) => JSON.stringify({ isTrashed: false, isArchived: false, isPinned: false, userEditedTimestampUsec: 1.7e15, createdTimestampUsec: 1.6e15, ...n });
@@ -84,4 +84,21 @@ test('import a journal from a spreadsheet, into the days that are there', async 
   await app.getByRole('button', { name: 'Later' }).click();
   await load(csv);
   await expect(app.locator('.toast')).toContainText('There is nothing new in that file');
+});
+
+test('a bookmark saves the page you are reading', async ({ app, server }) => {
+  await app.goto(`${server.url}/#/settings`);
+  const address = await app.getByText('Save to Swanflowy').getAttribute('href');
+  // Another site, with the bookmark as a link on it: a click there runs it in that page, like the bookmarks bar does.
+  await app.context().route('https://example.com/**', (route) => route.fulfill({
+    contentType: 'text/html', body: `<title>Heat pumps & "you": 100% #1</title><p>Skip this.</p><p id="p">They are quiet.</p><a href="${address}">save</a>`,
+  }));
+  const site = await app.context().newPage();
+  await site.goto('https://example.com/pumps?a=1&b=2');
+  await site.evaluate(() => getSelection()!.selectAllChildren(document.getElementById('p')!));
+  const [added] = await Promise.all([app.context().waitForEvent('page'), site.evaluate(() => document.querySelector('a')!.click())]);
+  await expect(added.getByLabel('What is on your mind?')).toHaveValue('Heat pumps & "you": 100% #1\nhttps://example.com/pumps?a=1&b=2\nThey are quiet.');
+  await added.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(added.locator('.toast')).toContainText('Added to Inbox');
+  await synced(added);
 });

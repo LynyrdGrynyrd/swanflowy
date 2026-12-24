@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Bookmark } from 'lucide-react';
 import { formatDate, fromJournalTable, fromOpml, fromText, fromTodoist, insertTrees, isDay, remove, ROOT, toOpml, toText, type TodoistData, type Tree } from '@swanflowy/core';
 import { go, openBullet } from '../address.ts';
+import { isNative } from '../data/api.ts';
 import { api, outline } from '../data/engine.ts';
 import { chooseFiles, saveFile } from '../data/files.ts';
 import { readKeep } from '../data/keep.ts';
@@ -95,6 +97,7 @@ export function Transfer({ hasServer }: { hasServer: boolean }) {
           <button className="primary" onClick={() => chooseFiles(([file]) => void journal(file!).catch(fail), { accept: '.csv,text/csv,text/plain', multiple: false })}>Import a journal</button>
         </details>
       </section>
+      {!isNative && matchMedia('(pointer: fine)').matches && <Clipper />}
       <section>
         <h2>Export</h2>
         <p>An export contains all bullets but not the attached files.</p>
@@ -104,5 +107,33 @@ export function Transfer({ hasServer }: { hasServer: boolean }) {
         </div>
       </section>
     </>
+  );
+}
+
+/** A bookmark that opens quick add with the page you are reading: its title, its address, and what you selected in it. */
+const bookmark = () => `javascript:${encodeURIComponent(`(() => {
+  const text = [document.title, location.href, String(getSelection()).slice(0, 5000)].filter(Boolean).join('\\n');
+  open('${location.origin}/#/add?as=note&text=' + encodeURIComponent(text));
+})()`)}`;
+
+function Clipper() {
+  const link = useRef<HTMLAnchorElement>(null);
+  // React does not let such an address through by itself.
+  useEffect(() => link.current?.setAttribute('href', bookmark()), []);
+  // The window of the installed app has no bookmarks bar to drag it to.
+  const inBrowser = matchMedia('(display-mode: browser)').matches;
+  return (
+    <section>
+      <h2>Save a web page</h2>
+      <p>
+        {inBrowser ? 'Drag this to your bookmarks bar.' : 'Open Swanflowy in a tab of your browser. This place then has a button to drag to your bookmarks bar.'}
+        {' '}On any page, it opens quick add with the title, the link, and the text you selected.
+      </p>
+      {inBrowser && (
+        <div className="buttons">
+          <a ref={link} className="bookmark" onClick={(e) => { e.preventDefault(); toast('Drag it to your bookmarks bar'); }}><Bookmark size={16} />Save to Swanflowy</a>
+        </div>
+      )}
+    </section>
   );
 }

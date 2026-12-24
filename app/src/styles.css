@@ -527,6 +527,7 @@ summary::-webkit-details-marker { display: none; }
 summary::before { content: ''; flex: none; width: 7px; height: 7px; margin: 0 1px 0 3px; border: solid var(--soft); border-width: 0 2px 2px 0; rotate: -45deg; transition: rotate 0.15s; }
 details[open] > summary::before { rotate: 45deg; }
 .page-actions { margin-bottom: 10px; }
+.bookmark { display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px; border: 1px dashed var(--line); border-radius: 9px; background: var(--panel); font-weight: 550; cursor: grab; }
 .choices, .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .choices button[aria-checked='true'] { background: var(--accent); color: var(--accent-ink); }
 .stack { display: grid; gap: 12px; max-width: 380px; }
