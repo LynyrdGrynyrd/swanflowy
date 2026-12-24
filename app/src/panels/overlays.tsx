@@ -18,6 +18,7 @@ import { permissionState, type Permission } from '../reminders.ts';
 import { focusLater, isTitle, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { toast, ui } from '../ui.ts';
+import { pinch } from './pinch.ts';
 import { PLACES, type Place } from './places.ts';
 
 /**
@@ -247,7 +248,7 @@ export function Picker() {
   );
 }
 
-/** A picture over the whole screen. A tap anywhere closes it. */
+/** A picture over the whole screen. Two fingers make it larger, and a tap anywhere closes it. */
 export function Enlarged() {
   const file = useStore(ui, (s) => s.picture);
   return file && <Large file={file} />;
@@ -258,7 +259,7 @@ function Large({ file }: { file: FileRef }) {
   const close = () => ui.set({ picture: null });
   return (
     <Veil close={close}>
-      <figure className="enlarged" role="dialog" aria-label={file.name} onClick={close}>
+      <figure className="enlarged" ref={pinch} role="dialog" aria-label={file.name} onClick={close}>
         {url ? <img src={url} alt={file.name} /> : <span>{error ?? 'Loading…'}</span>}
         <button aria-label="Close" autoFocus><X size={20} /></button>
       </figure>

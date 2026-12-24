@@ -231,7 +231,7 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .picture > button { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: #0009; color: #fff; opacity: 0; }
 .picture:hover > button, .picture > button:focus-visible { opacity: 1; }
 .veil:has(> .enlarged) { padding: 0; background: #000d; }
-.enlarged { width: 100%; height: 100%; margin: 0; display: grid; place-items: center; overflow: hidden; color: #fff; cursor: zoom-out; }
+.enlarged { width: 100%; height: 100%; margin: 0; display: grid; place-items: center; overflow: hidden; color: #fff; cursor: zoom-out; touch-action: none; }
 .enlarged img { max-width: 100%; max-height: 100dvh; object-fit: contain; }
 .enlarged button { position: absolute; top: max(10px, env(safe-area-inset-top)); right: 10px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #0009; color: #fff; }
 .attachment { display: inline-flex; align-items: center; max-width: 100%; border-radius: 8px; background: var(--panel); font-size: 0.875rem; }

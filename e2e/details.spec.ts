@@ -1,5 +1,5 @@
 import { devices, type Page } from '@playwright/test';
-import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, outlineOf, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, outlineOf, PNG, test, write } from './fixtures.ts';
 
 const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
 const PHONE = { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch };
@@ -156,4 +156,33 @@ test('with a keyboard it is two keys to the outline, and a screen reader hears h
   await app.keyboard.press('Tab');
   await app.keyboard.press('Enter');
   expect(await app.evaluate(() => document.activeElement!.closest('main') !== null)).toBe(true);
+});
+
+test('two fingers make a picture larger', async ({ device }) => {
+  const phone = await device(PHONE);
+  await write(phone, 'Holiday');
+  await caretIn(phone, 'Holiday');
+  await phone.evaluate((bytes) => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], 'red.png', { type: 'image/png' }));
+    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, PNG.toString('base64'));
+  // So small a picture is all behind its button.
+  await phone.locator('.picture img').evaluate((el: HTMLElement) => el.click());
+  const large = phone.getByRole('dialog', { name: 'red.png' });
+  const picture = async () => (await large.locator('img').boundingBox())!;
+  await expect(large.locator('img')).toBeVisible();
+  const small = await picture();
+  const [x, y] = [small.x + small.width / 2, small.y + small.height / 2];
+  const apart = path({ x: 20, y: 0 }, { x: 80, y: 0 }).map((p) => [{ x: x - p.x, y }, { x: x + p.x, y }]);
+  await touch(phone, apart);
+  await expect.poll(async () => Math.round((await picture()).width / small.width)).toBe(4);
+  // One finger moves it, and does not close it.
+  const { x: left } = await picture();
+  await touch(phone, path({ x, y }, { x: x + 60, y }).map((p) => [p]));
+  await expect.poll(async () => Math.round((await picture()).x - left)).toBe(60);
+  await touch(phone, apart.reverse());
+  await expect.poll(async () => (await picture()).width).toBe(small.width);
+  await large.locator('img').tap();
+  await expect(large).toHaveCount(0);
 });
