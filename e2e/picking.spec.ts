@@ -269,7 +269,7 @@ test('a tap only selects until that ends, and then edits again', async ({ device
     await touch(phone, 'Milk');
     await expect(count(phone)).toHaveText('1 selected');
   }
-  expect(new URL(phone.url()).hash).toBe('');
+  expect(new URL(phone.url()).hash).toBe('#/');
   expect(await marks()).toEqual(['Kitchen', '  Milk #shop', '  Bread', '> Garden']);
   // What is folded away is not part of it, until it is back.
   await touch(phone, 'Bread');

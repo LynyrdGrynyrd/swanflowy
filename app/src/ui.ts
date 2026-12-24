@@ -1,4 +1,4 @@
-import { isDay, ROOT, type Capture, type FileRef, type TextField } from '@swanflowy/core';
+import { isDay, LIST_FOR, ROOT, type Capture, type FileRef, type TextField } from '@swanflowy/core';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { isNative, messageOf } from './data/api.ts';
 import { createStore } from './store.ts';
@@ -14,7 +14,7 @@ export interface PickerRequest {
 /** The box for writing something down quickly. */
 export interface CaptureRequest {
   as: Capture;
-  /** The bullet to put it in; the inbox or the list of ideas when absent. */
+  /** The bullet to put it in; when absent, the list for what it is. */
   to?: string;
   /** To-dos without a date of their own are for today. */
   today?: boolean;
@@ -130,7 +130,8 @@ let captures = 0;
 function captureFor({ page, root }: UiState): CaptureRequest {
   if (page === 'ideas') return { as: 'idea' };
   if (page === 'today') return { as: 'todo', today: true };
-  return root === ROOT ? { as: 'todo' } : { as: isDay(root) ? 'note' : 'todo', to: root };
+  const kind = (Object.keys(LIST_FOR) as Capture[]).find((k) => LIST_FOR[k] === root);
+  return kind || root === ROOT ? { as: kind ?? 'todo' } : { as: isDay(root) ? 'note' : 'todo', to: root };
 }
 
 /** Opens the quick box, set up for the page it is opened from. */

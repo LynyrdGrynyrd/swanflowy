@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, FileText, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, INBOX, isDay, readTask, spoken, type Capture, type Found } from '@swanflowy/core';
+import { addTo, captured, describeDate, describeDue, dueIn, formatDate, fromText, isDay, LIST_FOR, readTask, spoken, type Capture, type Found } from '@swanflowy/core';
 import { openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { outline } from '../data/engine.ts';
@@ -54,7 +54,7 @@ function Box({ request }: { request: CaptureRequest }) {
   const usesToday = as === 'todo' && today && (!lines.length || lines.some((l) => !dueIn({ text: l.text, note: '' })));
 
   // The list that a bullet opened from the page belongs to is only right for as long as that is what is being added.
-  const to = request.to ?? (as === 'idea' ? IDEAS : INBOX);
+  const to = request.to ?? LIST_FOR[as];
   const place = isDay(to) ? describeDate(to) : nameOf(to);
 
   const save = () => {

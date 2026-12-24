@@ -1,6 +1,6 @@
 import {
-  addDays, addTo, agenda, blankNode, canMove, CHECK_INS, dueIn, fold, formatDate, fromText, IDEAS, INBOX, isDay, JOURNAL, lineOf, LISTS, moveTo,
-  nameOfList, nodeLink, oneLine, openList, parseDate, parseDue, parseQuery, plainText, remove, ROOT, setDone, titleOf, withDue, type Access, type Agent, type Draft, type Kind, type Node,
+  addDays, addTo, agenda, blankNode, canMove, CHECK_INS, dueIn, fold, formatDate, fromText, IDEAS, INBOX, isDay, JOURNAL, lineOf, LIST_FOR, LISTS, moveTo,
+  nameOfList, nodeLink, oneLine, NOTES, openList, parseDate, parseDue, parseQuery, plainText, remove, ROOT, setDone, titleOf, withDue, type Access, type Agent, type Capture, type Draft, type Kind, type Node,
   type Outline, type Priority, type Task, type TextField, type Tree,
 } from '@swanflowy/core';
 import { allows } from './agents.ts';
@@ -78,7 +78,7 @@ function shown(node: Node, ...fields: TextField[]) {
   if (seen.size > 20_000) seen.delete(seen.keys().next().value!);
 }
 
-const NAMES: Record<string, string> = { root: ROOT, top: ROOT, home: ROOT, inbox: INBOX, ideas: IDEAS, journal: JOURNAL, 'check-ins': CHECK_INS };
+const NAMES: Record<string, string> = { root: ROOT, top: ROOT, home: ROOT, inbox: INBOX, notes: NOTES, ideas: IDEAS, journal: JOURNAL, 'check-ins': CHECK_INS };
 
 /** The ids by how they begin, for as long as no bullet comes, goes or moves. */
 const byStart = new WeakMap<Outline, { tree: number; ids: Map<string, string[]> }>();
@@ -118,7 +118,7 @@ function bullet(o: Outline, given: string): Node {
   if (id === ROOT) throw new ToolError('That is the top of the outline, not a bullet');
   if (!node || node.purged) {
     if (id !== null && isDay(id)) throw new ToolError(`There is nothing in the journal for ${id}`);
-    if (id !== null && id in LISTS) throw new ToolError(`There is no ${id === IDEAS ? 'ideas list' : LISTS[id]!.toLowerCase()} yet. It appears when something is added to it.`);
+    if (id !== null && id in LISTS) throw new ToolError(`There is no ${LISTS[id]!.toLowerCase()}${id === IDEAS || id === NOTES ? ' list' : ''} yet. It appears when something is added to it.`);
     throw new ToolError(`There is no bullet with the id ${given}`);
   }
   if (o.isDeleted(node.id)) throw new ToolError('That bullet is in the trash. Only the owner can restore it.');
@@ -261,7 +261,7 @@ const topmost = (o: Outline, ids: string[]) => [...new Set(ids)].filter((id) => 
 // ---- the tools ------------------------------------------------------------------------
 
 const ID = 'its id, as shown in {braces}';
-const WHERE = `the id of a bullet, or "inbox", "ideas" or "top"`;
+const WHERE = `the id of a bullet, or "inbox", "notes", "ideas" or "top"`;
 const obj = (properties: Record<string, Field>, required?: string[]): Schema => ({
   type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false,
 });
@@ -308,7 +308,7 @@ changed:7d, created:24h, by:agent. Completed items are left out unless is:done i
     name: 'fetch',
     title: 'Read a bullet',
     description: `Read a bullet with everything inside it, as indented text. Use id "top" for an overview of the whole outline, "inbox" for the inbox,
-"ideas" for the ideas list. Each line ends with the bullet's id in {braces}, which the other tools take.`.replace(/\n/g, ' '),
+"notes" for the list of notes, "ideas" for the ideas list. Each line ends with the bullet's id in {braces}, which the other tools take.`.replace(/\n/g, ' '),
     needs: 'read',
     asJson: true,
     input: obj({
@@ -371,14 +371,14 @@ changed:7d, created:24h, by:agent. Completed items are left out unless is:done i
     title: 'Add',
     description: `Add notes, to-dos or ideas: one line per bullet, two spaces deeper for a bullet inside the one above. A line can start with
 "- ", "- [ ] " (to-do), "- [?] " (idea), "- !1 " (priority, after the box), "- # " (heading); a line starting with "> " under a bullet is its note.
-Dates go in the text as @2026-12-25, @2026-12-25 09:00 (also reminds the owner) or @2026-12-25 every 2 weeks. Without "to" it goes to the inbox, and ideas to the
-ideas list, where the owner sorts through them. Search first when it could already be there.`.replace(/\n/g, ' '),
+Dates go in the text as @2026-12-25, @2026-12-25 09:00 (also reminds the owner) or @2026-12-25 every 2 weeks. Without "to", to-dos go to the inbox, notes to
+the notes list and ideas to the ideas list, where the owner finds them; a mix goes to the inbox. Search first when it could already be there.`.replace(/\n/g, ' '),
     needs: 'add',
     input: obj({
       text: { type: 'string', description: 'The bullets to add, as indented text' },
       kind: { type: 'string', enum: ['note', 'todo', 'idea'], description: 'What the top lines are when they do not say it themselves. Default note.' },
-      to: { type: 'string', description: `Where to put it: ${WHERE}. Default: "inbox", or "ideas" for an idea.` },
-      position: { type: 'string', enum: ['first', 'last'], description: 'Place among what is there. Default: first in the inbox and the ideas list, last elsewhere.' },
+      to: { type: 'string', description: `Where to put it: ${WHERE}. Default: "inbox" for to-dos, "notes" for notes, "ideas" for ideas.` },
+      position: { type: 'string', enum: ['first', 'last'], description: 'Place among what is there. Default: first in the inbox, the notes and the ideas, last elsewhere.' },
       due: { type: 'string', description: 'A date for each top line: "2026-12-25 09:00", "tomorrow 5pm", "every other fri"' },
       priority: { type: 'integer', minimum: 1, maximum: 3, description: 'Priority of each top line; 1 is the most urgent' },
     }, ['text']),
@@ -405,8 +405,8 @@ ideas list, where the owner sorts through them. Search first when it could alrea
         const { field, v } = withDue({ text: t.text ?? '', note: t.note ?? '' }, due);
         t[field] = v;
       }
-      const given = (args.to as string | undefined) ?? (trees.every((t) => t.kind === 'idea') ? 'ideas' : 'inbox');
-      const parent = target(o, given, now);
+      const kinds = new Set(trees.map((t): Capture => (t.kind === 'todo' || t.kind === 'idea' ? t.kind : 'note')));
+      const parent = args.to === undefined ? LIST_FOR[kinds.size > 1 ? 'todo' : [...kinds][0]!] : target(o, args.to as string, now);
       const made = addTo(o, parent, trees, args.position as string | undefined);
       const what = `Added “${title(blankNode('x', ROOT, 'a', trees[0]!))}”${count > 1 ? ` and ${count - 1} more` : ''}`;
       const listName = nameOf(o, parent);
@@ -526,7 +526,7 @@ ideas list, where the owner sorts through them. Search first when it could alrea
     }, ['ids']),
     run(args, { o, desk, agent }) {
       const ids = topmost(o, (args.ids as string[]).map((id) => bullet(o, id).id));
-      if (ids.some((id) => id in LISTS)) throw new ToolError('The inbox, the ideas list and the journal cannot be deleted, only what is in them');
+      if (ids.some((id) => id in LISTS)) throw new ToolError('The inbox, the notes, the ideas list and the journal cannot be deleted, only what is in them');
       const holder = agent.journal ? undefined : ids.find((id) => o.isInside(JOURNAL, id));
       if (holder) throw new ToolError(`“${title(o.get(holder))}” cannot be deleted: the journal is in it`);
       const inside = ids.reduce((n, id) => n + [...o.walk(id)].length, 0);
@@ -560,7 +560,7 @@ their devices at once, marked with your name, and they can undo each thing you d
 
 - Start with fetch "top" for an overview, tasks for what is due, or search.
 - A bullet is a note, a to-do ("- [ ]") or an idea ("- [?]"): something interesting to come back to, not something to do.
-- Unsure where something belongs? Put it in the inbox. Ideas go to the ideas list by default.
+- Unsure where something belongs? Leave out "to": to-dos then go to the inbox, notes to the notes and ideas to the ideas.
 - Text has light markup: **bold**, *italic*, \`code\`, #tag, @2026-12-25 for dates, and [title](#/id) to link to a bullet by its full id.
 - Lines end with a short id in {braces}. Pass it to other tools; leave it out when quoting to the owner.
 - Dates and times are in the owner's time zone, ${Intl.DateTimeFormat().resolvedOptions().timeZone}. The tasks tool tells the current time.

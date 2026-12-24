@@ -98,7 +98,8 @@ export const test = base.extend<Fixtures>({
       const page = await context.newPage();
       page.on('pageerror', (e) => problems.push(String(e.stack)));
       page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) problems.push(m.text()); });
-      await page.goto(server.url);
+      // Without an address a phone starts on Today.
+      await page.goto(`${server.url}/#/`);
       await page.waitForSelector('.outline');
       return page;
     });

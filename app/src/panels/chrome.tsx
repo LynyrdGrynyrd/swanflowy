@@ -1,9 +1,9 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
-  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, House, Inbox, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
+  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
   Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
 } from 'lucide-react';
-import { agenda, isDay, LISTS, nodeLink, ROOT, INBOX, type Node } from '@swanflowy/core';
+import { agenda, isDay, INBOX, LISTS, nodeLink, NOTES, ROOT, type Node } from '@swanflowy/core';
 import { go, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
@@ -14,7 +14,7 @@ import { nameOf } from '../outline/names.ts';
 import { isTitle, live, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { openCapture, setPreference, toast, ui, UNSELECTED, type Page } from '../ui.ts';
-import { PLACES } from './places.ts';
+import { FIXED, PLACES } from './places.ts';
 
 export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
 
@@ -110,7 +110,6 @@ export function Sidebar() {
   }
   // Nobody sees the numbers while the sidebar is closed.
   const { overdue, today } = sidebar ? agenda(outline, new Date(), marked) : { overdue: [], today: [] };
-  const waiting = outline.children(INBOX).filter((id) => outline.content(id)?.done === null).length;
   const link = (to: string, on: boolean, icon: React.ReactNode, text: string, count = 0) => (
     <a key={to} href={to} aria-current={on ? 'page' : undefined} onClick={(e) => {
       e.preventDefault();
@@ -123,14 +122,20 @@ export function Sidebar() {
     const isHere = page === 'outline' && isDay(root) ? at === 'journal' : page === at && (at !== 'outline' || root === ROOT);
     return link(to, isHere, <Icon size={17} />, name, count);
   };
+  const waiting = outline.children(INBOX).filter((id) => outline.content(id)?.done === null).length;
+  const list = (id: string, count = 0) => {
+    const { icon: Icon } = FIXED[id]!;
+    return link(nodeLink(id), page === 'outline' && root === id, <Icon size={17} />, nameOf(id), count);
+  };
   return (
     <>
       {sidebar && <div className="veil side" onClick={() => setPreference({ sidebar: false })} />}
       <aside className={sidebar ? 'open' : ''} inert={!sidebar}>
         {place('outline')}
-        {outline.get(INBOX) && !outline.isDeleted(INBOX) && link('#/inbox', page === 'outline' && root === INBOX, <Inbox size={17} />, 'Inbox', waiting)}
         {place('today', overdue.length + today.length)}
         {place('upcoming')}
+        {list(INBOX, waiting)}
+        {list(NOTES)}
         {place('ideas')}
         {place('journal')}
         {starred.length > 0 && <h2>Starred</h2>}

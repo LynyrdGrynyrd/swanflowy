@@ -1,12 +1,16 @@
-import { formatDate, JOURNAL, nodeLink, openList, ROOT } from '@swanflowy/core';
+import { formatDate, INBOX, JOURNAL, nodeLink, NOTES, openList, ROOT } from '@swanflowy/core';
+import { isNative } from './data/api.ts';
 import { outline } from './data/engine.ts';
 import { depart } from './outline/motion.ts';
-import { focusLater, TITLE } from './screen.ts';
+import { focusLater, isApart, TITLE } from './screen.ts';
 import { CLOSED, openCapture, setPreference, ui, UNSELECTED, type Page } from './ui.ts';
 
 // Where we are is kept in the address, so that Back works.
 
 const PAGES: readonly string[] = ['today', 'upcoming', 'ideas', 'journal', 'trash', 'settings'];
+
+/** On a phone, what is due today comes first; the outline is for when there is time. */
+export const START = isNative || innerWidth <= 900 ? '#/today' : '#/';
 
 function readAddress() {
   let [path = '', params] = location.hash.replace(/^#\/?/, '').split('?');
@@ -15,10 +19,12 @@ function readAddress() {
     // For shortcuts and other programs: "#/add?as=idea&text=…"
     const given = new URLSearchParams(params);
     const as = given.get('as');
-    history.replaceState(null, '', '#/');
-    [path, params] = ['', undefined];
+    history.replaceState(null, '', START);
+    [path, params] = [START.slice(2), undefined];
     openCapture({ as: as === 'note' || as === 'idea' ? as : 'todo', text: given.get('text') ?? undefined, voice: given.has('voice') });
   }
+  // They are in the menu from the beginning, and made when they are first opened.
+  if (path === INBOX || path === NOTES) outline.run(openList(outline, path), { undo: false });
   const page = (PAGES.includes(path) ? path : 'outline') as Page;
   const id = page === 'outline' && path ? outline.contentId(path) : ROOT;
   const root = id === ROOT || outline.get(id) !== undefined ? id : ROOT;
@@ -30,6 +36,7 @@ function readAddress() {
 }
 
 export function startNavigation() {
+  if (!location.hash && START !== '#/') history.replaceState(null, '', START);
   readAddress();
   // Back, forward, and links opened by the browser itself. The browser restores the scroll position.
   addEventListener('popstate', readAddress);
@@ -92,8 +99,8 @@ export const searchEverywhere = () => go(found('#/', ui.get().query));
 export function reveal(id: string) {
   const node = outline.get(id);
   if (!node || outline.isDeleted(id)) return;
-  // The journal has a page of its own instead of rows.
-  if (node.parent === JOURNAL) return go(nodeLink(id));
+  // These have a page of their own instead of a row.
+  if (node.parent === JOURNAL || isApart(id)) return go(nodeLink(id));
   go(nodeLink(node.parent));
   if (node.done !== null && !ui.get().showDone) setPreference({ showDone: true });
   focusLater({ id, at: 'end' });

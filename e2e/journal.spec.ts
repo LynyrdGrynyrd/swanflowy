@@ -1,6 +1,6 @@
 import { devices, type Page } from '@playwright/test';
 import { addDays, formatDate } from '@swanflowy/core';
-import { bullet, expect, expectOutline, part, synced, test, write } from './fixtures.ts';
+import { bullet, expect, expectOutline, outlineOf, part, synced, test, write } from './fixtures.ts';
 
 const ago = (n: number) => formatDate(addDays(new Date(), -n));
 const go = (page: Page, where: string) => page.evaluate((to) => { location.hash = to; }, where);
@@ -73,11 +73,11 @@ test('check in on Today, write about it, and read it back in the journal', async
   await app.locator('nav').getByRole('link', { name: 'Journal' }).click();
   expect(await entries(app)).toEqual([['Today', 'walk · 1 coffee · 7.5 h sleep', 'The boiler works.', 'Called Sam.']]);
   await expect(app.locator('.day svg')).toHaveAttribute('aria-label', 'good');
-  // The journal is an ordinary bullet, folded and at the end.
+  // The journal is an ordinary bullet. Home leaves it to its own page, but a search finds it.
   await go(app, '#/');
-  await expectOutline(app, `
-    House
-    + Journal`);
+  await expectOutline(app, '    House');
+  await app.getByRole('searchbox').fill('Called Sam');
+  await expect.poll(async () => (await outlineOf(app)).map((l) => l.trim())).toEqual(['Journal', expect.stringContaining(String(new Date().getFullYear())), 'Called Sam.']);
   // What was checked in can be taken back and undone like anything else.
   await go(app, '#/today');
   await press(app, 'Walk');
@@ -117,6 +117,19 @@ test('look back: fill in a day, colors, a goal, and changing a check-in', async 
   await box.getByRole('button', { name: 'Save' }).click();
   await expect(app.locator('.findings')).toHaveText('1 today. The goal is at least 2 a day.');
   expect((await entries(app))[1]![1]).toBe('2 glasses of wine');
+
+  // More than the goal allows has a color of its own, and is said in words.
+  await press(app, 'Glasses of wine, change it');
+  const again = app.getByRole('dialog', { name: 'Change Glasses of wine' });
+  await again.getByRole('combobox', { name: 'Goal' }).selectOption('At most');
+  await again.getByLabel('How many').fill('1');
+  await again.getByRole('button', { name: 'Save' }).click();
+  await expect(await cell(app, ago(3))).toHaveAttribute('data-level', 'over');
+  await expect(await cell(app, ago(3))).toHaveAccessibleName(/2 glasses of wine, over the limit, something written$/);
+  await expect(app.locator('.calendar p')).toContainText('Over the limit on 1 day.');
+  await go(app, '#/today');
+  await go(app, '#/journal');
+  await expect(await cell(app, ago(0))).toHaveAttribute('data-level', /^[1-5]$/);
 
   await press(app, 'Glasses of wine, change it');
   await press(app, 'Remove');

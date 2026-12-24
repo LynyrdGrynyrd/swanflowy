@@ -98,7 +98,7 @@ export function Today() {
         {!today.length && (
           overdue.length ? <p>Nothing else for today.</p>
           : finished.length ? <Empty title="All done for today">{finished.length === 1 ? 'One thing finished.' : `${finished.length} things finished.`} The rest of the day is yours.</Empty>
-          : <Empty title="Nothing is due today">Type @today or @tomorrow 5pm in any bullet, and it shows up here on its day.</Empty>
+          : <Empty title="Nothing is due today">Write the day into a to-do, like “Call Ana friday 3pm”, and it shows up here when it is time.</Empty>
         )}
       </section>
       <AddButton label="Add to-do" />
@@ -115,7 +115,7 @@ export function Upcoming() {
   return (
     <div className="page">
       <h1>Upcoming</h1>
-      {!later.length && <Empty title="Nothing planned">Bullets with a date show up here. Type @ in a bullet to add one, like @tomorrow 5pm or @every monday.</Empty>}
+      {!later.length && <Empty title="Nothing planned">What has a day shows up here, like “Dentist tomorrow 5pm” or “Water the plants every monday”.</Empty>}
       {later.map(({ day, tasks }) => (
         <section key={day}>
           <h2>{describeDate(day)}</h2>

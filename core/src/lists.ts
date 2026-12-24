@@ -2,16 +2,23 @@ import { insertTrees, orderAfter, ordersAt, restore, type Tree } from './command
 import { isDay, parseDate } from './dates.ts';
 import { blankNode } from './id.ts';
 import type { Outline } from './outline.ts';
-import { CHECK_INS, IDEAS, INBOX, JOURNAL, ROOT, type Draft } from './types.ts';
+import type { Capture } from './tasks.ts';
+import { CHECK_INS, IDEAS, INBOX, JOURNAL, NOTES, ROOT, type Draft } from './types.ts';
 
 /** The lists that have a name before there is anything in them. New things go at their top. */
-export const LISTS: Record<string, string> = { [INBOX]: 'Inbox', [IDEAS]: 'Ideas', [JOURNAL]: 'Journal', [CHECK_INS]: 'Check-ins' };
+export const LISTS: Record<string, string> = {
+  [INBOX]: 'Inbox', [NOTES]: 'Notes', [IDEAS]: 'Ideas', [JOURNAL]: 'Journal', [CHECK_INS]: 'Check-ins',
+};
+/** Where something goes when nobody says where. */
+export const LIST_FOR: Record<Capture, string> = { todo: INBOX, note: NOTES, idea: IDEAS };
 /** What such a list, or a day in the journal, is called when it is made. */
 export const nameOfList = (id: string): string | undefined => LISTS[id] ?? (isDay(id) ? nameOfDay(id) : undefined);
 
 /** Puts new bullets into a bullet, or into a list or a day of the journal, which are made when there is none yet. */
 export function addTo(o: Outline, parent: string, trees: Tree[], where = parent in LISTS ? 'first' : 'last'): { drafts: Draft[]; ids: string[] } {
-  const made = insertTrees(o, trees, parent, where === 'first' ? null : (o.children(parent).at(-1) ?? null));
+  // Notes can be long. Folded, their list stays a list of titles.
+  const folded = parent === NOTES ? trees.map((t) => ({ ...t, collapsed: t.children.length > 0 })) : trees;
+  const made = insertTrees(o, folded, parent, where === 'first' ? null : (o.children(parent).at(-1) ?? null));
   return { drafts: [...openList(o, parent), ...made.drafts], ids: made.ids };
 }
 

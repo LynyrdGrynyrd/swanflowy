@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addTo, agenda, captured, datesIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, moveDue, nextDue, Outline, setDone, splitDue, parseDue, parseInline, parseQuery,
+  addTo, agenda, captured, datesIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, layout, moveDue, nextDue, NOTES, Outline, setDone, splitDue, parseDue, parseInline, parseQuery,
   purge, readTask, remindersIn, remove, ROOT, spoken, toggleDone, toOpml, fromOpml, toText, withDue, type Tree,
 } from '../src/index.ts';
 
@@ -189,6 +189,17 @@ describe('writing a task down', () => {
     o.run(purge(o, INBOX));
     add('four');
     expect(toText(o, o.children(ROOT))).toBe('- Inbox\n  - four\n- existing');
+  });
+
+  it('folds notes, so that their list stays a list of titles', () => {
+    const o = build(fromText('- existing'));
+    o.run(addTo(o, NOTES, captured('Paint\ngreen\nblue', 'note')).drafts);
+    o.run(addTo(o, NOTES, captured('short', 'note')).drafts);
+    const shown = (root: string, apart?: (id: string) => boolean) => layout(o, root, { showDone: false, apart }).rows.map((r) => `${' '.repeat(r.depth)}${o.get(r.id)!.text}`);
+    expect(shown(NOTES)).toEqual(['short', 'Paint']);
+    // Somewhere else a note comes open.
+    o.run(addTo(o, find(o, 'existing').id, captured('Paint\ngreen', 'note')).drafts);
+    expect(shown(ROOT, (id) => id === NOTES)).toEqual(['existing', ' Paint', '  green']);
   });
 });
 

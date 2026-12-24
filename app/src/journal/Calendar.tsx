@@ -1,4 +1,4 @@
-import { describeDate, formatDate, historyOf, levels, parseDate, type CheckIn, type Day } from '@swanflowy/core';
+import { describeDate, formatDate, historyOf, isKept, levels, parseDate, soFar, type CheckIn, type Day } from '@swanflowy/core';
 import { openDay } from '../address.ts';
 import { firstDayOfWeek } from '../locale.ts';
 import { Face, inWords } from './CheckLine.tsx';
@@ -15,14 +15,16 @@ export function Calendar({ c, days, period, show }: { c?: CheckIn; days: Day[]; 
   const today = formatDate(new Date());
   const history = c ? historyOf(days, c, today) : new Map<string, number>();
   const level = c && levels(history, c.kind);
+  /** Whether that day, or the week up to it, had more than the goal allows. */
+  const isOver = (day: string) => !!c?.goal?.most && !!history.get(day) && !isKept(c.goal, soFar(history, c.goal, day, firstDayOfWeek()));
   const color = (day: string) => {
     const v = history.get(day);
-    return v === undefined || !level ? {} : { [c.kind === 'faces' ? 'data-mood' : 'data-level']: level(v) };
+    return v === undefined || !level ? {} : { [c.kind === 'faces' ? 'data-mood' : 'data-level']: isOver(day) ? 'over' : level(v) };
   };
   const written = new Set(days.filter((d) => d.written.length).map((d) => d.day));
   const inWord = (day: string) => {
     const v = history.get(day);
-    return [describeDate(day), c && v !== undefined && inWords(c, v), written.has(day) && 'something written'].filter(Boolean).join(', ');
+    return [describeDate(day), c && v !== undefined && inWords(c, v), isOver(day) && 'over the limit', written.has(day) && 'something written'].filter(Boolean).join(', ');
   };
   const d = parseDate(at);
   const [y, m] = [d.getFullYear(), d.getMonth()];
@@ -30,6 +32,7 @@ export function Calendar({ c, days, period, show }: { c?: CheckIn; days: Day[]; 
     const first = formatDate(new Date(y, m, 1));
     show({ at: first > today ? today : first, year });
   };
+  const inPeriod = [...history].filter(([day]) => day.startsWith(startOf(period)));
   const daysIn = (m: number) => Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => formatDate(new Date(y, m, i + 1)));
   /** Puts the first day of a month below its day of the week. */
   const under = (m: number) => ({ gridColumnStart: ((new Date(y, m, 1).getDay() - firstDayOfWeek() + 7) % 7) + 1 });
@@ -77,13 +80,13 @@ export function Calendar({ c, days, period, show }: { c?: CheckIn; days: Day[]; 
           ))}
         </div>
       )}
-      {c && <Summary c={c} values={[...history].filter(([day]) => day.startsWith(startOf(period))).map(([, v]) => v)} />}
+      {c && <Summary c={c} values={inPeriod.map(([, v]) => v)} over={inPeriod.filter(([day]) => isOver(day)).length} />}
     </section>
   );
 }
 
 /** A month or year of one check-in in a line. */
-function Summary({ c, values }: { c: CheckIn; values: number[] }) {
+function Summary({ c, values, over }: { c: CheckIn; values: number[]; over: number }) {
   if (!values.length) return null;
   const sum = values.reduce((a, b) => a + b, 0);
   const some = values.filter((v) => v > 0).length;
@@ -96,6 +99,7 @@ function Summary({ c, values }: { c: CheckIn; values: number[] }) {
     <p>
       {c.kind === 'yes' ? `${on[0]!.toUpperCase()}${on.slice(1)}.` : c.kind === 'count' ? `${number(sum)} in all, ${on}.`
         : `${number(sum / values.length)}${c.unit && ` ${c.unit}`} on average.`}
+      {over > 0 && <> <i data-level="over" />Over the limit on {over} {over === 1 ? 'day' : 'days'}.</>}
     </p>
   );
 }

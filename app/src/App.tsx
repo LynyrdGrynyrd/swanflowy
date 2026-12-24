@@ -1,7 +1,7 @@
 import { Component, useEffect, useState } from 'react';
 import { App as NativeApp } from '@capacitor/app';
 import { formatDate, isDay, nodeLink, ROOT } from '@swanflowy/core';
-import { go, openBullet, reveal, setQuery } from './address.ts';
+import { go, openBullet, reveal, setQuery, START } from './address.ts';
 import { isNative } from './data/api.ts';
 import { askServer, disk, outline, sync, syncNow } from './data/engine.ts';
 import { CheckInDialog } from './journal/CheckInDialog.tsx';
@@ -20,7 +20,7 @@ import { NotSynced } from './panels/NotSynced.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
 import { PLACES } from './panels/places.ts';
 import { SettingsPage } from './panels/Settings.tsx';
-import { isTitle, selectedRows } from './screen.ts';
+import { isApart, isTitle, selectedRows } from './screen.ts';
 import { useStore } from './store.ts';
 import { CLOSED, closeBox, openBox, openCapture, setPreference, ui, UNSELECTED } from './ui.ts';
 
@@ -196,7 +196,7 @@ function globalKeys() {
         if (key === 'arrowright' && spot && !isTitle(spot.row)) return () => openBullet(spot.row.cid, 'end');
         if (key === 'arrowleft') {
           const { root } = ui.get();
-          return root === ROOT ? () => {} : isDay(root) ? goUp : () => reveal(root);
+          return root === ROOT ? () => {} : isDay(root) || isApart(root) ? goUp : () => reveal(root);
         }
       }
       if (e.key === 'Escape' && !typing && !openBox() && ui.get().picked) return () => ui.set(UNSELECTED);
@@ -211,7 +211,7 @@ function globalKeys() {
   return () => document.removeEventListener('keydown', onKey);
 }
 
-/** Android's Back: close what is open, then go up, then leave. */
+/** Android's Back: close what is open, then go up, then to where the app starts, then leave. */
 function backButton() {
   if (!isNative) return;
   const handle = NativeApp.addListener('backButton', () => {
@@ -221,8 +221,8 @@ function backButton() {
     else if (s.sidebar) setPreference({ sidebar: false });
     else if (s.selection || s.picked) ui.set(UNSELECTED);
     else if (s.query) setQuery('');
-    else if (s.page !== 'outline') go('#/');
-    else if (s.root !== ROOT) goUp();
+    else if (s.page === 'outline' && s.root !== ROOT && !isApart(s.root)) goUp();
+    else if (location.hash !== START) go(START);
     else void NativeApp.minimizeApp();
   });
   return () => void handle.then((h) => h.remove());

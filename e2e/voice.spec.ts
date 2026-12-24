@@ -51,10 +51,10 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   await box.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(box).toHaveCount(0);
   const tomorrow = new Date(Date.now() + 86_400_000);
+  await app.locator('.toast').getByRole('button', { name: 'Show' }).click();
   await expectOutline(app, `
-    Inbox
-      Call Ana @${formatDate(tomorrow)} 09:00
-      Buy milk`);
+    Call Ana @${formatDate(tomorrow)} 09:00
+    Buy milk`);
 
   service.text = null;
   await app.keyboard.press('Control+j');
@@ -72,6 +72,8 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   await box.getByRole('button', { name: 'Stop' }).click();
   await expect(box.getByRole('alert')).toBeVisible();
   await box.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(app.locator('.toast')).toContainText('Added to Notes');
+  await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await expect(app.locator('.files').first()).toContainText('Voice note');
 
   // Escape first ends the listening, and then closes the box.

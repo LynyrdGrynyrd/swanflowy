@@ -3,7 +3,7 @@ import { describeMoment, MIN_PASSWORD, type BackupStatus, type SessionList } fro
 import { version } from '../../package.json';
 import { isNative, messageOf } from '../data/api.ts';
 import { api, disconnect, outline, sync } from '../data/engine.ts';
-import { phone, type LockState } from '../phone.ts';
+import { phone, type LockState, type Ways } from '../phone.ts';
 import { askPermission, permissionState, type Permission } from '../reminders.ts';
 import { useStore } from '../store.ts';
 import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
@@ -42,6 +42,7 @@ export function SettingsPage() {
         )}
       </Part>
       <Reminders />
+      {isNative && <AddAnywhere />}
       {isNative && <Lock />}
       {hasServer && <Backups />}
       <Part title="Bring things over">{() => <BringOver hasServer={hasServer} />}</Part>
@@ -92,6 +93,33 @@ function Reminders() {
           {(permission === 'ask' || permission === 'inexact' || (permission === 'denied' && isNative)) && (
             <button onClick={() => void askPermission().then(setPermission)}>{{ ask: 'Allow notifications', inexact: 'Allow exact alarms', denied: 'Open phone settings' }[permission]}</button>
           )}
+        </>
+      )}
+    </Part>
+  );
+}
+
+/** What the Android app can do outside of itself, for those who would never have looked for it. */
+function AddAnywhere() {
+  const [ways, setWays] = useState<Ways | null>(null);
+  useEffect(() => void phone.ways().then(setWays, () => {}), []);
+  if (!ways) return null;
+  const addTile = () => void phone.addTile().then(({ added }) => added && toast('“Add to Swanflowy” is in your quick settings'), fail);
+  return (
+    <Part title="Add from anywhere">
+      {() => (
+        <>
+          <p>Write something down from wherever you are:</p>
+          <ul>
+            <li>From the home screen, with a bar to type or speak.{!ways.widget && ' Hold an empty spot there, choose Widgets, and look for Swanflowy.'}</li>
+            <li>From the quick settings, next to Wi-Fi and the flashlight.{!ways.tile && ' Pull them down, tap the pencil, and drag “Add to Swanflowy” to the others.'}</li>
+            <li>Hold the app’s icon, and choose Speak, Add a note or Add a to-do.</li>
+            <li>Share a link, some text or a photo from another app, and choose Swanflowy.</li>
+          </ul>
+          <div className="buttons">
+            {ways.widget && <button onClick={() => void phone.addWidget().catch(fail)}>Add the bar to the home screen</button>}
+            {ways.tile && <button onClick={addTile}>Add the tile to the quick settings</button>}
+          </div>
         </>
       )}
     </Part>

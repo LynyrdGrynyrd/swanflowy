@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Ellipsis, X } from 'lucide-react';
-import { compareTexts, describeDue, describeMoment, describeRepeat, findBullets, formatDate, indexing, joinDue, JOURNAL, moveDue, parseDate, parseDue, ROOT, splitDue, titleOf, type FileRef, type Node, type Version } from '@swanflowy/core';
+import { blankNode, compareTexts, describeDue, describeMoment, describeRepeat, findBullets, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, moveDue, parseDate, parseDue, ROOT, splitDue, titleOf, type FileRef, type Node, type Version } from '@swanflowy/core';
 import { go, openBullet, placeFor, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { api, outline, syncNow } from '../data/engine.ts';
@@ -184,12 +184,16 @@ export function Picker() {
     if (!request) return [];
     const typed = text.trim().toLowerCase();
     const moving = new Set(request.ids.map((id) => outline.contentId(id)));
+    const fits = (n: Node) => ![...moving].some((id) => outline.isInside(n.id, id));
     // For something new the lists come first; typing finds any bullet.
     const nodes = request.mode === 'add' && !typed ? outline.children(ROOT).flatMap((id) => outline.content(id) ?? []).filter((n) => n.text && n.done === null)
-      : findBullets(outline, text, 40, (n) => ![...moving].some((id) => outline.isInside(n.id, id)) && !(n.id === JOURNAL && request.mode === 'jump'));
+      : findBullets(outline, text, 40, (n) => fits(n) && !(n.id === JOURNAL && request.mode === 'jump'));
+    // These can be chosen before there is anything in them.
+    const lists = request.mode === 'jump' ? [] : Object.values(LIST_FOR).map((id) => outline.content(id) ?? blankNode(id, ROOT, '', { text: nameOf(id) }))
+      .filter((n) => n.text.toLowerCase().startsWith(typed) && fits(n));
     // The first two letters are more likely to be the start of a bullet.
     const places = request.mode === 'jump' && typed.length > 2 ? Object.values(PLACES) : [PLACES.outline];
-    return [...places.filter((p) => p.name.toLowerCase().startsWith(typed)), ...nodes];
+    return [...places.filter((p) => p.name.toLowerCase().startsWith(typed)), ...lists, ...nodes.filter((n) => !lists.some((l) => l.id === n.id))];
   }, [request, text]);
   useEffect(() => void list.current?.children[index]?.scrollIntoView({ block: 'nearest' }), [index]);
   if (!request) return null;

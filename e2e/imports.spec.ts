@@ -103,6 +103,6 @@ test('a bookmark saves the page you are reading', async ({ app, server }) => {
   const [added] = await Promise.all([app.context().waitForEvent('page'), site.evaluate(() => document.querySelector('a')!.click())]);
   await expect(added.getByLabel('What is on your mind?')).toHaveValue('Heat pumps & "you": 100% #1\nhttps://example.com/pumps?a=1&b=2\nThey are quiet.');
   await added.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(added.locator('.toast')).toContainText('Added to Inbox');
+  await expect(added.locator('.toast')).toContainText('Added to Notes');
   await synced(added);
 });

@@ -23,6 +23,8 @@ export interface RowOptions {
   showDone: boolean;
   /** Rows to keep on screen even though they are complete (just checked off). */
   linger?: ReadonlySet<string>;
+  /** Bullets that have a page of their own. Only a search shows them here. */
+  apart?: (id: string) => boolean;
   search?: SearchResult | null;
 }
 
@@ -44,7 +46,7 @@ function makeRow(o: Outline, id: string, parent: Row | null, rootCid: string, op
   const key = childKey(parent, id);
   const { search } = options;
   if (search ? !search.shown.has(key) && !(parent && search.expanded.has(parent.key)) && !search.keep.has(id)
-    : content && isHidden(content, options)) return null;
+    : (content && isHidden(content, options)) || options.apart?.(id)) return null;
   let loop = cid === rootCid && id !== cid;
   for (let p = parent; p && !loop; p = p.parent) loop = p.cid === cid;
   const kids = o.children(cid);
