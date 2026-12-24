@@ -10,6 +10,8 @@ outline, so it opens at once and works without a connection; edits are exchanged
   *Home* is for the lists that you make yourself, and *Move to…* in a bullet's menu brings one there
 - To-dos with dates, repeats, priorities and reminders; *Today* and *Upcoming* show them from everywhere in the outline.
   Tap one there to change it, or swipe it: to the right it is done, to the left it is for tomorrow. A phone starts on *Today*
+- Below that, *Today* asks one thing at most, such as a moment with someone you wrote nothing about for a month. When it has
+  nothing to ask, it shows what you wrote on this day in earlier years. *Not today* takes it away until tomorrow
 - *Ideas*: what you are curious about, not what you have to do. One that you left alone for long comes back with a question
 - *Journal*: check in with a tap on *Today* (a mood, a habit, a count, minutes of exercise), answer a question of your own in
   a line, and look back on it all
@@ -262,6 +264,11 @@ other way than the rest of the outline. On the phone, the lock under *Settings* 
 *Goals* and *Values* begin with *Mine* and *Ours*, which you can change like any other bullet. All of these can be deleted in
 the menu behind their title. *Goals* and *Values* come back as they were when you add them again, for as long as they are in
 the *Trash*. Agents do not see the moments, unless you allow them to see the journal.
+
+**A new year.** From December 26 until the end of January, *Today* offers to begin again with your goals and your values. *Start
+a new year* in the menu behind their title does it at another time, once a year. What is there goes under the old year, folded,
+with all that is in it. You begin with only the headings, or with a copy to change; dates, and what is done already, stay with
+the old year. The goals of your check-ins go on as they were.
 
 ## The private page, and pages to give away
 

@@ -18,6 +18,7 @@ import { rowOf, run } from '../screen.ts';
 import { openCapture, toast, ui } from '../ui.ts';
 import { useOutlineVersion } from './chrome.tsx';
 import { Empty } from './Empty.tsx';
+import { OneThing } from './OneThing.tsx';
 import { swipe } from './swipe.ts';
 
 /** One bullet outside the outline: check it off, change its date, or go to where it is. */
@@ -117,6 +118,7 @@ export function Today() {
       </section>
       <AddButton label="Add to-do" />
       <AboutToday day={formatDate(new Date())} />
+      <OneThing />
       {finished.length > 0 && (
         <Fold title={`Done today (${finished.length})`}>{() => finished.map((n) => <Entry key={n.id} node={n} done detail={again(n)} path={listOf(n)} />)}</Fold>
       )}

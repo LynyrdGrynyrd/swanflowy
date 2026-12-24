@@ -12,6 +12,9 @@ export const LISTS: Record<string, string> = {
 };
 /** Whether a bullet is a page of moments with someone. */
 export const isMoments = (o: Outline, id: string) => o.get(id)?.parent === MOMENTS;
+/** Pages that can begin again every year. What was there is then in a bullet with the old year. */
+export const YEARLY: readonly string[] = [GOALS, VALUES];
+export const isPastYear = (o: Outline, id: string) => YEARLY.includes(o.get(id)?.parent ?? '') && /^20\d\d$/.test(o.get(id)!.text);
 /** Where the newest comes first. */
 const goesFirst = (o: Outline, id: string) => id === INBOX || id === NOTES || id === IDEAS || isMoments(o, id);
 /** Where something goes when nobody says where. */
@@ -23,7 +26,8 @@ export const nameOfList = (id: string): string | undefined => LISTS[id] ?? (isDa
 export function addTo(o: Outline, parent: string, trees: Tree[], where = goesFirst(o, parent) ? 'first' : 'last'): { drafts: Draft[]; ids: string[] } {
   // Notes can be long. Folded, their list stays a list of titles.
   const folded = parent === NOTES ? trees.map((t) => ({ ...t, collapsed: t.children.length > 0 })) : trees;
-  const made = insertTrees(o, folded, parent, where === 'first' ? null : (o.children(parent).at(-1) ?? null));
+  // What is new does not go below the years that are over.
+  const made = insertTrees(o, folded, parent, where === 'first' ? null : (o.children(parent).findLast((id) => !isPastYear(o, id)) ?? null));
   return { drafts: [...openList(o, parent), ...made.drafts], ids: made.ids };
 }
 

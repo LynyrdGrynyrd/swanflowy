@@ -17,6 +17,7 @@ import { CaptureBox } from './panels/Capture.tsx';
 import { AddBubble, liftAboveKeyboard, PickBar, Sidebar, Toolbar, TopBar, useOutlineVersion } from './panels/chrome.tsx';
 import { ConnectForm, Welcome } from './panels/Connect.tsx';
 import { ContextMenu, DatePicker, Enlarged, Help, History, Picker, SuggestList, Toast } from './panels/overlays.tsx';
+import { NewYear } from './panels/NewYear.tsx';
 import { NotSynced } from './panels/NotSynced.tsx';
 import { OnlyHere } from './panels/OnlyHere.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
@@ -133,6 +134,7 @@ function Main() {
       <History />
       <CheckInDialog />
       <AddPage />
+      <NewYear />
       <Help />
       <Toast />
     </div>

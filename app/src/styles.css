@@ -393,6 +393,10 @@ button.danger { background: var(--danger); color: var(--bg); }
 .add-page input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--faint); border-radius: 9px; background: var(--bg); font-size: 16px; }
 .add-page button.primary { padding: 7px 16px; border-radius: 9px; font-weight: 550; }
 .check-in .actions { padding: 4px 0 0; }
+.new-year { padding: 18px 20px 20px; }
+.new-year p { margin-top: 6px; color: var(--soft); }
+.new-year .buttons { margin-top: 16px; }
+.new-year button:first-child { background: var(--accent); color: var(--accent-ink); }
 .check-in .drop { margin-right: auto; color: var(--danger); }
 .goal { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .goal input { width: 5.5em; }
@@ -543,6 +547,12 @@ kbd { font: inherit; }
 .again .buttons button:not(.primary) { background: var(--raised); }
 
 .about { margin: 30px 0 26px; }
+/* The one thing that Today asks. It is there to be passed over. */
+.ask { padding: 12px 16px 14px; border: 1px solid var(--line); border-radius: 12px; font-size: 15px; }
+.ask h2 { margin: 0; font-size: 1rem; font-weight: 600; }
+.page .ask :is(header button, .no) { flex: none; color: var(--soft); font-weight: 400; }
+.ask .no:not(:hover) { background: none; }
+.ask p { margin: 2px 0 0; }
 .check-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 10px; }
 .title .check-line { margin: 10px 0 0; }
 .faces { display: flex; margin: 0 4px 0 -7px; }

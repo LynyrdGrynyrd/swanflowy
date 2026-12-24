@@ -1,8 +1,8 @@
 import {
-  CalendarDays, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff,
+  CalendarDays, CalendarPlus, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff,
   Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, Paperclip, Quote, Share2, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
 } from 'lucide-react';
-import { dueIn, isDay, link, LISTS, nodeLink, remove, ROOT, setCollapsedDeep, type Kind, type Row } from '@swanflowy/core';
+import { dueIn, isDay, link, LISTS, nodeLink, remove, ROOT, setCollapsedDeep, YEARLY, yearToEnd, type Kind, type Row } from '@swanflowy/core';
 import { go, linkTo, openBullet, reveal } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { connected, outline } from '../data/engine.ts';
@@ -36,7 +36,7 @@ export interface Command {
 const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'expand', 'collapse', 'several', 'duplicate']);
 
 /** What the menu of a bullet shows at first, in this order; `share` only on its own page. *More…* shows everything. */
-export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'several', 'move', 'share', 'more', 'delete'];
+export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'several', 'move', 'year', 'share', 'more', 'delete'];
 
 const KINDS: [Kind, string, LucideIcon, string][] = [
   ['bullet', 'Plain bullet', Dot, 'text normal'], ['todo', 'To-do', SquareCheck, 'todo checkbox task'], ['idea', 'Idea', Lightbulb, 'interesting someday maybe'],
@@ -86,6 +86,7 @@ export function commandsFor(rows: Row[]): Command[] {
     { id: 'mirror', icon: Diamond, group: 3, label: 'Mirror to…', words: 'reference copy', run: () => ui.set({ picker: { mode: 'mirror', ids } }) },
     // The copies go below the last one, which is no place for those from elsewhere.
     !title && together && { id: 'duplicate', icon: Copy, group: 3, label: 'Duplicate', words: 'copy', keys: `${MOD}D`, run: duplicateRows },
+    one && YEARLY.includes(row.cid) && yearToEnd(outline, row.cid) !== null && { id: 'year', icon: CalendarPlus, group: 3, label: 'Start a new year', words: 'again', run: () => ui.set({ newYear: row.cid }) },
     one && { id: 'link', icon: Link, group: 3, label: 'Copy link', words: 'url reference', run: () => copyLink(row) },
     { id: 'copy', icon: ClipboardCopy, group: 3, label: 'Copy as text', words: 'export clipboard', run: (r) => write(textOf(r), 'Copied') },
     one && { id: 'share', icon: Share2, group: 3, label: 'Share as a file', words: 'export html web page send print pdf', run: () => void share(row.cid) },
