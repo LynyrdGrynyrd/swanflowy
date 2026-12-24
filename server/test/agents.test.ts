@@ -171,6 +171,31 @@ describe('tools', () => {
     expect((await asOwner('POST', `/api/agents/log/${log[0].n}/undo`)).status).toBe(409);
   });
 
+  it('and all of one stretch of work can be undone at once', async () => {
+    const [act, other] = [use(await newKey('write', 'Wild')), use(await newKey('write', 'Calm'))];
+    const me = await new Device().write(Array.from({ length: 130 }, (_, i) => `- line ${i}`).join('\n'));
+    const start = await me.text();
+    for (let i = 0; i < 129; i++) await act('update', { id: me.id(`line ${i}`), text: `gone ${i}` });
+    await act('add', { text: '- junk\n  - more junk', to: 'top' });
+    await other('add', { text: '- [ ] Milk' });
+    await act('delete', { ids: [me.id('line 129')] });
+    const runs = async () => (await asOwner('GET', '/api/agents')).body.runs;
+    const [wild, calm] = await runs();
+    expect([wild, calm].map(({ agent, count, left, log }: any) => [agent, count, left, log.length])).toEqual([['Wild', 131, 131, 100], ['Calm', 1, 1, 1]]);
+    // What the owner did in between stays.
+    await me.text();
+    const mine = me.o.get(me.id('gone 5'))!;
+    me.o.run([{ t: 'text', id: mine.id, f: 'note', base: '', v: 'mine' }]);
+    await me.sync();
+    await asOwner('POST', `/api/agents/log/${wild.log[0].n}/undo`);
+    expect((await runs())[0]).toMatchObject({ count: 131, left: 130 });
+    expect((await asOwner('POST', '/api/agents/undo', { agent: 'Wild', from: wild.from, to: wild.to })).body).toEqual({ undone: 130 });
+    expect(await me.text()).toBe(`- Inbox\n  - [ ] Milk\n${start.replace('- line 5\n', '- line 5\n  > mine\n')}`);
+    expect((await runs()).map((r: any) => r.left)).toEqual([0, 1]);
+    expect((await asOwner('POST', '/api/agents/undo', { agent: 'Wild', from: wild.from, to: wild.to })).body).toEqual({ undone: 0 });
+    expect((await asOwner('POST', '/api/agents/undo', { agent: 'Wild' })).status).toBe(400);
+  });
+
   it('complete something that repeats together with its steps', async () => {
     const act = use(await newKey('write'));
     const me = await new Device().write('- [ ] Clean @2026-01-05 every week\n  - [ ] kitchen');

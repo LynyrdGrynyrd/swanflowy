@@ -37,3 +37,36 @@ export async function readZip(zip: Blob): Promise<Entry[]> {
   }
   return entries;
 }
+
+const CRC = Uint32Array.from({ length: 256 }, (_, n) => {
+  for (let bit = 0; bit < 8; bit++) n = n & 1 ? (n >>> 1) ^ 0xedb88320 : n >>> 1;
+  return n;
+});
+
+/** Puts files into a .zip as they are: photos would hardly get smaller. */
+export async function writeZip(files: { name: string; blob: Blob }[]): Promise<Blob> {
+  const parts: BlobPart[] = [];
+  const list: BlobPart[] = [];
+  let [at, listed] = [0, 0];
+  for (const { name, blob } of files) {
+    let sum = -1;
+    for (const byte of new Uint8Array(await blob.arrayBuffer())) sum = CRC[(sum ^ byte) & 0xff]! ^ (sum >>> 8);
+    const title = new TextEncoder().encode(name);
+    // The same in front of the file and in the list at the end: names in UTF-8, not packed, no date.
+    const about = new DataView(new ArrayBuffer(26));
+    [20, 0x0800, 0, 0, 0x21].forEach((v, i) => about.setUint16(i * 2, v, true));
+    [~sum >>> 0, blob.size, blob.size].forEach((v, i) => about.setUint32(10 + i * 4, v, true));
+    about.setUint16(22, title.length, true);
+    parts.push(bytes(0x04034b50), about.buffer, title, blob);
+    list.push(bytes(0x02014b50), new Uint8Array([20, 0]), about.buffer, new Uint8Array(10), bytes(at), title);
+    at += 30 + title.length + blob.size;
+    listed += 46 + title.length;
+  }
+  if (files.length > 0xfffe || at + listed > 0xfffffffe) throw new Error('That is too much for one file');
+  const end = new DataView(new ArrayBuffer(18));
+  [files.length, files.length].forEach((v, i) => end.setUint16(4 + i * 2, v, true));
+  [listed, at].forEach((v, i) => end.setUint32(8 + i * 4, v, true));
+  return new Blob([...parts, ...list, bytes(0x06054b50), end.buffer], { type: 'application/zip' });
+}
+
+const bytes = (v: number) => new Uint8Array([v, v >>> 8, v >>> 16, v >>> 24]);

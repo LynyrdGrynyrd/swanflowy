@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { describeMoment, type Access, type AgentList, type NewAgent } from '@swanflowy/core';
+import { describeMoment, type Access, type AgentList, type AgentRun, type LogEntry, type NewAgent, type UndoRun } from '@swanflowy/core';
 import { reveal } from '../address.ts';
 import { outline, api } from '../data/engine.ts';
 import { fail, toast } from '../ui.ts';
@@ -18,6 +18,8 @@ export function Agents() {
   const [adding, setAdding] = useState(false);
   const [made, setMade] = useState<{ name: string; token: string } | null>(null);
   const [all, setAll] = useState(false);
+  const [open, setOpen] = useState<number | null>(null);
+  const [undoing, setUndoing] = useState(false);
   const address = api.url || location.origin;
   const load = () => void api.json<AgentList>('/api/agents').then(setState, () => setState(null));
   // The log grows while an agent is at work.
@@ -40,6 +42,30 @@ export function Agents() {
       fail(error);
     }
   };
+
+  const undoRun = async ({ agent, from, to }: UndoRun) => {
+    setUndoing(true);
+    try {
+      const { undone } = await api.json<{ undone: number }>('/api/agents/undo', { json: { agent, from, to } satisfies UndoRun, timeout: 120_000 });
+      toast(`Took back ${undone} changes by ${agent}`);
+    } catch (error) {
+      fail(error);
+    } finally {
+      setUndoing(false);
+      load();
+    }
+  };
+  const entry = (l: LogEntry) => (
+    <div className="entry" key={l.n}>
+      <button className="what" disabled={!l.node || !outline.get(l.node) || outline.isDeleted(l.node)} onClick={() => reveal(l.node!)}>
+        <span>{l.what}</span>
+        <small>{l.agent}  ·  {describeMoment(l.at)}</small>
+      </button>
+      {l.canUndo ? <button onClick={() => void send(`/api/agents/log/${l.n}/undo`, { method: 'POST' })}>Undo</button> : <small className="undone">Undone</small>}
+    </div>
+  );
+  // A server that is older than this app only has the single entries.
+  const runs = state?.runs ?? state?.log.map((l): AgentRun => ({ agent: l.agent, from: l.n, to: l.n, since: l.at, at: l.at, count: 1, left: l.canUndo ? 1 : 0, log: [l] })) ?? [];
 
   return (
     <>
@@ -86,19 +112,27 @@ export function Agents() {
         {!isPublic(address) && <p>They connect from the internet, so your server first needs a public https address. {address} only works for programs on your own network.</p>}
       </details>
 
-      {state !== null && state.log.length > 0 && (
+      {runs.length > 0 && (
         <>
           <h3>What they did</h3>
-          {state.log.slice(0, all ? undefined : 8).map((l) => (
-            <div className="entry" key={l.n}>
-              <button className="what" disabled={!l.node || !outline.get(l.node) || outline.isDeleted(l.node)} onClick={() => reveal(l.node!)}>
-                <span>{l.what}</span>
-                <small>{l.agent}  ·  {describeMoment(l.at)}</small>
-              </button>
-              {l.canUndo ? <button onClick={() => void send(`/api/agents/log/${l.n}/undo`, { method: 'POST' })}>Undo</button> : <small className="undone">Undone</small>}
+          {runs.slice(0, all ? undefined : 8).map((r) => (r.count === 1 ? entry(r.log[0]!) : (
+            <div key={r.from}>
+              <div className="entry">
+                <button className="what" aria-expanded={open === r.from} onClick={() => setOpen(open === r.from ? null : r.from)}>
+                  <span>{r.count} changes</span>
+                  <small>{r.agent}  ·  {describeMoment(r.at)}</small>
+                </button>
+                {r.left ? <button disabled={undoing} onClick={() => void undoRun(r)}>{undoing ? 'Undoing…' : r.left < r.count ? `Undo the other ${r.left}` : 'Undo all'}</button> : <small className="undone">Undone</small>}
+              </div>
+              {open === r.from && (
+                <div className="run">
+                  {r.log.map(entry)}
+                  {r.count > r.log.length && <p>and {r.count - r.log.length} before that</p>}
+                </div>
+              )}
             </div>
-          ))}
-          {!all && state.log.length > 8 && <div className="buttons"><button onClick={() => setAll(true)}>Show more</button></div>}
+          )))}
+          {!all && runs.length > 8 && <div className="buttons"><button onClick={() => setAll(true)}>Show more</button></div>}
         </>
       )}
     </>

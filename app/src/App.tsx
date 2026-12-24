@@ -17,6 +17,7 @@ import { AddBubble, PickBar, Sidebar, Toolbar, TopBar, useOutlineVersion } from 
 import { ConnectForm, Welcome } from './panels/Connect.tsx';
 import { ContextMenu, DatePicker, Enlarged, Help, History, Picker, SuggestList, Toast } from './panels/overlays.tsx';
 import { NotSynced } from './panels/NotSynced.tsx';
+import { OnlyHere } from './panels/OnlyHere.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
 import { PLACES } from './panels/places.ts';
 import { SettingsPage } from './panels/Settings.tsx';
@@ -106,6 +107,7 @@ function Main() {
           </div>
         )}
         <NotSynced day={day} />
+        {page !== 'settings' && <OnlyHere />}
         {page === 'outline' && <OutlineView key={day} />}
         {page === 'today' && <Today key={day} />}
         {page === 'upcoming' && <Upcoming key={day} />}

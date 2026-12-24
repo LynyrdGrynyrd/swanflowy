@@ -19,10 +19,15 @@ export async function storeFile(file: File): Promise<FileRef> {
     if (size) Object.assign(ref, size);
   }
   await disk.putBlob(hash, new Blob([file], { type: ref.type }), true);
+  await uploadNew();
+  return ref;
+}
+
+/** To be called when files were put on this device that the server may not have. */
+export async function uploadNew() {
   untidy = true;
   sync.set({ files: (await disk.waitingUploads()).length });
   void upload();
-  return ref;
 }
 
 async function measure(file: Blob): Promise<{ w: number; h: number } | null> {
@@ -71,15 +76,18 @@ async function upload() {
 }
 onSynced(() => void upload());
 
-async function loadFile(ref: FileRef): Promise<Blob> {
+/** The contents of a file, from the server when they are not here. They stay here then, unless `keep` is false. */
+export async function loadFile(ref: FileRef, keep = true): Promise<Blob> {
   const local = await disk.getBlob(ref.hash);
   if (local) return local;
   if (sync.get().state === 'local') throw new Error('This file is not on this device');
   const response = await api.send(`/api/files/${ref.hash}`, { timeout: 30 * 60_000 });
   // The type comes from the bullet; the server sends everything as an anonymous download.
   const blob = new Blob([await response.blob()], { type: isImage(ref.type) || ref.type === 'application/pdf' ? ref.type : 'application/octet-stream' });
-  await disk.putBlob(ref.hash, blob, false);
-  untidy = true;
+  if (keep) {
+    await disk.putBlob(ref.hash, blob, false);
+    untidy = true;
+  }
   return blob;
 }
 
@@ -130,26 +138,39 @@ export function useFileUrl(ref: FileRef): { url?: string; error?: string } {
   return result;
 }
 
-/** Hands a file to the user: a download in the browser, the share sheet on Android. */
-export async function saveFile(name: string, blob: Blob): Promise<void> {
+/** Characters that are not allowed in the name of a file everywhere. */
+export const fileName = (name: string) => name.replace(/[/\\:*?"<>|]/g, '_');
+
+/** A large file goes to Android in pieces. Each is a multiple of three bytes, so that they fit together in base64. */
+const PIECE = 3 * 1024 * 1024;
+
+/** Hands a file to the user: a download in the browser, the share sheet on Android. False when that was dismissed. */
+export async function saveFile(name: string, blob: Blob): Promise<boolean> {
   if (isNative) {
-    const data = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve((reader.result as string).split(',')[1] ?? '');
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(blob);
-    });
-    const path = name.replace(/[/\\:*?"<>|]/g, '_');
-    const { uri } = await Filesystem.writeFile({ path, data, directory: Directory.Cache });
-    await Share.share({ title: name, files: [uri] }).catch(() => {}); // rejects when dismissed
-    return;
+    const directory = Directory.Cache;
+    // The last one was only kept until now because another app may still have been reading it.
+    await Filesystem.rmdir({ path: 'shared', directory, recursive: true }).catch(() => {});
+    const path = `shared/${fileName(name)}`;
+    const { uri } = await Filesystem.writeFile({ path, data: await base64(blob.slice(0, PIECE)), directory, recursive: true });
+    for (let at = PIECE; at < blob.size; at += PIECE) {
+      await Filesystem.appendFile({ path, data: await base64(blob.slice(at, at + PIECE)), directory });
+    }
+    return Share.share({ title: name, files: [uri] }).then(() => true, () => false);
   }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  return true;
 }
+
+const base64 = (blob: Blob) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve((reader.result as string).split(',')[1] ?? '');
+  reader.onerror = () => reject(reader.error);
+  reader.readAsDataURL(blob);
+});
 
 export async function openFile(ref: FileRef): Promise<void> {
   await saveFile(ref.name, await loadFile(ref));

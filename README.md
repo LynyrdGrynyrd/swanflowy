@@ -26,6 +26,7 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - Images and files
 - Paste from web pages and documents: lists stay nested, and links and headings stay. `Ctrl` `Shift` `V` pastes only the text
 - Import from Todoist, Google Keep and WorkFlowy, and a journal from a spreadsheet; export as OPML or plain text
+- A copy of everything in one file, photos included, that Swanflowy can bring back
 - A lock for the Android app: fingerprint, face or PIN
 
 Press `Ctrl` `/` in the app for all keys and search words.
@@ -108,6 +109,11 @@ There are several ways to write something down without opening the outline first
 screen, a tile in the quick settings, holding the app's icon, or sharing a text, link or picture from another app to
 Swanflowy. *Settings → Add from anywhere* has a button for the first two.
 
+**Without a server, the phone has the only copy of what you write.** Once a week the app asks you to save one somewhere
+else. *Settings → Copy and export → Save a copy* makes one .zip with everything in it, also the attached files, and
+*Bring things over* adds what is missing from it on any device, without changing what is there. Anyone who has the file
+can read it.
+
 Reminders come from the phone itself, also when the app is closed. A reminder that you set on another device reaches a
 closed app within about 15 minutes, or later when Android is saving battery, so set last-minute ones on the phone.
 On the notification you can mark it as done, or have it come back in an hour, without opening the app.
@@ -180,7 +186,7 @@ the server notices that an older copy of the `data` folder was put back.
 
 Under *Settings → Agents* you give each agent access of its own: to only read, to read and add, or to change things too.
 The journal is hidden from them, unless you tick *May see the journal*. What an agent adds carries its name, and *What
-they did* in the same place can undo each change. Unless it names a place, its to-dos go to *Inbox*, its notes to *Notes*
+they did* in the same place can undo each change, or all that an agent did in one go. Unless it names a place, its to-dos go to *Inbox*, its notes to *Notes*
 and its ideas to *Ideas*. Changing the password disconnects all agents unless you untick that;
 `reset-password` always does.
 
@@ -231,7 +237,8 @@ The key is kept in `data/voice.json`, which only the server can read and which i
 
 ## Bring things over
 
-*Settings → Bring things over* imports into one new bullet, and changes nothing in the other app.
+*Settings → Bring things over* imports into one new bullet, and changes nothing in the other app. A copy that Swanflowy
+made goes back to where everything was.
 
 - **Todoist**: open tasks with projects, sections, subtasks, dates, repeats, priorities, labels and comments. Not
   completed tasks, attachments (they become links) and reminders at another time than the task itself.

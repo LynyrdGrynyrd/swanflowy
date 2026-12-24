@@ -50,11 +50,29 @@ export interface LogEntry {
   canUndo: boolean;
 }
 
-/** GET /api/agents */
+/** What one agent did without a long pause. */
+export interface AgentRun {
+  agent: string;
+  /** The first and the last of its entries in the log, and when they were. */
+  from: number;
+  to: number;
+  since: number;
+  at: number;
+  count: number;
+  /** How many of them can still be undone. */
+  left: number;
+  /** The latest ones, newest first. */
+  log: LogEntry[];
+}
+
+/** GET /api/agents. Servers before 0.9.1 have no `runs`, and apps before it only know the `log`. */
 export interface AgentList {
   agents: Agent[];
   log: LogEntry[];
+  runs?: AgentRun[];
 }
+/** POST /api/agents/undo: takes back all that is left of one run. */
+export type UndoRun = Pick<AgentRun, 'agent' | 'from' | 'to'>;
 /** POST /api/agents. The key is shown once, and never again. */
 export interface NewAgent {
   agent: Agent;

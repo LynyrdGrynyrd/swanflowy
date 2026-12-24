@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, normalize, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
-  finishReminder, MIN_PASSWORD, parseDate, SYNC_VERSION, waitsFor, type AgentList, type BackupStatus, type Op, type ServerStatus, type Session, type SessionList,
+  finishReminder, MIN_PASSWORD, parseDate, readAnswered, readOp, SYNC_VERSION, waitsFor, type AgentList, type BackupStatus, type Op, type ServerStatus, type Session, type SessionList,
 } from '@swanflowy/core';
 import { Agents, isAccess } from './agents.ts';
 import { Auth } from './auth.ts';
@@ -18,7 +18,6 @@ import { OAuth } from './oauth.ts';
 import { openApi } from './openapi.ts';
 import { readTodoist } from './todoist.ts';
 import { runTool, ToolError } from './tools.ts';
-import { readAnswered, readOp } from './validate.ts';
 import { MAX_AUDIO, Voice } from './voice.ts';
 
 export interface AppOptions {
@@ -233,12 +232,17 @@ export function createApp(options: AppOptions): Server {
         return json(req, res, 200, auth.sessions().map((s) => ({ ...s, current: s.id === session.id })) satisfies SessionList);
     }
     if (path === '/api/agents') {
-      if (method === 'GET') return json(req, res, 200, { agents: agents.list(), log: desk.log() } satisfies AgentList);
+      if (method === 'GET') return json(req, res, 200, { agents: agents.list(), log: desk.log(), runs: desk.runs() } satisfies AgentList);
       if (method === 'POST') {
         const body = await readJson(req, 10_000);
         if (!isAccess(body.access)) throw new HttpError(400, 'Choose what it may do');
         return json(req, res, 201, agents.create(String(body.name ?? ''), body.access));
       }
+    }
+    if (path === '/api/agents/undo' && method === 'POST') {
+      const { agent, from, to } = await readJson(req, 10_000);
+      if (typeof agent !== 'string' || !Number.isInteger(from) || !Number.isInteger(to)) throw new HttpError(400, 'Say what to undo');
+      return json(req, res, 200, { undone: desk.undoRun({ agent, from: from as number, to: to as number }) });
     }
     const agent = path.match(/^\/api\/agents\/([0-9a-f]{16})$/)?.[1];
     if (agent && method === 'POST') {

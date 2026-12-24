@@ -14,6 +14,8 @@ export * from './lists.ts';
 export * from './journal.ts';
 export * from './journal-import.ts';
 export * from './formats.ts';
+export * from './copy.ts';
+export * from './validate.ts';
 export * from './speech.ts';
 export * from './imports.ts';
 export * from './answers.ts';

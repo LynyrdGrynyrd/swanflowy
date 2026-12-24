@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { makeZip } from '../app/test/make-zip.ts';
-import { bullet, expect, expectOutline, part, PNG, synced, test } from './fixtures.ts';
+import { bullet, expect, expectOutline, outlineOf, part, PASSWORD, PNG, synced, test, TestServer, write } from './fixtures.ts';
 
 test('import a Google Keep export as it is, pictures included', async ({ app, server }) => {
   const note = (n: object) => JSON.stringify({ isTrashed: false, isArchived: false, isPinned: false, userEditedTimestampUsec: 1.7e15, createdTimestampUsec: 1.6e15, ...n });
@@ -105,4 +106,52 @@ test('a bookmark saves the page you are reading', async ({ app, server }) => {
   await added.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(added.locator('.toast')).toContainText('Added to Notes');
   await synced(added);
+});
+
+test('a copy of everything brings back what was lost, photos too', async ({ app, server }) => {
+  await write(app, `
+    Trip
+      Pack
+    House`);
+  await bullet(app, 'Pack').hover();
+  await bullet(app, 'Pack').locator('.more').click();
+  const [picture] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('menuitem', { name: 'Attach' }).click()]);
+  await picture.setFiles({ name: 'red: one.png', mimeType: 'image/png', buffer: PNG });
+  await expect(bullet(app, 'Pack').locator('img')).toBeVisible();
+  await synced(app);
+  await app.goto(`${server.url}/#/settings`);
+  await part(app, 'Copy and export');
+  const [saved] = await Promise.all([app.waitForEvent('download'), app.getByRole('button', { name: 'Save a copy' }).click()]);
+  expect(saved.suggestedFilename()).toMatch(/^swanflowy-\d{4}-\d\d-\d\d\.zip$/);
+  await expect(app.locator('.toast')).toHaveText(/Saved a copy of everything/);
+  const copy = { name: 'copy.zip', mimeType: 'application/zip', buffer: readFileSync(await saved.path()) };
+
+  // Another server, with something of its own.
+  const empty = new TestServer();
+  await empty.start();
+  try {
+    const context = await app.context().browser()!.newContext();
+    const other = await context.newPage();
+    await context.request.post(`${empty.url}/api/setup`, { data: { password: PASSWORD, code: empty.code, device: 'New' }, headers: { 'x-swanflowy': '1' } });
+    await other.goto(`${empty.url}/#/`);
+    await other.waitForSelector('.outline');
+    await write(other, 'Mine');
+    const bring = async () => {
+      await other.goto(`${empty.url}/#/settings`);
+      await part(other, 'Bring things over');
+      await other.getByText('From a copy of Swanflowy').click();
+      const [chooser] = await Promise.all([other.waitForEvent('filechooser'), other.getByRole('button', { name: 'Choose the copy' }).click()]);
+      await chooser.setFiles(copy);
+    };
+    await bring();
+    await expect(other.locator('.toast')).toContainText('Brought back 3 bullets');
+    await other.goto(`${empty.url}/#/`);
+    await expect.poll(async () => (await outlineOf(other)).sort()).toEqual(['  Pack', 'House', 'Mine', 'Trip']);
+    await expect(bullet(other, 'Pack').locator('img')).toBeVisible();
+    await bring();
+    await expect(other.locator('.toast')).toContainText('here already');
+    await context.close();
+  } finally {
+    await empty.dispose();
+  }
 });

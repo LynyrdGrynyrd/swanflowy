@@ -9,6 +9,7 @@ import { useStore } from '../store.ts';
 import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
 import { Agents } from './Agents.tsx';
 import { ConnectForm, Secret } from './Connect.tsx';
+import { lastCopy } from './OnlyHere.tsx';
 import { Part } from './Part.tsx';
 import { BringOver, Clipper, Export } from './Transfer.tsx';
 import { VoiceNotes } from './VoiceNotes.tsx';
@@ -47,7 +48,7 @@ export function SettingsPage() {
       {hasServer && <Backups />}
       <Part title="Bring things over">{() => <BringOver hasServer={hasServer} />}</Part>
       {!isNative && matchMedia('(pointer: fine)').matches && <Part title="Save a web page">{() => <Clipper />}</Part>}
-      <Part title="Export">{() => <Export />}</Part>
+      <Part title="Copy and export" now={!hasServer && (lastCopy() ? `Last copy ${describeMoment(lastCopy(), false)}` : 'No copy yet')}>{() => <Export />}</Part>
       {hasServer && (
         <>
           <Part title="Agents">{() => <Agents />}</Part>
