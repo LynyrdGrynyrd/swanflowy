@@ -15,7 +15,7 @@ const LENT = 10 * 60_000;
 /** The attachments. Each is stored once under its hash, in a folder named after the first two characters. */
 export class Files {
   private readonly root: string;
-  private readonly lent = new Map<string, { file: FileRef; until: number }>();
+  private readonly lent = new Map<string, { file: FileRef; until: number; mayHave: () => boolean }>();
 
   constructor(dataDir: string) {
     this.root = join(dataDir, 'files');
@@ -53,11 +53,11 @@ export class Files {
     return { bytes, isAll: size <= most };
   }
 
-  /** A key with which anyone can fetch this file, once and soon. For an agent that can't be handed the file itself. */
-  lend(file: FileRef): string {
+  /** A key with which anyone can fetch this file, once and soon, if the agent may still have it then. For one that can't be handed the file itself. */
+  lend(file: FileRef, mayHave: () => boolean): string {
     for (const [key, { until }] of this.lent) if (until < Date.now()) this.lent.delete(key);
     const key = randomBytes(32).toString('base64url');
-    this.lent.set(key, { file, until: Date.now() + LENT });
+    this.lent.set(key, { file, until: Date.now() + LENT, mayHave });
     return key;
   }
 
@@ -65,7 +65,7 @@ export class Files {
   collect(key: string): FileRef {
     const lent = this.lent.get(key);
     this.lent.delete(key);
-    if (!lent || lent.until < Date.now()) throw new HttpError(404, 'This link was used already, or it is too old. Ask for a new one.');
+    if (!lent || lent.until < Date.now() || !lent.mayHave()) throw new HttpError(404, 'This link was used already, or it is too old. Ask for a new one.');
     return lent.file;
   }
 

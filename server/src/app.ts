@@ -319,7 +319,7 @@ export function createApp(options: AppOptions): Server {
       });
     }
     if (method !== 'POST') throw new HttpError(405, 'Use POST', { Allow: 'POST' });
-    const ctx = { desk, files, agent, address };
+    const ctx = { desk, files, agent, address, agentNow: () => agents.list().find((a) => a.id === agent.id) };
     const body = await readJson(req, 2 * 1024 * 1024);
     if (path === '/mcp') {
       const { status, body: reply } = answer(body, req.headers, ctx, options.version);

@@ -1,4 +1,4 @@
-import { isDay, ownLists, type Agent, type Node, type Outline } from '@swanflowy/core';
+import { isDay, JOURNAL, ownLists, type Agent, type Node, type Outline } from '@swanflowy/core';
 
 /** What no agent sees: these, and all that is in them. After a restore, the newer versions can come from the private page or the journal. */
 export const NEVER: readonly string[] = ownLists((l) => l.agents === 'never');
@@ -13,6 +13,10 @@ export function isHidden(agent: Pick<Agent, 'journal'>, id: string): boolean {
   return hiddenFrom(agent).includes(id) || (!agent.journal && isDay(id));
 }
 
+/** Whether it is one of these pages, or in one of them. A day belongs to the journal, also where the owner has moved it out of there. */
+export const isWithin = (o: Outline, id: string, pages: readonly string[]): boolean =>
+  pages.some((p) => o.isInside(id, p)) || (pages.includes(JOURNAL) && (isDay(id) || o.ancestors(id).some((n) => isDay(n.id))));
+
 const refuse = () => { throw new Error('This is only for the whole outline'); };
 
 /**
@@ -21,13 +25,14 @@ const refuse = () => { throw new Error('This is only for the whole outline'); };
  * asks of what is not here why it tells nothing.
  */
 export function without(o: Outline, pages: readonly string[]): Outline {
-  const within = (id: string) => pages.some((p) => o.isInside(o.contentId(id), p) || o.isInside(id, p));
+  const within = (id: string) => isWithin(o, o.contentId(id), pages) || isWithin(o, id, pages);
+  const isPage = (id: string) => pages.includes(id) || (pages.includes(JOURNAL) && isDay(id));
   const shown = (nodes: Iterable<Node>) => [...nodes].filter((n) => !within(n.id));
   const open = {
     get: (id) => (within(id) ? undefined : o.get(id)),
     content: (id) => (within(id) ? undefined : o.content(id)),
     // This is asked for every bullet, so it only looks at what can be hidden: the pages, and mirrors.
-    children: (id) => (within(id) ? [] : o.children(id).filter((k) => !pages.includes(k) && (!o.get(k)!.mirrorOf || !within(k)))),
+    children: (id) => (within(id) ? [] : o.children(id).filter((k) => !isPage(k) && (!o.get(k)!.mirrorOf || !within(k)))),
     mirrorsOf: (id) => o.mirrorsOf(id).filter((m) => !within(m)),
     *walkMarked() { yield* shown(o.walkMarked()); },
     *walkTagged() { yield* shown(o.walkTagged()); },

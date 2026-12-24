@@ -1,6 +1,6 @@
 import { DAY, isShared, moveTo, Outline, undoCheckIns, type Agent, type AgentRun, type Draft, type LogEntry, type Node, type TextField, type UndoRun } from '@swanflowy/core';
 import type { Database } from './db.ts';
-import { hiddenFrom, without } from './private.ts';
+import { hiddenFrom, isWithin, without } from './private.ts';
 
 /** An agent that did nothing for this long has begun something new. */
 const PAUSE = 10 * 60_000;
@@ -124,7 +124,7 @@ export class Desk {
     const o = this.outline;
     const pages = hiddenFrom({ journal: this.db.query('SELECT 1 FROM agents WHERE name = ? AND journal = 1').get(agent) !== undefined });
     const tookOver = new Set(drafts.flatMap((d) => (d.t === 'set' && d.f === 'deleted' && d.v === null ? [o.get(d.id)?.mirrorOf] : [])));
-    return drafts.filter((d) => d.t !== 'move' || tookOver.has(d.id) || !pages.some((p) => o.isInside(d.id, p) && !o.isInside(d.parent, p)));
+    return drafts.filter((d) => d.t !== 'move' || tookOver.has(d.id) || !pages.some((p) => isWithin(o, d.id, [p]) && !isWithin(o, d.parent, [p])));
   }
 
   /** What others have put into bullets that are about to go stays, in their place. */

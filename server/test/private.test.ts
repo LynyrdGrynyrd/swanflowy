@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { addTo, fromText, INBOX, JOURNAL, mirror, nodeLink, Outline, PRIVATE, remove, ROOT } from '@swanflowy/core';
+import { addTo, fromText, INBOX, JOURNAL, mirror, moveTo, nodeLink, openList, Outline, PRIVATE, remove, ROOT } from '@swanflowy/core';
 import { hiddenFrom, without } from '../src/private.ts';
 
 /** What stays as it is in the outline that agents see, and why that shows them nothing. */
@@ -34,7 +34,9 @@ it('shows nothing of a hidden page, whatever is asked', () => {
   };
   const open = add(ROOT, 'open #tag @2026-12-25\n  below');
   add(INBOX, 'something to do');
-  for (const page of [PRIVATE, JOURNAL]) {
+  // A day is private wherever it is.
+  o.run([...openList(o, '2026-12-24'), ...moveTo(o, ['2026-12-24'], add(ROOT, 'shelf'), null)]);
+  for (const page of [PRIVATE, JOURNAL, '2026-12-24']) {
     const secret = add(page, `secret #tag @2026-12-25 [open](${nodeLink(open)})\n  secret detail`);
     o.run(mirror(o, secret, open, null).drafts);
     o.run(mirror(o, open, page, null).drafts);

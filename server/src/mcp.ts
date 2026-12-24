@@ -125,7 +125,16 @@ function respond(method: string, params: Json, modern: boolean, ctx: Context, ve
       if (!tool) throw new RpcError(modern ? 400 : 200, -32602, `Unknown tool: ${name}`);
       try {
         const { text, data, file } = runTool(name, params.arguments, ctx);
-        if (file) return { content: inside(file, text, ctx), isError: false };
+        // The owner may have removed the agent, or put the bullet somewhere else, by the time that a link is opened.
+        const mayHave = () => {
+          const agent = ctx.agentNow();
+          try {
+            return agent !== undefined && runTool(name, params.arguments, { ...ctx, agent }).file?.hash === file?.hash;
+          } catch {
+            return false;
+          }
+        };
+        if (file) return { content: inside(file, text, ctx, mayHave), isError: false };
         return { content: [{ type: 'text', text }], ...(tool.asJson ? { structuredContent: data } : {}), isError: false };
       } catch (error) {
         if (!(error instanceof ToolError)) throw error;
@@ -141,10 +150,10 @@ function respond(method: string, params: Json, modern: boolean, ctx: Context, ve
  * whole file in base64 would fill up the conversation of a program that does not know what to do with it. What we say
  * about the file is apart from what is in it.
  */
-function inside(file: FileRef, about: string, { files, address, isBatch }: Context): Json[] {
+function inside(file: FileRef, about: string, { files, address, isBatch }: Context, mayHave: () => boolean): Json[] {
   const { bytes, isAll } = files.start(file.hash, PICTURE.bytes);
   const say = (more: string) => ({ type: 'text', text: `${about}${more}` });
-  const link = () => `${address}/api/v1/files/${files.lend(file)} (it works once, within 10 minutes, without a key)`;
+  const link = () => `${address}/api/v1/files/${files.lend(file, mayHave)} (it works once, within 10 minutes, without a key)`;
   const mimeType = pictureType(bytes);
   if (mimeType) {
     if (!isAll || isBatch || Math.max(file.w ?? 0, file.h ?? 0) > PICTURE.pixels) return [say(`\nIt is too large to show here. Get it from ${link()}`)];

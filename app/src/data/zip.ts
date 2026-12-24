@@ -1,6 +1,9 @@
 /** One file in an archive. Its contents are only read when asked for. */
 export interface Entry { name: string; read(): Promise<Blob> }
 
+/** A small archive can be made to unpack into more than this device has room for. No photo or note in one is as large as this. */
+const MOST = 300 * 1024 * 1024;
+
 /** The files in a .zip, such as a Google export. Reads only the parts it needs, so the archive can be large. */
 export async function readZip(zip: Blob): Promise<Entry[]> {
   const view = async (from: number, to: number) => new DataView(await zip.slice(from, to).arrayBuffer());
@@ -31,7 +34,14 @@ export async function readZip(zip: Blob): Promise<Entry[]> {
         const data = zip.slice(from, from + packed);
         if (method === 0) return data;
         if (method !== 8) throw new Error(`${name} is packed in a way this browser cannot read`);
-        return new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+        let size = 0;
+        const measure = new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+          transform(chunk, to) {
+            if ((size += chunk.length) > MOST) throw new Error(`${name} gets too large when it is unpacked`);
+            to.enqueue(chunk);
+          },
+        });
+        return new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw')).pipeThrough(measure)).blob();
       },
     });
   }

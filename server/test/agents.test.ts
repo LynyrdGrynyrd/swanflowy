@@ -444,6 +444,22 @@ describe('tools', () => {
     expect(await me.text()).toBe(before);
   });
 
+  it('see no day of the journal, wherever the owner has put it, and don’t delete what it is in', async () => {
+    const me = await new Device().write('- Trip');
+    const trip = me.id('Trip');
+    me.o.run(addTo(me.o, '2026-01-02', fromText('A long walk')).drafts);
+    me.o.run(moveTo(me.o, ['2026-01-02'], trip, null));
+    await me.sync();
+    const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Robo', access: 'write' })).body;
+    const act = use(token);
+    expect((await act('search', { query: 'long walk' })).total).toBe(0);
+    expect((await act('fetch', { id: trip })).text).not.toMatch(/walk|January/);
+    expect((await act('delete', { ids: [trip] })).error).toMatch(/something private in it/);
+    await asOwner('POST', `/api/agents/${agent.id}`, { journal: true });
+    expect((await act('search', { query: 'long walk' })).total).toBe(1);
+    expect((await act('delete', { ids: [trip] })).deleted).toEqual([trip]);
+  });
+
   it('delete a bullet, and a mirror that they cannot see takes its place', async () => {
     const me = await new Device().write('- Plan\n  - step one');
     const plan = me.id('Plan');
@@ -535,6 +551,16 @@ describe('checking in', () => {
     const note = async (day = today) => (await me.sync()).o.get(day)?.note;
     return { me, token, agent, act: use(token), note };
   };
+
+  it('is by what the owner chose: an agent adds other things, and nothing in front of theirs', async () => {
+    const { me, act } = await start();
+    const add = (text: string) => act('add', { to: 'check-ins', position: 'first', text });
+    expect((await add('Mood\n  > #mood number')).error).toBe('There is a check-in with the tag #mood already');
+    expect((await add('Naps\n  > #coffee')).error).toMatch(/#coffee already/);
+    expect((await add('Naps\n  > #naps count')).added).toHaveLength(1);
+    await me.sync();
+    expect(checkIns(me.o).map((c) => `${c.key} ${c.kind}`)).toEqual(['naps count', 'mood faces', 'coffee count', 'walk yes', 'sleep number', 'thanks words']);
+  });
 
   it('is for one thing on one day, also for an agent that may only add, and can be undone', async () => {
     const { me, act, note } = await start();
@@ -694,6 +720,26 @@ describe('attachments', () => {
     const late = linkIn((await mcp(token, { id, number: 3 })).content[0].text);
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 11 * 60_000 });
     expect((await fetch(late)).status).toBe(404);
+  });
+
+  it('can not be fetched any more once the agent may not have them', async () => {
+    const token = await newKey('read');
+    const me = await new Device().write('- Offer');
+    const id = me.id('Offer');
+    attach(me, id, 'offer.pdf', 'application/pdf', PDF);
+    await me.sync();
+    const links: string[] = [];
+    for (let n = 0; n < 3; n++) links.push(linkIn((await mcp(token, { id })).content[0].text));
+    expect((await fetch(links[0]!)).status).toBe(200);
+    me.o.run(addTo(me.o, PRIVATE, fromText('Mine')).drafts);
+    me.o.run(moveTo(me.o, [id], PRIVATE, null));
+    await me.sync();
+    expect((await fetch(links[1]!)).status).toBe(404);
+    me.o.run(moveTo(me.o, [id], ROOT, null));
+    await me.sync();
+    const [agent] = (await asOwner('GET', '/api/agents')).body.agents;
+    await asOwner('DELETE', `/api/agents/${agent.id}`);
+    expect((await fetch(links[2]!)).status).toBe(404);
   });
 
   it('do not cost more than one answer may', async () => {

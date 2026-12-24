@@ -1,12 +1,12 @@
 import {
   addDays, addTo, agenda, blankNode, canMove, CHECK_INS, checkIn, checkIns, dueIn, fold, formatDate, fromText, GOALS, IDEAS, INBOX, isAnswer, isDay, JOURNAL, lineOf, LIST_FOR, LISTS, MOMENTS, moveTo,
-  nameOfList, nodeLink, oneLine, NOTES, openList, parseDate, parseDue, parseQuery, plainText, PRIVATE, readNumber, remove, ROOT, setDone, titleOf, VALUES, withDue, type Access, type Agent, type Capture, type CheckIn,
+  nameOfList, nodeLink, oneLine, NOTES, openList, parseDate, parseDue, parseQuery, plainText, PRIVATE, readCheckIn, readNumber, remove, ROOT, setDone, titleOf, VALUES, withDue, type Access, type Agent, type Capture, type CheckIn,
   type CheckKind, type Draft, type FileRef, type Kind, type Node, type Outline, type Priority, type Task, type TextField, type Tree,
 } from '@swanflowy/core';
 import { allows } from './agents.ts';
 import type { Desk, Seen } from './desk.ts';
 import type { Files } from './files.ts';
-import { hiddenFrom, isHidden, NEVER } from './private.ts';
+import { hiddenFrom, isHidden, isWithin, NEVER } from './private.ts';
 
 /** What agents can do, whichever way they connect: over MCP or with plain web requests. */
 
@@ -14,6 +14,8 @@ export interface Context {
   desk: Desk;
   files: Files;
   agent: Agent;
+  /** The same one at a later time. */
+  agentNow: () => Agent | undefined;
   /** Where the app is, for links: "https://notes.example.com". */
   address: string;
   now?: Date;
@@ -535,6 +537,9 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
       const kinds = new Set(trees.map((t): Capture => (t.kind === 'todo' || t.kind === 'idea' ? t.kind : 'note')));
       const parent = checkPlace(o, agent, args.to === undefined ? LIST_FOR[kinds.size > 1 ? 'todo' : [...kinds][0]!] : target(o, args.to as string, now));
       checkLevels(o, parent, levels);
+      // The first one with a tag is the one that counts, and that is the owner's.
+      const taken = parent === CHECK_INS && trees.map((t) => readCheckIn(blankNode('x', ROOT, 'a', t))).find(({ key }) => checkIns(o).some((c) => c.key === key));
+      if (taken) throw new ToolError(`There is a check-in with the tag #${taken.key} already`);
       const made = addTo(o, parent, trees, args.position as string | undefined);
       const what = `Added “${title(blankNode('x', ROOT, 'a', trees[0]!))}”${count > 1 ? ` and ${count - 1} more` : ''}`;
       const listName = nameOf(o, parent);
@@ -657,12 +662,14 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
     run(args, { o, desk, agent }) {
       const ids = topmost(o, (args.ids as string[]).map((id) => bullet(o, id).id));
       if (ids.some((id) => id in LISTS)) throw new ToolError('The inbox, the journal and the other lists of Swanflowy itself cannot be deleted, only what is in them');
-      const holder = ids.find((id) => hiddenFrom(agent).some((p) => o.isInside(p, id)));
-      if (holder) throw new ToolError(`“${title(o.get(holder))}” cannot be deleted: there is something private in it`);
       const inside = ids.reduce((n, id) => n + [...o.walk(id)].length, 0);
       const what = `${quoted(o, ids.map((id) => o.contentId(id)))}${inside ? `, with ${inside} inside` : ''}`;
       // A mirror inherits what is deleted, also one on a page that the agent does not see.
-      desk.change(agent.name, `Deleted ${what}`, (whole) => remove(whole, ids), ids[0]!);
+      desk.change(agent.name, `Deleted ${what}`, (whole) => {
+        const holder = ids.find((id) => [...whole.walk(id)].some((n) => isWithin(whole, n.id, hiddenFrom(agent))));
+        if (holder) throw new ToolError(`“${title(o.get(holder))}” cannot be deleted: there is something private in it`);
+        return remove(whole, ids);
+      }, ids[0]!);
       return { text: `Moved to the trash: ${what}`, data: { deleted: ids } };
     },
   },
