@@ -105,10 +105,35 @@ export function makeBackup(db: Database, name = formatDate(new Date())): string 
   // Write under another name first, so a half-written file is never mistaken for a backup.
   const partial = `${file}.partial`;
   rmSync(partial, { force: true });
-  db.sql.prepare('VACUUM INTO ?').run(partial);
-  writeFileSync(file.replace(/\.db$/, '.opml'), db.toOpml());
-  renameSync(partial, file);
+  try {
+    const before = extentOf(db.sql);
+    db.sql.prepare('VACUUM INTO ?').run(partial);
+    checkBackup(partial, before);
+    writeFileSync(file.replace(/\.db$/, '.opml'), db.toOpml());
+    renameSync(partial, file);
+  } catch (error) {
+    rmSync(partial, { force: true });
+    throw error;
+  }
   return file;
+}
+
+/** How many bullets there are, and the number of the last edit. Neither ever gets smaller, also when a server goes on meanwhile. */
+const extentOf = (sql: DatabaseSync) => sql.prepare('SELECT COUNT(*) AS bullets, COALESCE(MAX(seq), 0) AS edits FROM nodes').get() as { bullets: number; edits: number };
+
+/** Opens a backup that was just written: it has to be whole, and to have everything that was there before. */
+function checkBackup(file: string, before: { bullets: number; edits: number }): void {
+  const sql = new DatabaseSync(file, { readOnly: true });
+  try {
+    // Reads all of it, in half the time that writing it took. `integrity_check` takes four times as long, only to compare
+    // the indexes with the tables that they were made from a moment ago.
+    const { quick_check: found } = sql.prepare('PRAGMA quick_check(1)').get()!;
+    if (found !== 'ok') throw new Error('the new one is damaged', { cause: found });
+    const { bullets, edits } = extentOf(sql);
+    if (bullets < before.bullets || edits < before.edits) throw new Error(`the new one is not complete (${bullets} of ${before.bullets} bullets)`);
+  } finally {
+    sql.close();
+  }
 }
 
 /** Once a day, after the backup: everything that keeps something for a time clears out what is older. */

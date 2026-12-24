@@ -1,4 +1,4 @@
-import { addsUp, describeDate, formatDate, historyOf, isKept, isYesOrNo, levels, parseDate, soFar, toFace, type CheckIn, type Day } from '@swanflowy/core';
+import { addsUp, formatDate, historyOf, isKept, isYesOrNo, levels, parseDate, soFar, toFace, type CheckIn, type Day } from '@swanflowy/core';
 import { openDay } from '../address.ts';
 import { firstDayOfWeek } from '../locale.ts';
 import { Face, inWords } from './CheckLine.tsx';
@@ -26,7 +26,7 @@ export function Calendar({ c, days, period, show }: { c?: CheckIn; days: Day[]; 
   const written = new Set(days.filter((d) => d.written.length).map((d) => d.day));
   const inWord = (day: string) => {
     const v = history.get(day);
-    return [describeDate(day), c && v !== undefined && inWords(c, v), isOver(day) && 'over the limit', written.has(day) && 'something written'].filter(Boolean).join(', ');
+    return [parseDate(day).toLocaleDateString(undefined, { dateStyle: 'full' }), c && v !== undefined && inWords(c, v), isOver(day) && 'over the limit', written.has(day) && 'something written'].filter(Boolean).join(', ');
   };
   const d = parseDate(at);
   const [y, m] = [d.getFullYear(), d.getMonth()];

@@ -31,6 +31,11 @@ export class MemoryServer implements Store {
     return [...this.rows.values()].filter((r) => r.mirrorOf === id && !r.purged);
   }
 
+  /** What there is after a backup of now is put back. */
+  copy(wentBack = false): MemoryServer {
+    return Object.assign(new MemoryServer(this.now), { rows: structuredClone(this.rows), seq: this.seq, applied: new Set(this.applied), wentBack });
+  }
+
   sync(request: SyncRequest, pageSize = 7): SyncResponse {
     const base = { epoch: this.epoch, rows: [], acked: [], more: false };
     if (request.epoch !== null && (request.epoch !== this.epoch || request.cursor > this.seq)) {

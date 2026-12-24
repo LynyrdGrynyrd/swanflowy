@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test as base, expect, type BrowserContextOptions, type Page } from '@playwright/test';
+import type { Outline } from '@swanflowy/core';
 
 export { expect };
 export const PASSWORD = 'correct horse battery';
-const serverFile = fileURLToPath(new URL('../server/dist/server.js', import.meta.url));
+export const HERE = fileURLToPath(new URL('..', import.meta.url));
 
 const freePort = () => new Promise<number>((done) => {
   const probe = createServer().listen(0, () => {
@@ -24,6 +25,8 @@ export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAA
 export class TestServer {
   url = '';
   code = '';
+  /** The folders in which this server, and the app that it hands out, were built. */
+  builtIn = { server: HERE, app: HERE };
   readonly dir = mkdtempSync(join(tmpdir(), 'swanflowy-e2e-'));
   private child?: ChildProcess;
   private port = 0;
@@ -31,7 +34,9 @@ export class TestServer {
   async start() {
     this.port ||= await freePort();
     this.url = `http://localhost:${this.port}`;
-    this.child = spawn(process.execPath, [serverFile], { env: { ...process.env, DATA_DIR: this.dir, PORT: String(this.port) } });
+    this.child = spawn(process.execPath, [join(this.builtIn.server, 'server/dist/server.js')], {
+      env: { ...process.env, DATA_DIR: this.dir, PORT: String(this.port), STATIC_DIR: join(this.builtIn.app, 'app/dist') },
+    });
     await new Promise<void>((done, fail) => {
       let out = '';
       this.child!.stdout!.on('data', (d) => {
@@ -180,6 +185,33 @@ export async function menu(page: Page, text: string, command: string) {
   await row.locator('> .line .more').click();
   if (!(await inMenu(page, command).isVisible())) await inMenu(page, 'More…').click();
   await inMenu(page, command).click();
+}
+
+/** Syncs an outline that a test made without a browser, as a device of whoever is signed in here. */
+export async function exchange(o: Outline, page: Page, server: TestServer) {
+  for (let more = true; more; ) {
+    const request = o.nextRequest();
+    const answer = await page.request.post(`${server.url}/api/sync`, { data: request, headers: { 'x-swanflowy': '1' } });
+    expect(answer.ok(), await answer.text()).toBe(true);
+    const response = await answer.json();
+    o.receive(request, response);
+    more = response.more || o.hasUnsent;
+  }
+}
+
+/** How much of the processor the page takes for one of these, in ms. Unlike the time on a clock, a busy machine adds little to it. */
+export async function processorTime(page: Page, ...acts: (() => Promise<unknown>)[]) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
+  const spent = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration')!.value * 1000;
+  const before = await spent();
+  for (const act of acts) {
+    await act();
+    await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn))));
+  }
+  const after = await spent();
+  await cdp.detach();
+  return (after - before) / acts.length;
 }
 
 /** Opens a part of the settings. */

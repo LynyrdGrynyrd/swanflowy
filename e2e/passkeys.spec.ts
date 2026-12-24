@@ -32,7 +32,10 @@ async function add(page: Page, name = 'My laptop') {
 async function signOut(page: Page) {
   await part(page, 'Signed-in devices');
   await page.getByRole('button', { name: 'Sign out here' }).click();
+  // The page is loaded again then, and the form is there a moment before that.
+  const loaded = page.waitForEvent('load');
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await loaded;
   await expect(page.getByLabel('Password')).toBeVisible();
 }
 

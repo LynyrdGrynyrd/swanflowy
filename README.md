@@ -203,7 +203,8 @@ on the lock screen. Without a screen lock on the phone, this lock is off too.
 
 Every night the server writes the outline to `data/backups`, both as a database and as OPML. It keeps the last 14 days
 and the first backup of each of the last 12 months. Attachments are in `data/files`, and stay there for 400 days after
-the last bullet that used them is gone.
+the last bullet that used them is gone. After writing a backup the server opens it and counts what is in it. One that is
+damaged or not complete is not kept, and an hour later the server tries again.
 
 That is all on one disk. **Give the server a second folder on another disk.** Make it first, for nobody but the
 owner that `.env` has as `OWNER`. Then set `BACKUP_FOLDER` in `.env`, and run the installer again:
@@ -319,6 +320,15 @@ npm run typecheck
 - `app/` is the web app (React), and the Android app around it (Capacitor). `app/android/.../Reminders.java` shows
   reminders without the web part; `PhonePlugin.java` has speech, sharing and the shortcuts; `Lock.java` is the lock.
 - `server/src/tools.ts` has the tools for agents; MCP, the web API and its description are all made from them.
+- `core/test/sync.test.ts` plays random stories: weeks offline, undo, an emptied trash, a backup that is put back. For a long run:
+  `FC_RUNS=20000 npx vitest run core/test/sync.test.ts -t "weeks offline"`. It names the stories in which something was lost;
+  with `FC_STORY=9` in place of `FC_RUNS` it plays one of them again, and makes it as short as it can.
+- `e2e/older.spec.ts` brings this version together with the last one that is out, and with an old one, as phones do that were
+  offline for weeks. `scripts/older.sh` builds those in `~/.cache/swanflowy-older`; without a network it says `NOT CHECKED`.
+- `e2e/accessibility.spec.ts` looks at every page with [axe](https://github.com/dequelabs/axe-core), by day and by night, on a
+  phone and on a computer. A new page has to be added to the list in it.
+- `e2e/speed.spec.ts` compares 30,000 bullets with 900, and has a limit for the size of the app. A comment at each says what to do
+  when it is reached.
 - GitHub runs all tests on every push (`.github/workflows/checks.yml`). It also builds the Android app, without the
   signing key, and installs the server with Docker Compose as described above.
 - `docs/guide.md` says how to use each part, and `docs/knots.md` lists the knots that were untangled in the code, and the ones left as they are.

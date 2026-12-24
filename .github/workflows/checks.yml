@@ -39,6 +39,8 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps chromium
+      # Before the tests, which are timed: the older versions that e2e/older.spec.ts brings together with this one.
+      - run: scripts/older.sh
       - run: npm run e2e
       - uses: actions/upload-artifact@v7
         if: failure()

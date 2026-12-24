@@ -71,15 +71,18 @@ const Faces = ({ c, value, set }: Control) => (
 
 const YesOrNo = ({ c, value, set }: Control) => <button className="pill" aria-pressed={!!value} onClick={() => set(value ? null : 1)}>{c.name}</button>;
 
-const Count = ({ c, value, set }: Control) => (
-  <span className={`pill${value ? ' on' : ''}`}>
-    {!!value && <button aria-label={`One less: ${c.name}`} onClick={() => set(value > 1 ? value - 1 : null)}><Minus size={15} /></button>}
-    <button aria-label={`One more: ${c.name}, now ${value ?? 0}`} onClick={() => set((value ?? 0) + 1)}>
-      {c.goal?.per === 'day' ? <span><b>{value ?? 0}</b> of {c.goal.n} {inside(c.name)}</span> : value ? <span><b>{value}</b> {inside(c.name)}</span> : c.name}
-      <Plus size={15} />
-    </button>
-  </span>
-);
+const Count = ({ c, value, set }: Control) => {
+  const [n, of] = c.goal?.per === 'day' ? [value ?? 0, `of ${c.goal.n} `] : [value || null, ''];
+  return (
+    <span className={`pill${value ? ' on' : ''}`}>
+      {!!value && <button aria-label={`One less: ${c.name}`} onClick={() => set(value > 1 ? value - 1 : null)}><Minus size={15} /></button>}
+      <button aria-label={`One more: ${n === null ? c.name : `${n} ${of}${inside(c.name)}`}`} onClick={() => set((value ?? 0) + 1)}>
+        {n === null ? c.name : <span><b>{n}</b> {of}{inside(c.name)}</span>}
+        <Plus size={15} />
+      </button>
+    </span>
+  );
+};
 
 function Amount({ c, value, set }: Control) {
   const [editing, setEditing] = useState(false);

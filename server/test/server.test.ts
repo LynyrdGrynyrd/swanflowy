@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { request as rawRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -604,6 +604,39 @@ describe('backups', () => {
     const fresh = new Outline();
     await sync(fresh, token);
     expect(fresh.get(id)!.text).toBe('precious');
+  });
+});
+
+describe('a backup that went wrong', () => {
+  it.each<[string, RegExp, (file: string) => void]>([
+    ['is damaged', /damaged/, (file) => { const bytes = readFileSync(file); const page = bytes.indexOf('Bullet 7 ') & ~4095; writeFileSync(file, bytes.fill(7, page, page + 4096)); }],
+    ['is cut off', /damaged|malformed/, (file) => truncateSync(file, statSync(file).size / 2)],
+    ['lacks a bullet', /not complete \(29 of 30 bullets\)/, (file) => { const sql = new DatabaseSync(file); sql.exec('DELETE FROM nodes WHERE seq = 3'); sql.close(); }],
+  ])('%s: it is not kept, the older ones are, the app says so, and it is made again', async (_, problem, harm) => {
+    const token = await setUp();
+    const o = new Outline();
+    for (let i = 0; i < 30; i++) add(o, `Bullet ${i} `.repeat(20));
+    await sync(o, token);
+    const folder = join(dir, 'data', 'backups');
+    makeBackup(db, '2026-01-02');
+    const good = readdirSync(folder);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const prepare = db.sql.prepare.bind(db.sql);
+    const disk = vi.spyOn(db.sql, 'prepare').mockImplementation((text) => {
+      const statement = prepare(text);
+      return text.startsWith('VACUUM') ? { run: (file: string) => { statement.run(file); harm(file); } } as unknown as typeof statement : statement;
+    });
+    const backups = new Backups(db, null);
+    await backups.run();
+    expect(backups.status()).toMatchObject({ made: null, problem: expect.stringMatching(problem) });
+    expect(readdirSync(folder)).toEqual(good);
+    expect(() => makeBackup(db, 'manual')).toThrow(problem);
+    expect(readdirSync(folder)).toEqual(good);
+    disk.mockRestore();
+    log.mockRestore();
+    await backups.run();
+    expect(backups.status()).toMatchObject({ made: expect.any(Number), problem: null });
+    expect(readdirSync(folder)).toHaveLength(good.length + 2);
   });
 });
 
