@@ -102,3 +102,34 @@ test('5/1 is a date in the order that is usual where somebody lives', async ({ d
   await app.getByLabel('What is on your mind?').fill('Oats, 1/2 cup');
   await expect(chips).toHaveCount(0);
 });
+
+/** Every font twice as large, also those in px, as the text size of a phone does it in an app. */
+const bigText = (page: Page) => page.evaluate(() => {
+  const double = (rules: CSSRuleList) => {
+    for (const rule of rules as unknown as CSSStyleRule[]) {
+      if (rule.cssRules) double(rule.cssRules);
+      for (const name of ['font-size', '--size']) {
+        const px = rule.style?.getPropertyValue(name).match(/^([\d.]+)px$/);
+        if (px) rule.style.setProperty(name, `${Number(px[1]) * 2}px`);
+      }
+    }
+  };
+  for (const sheet of document.styleSheets) double(sheet.cssRules);
+});
+
+test('the date box fits with text at 200%, and a finished to-do has no line through its date', async ({ device }) => {
+  const phone = await device(PHONE);
+  await write(phone, 'Paint the shed @2027-01-05 09:00');
+  await bigText(phone);
+  await bullet(phone, 'Paint').locator('.date').tap();
+  const box = phone.getByRole('dialog', { name: 'Date' });
+  await box.getByLabel('Repeat').selectOption('every weekday');
+  expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await box.getByLabel('Repeat').selectOption('');
+  await box.getByRole('button', { name: 'Save' }).tap();
+  await caretIn(phone, 'Paint');
+  await phone.keyboard.press('Control+Enter');
+  await expect(phone.locator('.line.done')).toBeVisible();
+  // Lines through a text do not go on in a box inside it.
+  await expect(bullet(phone, 'Paint').locator('.date')).toHaveCSS('display', 'inline-block');
+});
