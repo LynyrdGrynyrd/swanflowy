@@ -39,7 +39,7 @@ test('check in on Today, write about it, and read it back in the journal', async
   await make(app, 'Sleep', 'Number', undefined, 'h');
 
   await go(app, '#/today');
-  await expect(line(app)).toHaveText('Walk0 of 3 coffeeSleep');
+  await expect(line(app)).toHaveText('awfulbadokaygoodgreatWalk0 of 3 coffeeSleep');
   await press(app, 'Mood: good');
   await press(app, /^One more: Coffee/);
   await press(app, /^One more: Coffee/);
@@ -48,7 +48,7 @@ test('check in on Today, write about it, and read it back in the journal', async
   await press(app, 'Sleep');
   await app.keyboard.type('7:30');
   await app.keyboard.press('Enter');
-  await expect(line(app)).toHaveText('Walk1 of 3 coffee7.5 h sleep');
+  await expect(line(app)).toHaveText('awfulbadokaygoodgreatWalk1 of 3 coffee7.5 h sleep');
   await expect(app.getByRole('button', { name: 'Mood: good' })).toHaveAttribute('aria-pressed', 'true');
   // Something that is not a number changes nothing, nor does Escape.
   await press(app, '7.5 h sleep');
@@ -64,7 +64,7 @@ test('check in on Today, write about it, and read it back in the journal', async
   await app.keyboard.press('Control+Enter');
   await expect(app.locator('.written p')).toHaveText(['The boiler works.', 'Called Sam.']);
   await app.locator('.written').click();
-  await expect(app.locator('.title .check-line')).toHaveText('Walk1 of 3 coffee7.5 h sleep');
+  await expect(app.locator('.title .check-line')).toHaveText('awfulbadokaygoodgreatWalk1 of 3 coffee7.5 h sleep');
   await expect(app.locator('.title .note')).toHaveCount(0);
   await expectOutline(app, `
     The boiler works.
@@ -163,7 +163,20 @@ test('the calendar: months, a year in colors, and how often each mood was', asyn
   const month = new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   await press(app, month);
   await expect(app.locator('.calendar h2')).toHaveText(month);
-  await expect(app.locator('.tally')).toHaveText('01000');
+  await expect(app.locator('.tally')).toHaveText('00010');
+});
+
+test('what can be checked in is no place to move things to', async ({ app }) => {
+  await write(app, 'An old thought');
+  await go(app, '#/journal');
+  await press(app, 'Walk');
+  await go(app, '#/');
+  await bullet(app, 'An old thought').locator('.text').click();
+  await app.keyboard.press('Control+Shift+m');
+  for (const name of ['check', 'walk']) {
+    await app.getByLabel('Move to…').last().fill(name);
+    await expect(app.locator('.results')).toContainText('No bullet has that name');
+  }
 });
 
 test('writing on the journal page, moving something there, and going to it', async ({ app }) => {
@@ -244,4 +257,29 @@ test('an agent sees the journal only after it was allowed', async ({ app, server
   await allow.click();
   await expect(allow).not.toBeChecked();
   expect(await found()).toBe(0);
+});
+
+test('looking at a day leaves nothing behind, and writing there makes it', async ({ app, device }) => {
+  await go(app, '#/journal');
+  await press(app, 'Mood');
+  await (await cell(app, ago(3))).click();
+  await expect(app.locator('.title .text')).toBeVisible();
+  await go(app, '#/notes');
+  await expect(app.locator('.title .text')).toHaveText('Notes');
+  await go(app, '#/journal');
+  await synced(app);
+  const other = await device();
+  await go(other, '#/?q=20');
+  await expect(other.locator('.rows .row')).toHaveCount(0);
+  await (await cell(app, ago(3))).click();
+  await line(app).getByRole('button', { name: 'Mood: good' }).click();
+  await app.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
+  await app.keyboard.type('Snow all day');
+  await synced(app);
+  // In a search the check-in reads as a word.
+  await go(other, '#/?q=snow');
+  await expect(other.locator('.rows .row').filter({ hasText: 'Snow all day' })).toHaveCount(1);
+  const found = other.locator('.rows .row', { has: other.locator('.hint') });
+  await expect(found.locator('.hint')).toHaveText('good');
+  await expect(other.locator('.rows')).not.toContainText('#mood');
 });

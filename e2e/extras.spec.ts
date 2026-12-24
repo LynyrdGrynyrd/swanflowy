@@ -62,7 +62,8 @@ test('dates: type, pick, find', async ({ app }) => {
   await app.locator('aside').getByText('Upcoming').click();
   await expect(app.locator('.page')).toContainText('Dentist');
   await app.locator('.what', { hasText: 'Dentist' }).click();
-  await expect.poll(() => focusedText(app)).toMatch(/^Dentist @2030-01-03\s*\|$/);
+  await app.getByRole('button', { name: 'Show in Home' }).click();
+  await expect.poll(() => focusedText(app)).toMatch(/^Dentist\| @2030-01-03\s*$/);
   await app.getByLabel('Search', { exact: true }).fill('after:2029-12-31');
   await expect.poll(async () => (await outlineOf(app)).length).toBe(1);
   await app.getByLabel('Search', { exact: true }).fill('before:2029-12-31');

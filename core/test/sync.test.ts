@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
-  checkIn, create, indent, insertTrees, link, mirror, moveTo, newId, nodeLink, orderAfter, Outline, outdent, plainText, purge, remove, restore, ROOT, shift,
+  checkIn, create, indent, insertTrees, link, mirror, moveTo, newId, nodeLink, openList, orderAfter, Outline, outdent, plainText, purge, remove, restore, ROOT, shift,
   toggleDone, type Change, type Node, type Pending, type Snapshot,
 } from '../src/index.ts';
 import { MemoryServer } from './memory-server.ts';
@@ -66,7 +66,7 @@ const step = fc.record({
   who: fc.nat(2),
   what: fc.constantFrom(
     'add', 'add', 'add', 'type', 'type', 'type', 'move', 'move', 'indent', 'outdent', 'shift', 'done', 'delete', 'undo', 'redo',
-    'mirror', 'restore', 'purge', 'sync', 'sync', 'lost', 'reopen', 'star', 'check', 'check',
+    'mirror', 'restore', 'purge', 'sync', 'sync', 'lost', 'reopen', 'star', 'check', 'check', 'look', 'look',
   ),
   a: fc.nat(1000), b: fc.nat(1000),
 });
@@ -105,6 +105,8 @@ function act(d: Device, { what, a, b }: { what: string; a: number; b: number }, 
     case 'done': if (pick) o.run(toggleDone(o, [pick.id])); break;
     case 'star': if (pick) o.run([{ t: 'set', id: pick.id, f: 'starred', v: pick.starred === null ? b + 1 : null }]); break;
     case 'check': o.run(checkIn(o, `2026-12-0${1 + (a % 3)}`, { key: a % 2 ? 'mood' : 'coffee', kind: 'count' }, b % 5 ? b % 6 : null)); break;
+    // Opens a day, or goes away from it.
+    case 'look': o.preview(() => (b % 3 ? openList(o, `2026-12-0${1 + (a % 3)}`) : [])); break;
     case 'delete': if (pick) o.run(remove(o, [pick.id])); break;
     case 'undo': o.undo(); break;
     case 'redo': o.redo(); break;
@@ -132,6 +134,7 @@ describe('sync', () => {
         }
         // Typing and then undoing it is no change to the server, so only the "last changed" time may differ.
         const intent = (o: Outline) => shape(o).map((x) => ({ ...x, updated: 0 }));
+        d.outline.preview(() => []);
         const before = intent(d.outline);
         d.sync();
         expect(intent(d.outline)).toEqual(before);
@@ -160,6 +163,42 @@ describe('sync', () => {
     expect(shape(o).map((n) => n.id)).toEqual(before);
     // It is still a part of that list, not deleted by itself.
     o.run(restore(o, list.id));
+    expect(o.isDeleted('journal')).toBe(false);
+  });
+
+  it('makes a day when something is put in it, and not by looking at it', () => {
+    const server = new MemoryServer();
+    const [d, other] = [new Device(server, () => 1_000_000), new Device(server, () => 1_000_000)];
+    const o = d.outline;
+    const look = (day: string) => o.preview(() => openList(o, day));
+    look('2026-12-01');
+    expect(o.children('journal')).toEqual(['2026-12-01']);
+    expect(o.all()).toEqual([]);
+    look('2026-12-02');
+    expect(o.children('journal')).toEqual(['2026-12-02']);
+    expect(o.pendingCount).toBe(0);
+    const made = create('2026-12-02', 'a0', { text: 'Snow' });
+    o.run([made.draft]);
+    expect(o.children('2026-12-02')).toEqual([made.id]);
+    // Undo takes away what was written, not the page around it.
+    o.undo();
+    expect(o.get('2026-12-02')!.deleted).toBeNull();
+    d.sync();
+    // Made on another device while it was being looked at here.
+    look('2026-12-03');
+    other.sync();
+    other.outline.run(checkIn(other.outline, '2026-12-03', { key: 'walk', kind: 'yes' }, 1));
+    other.sync();
+    d.sync();
+    expect(o.get('2026-12-03')!.note).toBe('#walk');
+    o.run([create('2026-12-03', 'a0', { text: 'Ice' }).draft]);
+    d.sync();
+    other.sync();
+    expect(shape(other.outline)).toEqual(shape(o));
+    expect(other.outline.get('2026-12-03')!.note).toBe('#walk');
+    // Out of the trash it comes at once, with the journal around it.
+    o.run(remove(o, ['journal']));
+    look('2026-12-04');
     expect(o.isDeleted('journal')).toBe(false);
   });
 
@@ -194,6 +233,7 @@ describe('sync', () => {
           checkTree(d.outline);
         }
         for (const d of [...devices, ...devices]) d.sync();
+        for (const d of devices) d.outline.preview(() => []);
         const [first, ...rest] = devices.map((d) => shape(d.outline));
         for (const other of rest) expect(other).toEqual(first);
         // What is on disk gives the same outline after a restart.
@@ -388,6 +428,8 @@ describe('sync', () => {
         steps.filter((s) => s.what !== 'purge').forEach((s, i) => act(i < last && s.who === 1 ? laptop : phone, s, new Map()));
         if (last > 0) laptop.sync();
         phone.sync();
+        phone.outline.preview(() => []);
+        laptop.outline.preview(() => []);
         const before = shape(phone.outline);
         phone.server = laptop.server = new MemoryServer();
         const order = staleFirst ? [laptop, phone] : [phone, laptop];

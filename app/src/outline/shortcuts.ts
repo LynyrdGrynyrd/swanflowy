@@ -3,11 +3,11 @@ import { hasMod, hasMove } from '../keys.ts';
 import { focusLater, isTitle, live, rowOf, selectedRows, TITLE } from '../screen.ts';
 import { openBox, ui } from '../ui.ts';
 import { duplicateRows, indentRows, outdentRows, removeRows, shiftRows, toggleCollapsed, toggleDoneRows, toggleMark } from './actions.ts';
-import { atEdgeLine, caretIn, caretRect, offsetNear, setCaret } from './caret.ts';
+import { atEdgeLine, caretIn, caretRect, endIn, offsetNear, selectAll, setCaret } from './caret.ts';
 import { editNote } from './commands.ts';
 import { editableOf, rowBeside, selectBetween, spotOf, type Area, type Spot } from './spot.ts';
 import { suggestKey } from './suggest.ts';
-import { join, pressEnter } from './typing.ts';
+import { join, pressEnter, removeDate } from './typing.ts';
 
 /** To the line above or below, at about the same place across. */
 function moveCaret(root: HTMLElement, spot: Spot, dir: -1 | 1, x: number) {
@@ -22,7 +22,7 @@ function moveCaret(root: HTMLElement, spot: Spot, dir: -1 | 1, x: number) {
     to = above && (editableOf(root, above.row.key, 'note') ?? above.el);
   }
   if (!to) {
-    if (dir > 0) setCaret(spot.el, (spot.el.textContent ?? '').length);
+    if (dir > 0) setCaret(spot.el, endIn(spot.el));
     return;
   }
   to.focus();
@@ -40,6 +40,8 @@ export function attachTextKeys({ root, on }: Area) {
     const { el, row, field } = spot;
     const caret = caretIn(el);
     const mod = hasMod(e);
+    const length = (el.textContent ?? '').length;
+    const end = endIn(el);
     const handled = (): boolean => {
       if (e.key === 'Enter') {
         if (mod) toggleDoneRows([row]);
@@ -63,7 +65,8 @@ export function attachTextKeys({ root, on }: Area) {
         return true;
       }
       if (e.key === 'Backspace' && caret && !mod && !e.altKey && caret.start === 0 && caret.end === 0) return join(root, spot, false);
-      if (e.key === 'Delete' && caret && !mod && caret.start === caret.end && caret.start === (el.textContent ?? '').length) return join(root, spot, true);
+      if ((e.key === 'Backspace' || e.key === 'Delete') && caret && !mod && !e.altKey && removeDate(spot, caret, e.key === 'Delete')) return true;
+      if (e.key === 'Delete' && caret && !mod && caret.start === caret.end && caret.start === length) return join(root, spot, true);
 
       const dir = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
       if (dir && mod && !e.shiftKey && !e.altKey) {
@@ -78,24 +81,23 @@ export function attachTextKeys({ root, on }: Area) {
         if (e.shiftKey) {
           if (isTitle(row) || !caret) return false;
           // First reach the end of the text, then start selecting whole bullets.
-          if (field === 'note' || (dir < 0 ? caret.start > 0 : caret.end < (el.textContent ?? '').length)) return false;
+          if (field === 'note' || (dir < 0 ? caret.start > 0 : caret.end < end)) return false;
           select(row.key, row.key);
           return true;
         }
         moveCaret(root, spot, dir, caretRect(el, dir < 0 ? caret?.start : caret?.end).left);
         return true;
       }
-      const length = (el.textContent ?? '').length;
       if (caret && caret.start === caret.end && !e.shiftKey && !mod && !e.altKey) {
         if (e.key === 'ArrowLeft' && caret.start === 0) {
           const to = field === 'note' ? editableOf(root, row.key, 'text') : rowBeside(root, spot.row.key, -1)?.el;
           if (to) {
             to.focus();
-            setCaret(to, (to.textContent ?? '').length);
+            setCaret(to, endIn(to));
           }
           return true;
         }
-        if (e.key === 'ArrowRight' && caret.start === length) {
+        if (e.key === 'ArrowRight' && caret.start >= end) {
           const to = (field === 'text' && editableOf(root, row.key, 'note')) || rowBeside(root, spot.row.key, 1)?.el;
           if (to) {
             to.focus();
@@ -110,8 +112,10 @@ export function attachTextKeys({ root, on }: Area) {
           toggleMark(row, field, caret.start, caret.end, mark);
           return true;
         }
-        if (e.key.toLowerCase() === 'a' && !e.shiftKey && caret.start === 0 && caret.end === length && !isTitle(row)) {
-          select(row.key, row.key);
+        if (e.key.toLowerCase() === 'a' && !e.shiftKey) {
+          // First all of the text, with its dates; then the bullet.
+          if (caret.start > 0 || caret.end < length) selectAll(el);
+          else if (!isTitle(row)) select(row.key, row.key);
           return true;
         }
         if (e.key.toLowerCase() === 'd' && !e.shiftKey) {

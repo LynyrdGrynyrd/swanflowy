@@ -1,15 +1,19 @@
-import { oneLine } from '@swanflowy/core';
+import { datesWritten, oneLine } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { focusLater, isTitle, live, run } from '../screen.ts';
 import { ui, UNSELECTED } from '../ui.ts';
 import { enter, joinUp, redo, undo } from './actions.ts';
-import { caretIn } from './caret.ts';
+import { caretIn, endIn, openDates } from './caret.ts';
 import { composition, refreshEditable, shown } from './Editable.tsx';
 import { activeSpot, rowBeside, spotOf, type Area, type Spot } from './spot.ts';
 import { suggestKey, updateSuggest } from './suggest.ts';
 
 /** Typed at the start, as in Markdown, this makes a to-do. */
 const BOX = /^\[ ?\]\s/;
+
+/** A date is a label, so what is typed or deleted right in front of it does not become part of it. */
+const apart = (v: string, base: string) =>
+  (datesWritten(v).length < datesWritten(base).length ? v.replace(/(?<=[\p{L}\p{N}_@/&])(?=@\d{4}-\d\d-\d\d)/gu, ' ') : v);
 
 /** Takes over what the browser just put in a text. */
 function store({ el, row, field }: Spot) {
@@ -18,6 +22,7 @@ function store({ el, row, field }: Spot) {
   let v = el.textContent ?? '';
   if (field === 'text' && node.kind !== 'code') v = oneLine(v);
   const base = shown.get(el) ?? node[field];
+  if (node.kind !== 'code') v = apart(v, base);
   if (v !== base) {
     live.search?.keep.add(row.id);
     const box = field === 'text' && node.kind === 'bullet' && !BOX.test(base) && v.match(BOX);
@@ -45,7 +50,20 @@ export function pressEnter(spot: Spot) {
     const text = outline.get(spot.row.cid)!.text;
     outline.run([{ t: 'text', id: spot.row.cid, f: 'text', base: text, v: text.slice(0, caret.start) + text.slice(caret.end) }]);
   }
-  enter(spot.row, caret.start);
+  // A date at the end stays where it is.
+  enter(spot.row, caret.start && caret.start >= endIn(spot.el) ? outline.get(spot.row.cid)!.text.length : caret.start);
+}
+
+/** Backspace right behind a date, or Delete in front of one: all of it goes. */
+export function removeDate({ row, field }: Spot, caret: { start: number; end: number }, forward: boolean): boolean {
+  const node = outline.get(row.cid)!;
+  const text = node[field];
+  if (caret.start !== caret.end || (node.kind === 'code' && field === 'text')) return false;
+  const date = datesWritten(text).find((d) => (forward ? d.start >= caret.start && !text.slice(caret.start, d.start).trim() : d.end === caret.start));
+  if (!date) return false;
+  const start = forward ? caret.start : date.start;
+  run([{ t: 'text', id: row.cid, f: field, base: text, v: text.slice(0, start) + text.slice(date.end) }], { id: row.id, key: row.key, field, at: start });
+  return true;
 }
 
 /** Backspace at the start of a bullet, or Delete at its end. Returns false when that is the browser's to do. */
@@ -62,7 +80,11 @@ export function join(root: HTMLElement, spot: Spot, forward: boolean): boolean {
 }
 
 /** What is typed, also by input methods and phone keyboards, and which text is being edited. */
-export function attachTyping({ root, on }: Area) {
+export function attachTyping({ root, signal, on }: Area) {
+  document.addEventListener('selectionchange', () => {
+    const spot = !composition.active && activeSpot();
+    if (spot) openDates(spot.el);
+  }, { signal });
   on('compositionstart', () => { composition.active = true; });
   on('compositionend', (e) => {
     composition.active = false;
@@ -88,7 +110,7 @@ export function attachTyping({ root, on }: Area) {
       if (!suggestKey('Enter')) pressEnter(spot);
     } else if (e.inputType === 'deleteContentBackward') {
       const caret = caretIn(spot.el);
-      if (caret && caret.start === 0 && caret.end === 0 && join(root, spot, false)) e.preventDefault();
+      if (caret && ((caret.start === 0 && caret.end === 0 && join(root, spot, false)) || removeDate(spot, caret, false))) e.preventDefault();
     } else if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
       e.preventDefault();
       if (e.inputType === 'historyUndo') undo();

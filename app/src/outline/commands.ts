@@ -2,16 +2,16 @@ import {
   CalendarDays, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff,
   Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, Paperclip, Quote, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
 } from 'lucide-react';
-import { dueIn, link, nodeLink, setCollapsedDeep, type Kind, type Row } from '@swanflowy/core';
-import { openBullet, reveal } from '../address.ts';
+import { dueIn, isDay, link, LISTS, nodeLink, remove, ROOT, setCollapsedDeep, type Kind, type Row } from '@swanflowy/core';
+import { go, linkTo, openBullet, reveal } from '../address.ts';
 import { connected, outline } from '../data/engine.ts';
 import { ALT, MOD, SHIFT } from '../keys.ts';
-import { focusLater, isTitle, outermost } from '../screen.ts';
+import { focusLater, isTitle, outermost, run } from '../screen.ts';
 import { toast, ui } from '../ui.ts';
 import {
-  duplicateRows, pickFiles, removeRows, setKind, setPriority, textOf, toggleBoard, toggleDoneRows, toggleStar,
+  duplicateRows, pickFiles, removeRows, setKind, setPriority, textOf, toggleBoard, toggleDoneRows, toggleStar, undo,
 } from './actions.ts';
-import { nameOf } from './names.ts';
+import { labelOf } from './names.ts';
 import { pick } from './spot.ts';
 
 export interface Command {
@@ -22,7 +22,7 @@ export interface Command {
   words?: string;
   keys?: string;
   group: number;
-  /** The menu shows these next to each other, as pictures: the priorities, and what a bullet can be. */
+  /** The menu shows these next to each other: the priorities, and what a bullet can be. */
   strip?: 'priority' | 'kind';
   /** It is this already. */
   current?: boolean;
@@ -48,6 +48,8 @@ export function commandsFor(rows: Row[]): Command[] {
   const title = isTitle(row);
   const node = outline.get(row.cid);
   if (!node) return [];
+  // The app's own lists and the days stay where they are.
+  const canGo = !title || !(row.cid === ROOT || row.cid in LISTS || isDay(row.cid));
   const outer = outermost(rows);
   const ids = outer.map((r) => r.id);
   const open = rows.some((r) => outline.get(r.cid)?.done === null);
@@ -75,17 +77,25 @@ export function commandsFor(rows: Row[]): Command[] {
 
     // A mouse drags across bullets to select them.
     one && !title && !ui.get().picked && matchMedia('(pointer: coarse)').matches && { id: 'several', icon: ListChecks, group: 3, label: 'Select several', words: 'mark choose', run: () => pick(row) },
-    !title && { id: 'move', icon: CornerDownRight, group: 3, label: 'Move to…', keys: `${MOD}${SHIFT}M`, run: () => ui.set({ picker: { mode: 'move', ids } }) },
+    canGo && { id: 'move', icon: CornerDownRight, group: 3, label: 'Move to…', keys: title ? undefined : `${MOD}${SHIFT}M`, run: () => ui.set({ picker: { mode: 'move', ids } }) },
     { id: 'mirror', icon: Diamond, group: 3, label: 'Mirror to…', words: 'reference copy', run: () => ui.set({ picker: { mode: 'mirror', ids } }) },
     // The copies go below the last one, which is no place for those from elsewhere.
     !title && together && { id: 'duplicate', icon: Copy, group: 3, label: 'Duplicate', words: 'copy', keys: `${MOD}D`, run: duplicateRows },
     one && { id: 'link', icon: Link, group: 3, label: 'Copy link', words: 'url reference', run: () => copyLink(row) },
     { id: 'copy', icon: ClipboardCopy, group: 3, label: 'Copy as text', words: 'export clipboard', run: (r) => write(textOf(r), 'Copied') },
     one && connected() && { id: 'history', icon: History, group: 3, label: 'History…', words: 'versions earlier restore', run: () => ui.set({ history: row.cid }) },
-    !title && { id: 'delete', icon: Trash2, group: 4, label: 'Delete', words: 'remove trash', keys: `${MOD}${SHIFT}⌫`, run: (r) => removeRows(r) },
+    canGo && { id: 'delete', icon: Trash2, group: 4, label: 'Delete', words: 'remove trash', keys: title ? undefined : `${MOD}${SHIFT}⌫`, run: title ? () => removeOpened(row) : (r) => removeRows(r) },
   ];
   const inOutline = ui.get().page === 'outline';
   return list.filter((c) => c !== false && (inOutline || !OUTLINE_ONLY.has(c.id))) as Command[];
+}
+
+/** Deletes the opened bullet, and shows what it was in. */
+function removeOpened({ id }: Row) {
+  const { parent } = outline.get(id)!;
+  run(remove(outline, [id]));
+  go(linkTo(parent));
+  toast('Deleted', { label: 'Undo', run: undo });
 }
 
 export function editNote(row: Row) {
@@ -111,7 +121,7 @@ function deep(row: Row, collapsed: boolean) {
 }
 
 async function copyLink(row: Row) {
-  await write(link(nameOf(row.cid), nodeLink(row.cid)), 'Link copied. Paste it into any bullet.');
+  await write(link(labelOf(row.cid), nodeLink(row.cid)), 'Link copied. Paste it into any bullet.');
 }
 
 async function write(text: string, message: string) {

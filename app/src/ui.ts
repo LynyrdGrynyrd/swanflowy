@@ -31,6 +31,8 @@ export interface UiState {
   /** The bullet that is opened as the top of the page. */
   root: string;
   query: string;
+  /** The bullet whose page a search began on, or that it is limited to. */
+  from: string;
   showDone: boolean;
   theme: Theme;
   sidebar: boolean;
@@ -45,6 +47,8 @@ export interface UiState {
   datePicker: { key: string; field: TextField; seen: string; start: number; end: number; date: string | null; repeat: string | null } | null;
   /** The bullet whose earlier versions are shown. */
   history: string | null;
+  /** The to-do that is changed on a page like Today. */
+  sheet: string | null;
   /** The check-in that is being changed, or a new one. */
   checkIn: { id?: string } | null;
   capture: CaptureRequest | null;
@@ -74,14 +78,14 @@ export const save = (key: string, value: string) => {
   } catch { /* it is asked again next time */ }
 };
 
-/** The boxes that lie over the page, all closed. The quick box is not one of them: it stays open below the others. */
-export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, picture: null, help: false } satisfies Partial<UiState>;
+/** The boxes that lie over the page, all closed, the lowest last. The quick box is not one of them: it stays open below the others. */
+export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, picture: null, help: false, sheet: null } satisfies Partial<UiState>;
 
 /** Nothing selected, in either way. */
 export const UNSELECTED = { selection: null, picked: null } satisfies Partial<UiState>;
 
 export const ui = createStore<UiState>({
-  ...CLOSED, ...UNSELECTED, page: 'outline', root: ROOT, query: '', showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
+  ...CLOSED, ...UNSELECTED, page: 'outline', root: ROOT, query: '', from: ROOT, showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
   sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, capture: null, editing: null, toast: null, part: '', tick: 0,
 });
 
@@ -91,7 +95,10 @@ export function openBox(): keyof typeof CLOSED | 'capture' | null {
   return (Object.keys(CLOSED) as (keyof typeof CLOSED)[]).find((box) => state[box]) ?? (state.capture && 'capture');
 }
 
-export const closeBox = () => ui.set(openBox() === 'capture' ? { capture: null } : CLOSED);
+export function closeBox() {
+  const box = openBox();
+  if (box) ui.set(box === 'capture' ? { capture: null } : { [box]: CLOSED[box] });
+}
 
 export const redraw = () => ui.set({ tick: ui.get().tick + 1 });
 

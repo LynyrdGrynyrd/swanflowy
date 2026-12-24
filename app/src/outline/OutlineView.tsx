@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, Search, SquareCheck } from 'lucide-react';
-import { layout, parseQuery, ROOT, searching, type Query, type SearchResult } from '@swanflowy/core';
-import { reveal, searchEverywhere } from '../address.ts';
+import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, SquareCheck } from 'lucide-react';
+import { layout, parseQuery, respelling, ROOT, searching, type Query, type SearchResult, type Steps } from '@swanflowy/core';
+import { reveal, searchIn } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { AboutDay } from '../journal/CheckLine.tsx';
 import { inPieces } from '../pieces.ts';
@@ -12,7 +12,7 @@ import { useStore } from '../store.ts';
 import { ui, UNSELECTED } from '../ui.ts';
 import { addChild } from './actions.ts';
 import { Board } from './Board.tsx';
-import { setCaret } from './caret.ts';
+import { endIn, setCaret } from './caret.ts';
 import { attachEditor } from './editor.ts';
 import { Fold } from './Fold.tsx';
 import { markWords } from './highlight.ts';
@@ -24,9 +24,31 @@ import { editableOf } from './spot.ts';
 const CHUNK = 150;
 const NONE: ReadonlySet<string> = new Set();
 
+interface Found {
+  root: string;
+  query: string;
+  q: Query;
+  result: SearchResult;
+  /** Nothing matched what was typed, and this is what is shown instead. */
+  instead?: string;
+}
+
+/** A search that forgives a typo. */
+function* finding(root: string, query: string, q: Query, showDone: boolean): Steps<Found> {
+  const result = yield* searching(outline, root, q, showDone);
+  const instead = result.shown.size ? null : yield* respelling(outline, query);
+  const other = instead ? parseQuery(instead) : null;
+  if (instead && other) {
+    const second = yield* searching(outline, root, other, showDone);
+    if (second.shown.size) return { root, query, q: other, result: second, instead };
+  }
+  return { root, query, q, result };
+}
+
 export function OutlineView() {
   const root = useStore(ui, (s) => s.root);
   const query = useStore(ui, (s) => s.query);
+  const from = useStore(ui, (s) => s.from);
   const showDone = useStore(ui, (s) => s.showDone);
   const selection = useStore(ui, (s) => s.selection);
   const picked = useStore(ui, (s) => s.picked);
@@ -35,11 +57,11 @@ export function OutlineView() {
   const container = useRef<HTMLDivElement>(null);
 
   // In a very large outline the results come a moment later; until then, those of the letters before stay.
-  const [latest, setLatest] = useState<{ query: string; root: string; q: Query; result: SearchResult } | null>(null);
+  const [latest, setLatest] = useState<Found | null>(null);
   useLayoutEffect(() => {
     const q = parseQuery(query);
     if (!q) return setLatest(null);
-    return inPieces(searching(outline, root, q, showDone), (result) => setLatest({ query, root, q, result }));
+    return inPieces(finding(root, query, q, showDone), setLatest);
   }, [query, root, showDone]);
   const found = query && latest?.root === root ? latest : null;
 
@@ -65,6 +87,8 @@ export function OutlineView() {
   }, []);
 
   useLayoutEffect(() => arrive(root), [root]);
+  // Before the caret is placed, or the first text would be edited without the buttons for it.
+  useLayoutEffect(() => attachEditor(container.current!), []);
 
   useLayoutEffect(() => {
     const focus = takeFocus();
@@ -78,7 +102,7 @@ export function OutlineView() {
     if (!el) return;
     ui.set(UNSELECTED);
     if (document.activeElement !== el) el.focus({ preventScroll: true });
-    setCaret(el, focus.at === undefined || focus.at === 'end' ? (el.textContent ?? '').length : focus.at);
+    setCaret(el, focus.at === undefined || focus.at === 'end' ? endIn(el) : focus.at);
     el.scrollIntoView({ block: 'nearest' });
   });
 
@@ -89,7 +113,6 @@ export function OutlineView() {
     if (first) first.tabIndex = 0;
   }, [view]);
 
-  useEffect(() => attachEditor(container.current!), []);
   useLayoutEffect(() => markWords(container.current!, found?.q.words ?? []), [view, found, drawn]);
   useEffect(() => () => markWords(document.body, []), []);
   // Paper has no scrolling: everything has to be there.
@@ -106,6 +129,10 @@ export function OutlineView() {
   return (
     <div className={`outline${picked ? ' picking' : ''}`} ref={container}>
       {root !== ROOT && <Title id={root} />}
+      {query && from !== ROOT && (
+        <div className="chips"><button aria-pressed={root !== ROOT} onClick={() => searchIn(root === ROOT ? from : ROOT)}>Only in {nameOf(from)}</button></div>
+      )}
+      {found?.instead && <p className="hint instead">Nothing matches “{found.query.trim()}”. This is for “{found.instead.trim()}”.</p>}
       {boardRoot ? <Board row={null} cid={root} selected={selected} /> : (
         <div className={`rows${selected.size ? ' selecting' : ''}`}>
           {view.rows.slice(0, drawn).flatMap((row) => {
@@ -117,7 +144,6 @@ export function OutlineView() {
       )}
       {nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && ' Completed bullets are hidden.'}</p>}
       {!query && nothing && root in FIXED && <p className="empty">{FIXED[root]!.about}</p>}
-      {found && root !== ROOT && <button className="start" onClick={searchEverywhere}><Search size={16} />Search everywhere</button>}
       {!query && !boardRoot && (
         <button className={nothing ? 'start' : 'add-row'} aria-label={nothing ? undefined : 'Add bullet'} onClick={() => addChild(null, root, 'last')}>
           <Plus size={16} />{nothing && 'Start writing'}

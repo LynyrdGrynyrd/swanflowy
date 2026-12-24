@@ -1,4 +1,4 @@
-import { formatDate, joinDue, moveDue, nextDue, splitDue } from './dates.ts';
+import { addDays, formatDate, joinDue, moveDue, nextDue, parseDate, splitDue } from './dates.ts';
 import { blankNode, newId } from './id.ts';
 import { orderBetween, ordersBetween } from './order.ts';
 import type { Outline } from './outline.ts';
@@ -204,6 +204,15 @@ export function finishedOn(node: Node, now: Date): number | null {
 export function redate(node: Node, due: string | null): Draft {
   const { field, v } = withDue(node, due);
   return { t: 'text', id: node.id, f: field, base: node[field], v };
+}
+
+/** To the day after the one it is for, or after today when that is past or there is none. Only this time, if it repeats. */
+export function postpone(node: Node, now = new Date()): Draft {
+  const due = dueIn(node);
+  const { day, time } = splitDue(due?.date ?? '');
+  const today = formatDate(now);
+  const next = formatDate(addDays(parseDate(day > today ? day : today), 1));
+  return redate(node, due ? moveDue(joinDue(due.date, due.repeat), joinDue(next, time)) : next);
 }
 
 /** Collapse or expand a bullet and everything under it. */

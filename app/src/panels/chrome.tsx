@@ -4,7 +4,7 @@ import {
   Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
 } from 'lucide-react';
 import { agenda, isDay, INBOX, LISTS, nodeLink, NOTES, ROOT, type Node } from '@swanflowy/core';
-import { go, setQuery } from '../address.ts';
+import { go, linkTo, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
@@ -52,7 +52,6 @@ export function TopBar() {
     if (field.current && field.current.value !== query) field.current.value = query;
   }, [query]);
   const trail = root === ROOT ? [] : outline.ancestors(root);
-  const search = page === 'outline' && root !== ROOT ? 'Search here' : 'Search';
   return (
     <header className="topbar">
       <button className="icon" aria-label="Menu" title="Menu" onClick={() => setPreference({ sidebar: !ui.get().sidebar })}><Menu size={19} /></button>
@@ -60,7 +59,7 @@ export function TopBar() {
         {page !== 'outline' ? <span>{PLACES[page].name}</span> : (
           <>
             <a href="#/" aria-label="Home" className="home">{root === ROOT ? 'Home' : <House size={16} />}</a>
-            {trail.map((n) => <a key={n.id} href={nodeLink(n.id)}>{nameOf(n.id)}</a>)}
+            {trail.map((n) => <a key={n.id} href={linkTo(n.id)}>{nameOf(n.id)}</a>)}
           </>
         )}
       </nav>
@@ -68,7 +67,7 @@ export function TopBar() {
       <label className={`search${query ? ' active' : ''}`}>
         <Search size={16} />
         <input
-          ref={field} type="search" placeholder={search} aria-label={search} defaultValue={query} enterKeyHint="search" autoCapitalize="none"
+          ref={field} type="search" placeholder="Search" aria-label="Search" defaultValue={query} enterKeyHint="search" autoCapitalize="none"
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
@@ -113,8 +112,8 @@ export function Sidebar() {
   const link = (to: string, on: boolean, icon: React.ReactNode, text: string, count = 0) => (
     <a key={to} href={to} aria-current={on ? 'page' : undefined} onClick={(e) => {
       e.preventDefault();
-      go(to);
       if (innerWidth <= 900) setPreference({ sidebar: false });
+      go(to);
     }}>{icon}<span>{text}</span>{count > 0 && <small>{count}</small>}</a>
   );
   const place = (at: Page, count = 0) => {
@@ -165,6 +164,16 @@ export function AddBubble() {
   return busy ? null : <button className="bubble" aria-label="Quick add" onClick={() => openCapture()}><Plus size={26} /></button>;
 }
 
+/** Where the page does not shrink for the keyboard of a phone, what is at the bottom is lifted by what the keyboard covers. */
+export function liftAboveKeyboard() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const off = new AbortController();
+  const lift = () => document.documentElement.style.setProperty('--lift', `${Math.max(0, innerHeight - vv.height - vv.offsetTop)}px`);
+  for (const type of ['resize', 'scroll']) vv.addEventListener(type, lift, { signal: off.signal });
+  return () => off.abort();
+}
+
 const button = (label: string, icon: React.ReactNode, act: () => void, off = false, pressed?: boolean) => (
   <button key={label} aria-label={label} title={label} disabled={off} aria-pressed={pressed} onClick={act}>{icon}</button>
 );
@@ -175,27 +184,13 @@ export function Toolbar() {
   // Whether it can be outdented depends on where it is now.
   useOutlineVersion();
   const editing = useStore(ui, (s) => s.editing);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!editing || !vv) return;
-    // Where the page does not shrink for the keyboard, lift the bar by what the keyboard covers.
-    const lift = () => ref.current?.style.setProperty('--lift', `${Math.max(0, innerHeight - vv.height - vv.offsetTop)}px`);
-    lift();
-    vv.addEventListener('resize', lift);
-    vv.addEventListener('scroll', lift);
-    return () => {
-      vv.removeEventListener('resize', lift);
-      vv.removeEventListener('scroll', lift);
-    };
-  }, [editing !== null]);
   if (!editing) return null;
   const row = rowOf(editing.key);
   if (!row) return null;
   const title = isTitle(row);
   const todo = outline.get(row.cid)?.kind === 'todo';
   return (
-    <div className="toolbar" ref={ref} role="toolbar" aria-label="Edit bullet" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
+    <div className="toolbar" role="toolbar" aria-label="Edit bullet" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
       {button('Outdent', <IndentDecrease size={20} />, () => outdentRows([row]), title || !row.parent)}
       {button('Indent', <IndentIncrease size={20} />, () => indentRows([row]), title)}
       {button('Move up', <ArrowUp size={20} />, () => shiftRows([row], -1), title)}

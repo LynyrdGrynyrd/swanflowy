@@ -237,6 +237,54 @@ export function* indexing(o: Outline): Steps<void> {
   }
 }
 
+/** How many letters are wrong, missing, too many or swapped. */
+function mistakes(a: string, b: string): number {
+  let before: number[] = [];
+  let last = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(last[j]! + 1, row[j - 1]! + 1, last[j - 1]! + Number(a[i - 1] !== b[j - 1]));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j]!, before[j - 2]! + 1);
+    }
+    before = last;
+    last = row;
+  }
+  return last[b.length]!;
+}
+
+/**
+ * For a search that finds nothing: the same one, with each word that is nowhere in the outline replaced by the one that
+ * looks most like it. Null when that does not help. The first letter has to be right, and short words all of them.
+ */
+export function* respelling(o: Outline, input: string): Steps<string | null> {
+  const unknown = new Set([...input.matchAll(/(?<!\S)[\p{L}\p{N}]{4,}(?!\S)/gu)].map((m) => fold(m[0])));
+  const words = new Map<string, number>();
+  let n = 0;
+  for (const node of [...o.walk()]) {
+    const { text } = indexed(node);
+    for (const word of unknown) if (text.includes(word)) unknown.delete(word);
+    for (const word of text.match(/[\p{L}\p{N}]{3,}/gu) ?? []) words.set(word, (words.get(word) ?? 0) + 1);
+    if (++n % STEP === 0) yield;
+  }
+  const better = new Map<string, string>();
+  for (const typed of unknown) {
+    const most = typed.length < 8 ? 1 : 2;
+    let best = most + 1;
+    for (const [word, count] of words) {
+      if (word[0] !== typed[0] || word.length < typed.length - most) continue;
+      // Someone may still be typing, so the start of a longer word will do. Of two that are as good, the more common one.
+      const off = Math.min(mistakes(typed, word), mistakes(typed, word.slice(0, typed.length)) + 0.5);
+      if (off >= most + 1 || off - count / 1e6 >= best) continue;
+      best = off - count / 1e6;
+      better.set(typed, word);
+    }
+    if (!better.has(typed)) return null;
+    yield;
+  }
+  return better.size ? input.replace(/(?<!\S)[\p{L}\p{N}]{4,}(?!\S)/gu, (word) => better.get(fold(word)) ?? word) : null;
+}
+
 /** Best matches for a jump-to box: name starts with it, then a word does, then anywhere. */
 export function findBullets(o: Outline, input: string, limit = 40, accept: (n: Node) => boolean = () => true): Node[] {
   const words = fold(input).split(/\s+/).filter(Boolean);

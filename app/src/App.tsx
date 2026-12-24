@@ -1,7 +1,7 @@
 import { Component, useEffect, useState } from 'react';
 import { App as NativeApp } from '@capacitor/app';
 import { formatDate, isDay, nodeLink, ROOT } from '@swanflowy/core';
-import { go, openBullet, reveal, setQuery, START } from './address.ts';
+import { closeTop, go, linkTo, openBullet, reveal, setQuery, START } from './address.ts';
 import { isNative } from './data/api.ts';
 import { askServer, disk, outline, sync, syncNow } from './data/engine.ts';
 import { CheckInDialog } from './journal/CheckInDialog.tsx';
@@ -11,9 +11,8 @@ import { redo, undo } from './outline/actions.ts';
 import { nameOf } from './outline/names.ts';
 import { OutlineView } from './outline/OutlineView.tsx';
 import { activeSpot } from './outline/spot.ts';
-import { suggest } from './outline/suggest.ts';
 import { CaptureBox } from './panels/Capture.tsx';
-import { AddBubble, PickBar, Sidebar, Toolbar, TopBar, useOutlineVersion } from './panels/chrome.tsx';
+import { AddBubble, liftAboveKeyboard, PickBar, Sidebar, Toolbar, TopBar, useOutlineVersion } from './panels/chrome.tsx';
 import { ConnectForm, Welcome } from './panels/Connect.tsx';
 import { ContextMenu, DatePicker, Enlarged, Help, History, Picker, SuggestList, Toast } from './panels/overlays.tsx';
 import { NotSynced } from './panels/NotSynced.tsx';
@@ -21,9 +20,10 @@ import { OnlyHere } from './panels/OnlyHere.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
 import { PLACES } from './panels/places.ts';
 import { SettingsPage } from './panels/Settings.tsx';
+import { Sheet } from './panels/Sheet.tsx';
 import { isApart, isTitle, selectedRows } from './screen.ts';
 import { useStore } from './store.ts';
-import { CLOSED, closeBox, openBox, openCapture, setPreference, ui, UNSELECTED } from './ui.ts';
+import { CLOSED, openBox, openCapture, setPreference, ui, UNSELECTED } from './ui.ts';
 
 type Gate = 'checking' | 'sign-in' | 'set-up' | 'welcome' | 'open';
 
@@ -94,6 +94,7 @@ function Main() {
   const day = useToday();
   useEffect(globalKeys, []);
   useEffect(backButton, []);
+  useEffect(liftAboveKeyboard, []);
   return (
     <div className={`shell${sidebar ? ' with-side' : ''}`}>
       <Sidebar />
@@ -122,6 +123,7 @@ function Main() {
       <AddBubble />
       <ContextMenu />
       <CaptureBox />
+      <Sheet />
       <Picker />
       <DatePicker />
       <Enlarged />
@@ -166,7 +168,7 @@ const goUp = () => {
   const { root } = ui.get();
   const here = outline.get(root);
   if (!here) return;
-  go(nodeLink(here.parent));
+  go(linkTo(here.parent));
 };
 
 function globalKeys() {
@@ -218,11 +220,8 @@ function backButton() {
   if (!isNative) return;
   const handle = NativeApp.addListener('backButton', () => {
     const s = ui.get();
-    if (suggest.get().items.length) suggest.set({ items: [] });
-    else if (openBox()) closeBox();
-    else if (s.sidebar) setPreference({ sidebar: false });
-    else if (s.selection || s.picked) ui.set(UNSELECTED);
-    else if (s.query) setQuery('');
+    if (closeTop()) return;
+    if (s.query) setQuery('');
     else if (s.page === 'outline' && s.root !== ROOT && !isApart(s.root)) goUp();
     else if (location.hash !== START) go(START);
     else void NativeApp.minimizeApp();

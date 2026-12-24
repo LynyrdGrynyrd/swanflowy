@@ -1,4 +1,4 @@
-import { bullet, caretIn, expect, expectOutline, focusedText, outlineOf, paste, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, menu, outlineOf, paste, test, write } from './fixtures.ts';
 
 test('type an outline with the keyboard only', async ({ app }) => {
   await app.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
@@ -457,4 +457,78 @@ test('on a Mac: its own keys, and its own names for them', async ({ device }) =>
   await mac.getByRole('menuitem', { name: 'More…' }).click();
   await expect(mac.locator('[data-command=duplicate] kbd')).toHaveText('⌘D');
   await expect(mac.locator('[data-command=delete] kbd')).toHaveText('⌘⇧⌫');
+});
+
+test('a date is a word, also while its bullet is edited', async ({ app }) => {
+  await write(app, `
+    Dentist @2030-01-03
+    Call @2030-01-04 Ana
+    Plain
+  `);
+  const raw = (text: string) => bullet(app, text).locator('.raw').first();
+  // Writing goes on in front of a date at the end, and the date stays one.
+  await caretIn(app, 'Dentist');
+  await expect(raw('Dentist')).toBeHidden();
+  await app.keyboard.press('End');
+  await app.keyboard.type('at 5');
+  await expect.poll(() => focusedText(app)).toBe('Dentist at 5| @2030-01-03');
+  await expect(raw('Dentist')).toBeHidden();
+  await app.keyboard.press('ArrowRight');
+  await expect.poll(() => focusedText(app)).toBe('|Call @2030-01-04 Ana');
+  await app.keyboard.press('ArrowLeft');
+  await expect.poll(() => focusedText(app)).toBe('Dentist at 5| @2030-01-03');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('new');
+  // Delete in front of it, or Backspace behind it, takes all of it away.
+  await caretIn(app, 'Dentist');
+  await app.keyboard.press('End');
+  await app.keyboard.press('Delete');
+  await caretIn(app, 'Call');
+  await app.keyboard.press('Home');
+  for (let i = 0; i < 6; i++) await app.keyboard.press('ArrowRight');
+  await expect.poll(() => focusedText(app)).toBe('Call @2030-01-04 |Ana');
+  await app.keyboard.press('Shift+ArrowRight');
+  await app.keyboard.type('B');
+  await app.keyboard.press('ArrowLeft');
+  await app.keyboard.press('ArrowLeft');
+  await app.keyboard.type('x');
+  await expect.poll(() => outlineOf(app)).toEqual([expect.stringMatching(/^Dentist at 5 ?$/), 'new', 'Call x @2030-01-04 Bna', 'Plain']);
+  await app.keyboard.press('Delete');
+  await expect.poll(async () => (await outlineOf(app))[2]).toBe('Call x Bna');
+  await app.keyboard.press('Control+z');
+  await expect.poll(async () => (await outlineOf(app))[2]).toBe('Call x @2030-01-04 Bna');
+  // All of the text is with its date.
+  await app.keyboard.press('Control+a');
+  await app.keyboard.type('Call Jo');
+  await expect.poll(async () => (await outlineOf(app))[2]).toBe('Call Jo');
+  // Typed by hand, it is shown as it is written until the caret leaves it.
+  await caretIn(app, 'Plain');
+  await app.keyboard.press('End');
+  await app.keyboard.type(' @2030-01-05');
+  await expect(raw('Plain')).toBeVisible();
+  await app.keyboard.type(' 09:00');
+  await expect(raw('Plain')).toHaveText('@2030-01-05 09:00');
+  await app.keyboard.type(' more');
+  await expect(raw('Plain')).toBeHidden();
+  await app.keyboard.press('Enter');
+  await expect.poll(async () => (await outlineOf(app)).slice(3)).toEqual(['Plain @2030-01-05 09:00 more', '']);
+});
+
+test('a bullet with a date is called by it in words, and a link to it leaves the date out', async ({ app }) => {
+  await write(app, `
+    Dentist @2031-01-03
+    See
+  `);
+  await app.keyboard.press('Control+k');
+  await app.keyboard.type('dentist');
+  await expect(app.locator('.results')).toContainText('Dentist Fri, Jan 3, 2031');
+  await app.keyboard.press('Escape');
+  await caretIn(app, 'See');
+  await app.keyboard.press('End');
+  await app.keyboard.type(' [[dent');
+  await app.keyboard.press('Enter');
+  await expect.poll(async () => (await outlineOf(app))[1]).toMatch(/^See \[Dentist\]\(/);
+  await menu(app, 'Dentist', 'Delete');
+  await app.locator('aside').getByRole('link', { name: 'Trash' }).click();
+  await expect(app.locator('main')).toContainText('Dentist Fri, Jan 3, 2031');
 });

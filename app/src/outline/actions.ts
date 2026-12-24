@@ -147,7 +147,8 @@ export function removeRows(selected: Row[], focus?: Row) {
   const count = rows.reduce((n, r) => n + 1 + (r.id === r.cid ? [...outline.walk(r.id)].length : 0), 0);
   run(remove(outline, ids(rows)), focus && { id: focus.id, key: focus.key, at: 'end' });
   if (!focus) ui.set(UNSELECTED);
-  if (count > 1) toast(`Deleted ${count} bullets`, { label: 'Undo', run: undo });
+  // On a page like Today nothing shows where it was.
+  if (count > 1 || ui.get().page !== 'outline') toast(count > 1 ? `Deleted ${count} bullets` : 'Deleted', { label: 'Undo', run: undo });
 }
 
 export function duplicateRows(selected: Row[]) {

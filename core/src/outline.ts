@@ -81,6 +81,8 @@ export class Outline {
   private marked = new Set<string>();
   /** Bullets that have a # in them. */
   private tagged = new Set<string>();
+  /** Lists and days that are shown, but not made yet. */
+  private previews = new Map<string, Draft & { t: 'create' }>();
   private undoStack: UndoEntry[] = [];
   private redoStack: UndoEntry[] = [];
   private lastTs = 0;
@@ -212,7 +214,7 @@ export class Outline {
 
   /** Every bullet, also the ones in the trash. */
   all(): Node[] {
-    return [...this.view.values()];
+    return [...this.view.values()].filter((n) => !this.isPreview(n.id));
   }
 
   /** Whether a bullet with this id was deleted for good. A new one can't have it, except for the lists and days with fixed ids. */
@@ -292,6 +294,42 @@ export class Outline {
     return inverse;
   }
 
+  /**
+   * Shows a list or a day that nobody made yet, instead of the one before. The first edit that is about it makes it;
+   * looking at it leaves nothing behind. When something for it has to come out of the trash, that happens at once.
+   */
+  preview(make: () => Draft[]): void {
+    const before = [...this.previews.keys()];
+    this.previews.clear();
+    const changed = new Set(before.filter((id) => this.setView(id, this.compute(id))));
+    const drafts = make();
+    if (drafts.some((d) => d.t !== 'create')) this.run(drafts, { undo: false });
+    else for (const d of drafts) if (d.t === 'create') this.previews.set(d.id, d);
+    for (const id of this.previews.keys()) if (this.setView(id, this.compute(id))) changed.add(id);
+    if (changed.size) this.notify(changed);
+  }
+
+  /** Not when another device or tab has made it meanwhile. */
+  private isPreview(id: string): boolean {
+    const preview = this.previews.get(id);
+    return preview !== undefined && this.view.get(id) === preview.node;
+  }
+
+  /** What has to be made before this edit can be. */
+  private unmade(d: Draft): Draft[] {
+    const about = d.t === 'create' ? [d.node.parent, d.node.mirrorOf ?? ROOT] : d.t === 'move' ? [d.id, d.parent] : [d.id];
+    // An edit of something around it may delete that, with everything in it.
+    if (d.t !== 'create') about.push(...[...this.previews.keys()].filter((id) => this.isInside(id, d.id)));
+    return about.flatMap((id) => {
+      if (!this.isPreview(id)) return [];
+      const preview = this.previews.get(id)!;
+      const first = this.unmade(preview);
+      this.previews.delete(id);
+      this.setView(id, this.compute(id));
+      return [...first, preview];
+    });
+  }
+
   private remember(drafts: Draft[], inverse: Draft[], isTyping = false) {
     this.redoStack = [];
     const now = this.now();
@@ -334,6 +372,9 @@ export class Outline {
 
   /** Applies drafts to the view, queues them, and returns the edits that undo them. */
   private perform(drafts: Draft[]): Draft[] {
+    // It stays when the edit is undone, like a page that was opened.
+    const first = drafts.flatMap((d) => this.unmade(d));
+    if (first.length) this.perform(first);
     const inverse: Draft[] = [];
     const touched = new Set<string>();
     const change = emptyChange();
@@ -653,7 +694,7 @@ export class Outline {
 
   private compute(id: string): Node | undefined {
     const row = this.latest(id);
-    return row?.purged ? undefined : row;
+    return row && !row.purged ? row : this.previews.get(id)?.node;
   }
 
   /**

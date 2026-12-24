@@ -8,7 +8,7 @@ import { bullet, caretIn, expect, expectOutline, focusedText, outlineOf, PNG, sy
 const iso = (days = 0) => new Date(Date.now() + days * 864e5).toLocaleDateString('sv');
 const search = (page: import('@playwright/test').Page) => page.locator('.search input');
 
-test('a search in one list says so, and goes on everywhere', async ({ app }) => {
+test('a search looks everywhere, and in one list when asked to', async ({ app }) => {
   await write(app, `
     Groceries
       milk
@@ -16,21 +16,37 @@ test('a search in one list says so, and goes on everywhere', async ({ app }) => 
       tickets
   `);
   await bullet(app, 'Trip').locator('.bullet').click();
-  await expect(search(app)).toHaveAttribute('placeholder', 'Search here');
   await search(app).fill('milk');
-  await expect(app.getByText('Nothing here matches “milk”.')).toBeVisible();
-  await app.getByRole('button', { name: 'Search everywhere' }).click();
   await expectOutline(app, `
     Groceries
       milk
   `);
-  await expect(app.getByRole('button', { name: 'Search everywhere' })).toHaveCount(0);
+  const only = app.getByRole('button', { name: 'Only in Trip' });
+  await only.click();
+  await expect(app.getByText('Nothing here matches “milk”.')).toBeVisible();
+  await search(app).fill('tickets');
+  await expectOutline(app, 'tickets');
+  await expect(only).toHaveAttribute('aria-pressed', 'true');
+  await only.click();
+  await expectOutline(app, `
+    Trip
+      tickets
+  `);
   // Back undoes the search in the box too, also while the caret is in it.
   await search(app).focus();
   await app.goBack();
   await expect(app.locator('.title .text')).toHaveText('Trip');
-  await app.goBack();
   await expect(search(app)).toHaveValue('');
+  // So does emptying the box.
+  await search(app).fill('milk');
+  await expect(bullet(app, 'Groceries')).toBeVisible();
+  await search(app).fill('');
+  await expect(app.locator('.title .text')).toHaveText('Trip');
+  // From Home there is nothing to limit it to.
+  await app.locator('aside').getByRole('link', { name: 'Home' }).click();
+  await search(app).fill('milk');
+  await expect(bullet(app, 'Groceries')).toBeVisible();
+  await expect(app.getByRole('button', { name: /^Only in/ })).toHaveCount(0);
 });
 
 test('a search that began on Today goes back there', async ({ app }) => {
