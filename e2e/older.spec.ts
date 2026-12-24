@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { addTo, checkIn, GOALS, IDEAS, INBOX, insertTrees, KINDS, MOMENTS, NOTES, Outline, PRIVATE, ROOT, SYNC_VERSION, VALUES, type Node } from '@swanflowy/core';
-import { bullet, caretIn, expect, HERE, outlineOf, synced, test as base, TestServer, write } from './fixtures.ts';
+import { bullet, caretIn, exchange, expect, HERE, outlineOf, synced, test as base, TestServer, write } from './fixtures.ts';
 
 // Phones keep their app until they are updated, and one that was offline for weeks still has edits from then.
 
@@ -79,13 +79,7 @@ for (const [age, name] of ['the last version that is out', 'a much older version
 
       // Another device puts everything there that this version knows, as soon as the app would send it.
       const o = new Outline();
-      const send = async () => {
-        for (let more = true; more; more = o.hasUnsent) {
-          const request = o.nextRequest();
-          const answer = await laptop.request.post(`${server.url}/api/sync`, { data: request, headers: { 'x-swanflowy': '1' } });
-          o.receive(request, await answer.json());
-        }
-      };
+      const send = () => exchange(o, laptop, server);
       const addEverything = async () => {
         await send();
         o.run(insertTrees(o, KINDS.map((kind) => ({ text: `A ${kind}`, kind, children: [] })), ROOT, o.children(ROOT).at(-1)!).drafts);

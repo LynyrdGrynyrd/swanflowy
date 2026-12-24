@@ -23,6 +23,7 @@
   "devDependencies": {
     "@playwright/test": "^1.63.0",
     "@types/node": "^26.6.12",
+    "axe-core": "4.14.1",
     "concurrently": "^10.1.0",
     "esbuild": "^0.28.2",
     "fast-check": "^5.0.1",

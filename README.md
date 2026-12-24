@@ -564,6 +564,8 @@ npm run typecheck
   with `FC_STORY=9` in place of `FC_RUNS` it plays one of them again, and makes it as short as it can.
 - `e2e/older.spec.ts` brings this version together with the last one that is out, and with an old one, as phones do that were
   offline for weeks. `scripts/older.sh` builds those in `~/.cache/swanflowy-older`; without a network it says `NOT CHECKED`.
+- `e2e/accessibility.spec.ts` looks at every page with [axe](https://github.com/dequelabs/axe-core), by day and by night, on a
+  phone and on a computer. A new page has to be added to the list in it.
 - GitHub runs all tests on every push (`.github/workflows/checks.yml`). It also builds the Android app, without the
   signing key, and installs the server with Docker Compose as described above.
 - `docs/knots.md` lists the knots that were untangled in the code, and the ones left as they are.
