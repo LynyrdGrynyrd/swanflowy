@@ -2,14 +2,13 @@ import { useState } from 'react';
 import type { CalendarList } from '@swanflowy/core';
 import { askForAppointments } from '../appointments.ts';
 import { fail, toast } from '../ui.ts';
-import { Part, useAttempt, useServer } from './Part.tsx';
+import { ServerPart, useAttempt, useServer } from './Part.tsx';
 
 /** A server before version 0.14 has no such thing, and then neither has this page. */
 export function Calendars() {
-  const { now: list, send } = useServer<CalendarList>('/api/calendars');
+  const { now, send } = useServer<CalendarList>('/api/calendars');
   const [adding, setAdding] = useState(false);
   const { busy, error, attempt } = useAttempt();
-  if (!list) return null;
   const change = async (json: Record<string, unknown>) => {
     await send({ json });
     void askForAppointments();
@@ -24,8 +23,8 @@ export function Calendars() {
     });
   };
   return (
-    <Part title="Calendars" now={list.some((c) => c.problem) ? <b className="error">Need attention</b> : list.map((c) => c.name).join(', ')}>
-      {() => (
+    <ServerPart title="Calendars" value={now} now={(list) => (list.some((c) => c.problem) ? <b className="error">Need attention</b> : list.map((c) => c.name).join(', ') || 'None')}>
+      {(list) => (
         <>
           <p>Shows your appointments on <i>Today</i> and in <i>Upcoming</i>. They are only to look at. What you change in your calendar shows here a little later.</p>
           {list.map((c) => (
@@ -53,6 +52,6 @@ export function Calendars() {
           )}
         </>
       )}
-    </Part>
+    </ServerPart>
   );
 }

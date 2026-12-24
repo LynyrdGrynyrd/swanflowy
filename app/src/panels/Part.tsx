@@ -3,12 +3,19 @@ import { ApiError, messageOf } from '../data/api.ts';
 import { api } from '../data/engine.ts';
 import { Fold } from '../outline/Fold.tsx';
 import { useStore } from '../store.ts';
-import { ui } from '../ui.ts';
+import { save, saved, ui } from '../ui.ts';
 
-/** A part of the settings: one line, which opens. `now` says how it stands, so that there is no need to open it for that. */
-export function Part({ title, now, children }: { title: string; now?: React.ReactNode; children: () => React.ReactNode }) {
+interface PartProps {
+  title: string;
+  /** How it stands, so that there is no need to open it for that. Null while that is not known yet: it has its place already. */
+  now?: React.ReactNode;
+  children: () => React.ReactNode;
+}
+
+/** A part of the settings: one line, which opens. */
+export function Part({ title, now, children }: PartProps) {
   const wanted = useStore(ui, (s) => s.part === title);
-  return <Fold key={String(wanted)} className="part" unfolded={wanted} title={<><h2>{title}</h2><small>{now}</small></>}>{children}</Fold>;
+  return <Fold key={String(wanted)} className="part" unfolded={wanted} title={<><h3>{title}</h3>{now !== undefined && <small>{now}</small>}</>}>{children}</Fold>;
 }
 
 /** Undefined until the server has answered, null when it did not, and false when it is an older one that knows no such thing. */
@@ -24,8 +31,28 @@ export function useServer<T>(path: string) {
 }
 export type OnServer<T> = ReturnType<typeof useServer<T>>;
 
-/** In the place of what the server did not tell. */
-export const NoAnswer = ({ now }: { now: Answer<unknown> }) => (now === null || now === false) && <p>This shows when the server can be reached.</p>;
+/** In the place of what the server did not tell, or not yet. */
+export const NoAnswer = ({ now }: { now: undefined | null | false }) => <p>{now === undefined ? 'One moment…' : 'This shows when the server can be reached.'}</p>;
+
+interface ServerPartProps<T> {
+  title: string;
+  value: Answer<T>;
+  now: (value: T) => React.ReactNode;
+  children: (value: T) => React.ReactNode;
+}
+
+/**
+ * A part about something on the server. It is there before the server has answered, so that nothing moves then. Only a
+ * server that is too old for it has no such part. This device remembers that for the next time.
+ */
+export function ServerPart<T extends object>({ title, value, now, children }: ServerPartProps<T>) {
+  const key = `without.${title}`;
+  const wasMissing = saved(key) === 'yes';
+  const isMissing = value === undefined || value === null ? wasMissing : value === false;
+  useEffect(() => { if (isMissing !== wasMissing) save(key, isMissing ? 'yes' : 'no'); });
+  if (isMissing) return null;
+  return <Part title={title} now={value ? now(value) : null}>{() => (value ? children(value) : <NoAnswer now={value} />)}</Part>;
+}
 
 /** What the device says, also when its owner comes back from the settings of the device. */
 export function useDevice<T>(ask: () => Promise<T>) {

@@ -69,8 +69,7 @@ export function Agents() {
   return (
     <>
       <p>Let AI agents and scripts work with your outline. Each gets access of its own, puts its name on what it adds, and can be undone below. The journal and the moments you keep stay hidden from them until you allow it, and the page <i>Private</i> always does.</p>
-      <NoAnswer now={now} />
-      {now && now.agents.map((a) => (
+      {!now ? <NoAnswer now={now} /> : now.agents.map((a) => (
         <div className="entry" key={a.id}>
           <div className="what">
             <span>{a.name}</span>
@@ -113,7 +112,7 @@ export function Agents() {
 
       {runs.length > 0 && (
         <>
-          <h3>What they did</h3>
+          <h4>What they did</h4>
           {runs.slice(0, all ? undefined : 8).map((r) => (r.count === 1 ? entry(r.log[0]!) : (
             <div key={r.from}>
               <div className="entry">

@@ -4,15 +4,13 @@ import { outline } from '../data/engine.ts';
 import { run } from '../screen.ts';
 import { fail, toast } from '../ui.ts';
 import { useOutlineVersion } from './chrome.tsx';
-import { Part, type OnServer } from './Part.tsx';
+import { ServerPart, type OnServer } from './Part.tsx';
 
 type Vehicle = LubeLoggerSettings['vehicles'][number];
 
 /** Where fill-ups are handed on to. A server before version 0.14 has no such thing, and then neither has this page. */
-export function LubeLogger({ now: services, send }: OnServer<Services>) {
+export function LubeLogger({ now, send }: OnServer<Services>) {
   const [changing, change] = useState(false);
-  const now = services && services.lubelogger;
-  if (!now) return null;
   const connect = (lubelogger: { url: string; key?: string } | null, done: string) => void send({ json: { lubelogger } }).then(() => {
     change(false);
     toast(done);
@@ -23,20 +21,20 @@ export function LubeLogger({ now: services, send }: OnServer<Services>) {
     connect({ url: url!, ...(key ? { key } : {}) }, 'Connected');
   };
   return (
-    <Part title="LubeLogger" now={now.url ? new URL(now.url).host : 'Off'}>
-      {() => (
+    <ServerPart title="LubeLogger" value={now && (now.lubelogger ?? false)} now={({ url }) => (url ? new URL(url).host : 'Off')}>
+      {({ url, hasKey, vehicles, problem }) => (
         <>
           <p>LubeLogger is a logbook for cars that you run yourself. When you add a fill-up here, your server hands it on. The line then says <i>In LubeLogger</i>, and what you change in it after that stays here.</p>
-          {now.url && now.problem && <p className="error">Last time: {now.problem}</p>}
-          {now.url && !changing ? (
+          {url && problem && <p className="error">Last time: {problem}</p>}
+          {url && !changing ? (
             <>
-              <Vehicles all={now.vehicles} address={now.url} />
+              <Vehicles all={vehicles} address={url} />
               <div className="buttons"><button onClick={() => change(true)}>Change</button><button onClick={() => connect(null, 'Turned off')}>Turn off</button></div>
             </>
           ) : (
             <form className="stack" onSubmit={save}>
-              <label>Address<input name="url" type="url" required autoFocus={changing} defaultValue={now.url} placeholder="http://192.168.1.20:8080" /></label>
-              <label>Key<input name="key" type="password" autoComplete="off" placeholder={now.hasKey ? 'Saved on your server' : ''} /></label>
+              <label>Address<input name="url" type="url" required autoFocus={changing} defaultValue={url} placeholder="http://192.168.1.20:8080" /></label>
+              <label>Key<input name="key" type="password" autoComplete="off" placeholder={hasKey ? 'Saved on your server' : ''} /></label>
               <p>Make one in LubeLogger, under <i>Profile</i> and <i>Manage API Keys</i>, with the role <i>Editor</i>. If it has no sign-in, leave this empty. The key stays on your server.</p>
               <div className="buttons">
                 <button className="primary">Connect</button>
@@ -46,7 +44,7 @@ export function LubeLogger({ now: services, send }: OnServer<Services>) {
           )}
         </>
       )}
-    </Part>
+    </ServerPart>
   );
 }
 

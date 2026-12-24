@@ -45,7 +45,7 @@ export function VoiceNotes({ onChange }: { onChange: () => void }) {
           <label><input type="radio" name="voice" checked={!onPhone} onChange={() => choose(false)} />The service below: usually more accurate</label>
         </fieldset>
       )}
-      <NoAnswer now={settings} />
+      {!settings && <NoAnswer now={settings} />}
       {services.map((s, i) => (editing === s.id ? form(s) : (
         <div className="entry" key={s.id}>
           <div className="what">
