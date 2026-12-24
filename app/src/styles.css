@@ -410,7 +410,7 @@ button.danger { background: var(--danger); color: var(--bg); }
 .closing .entry .buttons button { padding: 6px 11px; color: var(--soft); font-size: 15px; font-weight: 500; }
 .closing button.entry { width: calc(100% + 12px); flex: none; text-align: left; }
 /* Large text puts the day below the words. */
-.closing button.entry .what { flex-basis: 45%; }
+.closing button.entry .what { flex-basis: 33%; }
 .closing button.entry .when { min-height: 0; margin-left: auto; }
 .closing button.entry > svg { flex: none; color: var(--flag, var(--faint)); }
 .closing .entry[aria-pressed='true'] { background: var(--select); }
@@ -509,6 +509,7 @@ kbd { font: inherit; }
   .menu, .sheet { animation: slide-up 0.24s cubic-bezier(0.2, 0.9, 0.3, 1); }
   /* What goes on to the next step is always in the same place, under the thumb. */
   .closing { min-height: 100%; }
+  @media (max-width: 380px) { .closing .entry .buttons { margin-left: 0; } }
   .veil:has(> .closing) { padding-bottom: calc(16px + var(--lift, 0px)); }
   .veil:has(> .sheet) { align-items: end; padding: 0 0 var(--lift, 0px); }
   .sheet { border-radius: 18px 18px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
