@@ -60,29 +60,49 @@ jobs:
         working-directory: app/android
 
   install:
-    name: Install as in the README
-    runs-on: ubuntu-latest
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Install as in the README, machine: ubuntu-latest }
+          - { name: Install on ARM, machine: ubuntu-24.04-arm }
+    # The version that is made here, not the one that is out.
+    env: { PULL: never }
     steps:
       - uses: actions/checkout@v7
-      - run: cp .env.example .env && mkdir -p data && sudo chown 1000:1000 data
-      - run: docker compose up -d --build --wait
-      - name: It shows a setup code, serves the app, and makes a backup
+      - run: docker compose build
+      - name: One command installs it and shows a setup code
         run: |
-          docker compose logs | grep -E '[[:alnum:]]{4}-[[:alnum:]]{4}-[[:alnum:]]{4}'
+          ./install.sh | tee installed.txt
           curl -fsS http://localhost:8420/ | grep -i '<title>Swanflowy'
+          code=$(grep -oE '[[:alnum:]]{4}-[[:alnum:]]{4}-[[:alnum:]]{4}' installed.txt)
+          curl -fsS http://localhost:8420/api/setup -H 'X-Swanflowy: 1' -H 'Content-Type: application/json' -d "{\"code\":\"$code\",\"password\":\"only for this test\"}"
+      - name: An agent gets a key and adds something, and a backup is made
+        working-directory: /home/runner/swanflowy
+        run: |
+          key=$(docker compose exec -T swanflowy swanflowy add-agent Robo | grep -oE 'swan_[A-Za-z0-9_-]+' | head -n 1)
+          curl -fsS http://localhost:8420/api/v1/add -H "Authorization: Bearer $key" -H 'Content-Type: application/json' -d '{"text":"Hello","kind":"todo"}'
           docker compose exec -T swanflowy swanflowy backup
           sudo ls data/backups | grep '\.db$'
-      - name: It also runs with the settings of a NAS, and copies its backup to the second folder
+      - name: The same command updates it, and keeps what is there
         run: |
-          docker compose down
+          ./install.sh | grep 'up to date'
+          docker rm -f swanflowy
+      - name: By hand, with the settings of a NAS, it copies its backup to the second folder
+        run: |
           sudo mkdir -p /mnt/nas/swanflowy /mnt/disk2/swanflowy && sudo chown -R 99:100 /mnt/nas /mnt/disk2
           printf 'DATA_FOLDER=/mnt/nas/swanflowy\nBACKUP_FOLDER=/mnt/disk2/swanflowy\nOWNER=99:100\nTZ=America/New_York\nLISTEN=127.0.0.1:8420\n' > .env
-          docker compose up -d --wait
+          docker compose up -d --wait --pull never
           curl -fsS http://127.0.0.1:8420/ | grep -i '<title>Swanflowy'
           timeout 30 sh -c "until ls /mnt/disk2/swanflowy/backups | grep '\.db$'; do sleep 1; done"
-      - run: docker compose logs
+      - run: docker logs swanflowy
         if: failure()
+      # What scripts/publish.sh does. Better that it fails here than there.
+      - run: docker build --platform linux/amd64,linux/arm64 .
+        if: matrix.machine == 'ubuntu-latest'
 
   publish:
     name: Publish a new version

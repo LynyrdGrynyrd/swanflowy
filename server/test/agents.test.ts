@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -338,6 +339,22 @@ describe('access', () => {
       expect((await fetch(base + path, { headers: { authorization: `Bearer ${key}` } })).status).toBe(401);
     }
     expect((await fetch(`${base}/api/agents`)).status).toBe(401);
+  });
+
+  it('comes from a command on the server too, which starts with little', async () => {
+    const run = (...args: string[]) => execFileSync(process.execPath, [join(import.meta.dirname, '../src/main.ts'), 'add-agent', ...args],
+      { env: { ...process.env, DATA_DIR: join(dir, 'data'), LISTEN: '127.0.0.1:9000', PUBLIC_URL: '' }, encoding: 'utf8', stdio: 'pipe' });
+    const made = run('Claude Code');
+    const key = made.match(/swan_[\w-]+/)![0];
+    expect(made).toContain(`claude mcp add --scope user --transport http swanflowy http://localhost:9000/mcp --header "Authorization: Bearer ${key}"`);
+    expect((await post('/api/v1/add', { text: 'Hello' }, { authorization: `Bearer ${key}` })).status).toBe(200);
+    run('Claude Code', 'write');
+    expect(new Agents(db).list().map((a) => [a.name, a.access, a.journal])).toEqual([['Claude Code 2', 'write', false], ['Claude Code', 'add', false]]);
+    expect(() => run()).toThrow('Makes a key');
+    expect(() => run('Robo', 'all')).toThrow('Makes a key');
+    new Auth(db).reset();
+    expect(() => run('Robo')).toThrow('Choose a password first');
+    expect(new Agents(db).list()).toEqual([]);
   });
 
   it('ends when the key is removed, and can be changed', async () => {

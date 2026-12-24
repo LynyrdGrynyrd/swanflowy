@@ -252,7 +252,9 @@ test('an agent with a key: its work shows up at once, signed, and can be undone'
   await part(app, 'Agents');
   await app.getByRole('button', { name: 'New key' }).click();
   await app.getByLabel('Name').fill('Robo');
+  await expect(app.getByRole('radio', { name: 'Read and add' })).toBeChecked();
   await app.getByRole('button', { name: 'Create key' }).click();
+  await expect(app.locator('.copy', { hasText: 'Claude Code' })).toContainText('--scope user');
   await expect(app.locator('.copy code').first()).toHaveText(`${server.url}/mcp`);
   const key = (await app.locator('.copy code').nth(1).textContent())!;
   expect(key).toMatch(/^swan_/);
@@ -409,7 +411,7 @@ test('swiping on Today: to the right it is done, to the left it is for tomorrow'
   await openSide(phone);
   await side(phone, 'Today').tap();
   await phone.getByRole('button', { name: 'Add to-do' }).tap();
-  for (const text of ['Buy milk 5pm', 'Call Ana']) {
+  for (const text of ['Buy milk today 5pm', 'Call Ana']) {
     await phone.keyboard.type(text);
     await phone.keyboard.press('Enter');
   }

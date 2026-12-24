@@ -1,6 +1,8 @@
 import { accessSync, constants, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { connectClaude } from '@swanflowy/core';
+import { Agents, isAccess } from './agents.ts';
 import { createApp } from './app.ts';
 import { Auth } from './auth.ts';
 import { Backups, makeBackup, restoreBackup } from './backups.ts';
@@ -25,6 +27,37 @@ switch (command) {
     const code = new Auth(db).reset();
     db.close();
     console.log(`Password removed, all devices signed out and all agents disconnected. Open Swanflowy and set a new one with this code:\n\n    ${code}\n`);
+    break;
+  }
+  case 'add-agent': {
+    const [name, access = 'add'] = rest;
+    if (!name || name.startsWith('-') || !isAccess(access) || rest.length > 2) {
+      console.error(`Makes a key for an agent, with the name that it gets in the outline:
+
+    add-agent "<name>"          it may read and add
+    add-agent "<name>" read     it may only read
+    add-agent "<name>" write    it may also change, move and delete`);
+      process.exit(1);
+    }
+    const db = new Database(dataDir);
+    const isSetUp = new Auth(db).isSetUp;
+    if (isSetUp) {
+      const { agent, token } = new Agents(db).create(name, access);
+      const address = process.env.PUBLIC_URL || `http://localhost:${process.env.LISTEN?.split(':').at(-1) || port}`;
+      console.log(`${agent.name} can connect now. Its key is not shown again:
+
+    ${token}
+
+This connects Claude Code:
+
+    ${connectClaude(address, token)}
+
+Another program needs the address ${address}/mcp and the header "Authorization: Bearer <key>".
+On another computer, use the address there that opens Swanflowy in its browser. The agent
+does not see the journal, unless you allow it under Settings → Agents.`);
+    } else console.error('Choose a password first: open Swanflowy and enter the setup code from its log.');
+    db.close();
+    if (!isSetUp) process.exit(1);
     break;
   }
   case 'backup': {
@@ -55,7 +88,7 @@ switch (command) {
     break;
   }
   default:
-    console.error(`Unknown command "${command}". Commands: serve, backup, restore <file>, reset-password`);
+    console.error(`Unknown command "${command}". Commands: serve, add-agent <name>, backup, restore <file>, reset-password`);
     process.exit(1);
 }
 

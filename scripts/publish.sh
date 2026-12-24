@@ -23,7 +23,7 @@ fi
 
 # First make everything, then publish it: a mistake in one of the two leaves nothing half out.
 if [ $released = no ]; then
-  docker build --label org.opencontainers.image.source=https://github.com/lynyrdgrynyrd/swanflowy -t "$image:$version" -t "$image:latest" .
+  docker build --platform linux/amd64,linux/arm64 --label org.opencontainers.image.source=https://github.com/lynyrdgrynyrd/swanflowy -t "$image:$version" -t "$image:latest" .
 fi
 
 made=()

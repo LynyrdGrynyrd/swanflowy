@@ -19,6 +19,7 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-false}
       BACKUP_DIR: ${BACKUP_FOLDER:+/backup}
       PUBLIC_URL: ${PUBLIC_URL:-}
+      LISTEN: ${LISTEN:-8420}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-95}
     # It needs nothing of the system but its data folder.
     read_only: true
