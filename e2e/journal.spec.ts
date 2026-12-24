@@ -163,7 +163,7 @@ test('the calendar: months, a year in colors, and how often each mood was', asyn
   const month = new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   await press(app, month);
   await expect(app.locator('.calendar h2')).toHaveText(month);
-  await expect(app.locator('.tally')).toHaveText('01000');
+  await expect(app.locator('.tally')).toHaveText('00010');
 });
 
 test('what can be checked in is no place to move things to', async ({ app }) => {

@@ -1,4 +1,4 @@
-import { devices } from '@playwright/test';
+import { devices, type Locator } from '@playwright/test';
 import { bullet, expect, expectOutline, inMenu, part, synced, test, write } from './fixtures.ts';
 
 test('the menu of a bullet shows what is used most, and the rest after More…', async ({ app, device }) => {
@@ -155,4 +155,45 @@ test('a note says how it goes on, and what needs no words has none', async ({ ap
   await expect(app.locator('.first-line')).toHaveCount(0);
   await app.locator('aside').getByRole('link', { name: 'Today' }).click();
   await expect(app.locator('.entry .what')).toHaveText('Call Ana');
+});
+
+test('on a phone, pages start at one edge, and a finger finds what is small', async ({ app, device }) => {
+  await write(app, `
+    House
+      Roof
+        Tiles
+    Projects
+      Doing
+        Shelf
+  `);
+  await synced(app);
+  const phone = await device(devices['Pixel 7']);
+  await expect(bullet(phone, 'Tiles')).toBeVisible();
+  // How wide and high the place is that a tap can hit, seen from the middle.
+  const reach = (what: Locator) => what.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hits = (dx: number, dy: number) => {
+      let n = 0;
+      while (n < 40 && el.contains(document.elementFromPoint(r.x + r.width / 2 + dx * (n + 1), r.y + r.height / 2 + dy * (n + 1)))) n++;
+      return n;
+    };
+    return [hits(-1, 0) + hits(1, 0) + 1, hits(0, -1) + hits(0, 1) + 1];
+  });
+  for (const [what, width, height] of [['.toggle', 30, 36], ['.bullet', 26, 36], ['.add-row', 44, 44]] as const) {
+    const [w, h] = await reach(phone.locator(what).first());
+    expect(w, what).toBeGreaterThanOrEqual(width);
+    expect(h, what).toBeGreaterThanOrEqual(height);
+  }
+  const left = async (what: string) => Math.round((await phone.locator(what).first().boundingBox())!.x);
+  const side = async (name: string) => {
+    await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
+    await phone.locator('aside').getByRole('link', { name, exact: true }).tap();
+  };
+  await side('Today');
+  await expect(phone.locator('h1')).toHaveText('Today');
+  const edge = await left('h1');
+  await side('House');
+  await expect(phone.locator('.title .text')).toHaveText('House');
+  expect(await left('.title .text')).toBe(edge);
+  for (const size of await reach(phone.locator('.title .more'))) expect(size).toBeGreaterThanOrEqual(44);
 });

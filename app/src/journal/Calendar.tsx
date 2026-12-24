@@ -92,7 +92,7 @@ function Summary({ c, values, over }: { c: CheckIn; values: number[]; over: numb
   const some = values.filter((v) => v > 0).length;
   if (c.kind === 'faces') {
     const count = (face: number) => values.filter((v) => Math.min(5, Math.max(1, Math.round(v))) === face).length;
-    return <div className="tally">{[5, 4, 3, 2, 1].map((n) => <span key={n}><Face value={n} size={24} filled />{count(n)}</span>)}</div>;
+    return <div className="tally">{[1, 2, 3, 4, 5].map((n) => <span key={n}><Face value={n} size={24} filled />{count(n)}</span>)}</div>;
   }
   const on = `on ${some} of ${values.length} ${values.length === 1 ? 'day' : 'days'}`;
   return (

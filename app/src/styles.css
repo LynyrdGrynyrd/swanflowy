@@ -19,6 +19,8 @@
   --shadow: 0 8px 28px light-dark(#16323c26, #0008), 0 1px 3px light-dark(#16323c1f, #0006);
   --indent: 28px;
   --gutter: 26px;
+  /* How far the rows go on to the left of that: on a phone to the edge of the screen, for the finger. */
+  --reach: 0px;
   --box: 20px;
   --size: 16px;
   --leading: 1.5;
@@ -90,7 +92,7 @@ aside .foot > div { display: flex; }
 aside .foot > div > a { flex: 1; }
 .switch input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
 
-main { max-width: 860px; margin: 0 auto; padding: 8px max(20px, env(safe-area-inset-right)) 45vh max(20px, env(safe-area-inset-left)); }
+main { --edge: max(20px, env(safe-area-inset-right)); max-width: 860px; margin: 0 auto; padding: 8px var(--edge) 45vh max(20px, env(safe-area-inset-left)); }
 /* A board gets the width it can use. */
 main:has(> .outline > .board) { max-width: 1500px; }
 @media (min-width: 901px) {
@@ -102,13 +104,16 @@ main:has(> .outline > .board) { max-width: 1500px; }
 /* ---- outline ---------------------------------------------------------------- */
 
 .outline { padding-left: var(--gutter); }
+/* A title starts where those of the other pages do, and the bullets below it hang to the right of that. */
+.outline > :not(.rows, .board, .add-row) { margin-left: calc(6px - var(--gutter)); }
+.outline > .board { margin-left: calc(2px - var(--gutter)); }
 .row { position: relative; }
 /* content-visibility clips, and the toggle sits left of the row, so rows start in the gutter. */
-.rows { margin-left: calc(-1 * var(--gutter)); }
+.rows { margin-left: calc(-1 * (var(--gutter) + var(--reach))); }
 .rows > .row {
-  padding-left: calc(var(--gutter) + var(--depth) * var(--indent)); content-visibility: auto; contain-intrinsic-size: auto 30px;
+  padding-left: calc(var(--gutter) + var(--reach) + var(--depth) * var(--indent)); content-visibility: auto; contain-intrinsic-size: auto 30px;
   /* One faint line for each level above. */
-  background: repeating-linear-gradient(to right, transparent 0 8px, var(--line) 8px 9px, transparent 9px var(--indent)) no-repeat var(--gutter) 0 / calc(var(--depth) * var(--indent)) 100%;
+  background: repeating-linear-gradient(to right, transparent 0 8px, var(--line) 8px 9px, transparent 9px var(--indent)) no-repeat calc(var(--gutter) + var(--reach)) 0 / calc(var(--depth) * var(--indent)) 100%;
 }
 
 .line { position: relative; display: flex; align-items: flex-start; padding: 3px 30px 3px 0; --lh: calc(var(--fs, 1rem) * var(--leading)); }
@@ -235,8 +240,9 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 
 /* ---- boards ------------------------------------------------------------------- */
 
-.board { display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; padding: 6px 4px 14px; margin-left: -4px; scrollbar-width: thin; }
-.rows > .board { margin-left: calc(var(--gutter) + (var(--depth) + 1) * var(--indent)); }
+/* Its columns go on to the edge of the page. */
+.board { display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; padding: 6px var(--edge) 14px 4px; margin: 0 calc(-1 * var(--edge)) 0 -4px; scrollbar-width: thin; }
+.rows > .board { margin-left: calc(var(--gutter) + var(--reach) + (var(--depth) + 1) * var(--indent)); }
 .column { flex: 0 0 264px; background: var(--panel); border-radius: 12px; padding: 8px; }
 .column-title .text { font-weight: 650; }
 .column-title .line { padding-top: 1px; }
@@ -257,7 +263,8 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .popup { position: fixed; z-index: 40; overflow-y: auto; padding: 5px; border-radius: 11px; background: var(--raised); box-shadow: var(--shadow); font-size: 15px; }
 .popup button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; border-radius: 7px; text-align: left; }
 .popup svg { flex: none; color: var(--soft); }
-.popup button:hover, .popup button[aria-selected='true'], .menu button:focus { background: var(--hover); outline: none; }
+.menu button:focus { outline: none; }
+.popup button:hover, .popup button[aria-selected='true'], .menu button:focus-visible { background: var(--hover); outline: none; }
 .popup small, .popup kbd { margin-left: auto; padding-left: 14px; color: var(--soft); font: inherit; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .suggest { min-width: 220px; max-width: min(420px, calc(100vw - 16px)); }
 .suggest button span { flex: none; max-width: 75%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -320,7 +327,10 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .history mark { border-radius: 3px; background: var(--mark); color: var(--ink); }
 .history :is(.note, .none) { color: var(--soft); }
 .time { display: flex; align-items: center; justify-content: space-between; padding: 8px 18px; }
-.time input, .time select { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 5px 8px; }
+.time :is(input, select) { min-height: 38px; padding: 5px 12px; border: 0; border-radius: 9px; background: var(--panel); font-weight: 550; text-align: right; }
+.time :is(input, select):hover { background: var(--hover); }
+.time .none { color: var(--soft); font-weight: 400; }
+.time ::-webkit-calendar-picker-indicator { opacity: 0.55; margin-left: 8px; }
 .chosen { padding: 6px 18px; font-weight: 550; }
 .chosen small { display: block; padding-top: 2px; font-weight: 400; line-height: 1.35; color: var(--soft); }
 .actions { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 14px 14px; }
@@ -416,25 +426,31 @@ kbd { font: inherit; }
     width: 58px; height: 58px; border-radius: 18px; background: var(--accent); color: var(--accent-ink); box-shadow: var(--shadow);
   }
   .add-top { display: none; }
+  .title .more { width: 44px; height: 44px; right: -9px; top: -4px; }
+  .add-row { width: 44px; height: 44px; margin: 0 0 0 -12px; }
+  .search { height: 44px; }
   .entry .more { opacity: 1; display: flex; }
   .toast { bottom: calc(64px + env(safe-area-inset-bottom)); }
+  /* What is written is right above the keyboard then. */
+  .shell:has(> .toolbar) > .toast { bottom: auto; top: calc(62px + env(safe-area-inset-top)); }
   .shell:has(> .bubble) > .toast { bottom: calc(94px + env(safe-area-inset-bottom)); }
   /* Nothing hovers on a phone: what is needed is always there, the rest is in the toolbar and long-press menu. */
-  .toggle { opacity: 0.8; width: 30px; left: -29px; }
+  .toggle { opacity: 0.8; width: 38px; left: -36px; padding-left: 4px; }
   .rows .more, .board .more { display: none; }
   .rows .line, .board .line { padding-right: 0; }
-  .line { padding-block: 5px; }
-  .rows > .row { contain-intrinsic-size: auto 34px; }
-  .toggle, .kind-h1 > .toggle, .kind-h2 > .toggle, .kind-h3 > .toggle { top: 5px; }
+  .line { padding-block: 7px; }
+  .rows > .row { contain-intrinsic-size: auto 38px; }
+  .toggle, .kind-h1 > .toggle, .kind-h2 > .toggle, .kind-h3 > .toggle { top: 0; height: calc(var(--lh) + 14px); }
   .bullet { width: 24px; margin-left: -3px; margin-right: 4px; }
   .line > .check { margin-inline: 2px 10px; }
   /* A finger needs more room than the eye. */
   .check { position: relative; }
   .check::after, .bullet::after { content: ''; position: absolute; inset: -12px -12px -12px -8px; }
   .entry .check::after { left: -12px; }
-  .bullet::after { inset: -5px 0; }
-  .topbar .icon { width: 44px; height: 44px; }
+  .bullet::after { inset: -7px -4px -7px 0; }
+  .icon, .month button { width: 44px; height: 44px; }
   .picture > button { opacity: 1; }
+  .picture > button::after { content: ''; position: absolute; inset: -6px -6px -14px -14px; }
   .popup button { padding-block: 10px; }
   /* On a phone the menu comes up from the bottom, where the thumb is. */
   .veil.clear:has(.menu) { background: light-dark(#12262e40, #0009); }
@@ -452,8 +468,8 @@ kbd { font: inherit; }
   .menu .split::before { content: none; }
 }
 @media (max-width: 640px) {
-  :root { --indent: 22px; --gutter: 24px; }
-  main { padding-inline: max(10px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); }
+  :root { --indent: 22px; --gutter: 24px; --reach: 10px; }
+  main { --edge: max(12px, env(safe-area-inset-right)); padding-left: max(10px, env(safe-area-inset-left)); }
   .search { width: 40px; padding: 0 12px; transition: width 0.15s; }
   .search:focus-within, .search.active { width: 52vw; }
   .search:not(:focus-within, .active) { background: none; }
@@ -662,6 +678,12 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
   .entry { padding-block: 9px; contain-intrinsic-size: auto 63px; }
   .entry .check { margin-left: 2px; }
   .entry .when { min-height: 44px; }
-  .entry > button.more { width: 36px; height: 44px; margin-left: -6px; }
+  .entry > button.more { width: 44px; height: 44px; margin: 0 -6px 0 -8px; }
   .faces button { min-width: 48px; min-height: 48px; }
+  .entry .when { min-width: 44px; justify-content: flex-end; }
+  :is(.start, .jot, .add, .grid button, .kinds button, .trail > .home, .time select, .time input, .actions > button, .buttons > button, .choices > button) { min-height: 44px; }
+  .chips button { min-height: 40px; padding-inline: 14px; }
+  /* Words that are buttons: there is room around them. */
+  :is(.hint, .page header) button:not(.icon) { position: relative; }
+  :is(.hint, .page header) button:not(.icon)::after { content: ''; position: absolute; inset: -12px -5px; }
 }

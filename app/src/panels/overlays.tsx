@@ -342,7 +342,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
           })}
         </div>
         <label className="time">Remind me at
-          <input type="time" value={time} onChange={(e) => setValue(joinDue(day, e.target.value))} />
+          <input type="time" className={time ? '' : 'none'} value={time} onChange={(e) => setValue(joinDue(day, e.target.value))} />
         </label>
         <label className="time">Repeat
           <select value={repeat} onChange={(e) => setRepeat(e.target.value)}>
