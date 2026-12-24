@@ -71,6 +71,8 @@ test('import a journal from a spreadsheet, into the days that are there', async 
   await app.locator('.toast').getByRole('button', { name: 'Undo' }).click();
   await expect(app.locator('.day')).toHaveCount(1);
   await expect(app.locator('.chips')).toHaveCount(0);
+  await app.goto(`${server.url}/#/trash`);
+  await expect(app.locator('.page')).toContainText('March 1, 2026');
   await load(csv);
   await load(csv);
   await expect(app.locator('.toast')).toContainText('There is nothing new in that file');

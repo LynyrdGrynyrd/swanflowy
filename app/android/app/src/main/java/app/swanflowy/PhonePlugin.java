@@ -43,14 +43,35 @@ public class PhonePlugin extends Plugin {
         if (incoming == null) return;
         // Once is enough, also when Android makes the screen anew.
         intent.setAction(Intent.ACTION_MAIN);
-        getBridge().execute(() -> {
+        lock().whenOpen(() -> getBridge().execute(() -> {
             JSArray files = new JSArray();
             for (Incoming.Copy c : Incoming.copy(getContext(), incoming.streams())) {
                 files.put(new JSObject().put("path", c.path()).put("name", c.name()).put("type", c.type()));
             }
             JSObject add = new JSObject().put("as", incoming.as()).put("voice", incoming.voice()).put("text", incoming.text()).put("files", files);
             notifyListeners("add", add, true);
-        });
+        }));
+    }
+
+    // ---- the lock --------------------------------------------------------------------
+
+    private Lock lock() {
+        return ((MainActivity) getActivity()).lock();
+    }
+
+    private JSObject lockNow() {
+        return new JSObject().put("available", lock().isPossible()).put("on", lock().isOn());
+    }
+
+    @PluginMethod
+    public void lock(PluginCall call) {
+        call.resolve(lockNow());
+    }
+
+    @PluginMethod
+    public void setLock(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on"));
+        getActivity().runOnUiThread(() -> lock().set(on, () -> call.resolve(lockNow())));
     }
 
     // ---- speech, by Android itself ---------------------------------------------------

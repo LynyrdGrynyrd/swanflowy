@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatDate, fromJournalTable, fromOpml, fromText, fromTodoist, insertTrees, ROOT, toOpml, toText, type TodoistData, type Tree } from '@swanflowy/core';
+import { formatDate, fromJournalTable, fromOpml, fromText, fromTodoist, insertTrees, isDay, remove, ROOT, toOpml, toText, type TodoistData, type Tree } from '@swanflowy/core';
 import { go, openBullet } from '../address.ts';
 import { api, outline } from '../data/engine.ts';
 import { chooseFiles, saveFile } from '../data/files.ts';
@@ -42,7 +42,13 @@ export function Transfer({ hasServer }: { hasServer: boolean }) {
     if (!drafts.length) return toast(`There is nothing new in that file${left}`);
     outline.run(drafts);
     go(PLACES.journal.to);
-    toast(`Imported ${days} ${days === 1 ? 'day' : 'days'}${left}`, { label: 'Undo', run: undo }, 12_000);
+    const takeBack = () => {
+      undo();
+      // That leaves the days themselves, because another device may have written in them.
+      const made = drafts.flatMap((d) => (d.t === 'create' && isDay(d.id) ? [d.id] : []));
+      outline.run(remove(outline, made.filter((day) => !outline.get(day)?.note && !outline.children(day).length)));
+    };
+    toast(`Imported ${days} ${days === 1 ? 'day' : 'days'}${left}`, { label: 'Undo', run: takeBack }, 12_000);
   };
   const todoist = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();

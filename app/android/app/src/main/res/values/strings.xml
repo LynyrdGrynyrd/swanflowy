@@ -13,4 +13,8 @@
     <string name="reminders">Reminders</string>
     <string name="done">Done</string>
     <string name="snooze">In an hour</string>
+    <string name="unlock">Unlock</string>
+    <string name="lock_open">Unlock Swanflowy</string>
+    <string name="lock_on">Lock Swanflowy from now on</string>
+    <string name="lock_off">Stop locking Swanflowy</string>
 </resources>

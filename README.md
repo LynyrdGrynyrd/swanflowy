@@ -19,7 +19,8 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - Boards: show any bullet's children as columns
 - Images and files
 - Paste from web pages and documents: lists stay nested, and links and headings stay. `Ctrl` `Shift` `V` pastes only the text
-- Import from Todoist, Google Keep and WorkFlowy; export as OPML or plain text
+- Import from Todoist, Google Keep and WorkFlowy, and a journal from a spreadsheet; export as OPML or plain text
+- A lock for the Android app: fingerprint, face or PIN
 
 Press `Ctrl` `/` in the app for all keys and search words.
 
@@ -98,6 +99,11 @@ closed app within about 15 minutes, or later when Android is saving battery, so 
 On the notification you can mark it as done, or have it come back in an hour, without opening the app.
 In a browser, reminders only appear while Swanflowy is open.
 
+*Settings → Lock* asks for your fingerprint, face or PIN when the app starts and when it was away for a minute. It also
+hides the app's picture in the list of recent apps. It keeps out somebody who holds your unlocked phone; it does not
+encrypt anything beyond what Android does for the whole phone. Reminders still show their text, which Android can hide
+on the lock screen. Without a screen lock on the phone, this lock is off too.
+
 To build the APK you need Node 24, Java 21 and the Android SDK:
 
 ```sh
@@ -120,8 +126,8 @@ It is all made of ordinary bullets, so search, sync, export and backups include 
 *Journal*, with its check-ins as tags in the note, such as `#mood:4 #walk #sleep:7.5`; `#mood:4` in the search box finds
 those days. What can be checked in is the list *Check-ins* at the top of it; move those bullets to change their order.
 
-Agents do not see any of this until you allow it for each one under *Settings → Agents*. It is not locked or encrypted
-in any other way: whoever holds your unlocked phone can read it, like the rest of the outline.
+Agents do not see any of this until you allow it for each one under *Settings → Agents*. It is not encrypted in any
+other way than the rest of the outline. On the phone, the lock under *Settings* covers all of it.
 
 ## Backups
 
@@ -214,6 +220,19 @@ The key is kept in `data/voice.json`, which only the server can read and which i
 - **Google Keep**: the .zip from Google Takeout, with checklists, labels and pictures. Google leaves out reminders.
 - **WorkFlowy**: its OPML export, with notes and completed items. Files, mirrors and sharing are not in it.
 
+A **journal** goes into the days of yours. It is a .csv file with a line for each day, from any spreadsheet:
+
+```csv
+date,Mood,"Coffee (count, at most 3 a day)",Walk,Sleep (number in h),text
+2026-12-20,4,2,yes,7.5,First snow
+2026-12-21,3,0,no,,
+```
+
+Each column other than `date` and `text` is a check-in. Behind its name you can say what kind it is, in the words that
+the list *Check-ins* uses: `faces`, `yes or no`, `count` or `number`, with a goal. Otherwise the values decide, and a
+column with words is added to the text. Days that you already have only get what they miss, so the same file can be
+imported twice.
+
 ## Settings of the server
 
 | Variable | Default | |
@@ -240,6 +259,7 @@ npm run typecheck
   own unsent edits. The server puts edits in order; the last one wins per field, except that text is merged word by word.
 - `server/` is one Node process with a SQLite file and no dependencies outside this repository.
 - `app/` is the web app (React), and the Android app around it (Capacitor). `app/android/.../Reminders.java` shows
-  reminders without the web part; `PhonePlugin.java` has speech, sharing and the shortcuts.
+  reminders without the web part; `PhonePlugin.java` has speech, sharing and the shortcuts; `Lock.java` is the lock.
 - `server/src/tools.ts` has the tools for agents; MCP, the web API and its description are all made from them.
+- `docs/plan.md` has what is still open, in phases.
 - `docs/knots.md` lists the knots that were untangled in the code, and the ones left as they are.

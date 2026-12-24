@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { describeMoment, MIN_PASSWORD, type BackupStatus, type SessionList } from '@swanflowy/core';
 import { isNative, messageOf } from '../data/api.ts';
 import { api, disconnect, outline, sync } from '../data/engine.ts';
+import { phone, type LockState } from '../phone.ts';
 import { askPermission, permissionState, type Permission } from '../reminders.ts';
 import { useStore } from '../store.ts';
 import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
@@ -26,6 +27,7 @@ export function SettingsPage() {
         </div>
       </section>
       <Reminders />
+      {isNative && <Lock />}
       {hasServer && <Backups />}
       <Transfer hasServer={hasServer} />
       {hasServer ? <><Agents /><VoiceNotes /><Devices /><Password /></> : (
@@ -59,6 +61,28 @@ function Reminders() {
       <p>{text[permission]}</p>
       {(permission === 'ask' || permission === 'inexact' || (permission === 'denied' && isNative)) && (
         <button onClick={() => void askPermission().then(setPermission)}>{{ ask: 'Allow notifications', inexact: 'Allow exact alarms', denied: 'Open phone settings' }[permission]}</button>
+      )}
+    </section>
+  );
+}
+
+function Lock() {
+  const [lock, setLock] = useState<LockState | null>(null);
+  useEffect(() => {
+    const check = () => void phone.lock().then(setLock);
+    check();
+    addEventListener('focus', check);
+    return () => removeEventListener('focus', check);
+  }, []);
+  if (!lock) return null;
+  return (
+    <section>
+      <h2>Lock</h2>
+      {!lock.available ? <p>Set a screen lock on this phone first: a PIN, a fingerprint or a face.</p> : (
+        <>
+          <label className="switch"><input type="checkbox" checked={lock.on} onChange={(e) => void phone.setLock({ on: e.target.checked }).then(setLock, fail)} />Ask for a fingerprint, a face or the PIN</label>
+          <p>When Swanflowy starts, and when it was away for a minute. It is for this phone only.</p>
+        </>
       )}
     </section>
   );

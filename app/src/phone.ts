@@ -6,6 +6,8 @@ import { openCapture } from './ui.ts';
 /** Something to add: from the home screen, the quick settings, or shared by another app. */
 interface Add { as: Capture; voice: boolean; text: string; files: { path: string; name: string; type: string }[] }
 
+export interface LockState { available: boolean; on: boolean }
+
 /** Our own Android code (see android/app/src/main/java/app/swanflowy/PhonePlugin.java). */
 interface PhonePlugin {
   /** Whether Android can turn speech into text by itself, without a connection. */
@@ -15,6 +17,10 @@ interface PhonePlugin {
   /** Finish what is being said; "ended" follows. */
   stop(): Promise<void>;
   cancel(): Promise<void>;
+  /** The lock that asks for a fingerprint, a face or the PIN. `available`: the phone has a screen lock. */
+  lock(): Promise<LockState>;
+  /** Android asks first whether it is the owner. */
+  setLock(options: { on: boolean }): Promise<LockState>;
   addListener(event: 'words', fn: (data: { text: string }) => void): Promise<PluginListenerHandle>;
   /** `problem`: "language" when Android still has to download it, or something to show. */
   addListener(event: 'ended', fn: (data: { text: string; problem?: string }) => void): Promise<PluginListenerHandle>;
