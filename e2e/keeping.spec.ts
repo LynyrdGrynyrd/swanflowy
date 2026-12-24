@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
-import { bullet, expect, expectOutline, inMenu, menu, outlineOf, test, write } from './fixtures.ts';
+import { bullet, expect, expectOutline, inMenu, menu, test, write } from './fixtures.ts';
 
 const side = (page: Page, name: string | RegExp) => page.locator('aside').getByRole('link', { name });
 const day = (n: number) => { const d = new Date(); return formatDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
@@ -40,4 +40,43 @@ test('something that repeats keeps a log of when it was done', async ({ app }) =
     await expect(inMenu(app, 'Keep a log')).toHaveCount(0);
     await app.keyboard.press('Escape');
   }
+});
+
+test('a search is kept in the menu under a name of its own', async ({ app }) => {
+  await write(app, `
+    Garden
+      Sow peas #outside
+      Clean the shed
+    Paint the fence #outside`);
+  const search = app.locator('.search input');
+  const found = ['Garden', '  Sow peas #outside', 'Paint the fence #outside'].map((l) => `    ${l}`).join('\n');
+  await search.fill('#outside -shed');
+  await app.getByRole('button', { name: 'Keep this search' }).click();
+  await expect(app.getByLabel('Name of this search')).toHaveValue('#outside -shed');
+  await app.keyboard.type('For a dry day');
+  await app.keyboard.press('Enter');
+  await expect(app.locator('.toast')).toContainText('“For a dry day” is in the menu now');
+  await expect(app.getByRole('button', { name: 'Kept as “For a dry day”' })).toBeVisible();
+
+  // From the menu it opens the search, not the bullet.
+  await side(app, /^Today/).click();
+  await side(app, 'For a dry day').click();
+  await expect(search).toHaveValue('#outside -shed');
+  await expectOutline(app, found);
+  await expect(app.locator('aside [aria-current]')).toHaveText('For a dry day');
+
+  // It is an ordinary bullet, and its link opens the search as well.
+  await app.getByRole('button', { name: 'Kept as “For a dry day”' }).click();
+  await expect(search).toHaveValue('');
+  await app.keyboard.press('Escape'); // while it is being edited, its text is only text
+  await bullet(app, 'For a dry day').locator('[data-href]').click();
+  await expect(search).toHaveValue('#outside -shed');
+  await expectOutline(app, found);
+
+  // Without it, the search can be kept again.
+  await app.getByRole('button', { name: 'Kept as “For a dry day”' }).click();
+  await menu(app, 'For a dry day', 'Unstar');
+  await expect(side(app, 'For a dry day')).toHaveCount(0);
+  await search.fill('#outside -shed');
+  await expect(app.getByRole('button', { name: 'Keep this search' })).toBeVisible();
 });

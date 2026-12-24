@@ -1,4 +1,4 @@
-import { dueIn, formatDate, IDEAS, INBOX, isDay, isPages, JOURNAL, MOMENTS, nodeLink, NOTES, openList, ROOT, type Node } from '@swanflowy/core';
+import { dueIn, formatDate, IDEAS, INBOX, isDay, isPages, JOURNAL, MOMENTS, nodeLink, NOTES, openList, ROOT, searchLink, type Node } from '@swanflowy/core';
 import { isNative } from './data/api.ts';
 import { outline } from './data/engine.ts';
 import { depart } from './outline/motion.ts';
@@ -124,7 +124,7 @@ export const placeFor = (id: string) => (id === JOURNAL ? formatDate(new Date())
 
 export function setQuery(query: string) {
   const { root, query: before } = ui.get();
-  const hash = before ? found(root, query) : found(ROOT, query);
+  const hash = searchLink(query, before ? root : ROOT);
   // Typing replaces the entry instead of filling the history with every letter.
   const isOver = covered !== null;
   covered = isOver && before && query ? hash : null;
@@ -141,12 +141,10 @@ export function setQuery(query: string) {
   readAddress();
 }
 
-const found = (id: string, query: string) => nodeLink(id) + (query && `?${new URLSearchParams({ q: query })}`);
-
 /** Limits the search to a bullet and what is in it, or not. */
 export function searchIn(id: string) {
   const { from, query } = ui.get();
-  const hash = found(id, query);
+  const hash = searchLink(query, id);
   if (covered !== null) covered = hash;
   history.replaceState({ ...history.state, from }, '', hash);
   readAddress();

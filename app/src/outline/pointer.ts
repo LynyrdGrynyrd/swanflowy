@@ -1,4 +1,4 @@
-import { linkedId, type Row } from '@swanflowy/core';
+import { isSearch, linkedId, type Row } from '@swanflowy/core';
 import { go, openBullet, setQuery } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { isTitle, selectedRows, TITLE } from '../screen.ts';
@@ -100,7 +100,8 @@ export function attachPointer({ root, on }: Area) {
       if (id) {
         if (outline.get(id) && !outline.isDeleted(id)) go(href);
         else toast('That bullet has been deleted');
-      } else if (/^(https?:|mailto:|tel:)/i.test(href)) window.open(href, '_blank', 'noopener');
+      } else if (isSearch(href)) go(href);
+      else if (/^(https?:|mailto:|tel:)/i.test(href)) window.open(href, '_blank', 'noopener');
       else toast('Only web, mail and phone links can be opened');
     } else if (tag) setQuery(`${tag.dataset.tag} `);
     else if (date) {

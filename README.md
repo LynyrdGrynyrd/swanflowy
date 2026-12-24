@@ -28,7 +28,7 @@ outline, so it opens at once and works without a connection; edits are exchanged
   several* in a bullet's menu
 - *History…* after *More…* in a bullet's menu: what it said before, for a year, to put back
 - Search as you type, also for words that are spread over a list and what is in it, and with a typo; `#tags` and `@people`, `is:done`,
-  `has:file` and more
+  `has:file` and more. *Keep this search* puts one that you need again in the menu, under a name of its own
 - Links between bullets with `[[`; an opened bullet shows what links to it
 - Mirrors: the same bullet in several places
 - Boards: show any bullet's children as columns
