@@ -33,7 +33,7 @@ git clone https://github.com/lynyrdgrynyrd/swanflowy.git
 cd swanflowy
 cp .env.example .env
 mkdir -p data && sudo chown 1000:1000 data
-docker compose up -d --build
+docker compose up -d
 docker compose logs
 ```
 
@@ -50,7 +50,9 @@ Your own settings are in the file `.env`. Set your time zone there (`TZ`), and o
 The folder has to belong to that user (`chown -R 99:100 /mnt/user/appdata/swanflowy`); the log says so when it does not.
 Keep it on a local disk or pool: SQLite is not safe on a network share.
 
-To update: `git pull && docker compose up -d --build`. Leave `docker-compose.yml` as it is, or git refuses to update it.
+To update: `git pull && docker compose pull && docker compose up -d`. Leave `docker-compose.yml` as it is, or git refuses
+to update it. The ready-made server is for Intel and AMD processors. On another one, and for a change of your own, use
+`docker compose up -d --build`, which makes it from the files in this folder.
 
 ## Reach it with HTTPS
 
@@ -85,9 +87,14 @@ guesses can keep you out too; the log says so when it is missing.
 
 Open the HTTPS address in Chrome or Edge and choose *Install* in the address bar. In Safari: *File → Add to Dock*.
 
+To save the web page you are reading, drag *Save to Swanflowy* from *Settings → Save a web page* to your bookmarks bar
+once. It opens quick add with the title, the link, and the text you selected on that page.
+
 ## Android
 
-Copy the APK to the phone and open it; Android asks once whether you allow installing from that source. It needs
+Install [Obtainium](https://github.com/ImranR98/Obtainium) and add the address of this repository in it. It gets the app
+from the [releases](https://github.com/lynyrdgrynyrd/swanflowy/releases) and says when there is a new version. Or copy
+the APK from there to the phone and open it; Android asks once whether you allow installing from that source. It needs
 Android 8 or later and an up-to-date Android System WebView. The app works on its own. To connect it, enter the HTTPS
 address at the start or later under *Settings*; what is on the phone is added to what is on the server.
 
@@ -271,3 +278,16 @@ npm run typecheck
 - GitHub runs all tests on every push (`.github/workflows/checks.yml`). It also builds the Android app, without the
   signing key, and installs the server with Docker Compose as described above.
 - `docs/knots.md` lists the knots that were untangled in the code, and the ones left as they are.
+
+### Publishing
+
+When a push to `main` passes all checks and its `version` is new, GitHub publishes the server as
+`ghcr.io/lynyrdgrynyrd/swanflowy` and the Android app on a release page (`scripts/publish.sh`). Set this up once:
+
+1. Under *Settings → Environments* of the repository, make an environment `release`. Under *Deployment branches and tags*
+   choose *Selected branches and tags* and add `main`, so that no other branch can read what is in it.
+2. Add the secret `SIGNING_KEY` to that environment: a zip of `swanflowy.jks` and `keystore.properties`, in base64
+   (`base64 -w0 key.zip`). Until it is there, only the server is published. After you add it, run *Checks* again on `main`
+   under *Actions*, and the app joins the release.
+3. GitHub keeps a new image private. After the first one, open it under *Packages*, then *Package settings → Change
+   visibility → Public*. Until then `docker compose pull` is refused, and `docker compose up -d` builds the server itself.

@@ -7,10 +7,10 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same branch makes the older run pointless.
+# A newer push to the same branch makes the older run pointless, but publishing is not to be cut off halfway.
 concurrency:
   group: checks-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   code:
@@ -83,3 +83,26 @@ jobs:
           timeout 30 sh -c "until ls /mnt/disk2/swanflowy/backups | grep '\.db$'; do sleep 1; done"
       - run: docker compose logs
         if: failure()
+
+  publish:
+    name: Publish a new version
+    needs: [code, browser, android, install]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Holds the signing key of the Android app. Its settings let only `main` read it.
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version-file: .nvmrc, cache: npm }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - run: docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: scripts/publish.sh
+        env: { GH_TOKEN: "${{ github.token }}", SIGNING_KEY: "${{ secrets.SIGNING_KEY }}" }

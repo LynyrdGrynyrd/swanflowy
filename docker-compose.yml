@@ -1,8 +1,10 @@
 # Nothing to edit here: your own settings go into a file `.env`. See .env.example.
 services:
   swanflowy:
+    # The ready-made version from GitHub. `docker compose up --build` makes it from the files here instead, and so does
+    # Docker by itself when it can't get that one.
+    image: ghcr.io/lynyrdgrynyrd/swanflowy
     build: .
-    image: swanflowy
     container_name: swanflowy
     restart: unless-stopped
     ports:
