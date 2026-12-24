@@ -2,7 +2,7 @@ import { finishedOn, type Tree } from './commands.ts';
 import { DAY, dayOf, formatDate, parseDate, parseDue, splitDue } from './dates.ts';
 import { fromText } from './formats.ts';
 import type { Outline } from './outline.ts';
-import { addressesIn, dueIn, duesIn, isAddress, link, parseInline, type Due } from './text.ts';
+import { addressesIn, addressOf, dueIn, duesIn, isAddress, link, parseInline, type Due } from './text.ts';
 import type { Node, Priority } from './types.ts';
 
 // ---- what is due ------------------------------------------------------------------
@@ -176,7 +176,7 @@ export function withoutSaved(o: Outline, trees: Tree[]): { fresh: Tree[]; known:
   const known: string[] = [];
   const fresh = trees.filter(({ text = '', children }) => {
     // With words around it, it says something about the page.
-    const id = !children.length && parseInline(text).every((s) => s.syntax || s.href) ? saved.get(addressesIn(text)[0] ?? '') : undefined;
+    const id = children.length ? undefined : saved.get(addressOf(text) ?? '');
     if (id) known.push(id);
     return !id;
   });

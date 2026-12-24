@@ -14,7 +14,8 @@ outline, so it opens at once and works without a connection; edits are exchanged
 - *Journal*: check in with a tap on *Today* (a mood, a habit, a count, minutes of exercise), answer a question of your own in
   a line, and look back on it all
 - *Trends*: every check-in by the week or the month, and how your goals are going
-- Links: save the page you are reading, or twenty open tabs at once. They get their titles by themselves
+- Links: save the page you are reading, or twenty open tabs at once. They get their titles by themselves,
+  and with a key from OpenAI also a tag and a line about the page
 - Pages for your goals, for what matters to you, and for little moments with someone, such as a child
 - A private page that no agent sees, with pages ready to fill in: for a sitter, an emergency binder, and the house
 - Any page as one file, for somebody who does not have Swanflowy: every browser opens it, and prints it
@@ -177,7 +178,15 @@ An idea that is only an address gets the title of its page. Your server opens th
 got the idea; the site sees a visit from the server's address, and nothing about you. It only goes to addresses on the
 internet, never to one inside your network, and it leaves out what is in the journal, the moments and the private page. Some
 sites do not tell their title to a server; an idea for one of those keeps the address. Sharing the page itself, from its own
-app or with the bookmark, brings the title along. *Settings → Titles of links* turns this off.
+app or with the bookmark, brings the title along. *Settings → Links* turns this off.
+
+With a key from OpenAI, the same one as for [voice notes](#voice-notes), each link can also get a tag and a line about the
+page. This is off until you turn it on in the same place. Then your server sends the title and the first words of the page to
+OpenAI, which [does not train on them, but may keep them for up to 30 days](https://developers.openai.com/api/docs/guides/your-data).
+It never sends the address, your notes or your tags: the server itself picks from the answer the tags that you use already, or
+one new one. A page that anybody can open who knows its address, such as a shared document, is sent like any other. Links that
+have a tag or a note are left alone. In December 2026, about forty pages cost a cent. *What they did* under *Settings → Agents*
+undoes one, or all of them at once.
 
 ## Android
 

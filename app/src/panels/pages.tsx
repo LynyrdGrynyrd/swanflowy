@@ -2,7 +2,7 @@ import { memo, useEffect, useState } from 'react';
 import { CalendarDays, ExternalLink, Lightbulb, Plus, Repeat } from 'lucide-react';
 import {
   addressesIn, agenda, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
-  openList, postpone, purge, redate, setDone, splitDue, tagsIn, titleOf, type Node, type Task,
+  openList, plainText, postpone, purge, redate, setDone, splitDue, tagsIn, titleOf, type Node, type Task,
 } from '@swanflowy/core';
 import { openBullet, openSettings, reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
@@ -191,11 +191,13 @@ export function Ideas() {
           {[...counts].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([t, n]) => chip(t, n))}
         </div>
       )}
-      <section>{shown.map((n) => <Entry key={n.id} node={n} detail={size(n)} path={n.parent === IDEAS ? '' : pathOf(n.id)} />)}</section>
+      <section>{shown.map((n) => <Entry key={n.id} node={n} detail={[lineOf(n.note), size(n)].filter(Boolean).join('  ·  ')} path={n.parent === IDEAS ? '' : pathOf(n.id)} />)}</section>
       <AddButton label="Add idea" />
     </div>
   );
 }
+
+const lineOf = (note: string) => plainText(note).split('\n', 1)[0]!;
 
 const size = (n: Node) => {
   const kids = outline.children(n.id).length;

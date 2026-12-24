@@ -4,92 +4,22 @@ import { get as getSecure } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { pipeline } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
-import { link, unescapeXml, type Node, type Services } from '@swanflowy/core';
-import type { Database } from './db.ts';
-import type { Desk } from './desk.ts';
+import { unescapeXml } from '@swanflowy/core';
 
-/** An address may still be being typed: it is only looked at when nothing has changed for this long. */
-const QUIET = 5000;
-const PATIENCE = 10_000;
+/** Opens pages on the internet that the owner saved, and reads what they are called and what they say. */
+
 /** YouTube has the title behind 800 KB of other things. */
 const MOST = 2 * 1024 * 1024;
 const REDIRECTS = 5;
+/** Enough to know what a page is about. */
+const WORDS = 8000;
 
-export interface TitleOptions { quiet?: number; read?: (address: string, signal: AbortSignal) => Promise<string | null> }
-
-/**
- * Ideas that are nothing but an address get the title of the page, also those that were saved while a phone was offline.
- * Every page is tried once, and again when the server has restarted.
- */
-export class Titles {
-  readonly #db: Database;
-  readonly #desk: Desk;
-  readonly #quiet: number;
-  readonly #read: NonNullable<TitleOptions['read']>;
-  readonly #tried = new Set<string>();
-  readonly #stop = new AbortController();
-  /** How far it has looked. */
-  #seen = 0;
-
-  constructor(db: Database, desk: Desk, { quiet = QUIET, read = titleAt }: TitleOptions = {}) {
-    this.#db = db;
-    this.#desk = desk;
-    this.#quiet = quiet;
-    this.#read = read;
-  }
-
-  get settings(): Services {
-    return { titles: this.#db.meta('titles') !== 'off' };
-  }
-
-  change(to: Record<string, unknown>): Services {
-    if (typeof to.titles === 'boolean' && to.titles !== this.settings.titles) {
-      this.#db.setMeta('titles', to.titles ? null : 'off');
-      // What was saved in the meantime gets its turn.
-      this.#seen = -1;
-      this.#db.wake();
-    }
-    return this.settings;
-  }
-
-  async run(): Promise<void> {
-    const { signal } = this.#stop;
-    while (!signal.aborted) {
-      await this.#db.waitForChange(this.#seen, 60 * 60_000, signal);
-      while (!signal.aborted && await this.#db.waitForChange(this.#db.latest, this.#quiet, signal));
-      if (signal.aborted) return;
-      const from = this.#seen;
-      this.#seen = this.#db.latest;
-      if (!this.settings.titles) continue;
-      for (const { id, text } of this.#db.ideasAfter(from)) {
-        if (signal.aborted || !this.settings.titles) break;
-        await this.#lookUp(id, text, signal).catch((error: unknown) => {
-          if (!signal.aborted) console.error(`No title for a page at ${URL.parse(text)?.host}: ${(error as Error).message}`);
-        });
-      }
-    }
-  }
-
-  stop(): void {
-    this.#stop.abort();
-  }
-
-  async #lookUp(id: string, address: string, signal: AbortSignal): Promise<void> {
-    const key = `${id} ${address}`;
-    if (this.#tried.has(key)) return;
-    this.#tried.add(key);
-    // What agents don't see is nobody else's business either.
-    const open = this.#desk.readFor({ journal: false });
-    if (!isBare(open.get(id), address) || open.isDeleted(id)) return;
-    const title = await this.#read(address, AbortSignal.any([signal, AbortSignal.timeout(PATIENCE)]));
-    if (!title || signal.aborted) return;
-    this.#desk.edit((o) => (isBare(o.get(id), address) ? [{ t: 'text', id, f: 'text', base: address, v: link(title, address) }] : []));
-  }
+export interface WebPage {
+  /** Null when it does not say, or not to us. */
+  title: string | null;
+  /** How it describes itself, and its first words. Only when asked for. */
+  text: string;
 }
-
-const isBare = (n: Node | undefined, address: string) => n?.text === address && n.done === null;
-
-// ---- opening a page ----------------------------------------------------------------
 
 /** Networks that are not the internet: this machine, the home, its Docker, a tailnet. */
 const INSIDE = new BlockList();
@@ -135,8 +65,8 @@ async function open(address: string, signal: AbortSignal, allowed: typeof isPubl
   }
 }
 
-/** What a page is called; null when it does not say, or not to us. Only tests open others than public addresses. */
-export async function titleAt(address: string, signal: AbortSignal, allowed = isPublic): Promise<string | null> {
+/** Reads its head, or all of it for the words too; null when there is no page for us. Only tests open others than public addresses. */
+export async function readPage(address: string, withText: boolean, signal: AbortSignal, allowed = isPublic): Promise<WebPage | null> {
   const { response, host } = await open(address, signal, allowed);
   const type = response.headers['content-type'] ?? '';
   if (response.statusCode !== 200 || !/^text\/html|^application\/xhtml/i.test(type)) {
@@ -151,10 +81,11 @@ export async function titleAt(address: string, signal: AbortSignal, allowed = is
   for await (const part of body as AsyncIterable<Buffer>) {
     parts.push(part);
     size += part.length;
-    if (size > MOST || part.includes('</head')) break;
+    if (size > MOST || (!withText && part.includes('</head'))) break;
   }
   response.destroy();
-  return titleIn(decode(Buffer.concat(parts), type), host);
+  const html = decode(Buffer.concat(parts), type);
+  return { title: titleIn(html, host), text: withText ? textIn(html) : '' };
 }
 
 function decode(html: Buffer, type: string): string {
@@ -167,16 +98,17 @@ function decode(html: Buffer, type: string): string {
 }
 
 /** The title in the head of a page: the one meant for sharing, which often is without the name of the site, or else the usual one. */
-export const titleIn = (html: string, host: string): string | null => clean(sharedTitle(html), host) ?? clean(usualTitle(html), host);
+export const titleIn = (html: string, host: string): string | null => clean(metaIn(html, 'og:title'), host) ?? clean(usualTitle(html), host);
 
 // These look at a bounded piece at a time: a page can be made to keep a clever expression busy for minutes.
-function sharedTitle(html: string): string {
+function metaIn(html: string, name: string): string {
+  const isIt = new RegExp(`\\b(?:property|name)\\s*=\\s*["']?${name}\\b`, 'i');
   const start = /<meta\s/gi;
   for (let n = 0; n < 300; n++) {
     const at = start.exec(html)?.index;
     if (at === undefined) break;
     const tag = html.slice(at, at + 3000).split(/(?!^)<meta\s/i, 1)[0]!;
-    if (/\b(?:property|name)\s*=\s*["']?og:title\b/i.test(tag)) return tag.match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i)?.slice(1).find(Boolean) ?? '';
+    if (isIt.test(tag)) return tag.match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i)?.slice(1).find(Boolean) ?? '';
   }
   return '';
 }
@@ -188,12 +120,41 @@ function usualTitle(html: string): string {
 
 /** On one line, and null when it does not say what the page is about. */
 function clean(written: string, host: string): string | null {
-  // eslint-disable-next-line no-control-regex
-  const title = unescapeXml(written).replace(/[\s\u0000-\u001f\u200b-\u200f\u2028-\u202e]+/g, ' ').trim();
+  const title = onOneLine(unescapeXml(written));
   // Some sites ask a visitor they don't know to prove something first.
   if (/^(just a moment|attention required|access denied|robot or human|are you (a )?(human|robot)|verify(ing)? (that )?you are|security check)/i.test(title)) return null;
   // Others only tell their own name. The address says more than that.
   const bare = title.toLowerCase().replace(/[^\p{L}\p{N}.]/gu, '');
   if (!bare || host.toLowerCase().includes(bare)) return null;
   return title.length > 200 ? `${title.slice(0, 199).trimEnd()}…` : title;
+}
+
+// eslint-disable-next-line no-control-regex
+const onOneLine = (text: string) => text.replace(/[\s\u0000-\u001f\u200b-\u200f\u2028-\u202e]+/g, ' ').trim();
+
+/** What is not what the page says. */
+const AROUND = /^<(script|style|svg|nav|footer|aside|template|noscript|iframe|select|button)\b/i;
+
+/** How a page describes itself, and the first words of what it says. */
+export function textIn(html: string): string {
+  const main = html.search(/<(?:article|main)[\s>]/i);
+  const words = (main < 0 ? '' : wordsFrom(html, main)) || wordsFrom(html, Math.max(0, html.search(/<body[\s>]/i)));
+  return onOneLine(unescapeXml(`${metaIn(html, '(?:og:)?description')}\n${words}`)).slice(0, WORDS);
+}
+
+function wordsFrom(html: string, start: number): string {
+  let words = '';
+  for (let at = start; at < html.length && words.length < 2 * WORDS;) {
+    const tag = html.indexOf('<', at);
+    words += `${html.slice(at, tag < 0 ? undefined : tag).slice(0, 2 * WORDS)} `;
+    if (tag < 0) break;
+    const around = html.slice(tag, tag + 12).match(AROUND)?.[1];
+    const end = around ? new RegExp(`</${around}`, 'gi') : html.startsWith('<!--', tag) ? /--(?=>)/g : />/g;
+    end.lastIndex = tag;
+    const found = end.exec(html);
+    if (!found) break;
+    // At the end of what was left out there still is a tag to close.
+    at = html.indexOf('>', found.index) + 1 || html.length;
+  }
+  return onOneLine(words);
 }

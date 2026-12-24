@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import {
-  compareSiblings, DAY, isAddress, isInTrash, receiveOp, remindersIn, ROOT, toOpml, type Node, type Op, type Reminder, type Store, type SyncRequest,
+  addressOf, compareSiblings, DAY, isInTrash, receiveOp, remindersIn, ROOT, toOpml, type Node, type Op, type Reminder, type Store, type SyncRequest,
   type SyncResponse, type Version,
 } from '@swanflowy/core';
 
@@ -153,10 +153,10 @@ export class Database implements Store {
     return this.seq;
   }
 
-  /** The open ideas that are nothing but a web address, among what changed after that. */
-  ideasAfter(seq: number): Node[] {
+  /** The open ideas that are nothing but a link, among what changed after that. */
+  linksAfter(seq: number): Node[] {
     return this.query(`SELECT data, seq FROM nodes WHERE seq > ? AND purged = 0 AND json_extract(data, '$.kind') = 'idea' ORDER BY seq`).all(seq)
-      .map(readRow).filter((n) => n.done === null && isAddress(n.text));
+      .map(readRow).filter((n) => n.done === null && addressOf(n.text));
   }
 
   get wentBack(): boolean {

@@ -51,7 +51,9 @@ const NAMED: Record<string, string> = {
 };
 export const unescapeXml = (s: string) =>
   s.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (all, dec, hex, name) =>
-    dec ? String.fromCodePoint(Number(dec)) : hex ? String.fromCodePoint(parseInt(hex, 16)) : (NAMED[name] ?? all));
+    name ? (NAMED[name] ?? all) : character(dec ? Number(dec) : parseInt(hex, 16)));
+/** Others than these are a mistake, or meant to cause one. */
+const character = (code: number) => (code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '\ufffd');
 
 export function fromOpml(xml: string): Tree[] {
   const top: Tree[] = [];

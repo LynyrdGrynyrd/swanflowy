@@ -115,6 +115,11 @@ export interface VoiceSettings {
 export interface Services {
   /** Whether it looks up what the pages are called that are saved as ideas. */
   titles: boolean;
+  /** Whether it then has OpenAI write a tag and a line about the page, and whether there is a key for that. */
+  tags?: boolean;
+  canTag?: boolean;
+  /** What went wrong with that the last time. */
+  problem?: string;
 }
 
 /** "Done" on a notification, while the app was closed. */

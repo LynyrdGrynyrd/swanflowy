@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { VoiceService, VoiceSettings } from '@swanflowy/core';
 import { api } from '../data/engine.ts';
 import { fail, toast } from '../ui.ts';
+import { loadServices } from './Links.tsx';
 import { phoneCanListen, usePhone, usesPhone } from '../voice.ts';
 
 const isOpenAI = (url: string) => new URL(url).hostname === 'api.openai.com';
@@ -24,6 +25,7 @@ export function VoiceNotes() {
   const send = async (json: Record<string, unknown>, done: string) => {
     try {
       setSettings(await api.json<VoiceSettings>('/api/voice', { json }));
+      loadServices();
       edit(null);
       toast(done);
     } catch (error) {

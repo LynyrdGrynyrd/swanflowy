@@ -515,6 +515,8 @@ kbd { font: inherit; }
 .entry .what label input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .entry .what small { display: block; color: var(--soft); font-size: 13px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .part .entry .what small { white-space: pre-wrap; }
+/* The line about a saved page is there to be read. */
+.entry .idea + .what small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: pre-wrap; }
 .entry .when > svg:only-child { color: var(--faint); }
 .entry.done .what span { color: var(--faint); text-decoration: line-through; }
 .page > details { margin-top: 26px; }

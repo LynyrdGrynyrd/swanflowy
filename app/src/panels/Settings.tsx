@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { describeMoment, MIN_PASSWORD, type BackupStatus, type Services, type SessionList } from '@swanflowy/core';
+import { describeMoment, MIN_PASSWORD, type BackupStatus, type SessionList } from '@swanflowy/core';
 import { version } from '../../package.json';
 import { isNative, messageOf } from '../data/api.ts';
 import { api, disconnect, outline, sync } from '../data/engine.ts';
@@ -9,6 +9,7 @@ import { useStore } from '../store.ts';
 import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
 import { Agents } from './Agents.tsx';
 import { ConnectForm, Secret } from './Connect.tsx';
+import { Links } from './Links.tsx';
 import { lastCopy } from './OnlyHere.tsx';
 import { Part } from './Part.tsx';
 import { BringOver, Clipper, Export } from './Transfer.tsx';
@@ -45,7 +46,7 @@ export function SettingsPage() {
       <Reminders />
       {isNative && <AddAnywhere />}
       {isNative && <Lock />}
-      {hasServer && <Titles />}
+      {hasServer && <Links />}
       {hasServer && <Backups />}
       <Part title="Bring things over">{() => <BringOver hasServer={hasServer} />}</Part>
       {!isNative && matchMedia('(pointer: fine)').matches && <Part title="Save a web page">{() => <Clipper />}</Part>}
@@ -145,24 +146,6 @@ function Lock() {
           <p>When Swanflowy starts, and when it was away for a minute. It is for this phone only.</p>
         </>
       ))}
-    </Part>
-  );
-}
-
-/** A server before version 0.13 has no such thing, and then neither has this page. */
-function Titles() {
-  const [services, setServices] = useState<Services | null>(null);
-  useEffect(() => void api.json<Services>('/api/services').then(setServices, () => {}), []);
-  if (!services) return null;
-  const change = (titles: boolean) => void api.json<Services>('/api/services', { json: { titles } }).then(setServices, fail);
-  return (
-    <Part title="Titles of links" now={services.titles ? 'On' : 'Off'}>
-      {() => (
-        <>
-          <label className="switch"><input type="checkbox" checked={services.titles} onChange={(e) => change(e.target.checked)} />Look up what a page is called</label>
-          <p>When you save the address of a page as an idea, your server opens that page once, and writes its title in place of the address. The site sees a visit from your server, without your name. Pages in your own network are never opened, and neither is anything from your journal, your moments or <i>Private</i>.</p>
-        </>
-      )}
     </Part>
   );
 }

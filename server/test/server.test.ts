@@ -135,9 +135,9 @@ describe('signing in', () => {
     const token = await setUp();
     expect((await call('/api/services')).status).toBe(401);
     expect((await call('/api/services', { json: { titles: false } })).status).toBe(401);
-    expect(await (await call('/api/services', { token })).json()).toEqual({ titles: true });
-    expect(await (await call('/api/services', { token, json: { titles: false } })).json()).toEqual({ titles: false });
-    expect(await (await call('/api/services', { token })).json()).toEqual({ titles: false });
+    expect(await (await call('/api/services', { token })).json()).toMatchObject({ titles: true, tags: false, canTag: false });
+    expect(await (await call('/api/services', { token, json: { titles: false } })).json()).toMatchObject({ titles: false });
+    expect(await (await call('/api/services', { token })).json()).toMatchObject({ titles: false });
   });
 
   it('stores no usable password or token', async () => {

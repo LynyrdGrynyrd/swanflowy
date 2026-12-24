@@ -50,6 +50,11 @@ export class Desk {
       .run(Date.now(), agent, what.slice(0, 300), node, JSON.stringify(undo));
   }
 
+  /** Whether it changed this before, also when that was undone. */
+  hasChanged(agent: string, node: string): boolean {
+    return this.db.query('SELECT 1 FROM agent_log WHERE agent = ? AND node = ? LIMIT 1').get(agent, node) !== undefined;
+  }
+
   /** Makes edits for the owner. */
   edit(make: (o: Outline) => Draft[]): void {
     this.sync();

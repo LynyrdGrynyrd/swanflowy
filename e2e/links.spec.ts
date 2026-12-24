@@ -59,13 +59,38 @@ test('a link can still be a note, and words with a link stay what they are', asy
 
 test('looking up titles can be switched off', async ({ app, server }) => {
   await app.goto(`${server.url}/#/settings`);
-  await part(app, 'Titles of links');
+  await part(app, 'Links');
   const box = app.getByLabel('Look up what a page is called');
   await expect(box).toBeChecked();
   await box.click();
   await expect(box).not.toBeChecked();
   await app.reload();
-  await expect(app.locator('.part').filter({ hasText: 'Titles of links' }).locator('summary small')).toHaveText('Off');
+  await expect(app.locator('.part').filter({ hasText: 'Links' }).locator('summary small')).toHaveText('Off');
+});
+
+test('tags and a line about each page: with a key from OpenAI, and only when that is switched on', async ({ app, server }) => {
+  await app.goto(`${server.url}/#/settings`);
+  await part(app, 'Links');
+  const box = app.getByLabel('Add a tag and a line about it');
+  await expect(box).toBeDisabled();
+  await app.getByRole('button', { name: 'Add a key' }).click();
+  await app.getByLabel('Key from OpenAI').fill('k-123');
+  await app.locator('form', { has: app.getByLabel('Key from OpenAI') }).getByRole('button', { name: 'Save' }).click();
+  await expect(box).toBeEnabled();
+  await expect(box).not.toBeChecked();
+  await box.click();
+  await expect(box).toBeChecked();
+  await app.getByLabel('Look up what a page is called').click();
+  await expect(box).toBeDisabled();
+  await expect(box).not.toBeChecked();
+
+  // What it writes is an ordinary tag and note, which Ideas shows.
+  await share(app, '- [?] [Bread](https://example.com/bread) #food\n  > How to bake with little yeast and much time.', 'idea');
+  await add(app);
+  await app.evaluate(() => { location.hash = '#/ideas'; });
+  await expect(app.locator('.entry small')).toHaveText('example.com  ·  How to bake with little yeast and much time.');
+  await app.getByRole('group', { name: 'Tags' }).getByRole('button', { name: '#food' }).click();
+  await expect.poll(() => entries(app)).toEqual(['Bread #food']);
 });
 
 test('a server that knows nothing of titles has no switch for it', async ({ device }) => {
@@ -74,5 +99,5 @@ test('a server that knows nothing of titles has no switch for it', async ({ devi
   await phone.evaluate(() => { location.hash = '#/settings'; });
   await expect(phone.getByRole('heading', { name: 'Voice notes' })).toBeVisible();
   await synced(phone);
-  await expect(phone.getByRole('heading', { name: 'Titles of links' })).toHaveCount(0);
+  await expect(phone.getByRole('heading', { name: 'Links' })).toHaveCount(0);
 });
