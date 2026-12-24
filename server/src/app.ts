@@ -251,12 +251,10 @@ export function createApp(options: AppOptions): Server {
   });
   // Slow uploads over a phone connection are fine; the default would cut them off after 5 minutes.
   server.requestTimeout = 60 * 60 * 1000;
-  server.on('listening', () => void links.run().catch((error: unknown) => console.error('Looking up links stopped:', error)));
-  server.on('close', () => links.stop());
-  server.on('listening', () => void weather.run().catch((error: unknown) => console.error('Looking up the weather stopped:', error)));
-  server.on('close', () => weather.stop());
-  server.on('listening', () => void lubelogger.run().catch((error: unknown) => console.error('Handing on fill-ups stopped:', error)));
-  server.on('close', () => lubelogger.stop());
+  for (const [job, what] of [[links, 'Looking up links'], [weather, 'Looking up the weather'], [lubelogger, 'Handing on fill-ups']] as const) {
+    server.on('listening', () => void job.run().catch((error: unknown) => console.error(`${what} stopped:`, error)));
+    server.on('close', () => job.stop());
+  }
   return server;
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {

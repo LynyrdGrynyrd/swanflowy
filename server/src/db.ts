@@ -245,6 +245,12 @@ export class Database implements Store {
     });
   }
 
+  /** Waits for something newer than `cursor`, but no longer than `later`, and then until nobody has written anything for `quiet`. */
+  async settled(cursor: number, later: number, quiet: number, signal: AbortSignal): Promise<void> {
+    await this.waitForChange(cursor, later, signal);
+    while (!signal.aborted && await this.waitForChange(this.seq, quiet, signal));
+  }
+
   /** Has everybody who waits look again. */
   wake(): void {
     for (const fn of [...this.waiters]) fn();

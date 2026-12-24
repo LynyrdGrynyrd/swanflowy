@@ -97,8 +97,7 @@ export class LubeLogger {
   async run(): Promise<void> {
     const { signal } = this.#stop;
     while (!signal.aborted) {
-      await this.#db.waitForChange(this.#seen, LATER, signal);
-      while (!signal.aborted && await this.#db.waitForChange(this.#db.latest, this.#quiet, signal));
+      await this.#db.settled(this.#seen, LATER, this.#quiet, signal);
       if (signal.aborted) return;
       this.#seen = this.#db.latest;
       const kept = this.#kept;
