@@ -395,7 +395,8 @@ you can't take it back.
 
 Every night the server writes the outline to `data/backups`, both as a database and as OPML. It keeps the last 14 days
 and the first backup of each of the last 12 months. Attachments are in `data/files`, and stay there for 400 days after
-the last bullet that used them is gone.
+the last bullet that used them is gone. After writing a backup the server opens it and counts what is in it. One that is
+damaged or not complete is not kept, and an hour later the server tries again.
 
 That is all on one disk. **Give the server a second folder on another disk.** Make it first, for nobody but the
 owner that `.env` has as `OWNER`. Then set `BACKUP_FOLDER` in `.env`, and run the installer again:
