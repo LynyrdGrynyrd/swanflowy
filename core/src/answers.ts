@@ -121,6 +121,19 @@ export interface Services {
   /** What went wrong with that the last time. */
   problem?: string;
   weather?: WeatherSettings;
+  /** POST takes `{ url, key }`, or null to forget it. Without a key the one that is there stays. */
+  lubelogger?: LubeLoggerSettings;
+}
+
+/** The LubeLogger that fill-ups are handed on to. */
+export interface LubeLoggerSettings {
+  /** Empty when there is none. */
+  url: string;
+  hasKey: boolean;
+  /** The cars there. */
+  vehicles: { id: number; name: string }[];
+  /** What went wrong the last time. */
+  problem?: string;
 }
 
 export interface WeatherSettings {

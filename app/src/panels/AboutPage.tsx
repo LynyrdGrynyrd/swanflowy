@@ -1,14 +1,15 @@
-import { PenLine } from 'lucide-react';
-import { GOALS, isDay, isMoments } from '@swanflowy/core';
+import { Fuel, PenLine } from 'lucide-react';
+import { GOALS, isCar, isDay, isMoments } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { CheckLine, Questions } from '../journal/CheckLine.tsx';
 import { Tracked } from '../journal/Tracked.tsx';
-import { openCapture } from '../ui.ts';
+import { openCapture, ui } from '../ui.ts';
 
-/** Below the title of an opened bullet, when that is more than a list: a day, the goals, or moments with someone. */
+/** Below the title of an opened bullet, when that is more than a list: a day, the goals, a car, or moments with someone. */
 export function AboutPage({ id }: { id: string }) {
   if (isDay(id)) return <><CheckLine day={id} /><Questions day={id} /></>;
   if (id === GOALS) return <Tracked />;
+  if (isCar(outline, id)) return <div className="keep"><button className="primary" onClick={() => ui.set({ fillUp: { car: id } })}><Fuel size={16} />Add a fill-up</button></div>;
   if (!isMoments(outline, id)) return null;
   return (
     <div className="keep">

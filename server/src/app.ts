@@ -14,6 +14,7 @@ import { Desk } from './desk.ts';
 import { Files } from './files.ts';
 import { bearerOf, HttpError, isSecure, json, readBody, readJson, takesGzip } from './http.ts';
 import { Links, type LinkOptions } from './links.ts';
+import { LubeLogger, type LubeLoggerOptions } from './lubelogger.ts';
 import { answer } from './mcp.ts';
 import { OAuth } from './oauth.ts';
 import { openApi } from './openapi.ts';
@@ -38,6 +39,7 @@ export interface AppOptions {
   todoist?: string;
   links?: LinkOptions;
   weather?: WeatherOptions;
+  lubelogger?: LubeLoggerOptions;
 }
 
 /** Where the Android app's pages run. They sign in with a token, never with cookies. */
@@ -66,7 +68,8 @@ export function createApp(options: AppOptions): Server {
   const voice = new Voice(db.dir);
   const links = new Links(db, desk, voice, options.links);
   const weather = new Weather(db, desk, options.weather);
-  const services = (): Services => ({ ...links.settings, weather: weather.settings });
+  const lubelogger = new LubeLogger(db, desk, options.lubelogger);
+  const services = (): Services => ({ ...links.settings, weather: weather.settings, lubelogger: lubelogger.settings });
   const oauth = new OAuth({
     agents, isSetUp: () => auth.isSetUp, passwordMark: () => auth.passwordMark,
     checkPassword: (req, password) => guard(req, () => auth.checkPassword(password.slice(0, 1000)), 'Wrong password'),
@@ -88,6 +91,8 @@ export function createApp(options: AppOptions): Server {
   server.on('close', () => links.stop());
   server.on('listening', () => void weather.run().catch((error: unknown) => console.error('Looking up the weather stopped:', error)));
   server.on('close', () => weather.stop());
+  server.on('listening', () => void lubelogger.run().catch((error: unknown) => console.error('Handing on fill-ups stopped:', error)));
+  server.on('close', () => lubelogger.stop());
   return server;
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -243,6 +248,7 @@ export function createApp(options: AppOptions): Server {
         const body = await readJson(req, 10_000);
         if (body.titles !== undefined || body.tags !== undefined) links.change(body);
         if (body.weather !== undefined) weather.change(body.weather);
+        if (body.lubelogger !== undefined) await lubelogger.change(body.lubelogger);
         return json(req, res, 200, services());
       }
       case 'GET /api/services/places':
