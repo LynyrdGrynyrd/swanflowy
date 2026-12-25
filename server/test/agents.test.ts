@@ -899,6 +899,8 @@ describe('access', () => {
     expect(new Agents(db).list().map((a) => [a.name, a.access, a.journal])).toEqual([['Claude Code 2', 'write', false], ['Claude Code', 'add', false]]);
     expect(await run('Reader', 'https://nas.example.ts.net:8446/', 'read')).toContain('swanflowy https://nas.example.ts.net:8446/mcp --header');
     expect(new Agents(db).list().map((a) => a.access)).toEqual(['read', 'write', 'add']);
+    // The server writes about links under this name, and the list of what was done has to tell them apart.
+    expect(new Agents(db).freeName('OpenAI')).toBe('OpenAI 2');
     await Promise.all([[], ['Robo', 'all'], ['Robo', 'read', 'add'], ['Robo', 'nas:8446'], ['https://nas.example.ts.net']].map((wrong) =>
       expect(run(...wrong), wrong.join(' ')).rejects.toThrow('Makes a key')));
     new Auth(db).reset();

@@ -1,4 +1,5 @@
 import { addressOf, link, tagsIn, type Draft, type Node, type Outline, type Services } from '@swanflowy/core';
+import { WRITER } from './agents.ts';
 import type { Database } from './db.ts';
 import type { Desk } from './desk.ts';
 import { ask, isAboutInput, tryEach, type Keys, type Service } from './keys.ts';
@@ -11,8 +12,6 @@ const PATIENCE = 10_000;
 const WRITING = 60_000;
 /** After this long, a service that did not work is tried again. */
 const LATER = 60 * 60_000;
-/** Under this name it is in the list of what agents did, where it can be undone. */
-const WRITER = 'OpenAI';
 
 export interface LinkOptions { quiet?: number; read?: (address: string, withText: boolean, signal: AbortSignal) => Promise<WebPage | null> }
 
