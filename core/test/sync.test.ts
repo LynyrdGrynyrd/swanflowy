@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  checkIn, create, indent, insertTrees, JOURNAL, link, merge3, mirror, moveTo, newId, nodeLink, openList, orderAfter, Outline, outdent, plainText, PRIVATE, purge, remove, restore, ROOT, shift,
+  blocksOn, checkIn, create, indent, insertTrees, JOURNAL, link, makePlan, merge3, mirror, moveTo, newId, nodeLink, openList, orderAfter, Outline, outdent, plainText, planOf, PRIVATE, purge, remove, restore, ROOT, shift,
   toggleDone, type Change, type Node, type Op, type Pending, type Snapshot, type SyncRequest,
 } from '../src/index.ts';
 import { MemoryServer, settle as settleOne } from './memory-server.ts';
@@ -675,6 +675,21 @@ describe('sync', () => {
     expect(a.outline.children(log).map((k) => a.outline.get(k)!.text)).toEqual(['Wed, Dec 23, 2026']);
   });
 
+  it('has one plan for a day that was planned on two devices, with the lines of both', () => {
+    const { a, b } = pair();
+    const DAY = '2026-12-26';
+    const blocks = (d: Device) => blocksOn(d.outline, DAY).map((x) => x.title).sort();
+    for (const [d, text] of [[a, '9-10 Report'], [b, '11-12 Mail']] as const) {
+      d.outline.run(makePlan(d.outline, DAY), { undo: false });
+      d.outline.run([{ t: 'text', id: d.outline.children(planOf(DAY))[0]!, f: 'text', base: '', v: text }], { typing: true });
+    }
+    settle(a, b);
+    expect(a.outline.children(JOURNAL)).toEqual([DAY]);
+    expect(a.outline.children(DAY)).toEqual([planOf(DAY)]);
+    expect(blocks(a)).toEqual(['Mail', 'Report']);
+    expect(shape(b.outline)).toEqual(shape(a.outline));
+  });
+
   it('does not delete for good what still shows through a mirror', () => {
     const { a, b } = pair();
     const box = add(a, 'box');
@@ -1274,6 +1289,24 @@ describe('what one device still worked on when another deleted it for good', () 
     laptop.sync();
     ends('Keep', 'Passport');
     expect(laptop.outline.children(ROOT)).toHaveLength(2);
+  });
+
+  it('keeps a line that was put into the plan of a day, and there is still one plan', () => {
+    const server = new MemoryServer();
+    const [phone, laptop] = [new Device(server, Date.now), new Device(server, Date.now)];
+    const [DAY, PLAN] = ['2026-12-26', planOf('2026-12-26')];
+    run(phone, (o) => makePlan(o, DAY));
+    settle(phone, laptop);
+    forGood(laptop, PLAN);
+    add(phone, '2-3 Slides', PLAN);
+    settle(laptop, phone);
+    run(laptop, (o) => makePlan(o, DAY));
+    settle(laptop, phone);
+    for (const { outline } of [phone, laptop]) {
+      // As with a day, what was in the old one is not in the new one. Here it is next to it.
+      expect(outline.children(DAY).map((id) => outline.get(id)!.text)).toEqual(['Plan', '2-3 Slides']);
+      expect(outline.children(DAY)[0]).toBe(PLAN);
+    }
   });
 
   it('does not let what is new go into the trash with what was around it', () => {

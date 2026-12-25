@@ -638,6 +638,9 @@ kbd { font: inherit; }
 .appointments span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .appointments small { display: block; color: var(--soft); font-size: 13px; }
 .appointments a { align-self: center; display: flex; margin: -10px -4px; padding: 10px; color: var(--soft); }
+.appointments a.block { display: block; margin: -5px 0; padding: 5px 0; color: inherit; }
+.appointments .block small { display: inline; white-space: nowrap; }
+.appointments .block:hover { text-decoration: underline; text-underline-offset: 3px; }
 .appointments .over, .appointments .over * { color: var(--faint); }
 
 /* Under a finger that moves it sideways: what happens when it is let go. */
@@ -913,6 +916,8 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
   :is(.start, .jot, .add, .grid button, .keep button, .kinds button, .trail > .home, .time select, .time input, .actions > button, .buttons > button, .choices > button) { min-height: 44px; }
   .chips button { min-height: 40px; padding-inline: 14px; }
   .planning a { min-width: 44px; padding-block: 11px; }
+  .appointments a.block { margin-block: -10px; padding-block: 10px; }
+  .appointments li:has(.block) { padding-block: 10px; }
   .pill, .pill button { min-width: 44px; min-height: 44px; justify-content: center; }
   /* Words that are buttons: there is room around them. */
   :is(.hint, .page header) button:not(.icon) { position: relative; }

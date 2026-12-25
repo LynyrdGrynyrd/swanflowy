@@ -1,6 +1,6 @@
 import { insertTrees, orderAfter, ordersAt, restore, type Tree } from './commands.ts';
 import { isDay, parseDate } from './dates.ts';
-import { blankNode } from './id.ts';
+import { blankNode, isPlan } from './id.ts';
 import type { Outline } from './outline.ts';
 import type { Capture } from './tasks.ts';
 import { CHECK_INS, JOURNAL, MOMENTS, NOTES, OWN, ROOT, type Draft } from './types.ts';
@@ -16,8 +16,8 @@ const ON_REQUEST: readonly string[] = ownLists((l) => l.agents === 'ask');
 /** The pages that an agent does not see. Without the journal, it is also what goes to no other service. */
 export const hiddenFrom = ({ journal }: { journal: boolean }): readonly string[] => (journal ? NEVER : [...NEVER, ...ON_REQUEST]);
 
-/** Whether an id is that of one of these pages. A day belongs to the journal, also where the owner has moved it out of there. */
-export const isPage = (id: string, pages: readonly string[]) => pages.includes(id) || (pages.includes(JOURNAL) && isDay(id));
+/** Whether an id is that of one of these pages. A day and its plan belong to the journal, also where the owner has moved them out of there. */
+export const isPage = (id: string, pages: readonly string[]) => pages.includes(id) || (pages.includes(JOURNAL) && (isDay(id) || isPlan(id)));
 /** The same, or in one of them. */
 export function isWithin(o: Outline, id: string, pages: readonly string[]): boolean {
   for (let at: string | undefined = id; at !== undefined && at !== ROOT; at = o.get(at)?.parent) if (isPage(at, pages)) return true;

@@ -1,5 +1,5 @@
 import { devices, type Page } from '@playwright/test';
-import { expect, outlineOf, synced, test, write } from './fixtures.ts';
+import { expect, menu, outlineOf, synced, test, write } from './fixtures.ts';
 
 const go = (page: Page, where: string) => page.evaluate((to) => { location.hash = to; }, where);
 const press = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true }).click();
@@ -121,4 +121,52 @@ test('on this day: what was written in earlier years, below the to-dos of today'
   expect(await app.evaluate(() => [...document.querySelectorAll('.entry, .about, .ask')].map((el) => el.classList[0]))).toEqual(['entry', 'about', 'ask']);
   await ask(app).getByText('The first apples').click();
   await expect(app.locator('.title .text')).toContainText(`September 10, ${LAST - 3}`);
+});
+
+test('the day is planned in the morning, around what the week is for, when nobody did that the evening before', async ({ app }) => {
+  const DAY = `${LAST}-05-12`;
+  const at = async (time: string) => {
+    await app.clock.setFixedTime(new Date(`${DAY}T${time}:00`));
+    await go(app, '#/upcoming');
+    await go(app, '#/today');
+    await expect(app.locator('.page h1')).toHaveText('Today');
+  };
+  const plan = app.getByRole('button', { name: 'Plan the day…' });
+  const blocks = app.locator('.appointments li');
+  await app.clock.setFixedTime(new Date(`${DAY}T06:00:00`));
+  await write(app, `
+    Plans
+      Plan the week @${DAY} every week
+      This week
+        Finish the slides
+        Paint the door
+    Call Ana @${DAY}`);
+  await at('08:00');
+  await expect(app.getByRole('button', { name: 'Close the day…' })).toHaveCount(0);
+  await plan.click();
+  await expect(app.locator('.title .text')).toHaveText('Plan');
+  await expect(app.getByRole('list', { name: 'What is there already' }).getByRole('listitem')).toHaveText(['Today Plan the week, Call Ana', 'This week Finish the slides, Paint the door']);
+  // Nothing was written yet, so it is still offered.
+  await at('08:10');
+  await plan.click();
+  await expect(app.locator('.rows > .row')).toHaveCount(1);
+  await app.locator('.rows .text').click();
+  await app.keyboard.type('11-12 Mail');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('9-10:30 Report');
+  await at('08:20');
+  await expect(blocks).toHaveText(['9:00 AMReport until 10:30 AM', '11:00 AMMail until 12:00 PM']);
+  await expect(plan).toHaveCount(0);
+  // They step back when they are over.
+  await at('10:30');
+  await expect(app.locator('.appointments .over')).toHaveText(['9:00 AMReport until 10:30 AM']);
+  // Crossed out they are gone, but in the afternoon it is too late to begin.
+  await blocks.first().getByRole('link').click();
+  for (const text of ['Report', 'Mail']) await menu(app, text, 'Complete');
+  await at('11:59');
+  await expect(blocks).toHaveCount(0);
+  await expect(plan).toBeVisible();
+  await at('12:00');
+  await expect(app.getByRole('button', { name: 'Close the day…' })).toBeVisible();
+  await expect(plan).toHaveCount(0);
 });

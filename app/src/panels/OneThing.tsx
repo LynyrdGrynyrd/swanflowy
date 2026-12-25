@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { formatDate, isDay, isEvening, nodeLink, toAsk, type Ask, type Past } from '@swanflowy/core';
-import { linkProps } from '../address.ts';
+import { blocksOn, formatDate, isDay, isEvening, nodeLink, toAsk, type Ask, type Past } from '@swanflowy/core';
+import { linkProps, openPlan } from '../address.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { DayInWords, Written } from '../journal/CheckLine.tsx';
 import { nameOf } from '../outline/names.ts';
@@ -46,10 +46,12 @@ export function OneThing() {
   // Whoever took leave of the day has nothing more to answer.
   if (isToday('closed')) return null;
   const ask = isToday('notToday') ? null : toAsk(outline, new Date(), off());
+  const isMorning = new Date().getHours() < 12;
   return (
     <>
-      {/* In the morning, nobody thinks of that. */}
-      {new Date().getHours() >= 12 && <button className="jot" data-now={isEvening(outline) || undefined} onClick={() => ui.set({ ...CLOSED, closing: new Date() })}>Close the day…</button>}
+      {/* In the morning nobody thinks of the end of the day, and in the afternoon it is late for a plan. */}
+      {isMorning && !blocksOn(outline, today()).length && <button className="jot" onClick={() => openPlan(today())}>Plan the day…</button>}
+      {!isMorning && <button className="jot" data-now={isEvening(outline) || undefined} onClick={() => ui.set({ ...CLOSED, closing: new Date() })}>Close the day…</button>}
       {ask && <Asked ask={ask} />}
     </>
   );

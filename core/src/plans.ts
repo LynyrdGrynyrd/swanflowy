@@ -1,10 +1,14 @@
+import type { Appointment } from './answers.ts';
 import { canMove, create, insideNamed, insertTrees, orderAfter } from './commands.ts';
-import { describeDate, formatDate } from './dates.ts';
-import { isBlank } from './id.ts';
+import { describeDate, formatDate, parseDate } from './dates.ts';
+import { blankNode, isBlank, planOf } from './id.ts';
+import { openList } from './lists.ts';
 import { ordersBetween } from './order.ts';
 import type { Outline } from './outline.ts';
 import { titleOf } from './text.ts';
-import type { Draft } from './types.ts';
+import type { Draft, Node } from './types.ts';
+
+// ---- the week ----------------------------------------------------------------------
 
 /** A page with *This week* in it is a page for plans. They are ordinary bullets, so it can have any name, and anything else on it. */
 export const thisWeekIn = (o: Outline, page: string) => insideNamed(o, page, 'This week');
@@ -50,4 +54,74 @@ export function nextWeek(o: Outline, page: string, now = new Date()): Draft[] {
   // There is always a place to write.
   if (o.children(week).every((id) => isOver(o, id) && hasOver(o, id))) drafts.push(create(week, orderAfter(o, week, null)).draft);
   return drafts;
+}
+
+/** What this week is for: what is open there. The page for plans has a star, or a to-do for when to plan. */
+export function planOfWeek(o: Outline): Node[] {
+  const pages = new Set([...o.walkMarked()].flatMap((n) => [n.id, n.parent]));
+  const [week] = [...pages].flatMap((id) => thisWeekIn(o, id) ?? []).filter((id) => !o.isDeleted(id)).sort((a, b) => o.compare(a, b));
+  return week ? o.children(week).map((id) => o.content(id)).filter((n): n is Node => n?.done === null && !isBlank(n)) : [];
+}
+
+// ---- the day -----------------------------------------------------------------------
+
+/** What it takes for a day to have a plan, with a line to write on. One that was deleted comes back. */
+export function makePlan(o: Outline, day: string): Draft[] {
+  const id = planOf(day);
+  const drafts = openList(o, day);
+  const old = o.get(id);
+  const order = orderAfter(o, day, null);
+  if (!old) drafts.push({ t: 'create', id, node: blankNode(id, day, order, { text: 'Plan' }) });
+  else if (o.isDeleted(id)) drafts.push({ t: 'move', id, parent: day, order }, { t: 'set', id, f: 'deleted', v: null });
+  if (!o.children(id).length) drafts.push(create(id, orderAfter(o, id, null)).draft);
+  return drafts;
+}
+
+const NOON = 12 * 60;
+/** In minutes since the day began. One that goes on after midnight ends on the next day. */
+interface Block { from: number; to: number; title: string }
+
+/** What a time can mean. Without am or pm, "9" may be in the evening too, but "09" and "13" are what they are. */
+function timesOf(hour: string, minutes = '0', half?: string): number[] {
+  const h = Number(hour);
+  const at = h * 60 + Number(minutes);
+  if (half) return h < 1 || h > 12 ? [] : [(at % NOON) + (half.toLowerCase() === 'p' ? NOON : 0)];
+  if (at > 2 * NOON) return [];
+  return h > 12 || hour.startsWith('0') ? [at] : [at, at + NOON];
+}
+
+const TIME = String.raw`(\d{1,2})(?:[:.]([0-5]\d))?(?: ?([ap])(?:m\b|\.m\.))?`;
+const BLOCK = new RegExp(String.raw`^${TIME}\s*(?:[-–—]|to\b|until\b)\s*${TIME}:?\s+(\S.*)$`, 'i');
+
+/** Reads "9-10:30 Report". */
+export function readBlock(text: string): Block | null {
+  const [, hour, minutes, half, untilHour, untilMinutes, untilHalf, title] = titleOf(text).match(BLOCK) ?? [];
+  if (!title) return null;
+  const starts = timesOf(hour!, minutes, half);
+  const ends = timesOf(untilHour!, untilMinutes, untilHalf);
+  // From 1 to 6 is in the afternoon, as in a date. And "8-9pm" is one hour, not thirteen.
+  if (untilHalf || (starts[0]! >= 60 && starts[0]! < 7 * 60)) starts.reverse();
+  for (const from of starts) {
+    const to = ends.find((end) => end > from) ?? ends.map((end) => end + 2 * NOON).find((end) => end - from <= NOON);
+    if (to) return { from, to, title };
+  }
+  return null;
+}
+
+/** The blocks in the plan of a day, to stand between its appointments. What was crossed out does not count. */
+export function blocksOn(o: Outline, day: string): Appointment[] {
+  const plan = planOf(day);
+  if (!o.get(plan) || o.isDeleted(plan)) return [];
+  const at = (minutes: number) => {
+    const date = parseDate(day);
+    date.setMinutes(minutes);
+    return formatDate(date, true);
+  };
+  const read = (id: string): Appointment[] => o.children(id).flatMap((kid) => {
+    const node = o.content(kid);
+    if (!node || node.done !== null) return [];
+    const block = readBlock(node.text);
+    return [...(block ? [{ calendar: plan, title: block.title, start: at(block.from), end: at(block.to) }] : []), ...read(kid)];
+  });
+  return read(plan);
 }

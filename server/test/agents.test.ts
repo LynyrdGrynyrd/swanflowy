@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { Client, StreamableHTTPClientTransport, type OAuthClientProvider } from '@modelcontextprotocol/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  addTo, blankNode, CHECK_INS, checkIn, checkIns, formatDate, fromText, IDEAS, INBOX, insertTrees, isDay, JOURNAL, MOMENTS, mirror, moveTo, newId, NEWER, nodeLink, Outline, PRIVATE, purge, readDay, ROOT, remove, restore, setDone, toText,
+  addTo, blankNode, CHECK_INS, checkIn, checkIns, formatDate, fromText, IDEAS, INBOX, insertTrees, isDay, JOURNAL, makePlan, MOMENTS, mirror, moveTo, newId, NEWER, nodeLink, Outline, planOf, PRIVATE, purge, readDay, ROOT, remove, restore, setDone, toText,
   type Access, type AgentList, type Draft, type FileRef, type SyncResponse,
 } from '@swanflowy/core';
 import { Agents } from '../src/agents.ts';
@@ -480,6 +480,32 @@ describe('tools', () => {
 
     await asOwner('POST', `/api/agents/${agent.id}`, { journal: false });
     expect((await act('search', { query: 'secret' })).total).toBe(0);
+  });
+
+  it('see the plan of a day only when they may see the journal, wherever it is', async () => {
+    const day = formatDate(new Date());
+    const me = await new Device().write('- Public');
+    me.o.run(makePlan(me.o, day));
+    me.o.run(addTo(me.o, planOf(day), fromText('- 9-10 secret report\n- [ ] secret mail')).drafts);
+    await me.sync();
+    const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Robo', access: 'write' })).body;
+    const act = use(token);
+    const seesNothing = async () => {
+      for (const query of ['secret', 'Plan', 'is:todo']) expect((await act('search', { query })).total, query).toBe(0);
+      expect(JSON.stringify([await act('fetch', { id: 'top', depth: 9 }), await act('tasks', {})])).not.toMatch(/secret|"Plan"|plan-/);
+      // There or not, the answer is the same.
+      const [there, not] = await Promise.all([day, '2020-01-01'].map((d) => act('fetch', { id: planOf(d) })));
+      expect(there.status).toBe(403);
+      expect(there.error.replace(day, '')).toBe(not.error.replace('2020-01-01', ''));
+      expect((await act('add', { text: 'x', to: planOf(day) })).status).toBe(403);
+    };
+    await seesNothing();
+    // A day belongs to the journal also where its owner has moved it, and so does its plan.
+    me.o.run(moveTo(me.o, [planOf(day)], ROOT, null));
+    await me.sync();
+    await seesNothing();
+    await asOwner('POST', `/api/agents/${agent.id}`, { journal: true });
+    expect((await act('fetch', { id: planOf(day) })).text).toContain('9-10 secret report');
   });
 
   it('never see the private page, also when they may see the journal', async () => {

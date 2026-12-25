@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
-import { addressesIn, appointmentsOn, dateInside, DAY, describeTime, formatDate, type Shown } from '@swanflowy/core';
-import { openSettings } from '../address.ts';
+import { addressesIn, appointmentsOn, dateInside, DAY, describeTime, formatDate, isPlan, nodeLink, type Shown } from '@swanflowy/core';
+import { linkProps, openSettings } from '../address.ts';
 import { useAppointments } from '../appointments.ts';
 
 const clock = (d: Date) => describeTime(formatDate(d, true));
@@ -15,7 +15,7 @@ function lastDay(day: string, { begins, ends }: Shown): string {
   return last > day && ends.getTime() - begins.getTime() > DAY ? `until ${dateInside(last)}` : '';
 }
 
-/** What is in the calendars on a day. Only to look at, unlike a to-do. With `now`, what is over steps back. */
+/** What is in the calendars on a day. Only to look at, unlike a to-do, or a block of the plan. With `now`, what is over steps back. */
 export function AppointmentList({ day, shown, now }: { day: string; shown: Shown[]; now?: number }) {
   if (!shown.length) return null;
   return (
@@ -27,7 +27,9 @@ export function AppointmentList({ day, shown, now }: { day: string; shown: Shown
         return (
           <li key={i} className={now && a.ends.getTime() <= now ? 'over' : undefined}>
             {time && <time>{time}</time>}
-            <span>{a.title || 'Busy'}{small && <small>{small}</small>}</span>
+            {isPlan(a.calendar)
+              ? <span><a className="block" title="Open the plan" {...linkProps(nodeLink(a.calendar))}>{a.title} <small>until {clock(a.ends)}</small></a></span>
+              : <span>{a.title || 'Busy'}{small && <small>{small}</small>}</span>}
             {page && <a href={page} target="_blank" rel="noreferrer" title={new URL(page).host} aria-label={`Open the page of ${a.title}`}><ExternalLink size={16} /></a>}
           </li>
         );
@@ -37,9 +39,9 @@ export function AppointmentList({ day, shown, now }: { day: string; shown: Shown
 }
 
 /** "Dentist 9:00 AM, Standup, Call Ana and 2 more" */
-export const few = (names: string[]) => names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
+export const few = (names: string[], most = 3) => names.slice(0, most).join(', ') + (names.length > most ? ` and ${names.length - most} more` : '');
 /** The appointments of a day in a few words. */
-export const inShort = (day: string, shown: Shown[]) => few(shown.map((a) => `${a.title || 'Busy'} ${timeOn(day, a)}`.trim()));
+export const inShort = (day: string, shown: Shown[], most?: number) => few(shown.map((a) => `${a.title || 'Busy'} ${timeOn(day, a)}`.trim()), most);
 
 /** A day in one line, to plan around. */
 export function AppointmentLine({ day }: { day: string }) {

@@ -45,6 +45,13 @@ other, and only those that have something to show:
 *Next* passes over a step, and *Stop here* keeps what you did until then. There is no reminder, and nobody counts the days
 that you did not close.
 
+**A plan for the day.** *Plan tomorrow…* on the last page, or *Plan the day…* on *Today* until noon, opens an empty page with
+what is there already on top: the appointments and to-dos of that day, and what stands under *This week* in your
+[*Plans*](#the-private-page-and-pages-to-give-away). Write lines such as "9-10:30 Report" and "1-2 Mail"; without am or pm, 1
+to 6 is in the afternoon. *Today* shows them between the appointments. When the day changes, tap one there and change the
+lines. Nothing rings when one begins; a to-do with a time does. The plan is a bullet in that day of the journal, so agents see
+it only when they may see the journal. It does not count as something that you wrote that day.
+
 ## Journal
 
 Open *Journal* and choose what to check in: that you did it, how many, how much, how it was (five faces), or an answer in

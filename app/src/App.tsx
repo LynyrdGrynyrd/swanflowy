@@ -1,7 +1,7 @@
 import { Component, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { App as NativeApp } from '@capacitor/app';
-import { formatDate, isDay, isMoments, ROOT } from '@swanflowy/core';
+import { formatDate, isDay, isMoments, isPlan, ROOT } from '@swanflowy/core';
 import { closeTop, endSearch, go, linkTo, openBullet, reveal, setQuery, START } from './address.ts';
 import { isNative } from './data/api.ts';
 import { askServer, disk, outline, sync, syncNow, useOutlineVersion } from './data/engine.ts';
@@ -283,7 +283,7 @@ function backButton() {
     const s = ui.get();
     if (closeTop()) return;
     if (s.query) setQuery('');
-    else if (s.page === 'outline' && s.root !== ROOT && !isApart(s.root) && !isMoments(outline, s.root)) goUp();
+    else if (s.page === 'outline' && s.root !== ROOT && !isApart(s.root) && !isMoments(outline, s.root) && !isPlan(s.root)) goUp();
     else if (location.hash !== START) go(START);
     else void NativeApp.minimizeApp();
   });

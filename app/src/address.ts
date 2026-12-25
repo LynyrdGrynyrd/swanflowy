@@ -1,4 +1,4 @@
-import { dueIn, formatDate, IDEAS, INBOX, isDay, isPages, JOURNAL, MOMENTS, nodeLink, NOTES, openList, ROOT, searchLink, type Node } from '@swanflowy/core';
+import { dueIn, formatDate, IDEAS, INBOX, isDay, isPages, JOURNAL, makePlan, MOMENTS, nodeLink, NOTES, openList, planOf, ROOT, searchLink, type Node } from '@swanflowy/core';
 import { isNative } from './data/api.ts';
 import { outline } from './data/engine.ts';
 import { depart, setQuiet } from './outline/motion.ts';
@@ -140,6 +140,12 @@ export function openDay(day: string) {
   // It may be in the trash.
   if (outline.get(day)) outline.run(openList(outline, day), { undo: false });
   go(nodeLink(day));
+}
+
+/** Opens the plan of a day. From then on there is one, and that is nothing to undo. */
+export function openPlan(day: string) {
+  outline.run(makePlan(outline, day), { undo: false });
+  go(nodeLink(planOf(day)));
 }
 
 /** What is put in the journal goes to the day of today. */

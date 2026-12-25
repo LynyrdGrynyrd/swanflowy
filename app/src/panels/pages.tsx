@@ -1,7 +1,7 @@
 import { memo, useEffect, useState } from 'react';
 import { CalendarDays, ExternalLink, Lightbulb, Plus, Repeat, StickyNote } from 'lucide-react';
 import {
-  addressesIn, agenda, appointmentsOn, dateInside, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
+  addressesIn, agenda, appointmentsOn, blocksOn, dateInside, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
   openList, plainText, postpone, purge, redate, setDone, splitDue, tagsIn, titleOf, withAppointments, type Node, type Task,
 } from '@swanflowy/core';
 import { openBullet, openSettings, reveal } from '../address.ts';
@@ -97,7 +97,8 @@ export function Today() {
   const marked = [...outline.walkMarked()].filter((n) => n.done === null).sort((a, b) => outline.compare(a.id, b.id));
   const { overdue, today } = agenda(outline, new Date(), marked);
   const finished = finishedToday(outline);
-  const appointments = appointmentsOn(useAppointments()?.appointments ?? [], formatDate(new Date()));
+  const day = formatDate(new Date());
+  const appointments = appointmentsOn([...(useAppointments()?.appointments ?? []), ...blocksOn(outline, day)], day);
   const catchUp = () => {
     const day = formatDate(new Date());
     run(overdue.map(({ node, due }) => redate(node, moveDue(joinDue(due!.date, due!.repeat), joinDue(day, splitDue(due!.date).time)))));
