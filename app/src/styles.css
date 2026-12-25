@@ -806,7 +806,7 @@ small.asked { display: block; margin: 4px 0 0; color: var(--soft); font-size: 13
 .part a { color: var(--accent); font-weight: 550; }
 .part > .banner { margin: 12px 0; max-width: none; }
 .part form details { margin: 0; }
-.settings .versions { margin: 28px 0 0; font-size: 13px; color: var(--soft); }
+.settings .versions { margin: 28px 0 0; }
 .stack.banner input:not([type=radio], [type=checkbox]) { width: 100%; max-width: 380px; }
 .copy { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; margin-bottom: 10px; }
 .copy small { grid-column: 1 / -1; color: var(--soft); }

@@ -49,6 +49,7 @@ android {
     }
 }
 
+// What is new here also goes into app/other-licenses.txt.
 dependencies {
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"

@@ -122,7 +122,7 @@ test('light or dark with one tap, and back to what the device has', async ({ app
 
 test('settings: theme and password', async ({ app }) => {
   await app.locator('aside').getByText('Settings').click();
-  await expect(app.locator('.versions')).toHaveText(/^Swanflowy (\d+\.\d+\.\d+), on a server with \1$/);
+  await expect(app.locator('.versions')).toHaveText(/^Swanflowy (\d+\.\d+\.\d+), on a server with \1 · Licenses$/);
   await part(app, 'Appearance');
   await app.getByRole('radio', { name: 'Dark' }).click();
   await expect(app.locator('html')).toHaveAttribute('data-theme', 'dark');

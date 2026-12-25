@@ -66,7 +66,7 @@ export function SettingsPage() {
           <Part title="Agents">{() => <Agents />}</Part>
         </Group>
       )}
-      <p className="versions">Swanflowy {version}{hasServer && <ServerVersion />}</p>
+      <p className="versions source">Swanflowy {version}{hasServer && <ServerVersion />}{' · '}<a href="/licenses.txt" target="_blank" rel="noreferrer">Licenses</a></p>
     </div>
   );
 }
