@@ -11,7 +11,7 @@ Each part stands on its own: read what you need. How to install it is in the [RE
   several* in a bullet's menu
 - `[[` links to another bullet; an opened bullet shows what links to it. In a bullet's menu, *Mirror to…* shows the same bullet
   in a second place, and *Show as board* shows what is in it as columns
-- *History…* after *More…* in a bullet's menu has what it said before, for a year, to put back
+- *History…* after *More…* in a bullet's menu has what it said before, for a year and up to 100 versions, to put back
 - Search as you type, also for words that are spread over a list and what is in it, and with a typo; `#tags` and `@people`,
   `is:done`, `has:file` and more. *Keep this search* puts one that you need again in the menu, under a name of its own
 - Paste from web pages and documents: lists stay nested, and links and headings stay. `Ctrl` `Shift` `V` pastes only the text
@@ -198,8 +198,8 @@ The keys are kept in `data/voice.json`, which only the server can read and which
 
 ## Focus
 
-*Focus* leaves only the page, for writing in peace. It is in the menu of every page, also that of a day in your journal, and
-wherever you write: type `/focus`. `Esc`, Back on a phone, or the × at the top right ends it.
+*Focus* leaves only the page, for writing in peace. It is in the menu of a bullet or list that you opened, also of a day in
+your journal. On *Home*, type `/focus` in a bullet. `Esc`, Back on a phone, or the × at the top right ends it.
 
 Music goes with it when you have chosen some: attach songs to a bullet, or to several inside one, and choose *Play as music*
 in its menu. From then on Focus plays them on that device, in a random order, until you pause it. It goes on when you open

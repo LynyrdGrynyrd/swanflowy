@@ -49,7 +49,7 @@ in `.env`. Keep it on a local disk or pool: SQLite is not safe on a network shar
 
 **An agent can do it for you.** Tell Claude Code, or another one that runs on that machine or can reach it with SSH:
 *Install Swanflowy from github.com/lynyrdgrynyrd/swanflowy there, and connect yourself.* It finds the steps in
-[AGENTS.md](AGENTS.md). The password is yours to choose.
+[AGENTS.md](AGENTS.md).
 
 ### By hand
 
@@ -74,11 +74,25 @@ docker compose logs                               # shows the setup code
 To update: `git pull && docker compose pull && docker compose up -d`. Leave `docker-compose.yml` as it is, or git refuses
 to update it. `docker compose up -d --build` makes the server from the files in this folder instead.
 
+### When an update breaks something
+
+Go back to the [version](https://github.com/lynyrdgrynyrd/swanflowy/releases) before it: name that one in a file
+`docker-compose.override.yml` next to `docker-compose.yml`, and run the installer again.
+
+```yaml
+services:
+  swanflowy:
+    image: ghcr.io/lynyrdgrynyrd/swanflowy:0.13.0
+```
+
+Your notes and settings stay. Take these lines out to update again. The app on a phone can't go back. Versions up to 0.13.0
+don't know *Only allow passkeys*, and take the password again.
+
 ### When Docker has no networks left
 
 On a machine with many Docker apps, the start can end with *all predefined address pools have been fully subnetted*. Then
 give Swanflowy a small range of its own, in a file `docker-compose.override.yml` next to `docker-compose.yml`. Choose one
-that `ip route` does not show on that machine:
+that `ip route` does not show on that machine, and run the installer again:
 
 ```yaml
 networks:
@@ -87,8 +101,6 @@ networks:
       config:
         - subnet: 10.123.45.0/28
 ```
-
-Then run the installer again. It leaves this file alone.
 
 ## Reach it with HTTPS
 
@@ -102,11 +114,9 @@ reach it?
 | Any device, without Tailscale on it | Your own domain, with a Cloudflare Tunnel or a reverse proxy. **The password is then the only lock**, until you [only allow passkeys](#passkeys) |
 | Only agents on the web, such as Claude and ChatGPT | A public address with [nothing but what they need](#agents) |
 
-You can combine them, such as Tailscale for yourself and a tunnel for agents.
-
 If what you choose runs on the same machine, run the installer with `--behind-proxy`. It sets `TRUST_PROXY=true` and
-`LISTEN=127.0.0.1:8420` in `.env`, so that nothing can go around it. If it runs on another machine, or in a container with a
-network of its own, it can't reach that `127.0.0.1`. Then set only `TRUST_PROXY=true`, and point it at the address of this
+`LISTEN=127.0.0.1:8420` in `.env`, so that nothing can go around it. If it runs on another machine, or in a container without
+`network_mode: host`, it can't reach that `127.0.0.1`. Then set only `TRUST_PROXY=true`, and point it at the address of this
 machine in your network.
 
 **Tailscale.** First look whether another app has the address already. On Linux and a NAS this needs `sudo`:
@@ -122,12 +132,8 @@ have to be enabled for the tailnet. `sudo tailscale serve --https=8446 off` take
 `tailscale serve reset`: it takes away the addresses of all your apps.
 
 **A Cloudflare Tunnel** needs no open port on your router. Give the tunnel a public hostname that points to
-`http://127.0.0.1:8420`. That works when `cloudflared` runs on the machine itself, or in a container with
-`network_mode: host`.
-
-- Don't put Cloudflare Access in front of it: the Android app and agents can't get past its sign-in page. *Bot Fight Mode*
-  can stop agents too.
-- Cloudflare takes uploads of up to 100 MB on its free plan, so leave `MAX_UPLOAD_MB` below that.
+`http://127.0.0.1:8420`. Don't put Cloudflare Access in front of it: the Android app and agents can't get past its sign-in
+page. *Bot Fight Mode* can stop agents too.
 
 **A reverse proxy.** Point it at port 8420. With Caddy this is all of it:
 
@@ -142,9 +148,9 @@ With nginx or Nginx Proxy Manager, also allow large uploads: `client_max_body_si
 passkeys it must also pass on the `Host` that the browser asked for, which nginx only does with
 `proxy_set_header Host $http_host;`.
 
-On the open internet the password is the only lock, so make it a long one, or [only allow passkeys](#passkeys). There is no
-second factor for the password. Guessing is slowed down after five tries, for each visitor and for whole networks. Without
-`TRUST_PROXY` all visitors count as one, and somebody who guesses can keep you out too; the log says so when it is missing.
+On the open internet, make the password a long one: it has no second factor. Guessing is slowed down after five tries, for
+each visitor and for whole networks. Without `TRUST_PROXY` all visitors count as one, and somebody who guesses can keep you
+out too; the log says so when it is missing.
 
 ## Passkeys
 
@@ -162,8 +168,8 @@ in place of numbers.
   manager.
 - **When a phone is lost**, remove it under *Signed-in devices*, and its passkey under *Signing in*. Changing the password
   signs out every other device, but passkeys go on working.
-- **When you can't get in**, `reset-password` on the server removes the password and all passkeys, and prints a new setup
-  code. See [Backups](#backups) for the command.
+- **When you can't get in**, [`reset-password`](#backups) on the server removes the password and all passkeys, and prints a
+  new setup code.
 
 ## Laptop
 
@@ -181,9 +187,9 @@ the APK from there to the phone and open it; Android asks once whether you allow
 Android 8 or later and an up-to-date Android System WebView. The app works on its own. To connect it, enter the HTTPS
 address at the start or later under *Settings*; what is on the phone is added to what is on the server.
 
-There are several ways to write something down without opening the outline first: the *Add something…* widget on the home
-screen, a tile in the quick settings, holding the app's icon, or sharing a text, link or picture from another app to
-Swanflowy. *Settings → Add from anywhere* has a button for the first two.
+To write something down without opening the outline first, there are the *Add something…* widget on the home screen, a tile in
+the quick settings, holding the app's icon, and sharing a text, link or picture from another app. *Settings → Add from
+anywhere* has a button for the first two.
 
 **Without a server, the phone has the only copy of what you write.** Once a week the app asks you to save one somewhere
 else. *Settings → Copy and export → Save a copy* makes one .zip with everything in it, also the attached files, and
@@ -192,7 +198,7 @@ can read it.
 
 Reminders come from the phone itself, also when the app is closed. A reminder that you set on another device reaches a
 closed app within about 15 minutes, or later when Android is saving battery, so set last-minute ones on the phone.
-On the notification you can mark it as done, or have it come back in an hour, without opening the app.
+On the notification you can mark it as done, or have it come back in an hour.
 In a browser, reminders only appear while Swanflowy is open.
 
 *Settings → Lock* asks for your fingerprint, face or PIN when the app starts and when it was away for a minute. It also
@@ -202,16 +208,16 @@ on the lock screen. Without a screen lock on the phone, this lock is off too.
 
 ## Backups
 
-Every night the server writes the outline to `data/backups`, both as a database and as OPML. It keeps the last 14 days
-and the first backup of each of the last 12 months. Attachments are in `data/files`, and stay there for 400 days after
-the last bullet that used them is gone. After writing a backup the server opens it and counts what is in it. One that is
-damaged or not complete is not kept, and an hour later the server tries again.
+Every night the server writes the outline to `data/backups`, both as a database and as OPML, and checks that all of it is
+there. It keeps the last 14 days and the first backup of each of the last 12 months. Attachments are in `data/files`, and
+stay there for 400 days after the last bullet that used them is gone. **In no backup** are the settings in `.env`, the
+addresses of your calendars, and the keys for voice notes and LubeLogger.
 
 That is all on one disk. **Give the server a second folder on another disk.** Make it first, for nobody but the
 owner that `.env` has as `OWNER`. Then set `BACKUP_FOLDER` in `.env`, and run the installer again:
 
 ```sh
-sudo mkdir -p -m 700 /mnt/disk2/swanflowy && sudo chown 1000:1000 /mnt/disk2/swanflowy
+sudo mkdir -p -m 700 /mnt/disk2/swanflowy && sudo chown -R 1000:1000 /mnt/disk2/swanflowy
 ```
 
 Every hour the server copies there what is missing: backups and attachments. It never removes an attachment there.
@@ -221,42 +227,59 @@ In the folder of the server:
 
 ```sh
 docker compose exec swanflowy swanflowy backup            # make one now, in both folders
-docker compose exec swanflowy swanflowy reset-password    # forgotten password or lost passkey; prints a new setup code
+docker compose exec swanflowy swanflowy reset-password    # when you can't get in
 
 # go back to a backup
 docker compose stop
 docker compose run --rm swanflowy swanflowy restore /data/backups/<file>.db
 docker compose start
-
-# after a broken disk: copy the second folder's `files` and `backups` into an empty data folder first
-docker compose stop
-docker compose run --rm swanflowy swanflowy restore --keep-newer /data/backups/<file>.db
-docker compose up -d
 ```
 
-Going back to a backup changes the outline, not who may get in: devices, passkeys and agents that you removed since stay out.
-A backup that is damaged is refused, and then nothing changes.
+Going back changes the outline, not who may get in: devices, passkeys and agents that you removed since stay out. A backup
+that is damaged is refused, and then nothing changes.
 
-Your devices still have what you wrote after the backup, and it does not matter which of them connects first. After a plain
-`restore` they put it in a list called *Newer versions*, so that you can compare. With `--keep-newer` they bring everything
-up to date again, and what two of them changed in one bullet is merged. When the server can't tell what that bullet said
-before, one version stays in its place and the other goes to that list. The same happens when an older copy of the `data`
-folder was put back: the server notices when a device connects that has seen more. Words that were replaced are also in the
-bullet's *History…*. No agent sees the list, because some of it can come from the page *Private*.
-Before you go back a second time, open Swanflowy on every device and wait for *Everything is synced*. Otherwise words can be lost.
+Your devices still have what you wrote after the backup. After a plain `restore` they put it in a list called *Newer
+versions*, so that you can compare; no agent sees that list. With `--keep-newer` they bring everything up to date again. What
+two of them changed in one bullet is merged, or one version goes to that list. The same happens when an older copy of the
+`data` folder was put back. Words that were replaced are also in the bullet's *History…*. Before you go back a second time,
+open Swanflowy on every device and wait for *Everything is synced*. Otherwise words can be lost.
+
+### After a broken disk
+
+1. Install the server on the new disk like the first time, with the same https address as before: your devices and passkeys
+   only know that one. Don't choose a password: the old one comes back.
+2. In its folder, with your second folder, the `OWNER` that `.env` has now, and your `DATA_FOLDER` if you set one:
+
+   ```sh
+   docker compose stop
+   sudo mv data data-empty && sudo mkdir -m 700 data
+   sudo cp -r /mnt/disk2/swanflowy/files /mnt/disk2/swanflowy/backups data/
+   sudo chown -R 1000:1000 data
+   sudo ls data/backups                             # take the .db with the latest date in its name
+   docker compose run --rm swanflowy swanflowy restore --keep-newer /data/backups/<file>.db
+   docker compose up -d
+   ```
+
+3. Open Swanflowy on your devices: they bring what is newer than that backup. Then set `BACKUP_FOLDER` again, as above, and
+   enter what is in no backup. `data-empty` can go.
+
+**Without a second folder**, a device that you used can bring back what it has: every bullet, and the attachments that were
+added or opened there. Install the server as in step 1, open Swanflowy on that device, and enter the setup code and a
+password. Until then, don't sign out there, clear the browser's data or remove the app.
 
 ## Agents
 
 Under *Settings → Agents* you give each agent access of its own: to only read, to read and add, or to change things too.
 The journal and the moments are hidden from them, unless you tick *May see the journal and moments*. The page *Private*
 always is. What an agent adds carries its name, and *What they did* in the same place can undo each change, or all that an
-agent did in one go. Unless it names a place, its to-dos go to *Inbox*, its notes to *Notes* and its ideas to *Ideas*. Changing the password disconnects all agents unless you untick that;
-`reset-password` always does.
+agent did in one go. Unless it names a place, its to-dos go to *Inbox*, its notes to *Notes* and its ideas to *Ideas*.
+Changing the password disconnects all agents unless you untick that; `reset-password` always does.
 
 - An agent that may see the journal can check something in for a day, also when it may only add. The other check-ins of that
   day stay as they are, and so does an answer that you wrote yourself.
 - An agent can open what is attached to a bullet that it sees. It gets pictures and text as they are, and for other files, and
   for large ones, a link that works once, within ten minutes.
+- Its search takes words as they are spelled. Only yours forgives a typo.
 
 **Programs on your computer or network**, such as Claude Code, Codex, Gemini CLI or a script. Make a key; the page then
 shows the command for Claude Code. Give every agent or chat a key of its own: two that share one can overwrite each other's
@@ -278,8 +301,7 @@ agents.example.com {
 ```
 
 Set `PUBLIC_URL=https://agents.example.com` for this. Pass on `/api/v1/files/*` too if the links to attachments should work
-there; nobody gets a file from it without such a link. A proxy that asks for a sign-in of its own, such as Cloudflare Access,
-has to leave it out for these paths. The page that asks for your password is on the internet then.
+there; nobody gets a file from it without such a link. The page that asks for your password is on the internet then.
 
 **Without MCP**, the same tools are a web API: `POST /api/v1/<tool>` with JSON. `/api/v1/openapi.json` describes it;
 ask for it with the key to see all that this agent can do. `attachment` answers with the file itself.
@@ -289,10 +311,10 @@ curl https://<your server>/api/v1/add -H "Authorization: Bearer <key>" -H "Conte
   -d '{"text": "Compare heat pumps", "kind": "idea"}'
 ```
 
-The tools are `search`, `fetch`, `attachment`, `tasks`, `add`, `update`, `complete`, `move` and `delete`. A date goes into `due`, in words
-such as "every friday 3pm"; in the text it stays text. Deleted bullets go to the
-trash; agents cannot empty it. An agent that can read your outline can also be told things by it: be careful with one
-that can write here and also reads mail or web pages of strangers.
+The tools are `search`, `fetch`, `attachment`, `tasks`, `add`, `update`, `complete`, `move` and `delete`. A date goes into
+`due` or behind an `@` in the text, in words such as "every friday 3pm"; without the `@` it stays text. Deleted bullets go to
+the trash; agents cannot empty it. An agent that can read your outline can also be told things by it: be careful with one that
+can write here and also reads mail or web pages of strangers.
 
 ## Settings of the server
 
@@ -313,13 +335,8 @@ Without Docker, the server itself reads `DATA_DIR`, `BACKUP_DIR`, `HOST` and `PO
 
 ## Development
 
-```sh
-npm ci
-npm run dev        # server on 8420, app on 5173
-npm test           # core, server and app
-npm run e2e        # in a real browser; run `npm run build` first
-npm run typecheck
-```
+`npm ci`, then `npm run dev`: the server is on port 8420, and the app on 5173. [CLAUDE.md](CLAUDE.md) has the rules, and the
+checks to run before a push.
 
 - `core/` holds the outline and the merging of edits, shared by server and app. A client shows the server's rows plus its
   own unsent edits. The server puts edits in order; the last one wins per field, except that text is merged word by word.
@@ -336,10 +353,6 @@ npm run typecheck
   phone and on a computer. A new page has to be added to the list in it.
 - `e2e/speed.spec.ts` compares 30,000 bullets with 900, and has a limit for the size of the app. A comment at each says what to do
   when it is reached.
-- GitHub runs all tests on every push (`.github/workflows/checks.yml`), and some of the browser tests also in WebKit, the
-  engine of Safari, and in Firefox (`e2e/other-browsers.config.ts`). It also builds the Android app, without the signing key,
-  starts it on an emulator (`scripts/try-apk.sh`), and installs the server with Docker Compose as described above.
-- `docs/guide.md` says how to use each part, and `docs/knots.md` lists the knots that were untangled in the code, and the ones left as they are.
 
 ### The Android app
 
@@ -356,11 +369,10 @@ app first, which also deletes edits that were not synced. Every new APK needs a 
 
 ### Updates of what it is made with
 
-Once a week, Dependabot opens a pull request with newer versions of the packages and of the GitHub actions, when there are
-any (`.github/dependabot.yml`). The checks run on it, and merging it is up to the owner. Once a month, *Checks* also runs by
-itself on `main`. When everything passes, it publishes the image again under the same version, with the newest Node and Linux,
-and with what was merged since. The Android app only changes with a new version. GitHub stops monthly runs when nothing has
-happened in a repository for 60 days, and tells the owner; *Actions → Checks* turns them on again.
+Once a week, Dependabot opens a pull request with newer versions of the packages and of the GitHub actions
+(`.github/dependabot.yml`). Once a month, *Checks* also runs by itself on `main`, and publishes the image again under the same
+version, with what was merged since. The Android app only changes with a new version. GitHub stops monthly runs when nothing
+has happened in a repository for 60 days, and tells the owner; *Actions → Checks* turns them on again.
 
 ### Publishing
 
