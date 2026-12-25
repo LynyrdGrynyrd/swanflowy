@@ -620,8 +620,8 @@ describe('whatever is sent', () => {
     }), { numRuns: 300 });
   }, 120_000);
 
-  it('is read as CBOR only when it is, and never for long', () => {
-    fc.assert(fc.property(fc.uint8Array({ maxLength: 400 }), (data) => {
+  it('is read as CBOR only when it is, and never for long', async () => {
+    await fc.assert(fc.property(fc.uint8Array({ maxLength: 400 }), (data) => {
       const reader = new Cbor(Buffer.from(data));
       try {
         while (!reader.isAtEnd) reader.read();

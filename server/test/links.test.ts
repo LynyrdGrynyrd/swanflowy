@@ -329,12 +329,12 @@ describe('what is written about a page', () => {
     expect(read(['two words', '', '](x', '#ok', 7], '').tags).toEqual(['#ok']);
     expect(read('home', '').tags).toEqual([]);
   });
-  it('does nothing by itself, whatever the page made it say', () => {
+  it('does nothing by itself, whatever the page made it say', async () => {
     expect(read([], 'See [this](https://evil.example/x) **now** @2027-01-01 #1 @kim\n`rm` C# a@b.com ==x==').about).toBe('See this (evil.example/x) now 2027-01-01 1 kim rm C# a@b.com x');
     expect(read([], '\u2067a\u2069 ht\u00adtps://b.example #\u200bc').about).toBe('a b.example c');
     expect(read([], 'long '.repeat(100)).about).toHaveLength(200);
     for (const odd of ['', 'null', '[]', '{"topics":null,"about":{}}', 'Sure! Here']) expect(readAnswer(odd, new Map())).toEqual({ tags: [], about: '' });
     const bits = fc.constantFrom('[', ']', '(', ')', '](', 'https://', 'a.b', '@', '#', '2027-01-01', '=', '~', '*', '`', ' ', '_', '&', '/', 'word', '<', '>', '\u00ad', '\u2066');
-    fc.assert(fc.property(fc.array(bits, { maxLength: 14 }), (parts) => parseInline(read([], parts.join('')).about).every((s) => !s.syntax && !s.href && !s.date && !s.tag && !s.mention)), { numRuns: 3000 });
+    await fc.assert(fc.property(fc.array(bits, { maxLength: 14 }), (parts) => parseInline(read([], parts.join('')).about).every((s) => !s.syntax && !s.href && !s.date && !s.tag && !s.mention)), { numRuns: 3000 });
   });
 });

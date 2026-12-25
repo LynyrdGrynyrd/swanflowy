@@ -64,7 +64,7 @@ describe('when something repeats', () => {
     for (const rule of ['', 'FREQ=NEVER', 'FREQ=SECONDLY', 'FREQ=YEARLY;BYWEEKNO=20', 'nonsense']) expect(starts('2026-12-01', '2027-12-31', event('DTSTART:20261203T090000', `RRULE:${rule}`)), rule).toHaveLength(1);
   });
 
-  it('is the same wherever one begins to look', () => {
+  it('is the same wherever one begins to look', async () => {
     const day = fc.integer({ min: 0, max: 1500 }).map((n) => new Date(Date.UTC(2023, 0, 1 + n)).toISOString().slice(0, 10));
     const some = <T>(of: T[]) => fc.subarray(of, { minLength: 1, maxLength: 3 }).map(String);
     const rule = fc.tuple(
@@ -74,7 +74,7 @@ describe('when something repeats', () => {
         some([1, 13, 28, 29, 31, -1, -30]).map((d) => `;BYMONTHDAY=${d}`), some([1, 2, -1]).map((n) => `;BYSETPOS=${n}`), fc.constantFrom(';WKST=SU', ';WKST=WE'),
       ), { maxLength: 3 }),
     ).map(([unit, every, more]) => `FREQ=${unit};INTERVAL=${every}${more.join('')}`);
-    fc.assert(fc.property(rule, day, day, fc.integer({ min: 1, max: 200 }), (rule, first, from, count) => {
+    await fc.assert(fc.property(rule, day, day, fc.integer({ min: 1, max: 200 }), (rule, first, from, count) => {
       const it = (more = '') => event(`DTSTART:${first.replaceAll('-', '')}T100000`, `RRULE:${rule}${more}`);
       const all = starts(first, '2028-12-31', it());
       const to = `${Number(from.slice(0, 4)) + 1}${from.slice(4).replace('02-29', '02-28')}`;
@@ -196,10 +196,10 @@ describe('a calendar that is not right', () => {
     }
     expect(performance.now() - start).toBeLessThan(20_000);
   }, 60_000);
-  it('never does anything worse than that', () => {
+  it('never does anything worse than that', async () => {
     const word = fc.constantFrom('BEGIN:VEVENT', 'END:VEVENT', 'BEGIN:VTIMEZONE', 'END:VTIMEZONE', 'BEGIN:DAYLIGHT', 'END:DAYLIGHT', 'TZID:X', 'UID:1', 'DTSTART;TZID=X:20260329T023000', 'DTSTART:20261225', 'RECURRENCE-ID:20261225T000000Z',
       'TZOFFSETFROM:+0100', 'TZOFFSETTO:-9999', 'RRULE:FREQ=YEARLY;BYDAY=5SU', 'RRULE:FREQ=WEEKLY;BYSETPOS=-9;UNTIL=99991231', 'DURATION:P99999W', 'DTEND:99991231T235959Z', 'EXDATE;TZID=X:20260329T023000', 'RDATE:00000101');
-    fc.assert(fc.property(fc.array(fc.oneof({ weight: 9, arbitrary: word }, { weight: 1, arbitrary: fc.string() }), { maxLength: 40 }), (lines) => {
+    await fc.assert(fc.property(fc.array(fc.oneof({ weight: 9, arbitrary: word }, { weight: 1, arbitrary: fc.string() }), { maxLength: 40 }), (lines) => {
       try {
         on('2026-12-25', '2027-01-25', ...lines);
       } catch (error) {
