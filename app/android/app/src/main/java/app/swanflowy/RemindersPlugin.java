@@ -52,7 +52,8 @@ public class RemindersPlugin extends Plugin {
     public void schedule(PluginCall call) {
         try {
             JSArray reminders = call.getArray("reminders");
-            Reminders.store(getContext()).edit().putBoolean("unsent", Boolean.TRUE.equals(call.getBoolean("unsent", false))).apply();
+            Reminders.store(getContext()).edit()
+                .putBoolean("unsent", Boolean.TRUE.equals(call.getBoolean("unsent", false))).putInt("ahead", call.getInt("ahead", 0)).apply();
             Reminders.handOver(getContext(), Reminders.parse(reminders), Boolean.TRUE.equals(call.getBoolean("behind", false)));
             call.resolve();
         } catch (JSONException e) {
