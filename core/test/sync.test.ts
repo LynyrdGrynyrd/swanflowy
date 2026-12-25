@@ -580,6 +580,7 @@ describe('sync', () => {
     a.sync();
     expect(a.outline.get(id)!.text).toHaveLength(304);
     expect(b.outline.get(id)!.text).toBe('log');
+    a.outline.closePending();
     type(a, id, 'log, shortened');
     settle(a, b);
     expect(a.outline.pendingCount).toBe(0);
@@ -758,6 +759,26 @@ describe('sync', () => {
     a.outline.noteConfirmedElsewhere(request.ops.map((op) => op.op));
     type(a, id, 'one two three');
     a.sync();
+    expect(a.outline.get(id)!.text).toBe('one two three');
+  });
+
+  it('adds nothing to an edit that another tab may have sent while this one was asleep', () => {
+    const { server, a } = pair();
+    const [id, list, end] = [add(a, 'one'), add(a, 'list'), add(a, 'end')];
+    a.sync();
+    type(a, id, 'one two');
+    a.outline.run(moveTo(a.outline, [end], id, null));
+    a.outline.closePending();
+    const other = new Outline({ now: a.now });
+    other.load(structuredClone(a.outline.snapshot()));
+    other.adopt(() => true);
+    // Nobody tells this tab.
+    server.sync(structuredClone(other.nextRequest()));
+    a.outline.run(moveTo(a.outline, [end], list, null));
+    type(a, id, 'one two three');
+    a.sync();
+    expect(server.rows.get(id)!.text).toBe('one two three');
+    expect(server.rows.get(end)!.parent).toBe(list);
     expect(a.outline.get(id)!.text).toBe('one two three');
   });
 

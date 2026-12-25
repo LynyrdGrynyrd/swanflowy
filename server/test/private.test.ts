@@ -9,7 +9,7 @@ const HARMLESS = {
   'finds its bullets with what is covered': ['walk', 'linkedFrom'],
   'is not about any bullet': ['tab', 'epoch', 'cursor', 'version', 'treeVersion', 'pendingCount', 'hasUnsent', 'refusedCount', 'confirmedSoFar', 'pendingTabs'],
   'changes something, and only the desk does that, with the whole outline': [
-    'run', 'preview', 'undo', 'redo', 'load', 'receive', 'retryRefused', 'importPending', 'noteConfirmedElsewhere', 'adopt',
+    'run', 'preview', 'undo', 'redo', 'load', 'receive', 'retryRefused', 'importPending', 'noteConfirmedElsewhere', 'adopt', 'closePending',
   ],
   'is for the app, which shows all of it': ['subscribe', 'subscribeNode', 'onChange', 'focusProbe'],
 };
