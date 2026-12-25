@@ -25,8 +25,10 @@ export function useHeight(field: RefObject<HTMLTextAreaElement | null>, text: st
 export function Sheet() {
   const id = useStore(ui, (s) => s.sheet);
   const node = useNode(id ?? '');
-  // It can be deleted on another device meanwhile.
-  return id && node && !outline.isDeleted(id) ? <Open key={id} node={node} /> : null;
+  // It can be deleted on another device meanwhile. Undo and Back would still be for this box then.
+  const isGone = id !== null && (!node || outline.isDeleted(id));
+  useEffect(() => { if (isGone) close(); }, [isGone]);
+  return id && node && !isGone ? <Open key={id} node={node} /> : null;
 }
 
 const close = () => ui.set({ sheet: null });
