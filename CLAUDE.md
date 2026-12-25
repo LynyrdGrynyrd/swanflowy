@@ -55,6 +55,7 @@ these:
 
 - **A finished file on the server** gets its name with `putInPlace` (`server/src/files.ts`). The address and the key of a
   service go through `readAddress`, `readKey`, `keepSecret` and `readSecret` (`server/src/secrets.ts`).
+- **A code or a link that works only once** is a `Once` (`server/src/once.ts`).
 - **Another website** is opened by `open` (`server/src/webpage.ts`). It stays out of the home network, unless the owner
   chose the address.
 - **What agents may not see:** `hiddenFrom` and `isWithin` (`core/src/lists.ts`), and `without` (`server/src/private.ts`).
@@ -65,6 +66,7 @@ these:
   `linkProps` (`app/src/address.ts`).
 - **A form that waits for the server** is an `AskForm`, and a part of the settings asks with `useServer`
   (`app/src/panels/Part.tsx`). What went wrong is said by `fail` (`app/src/ui.ts`).
+- **What is in one of the app's lists:** `inList` (`core/src/lists.ts`), which knows when the list is in the trash.
 - **Files:** `chooseFiles` and `saveFile` (`app/src/data/files.ts`), on the phone too.
 
 ## Easy to get wrong
