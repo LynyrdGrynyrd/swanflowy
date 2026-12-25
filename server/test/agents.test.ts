@@ -415,16 +415,30 @@ describe('tools', () => {
       }
     });
 
-    it('leave a list in the trash where the owner put it, with what they did in it', async () => {
+    it('leave a list in the trash where the owner put it, with what they wrote in it', async () => {
       const [a, { change, added }] = [me.id('A'), await act('add', { text: '- Shop\n  - Bread', to: me.id('A') })];
       await me.sync();
-      me.o.run([{ t: 'set', id: me.id('Bread'), f: 'done', v: 1 }]);
+      me.o.run(addTo(me.o, me.id('Bread'), fromText('The dark one')).drafts);
       me.o.run(remove(me.o, [a]));
       await me.sync();
-      expect(await undoAll('Robo', change, change)).toBe(0);
-      expect([a, added[0].id].map((id) => me.o.isDeleted(id))).toEqual([true, true]);
+      expect(await undoAll('Robo', change, change)).toBe(1);
+      expect((await me.sync()).o.isDeleted(a)).toBe(true);
+      // They find all of it there when they take it out again.
+      me.o.run([{ t: 'set', id: a, f: 'deleted', v: null }]);
+      expect(toText(me.o, [a])).toBe('- A\n  - Shop\n    - Bread\n      - The dark one');
+      expect(added[0].id).toBe(me.id('Shop'));
+    });
+
+    it('wait when all of it was deleted by another agent, with what the owner put there', async () => {
+      const wild = use(await newKey('write', 'Wild'));
+      const { change, added } = await act('add', { text: '- Shop\n  - Bread', to: 'top' });
       await me.sync();
-      expect(me.o.isDeleted(a)).toBe(true);
+      me.o.run(addTo(me.o, me.id('Bread'), fromText('The dark one')).drafts);
+      await me.sync();
+      const { change: deleting } = await wild('delete', { ids: [added[0].id] });
+      expect(await undoAll('Robo', change, change)).toBe(0);
+      expect(await undoAll('Wild', deleting, deleting)).toBe(1);
+      expect(await me.text()).toContain('- Shop\n  - Bread\n    - The dark one');
     });
 
     it('wait for each other when one has no place without the other', async () => {
