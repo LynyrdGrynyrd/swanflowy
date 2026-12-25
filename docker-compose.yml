@@ -25,3 +25,5 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    # Docker's usual log, but without this it grows until the disk is full.
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }

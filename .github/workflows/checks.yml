@@ -48,10 +48,28 @@ jobs:
         if: failure()
         with: { name: browser-tests, path: test-results, if-no-files-found: ignore, retention-days: 7 }
 
+  # `publish` does not wait for this one yet: these tests were written where neither browser could be tried. Once all of them
+  # have passed here, it belongs in its `needs`.
+  other-browsers:
+    name: Some browser tests in WebKit and Firefox
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps webkit firefox
+      - run: npx playwright test --config e2e/other-browsers.config.ts
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: other-browsers, path: test-results, if-no-files-found: ignore, retention-days: 7 }
+
   android:
     name: Android app
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -62,9 +80,17 @@ jobs:
       - run: npm run build -w app
       - run: npx cap sync android
         working-directory: app
-      # Without the signing key, which only the owner has: this shows that it builds, and makes nothing to install.
+      # Without the signing key, which only the owner has: no phone would take this as an update.
       - run: ./gradlew --console=plain testDebugUnitTest assembleRelease
         working-directory: app/android
+      # As GitHub says it: https://github.blog/changelog/2024-04-02-github-actions-hardware-accelerated-android-virtualization-now-available/
+      - name: Let the emulator use the processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: It starts on an emulator, also without a network
+        run: scripts/try-apk.sh
 
   install:
     name: ${{ matrix.name }}
@@ -95,6 +121,7 @@ jobs:
           docker compose exec -T swanflowy swanflowy backup
           sudo ls data/backups | grep '\.db$'
           test "$(stat -c %a data)" = 700
+          docker inspect -f '{{ json .HostConfig.LogConfig }}' swanflowy | grep '"max-size":"10m"'
       - name: The same command updates it, and can put it behind a proxy
         run: |
           network=http://$(hostname -I | cut -d ' ' -f 1):8420
@@ -136,13 +163,14 @@ jobs:
     permissions:
       contents: write
       packages: write
-    # The signing key is at stake here, so these are exact versions, which nobody can replace.
+    # The signing key is at stake here, so these are exact versions, which nobody can replace. And nothing comes from a cache:
+    # the other jobs can write in those.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with: { node-version-file: .nvmrc, cache: npm }
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
-        with: { distribution: temurin, java-version: 21, cache: gradle }
+        with: { distribution: temurin, java-version: 21 }
       - run: npm ci
       - run: docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
         env: { GH_TOKEN: "${{ github.token }}" }

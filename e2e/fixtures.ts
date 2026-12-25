@@ -65,6 +65,9 @@ export class TestServer {
   }
 }
 
+/** What Chromium and WebKit write when there is no connection, which is what many tests are about. */
+const NO_NETWORK = /Failed to load resource|ERR_|^Fetch API cannot load \S+( due to access control checks)?\.$/;
+
 interface Fixtures {
   server: TestServer;
   /** Opens another signed-in device. */
@@ -87,12 +90,14 @@ export const test = base.extend<Fixtures>({
     await use(server);
     await server.dispose();
   },
-  device: async ({ browser, server, problems }, use, info) => {
+  device: async ({ browser, browserName, server, problems }, use, info) => {
     const contexts: { close: () => Promise<void> }[] = [];
     let ready = false;
     await use(async (options = {}) => {
       const { viewport, locale, timezoneId } = info.project.use;
-      const context = await browser.newContext({ viewport, locale, timezoneId, permissions: ['clipboard-read', 'clipboard-write'], ...options });
+      // The others don't know these names, and stop at them.
+      const permissions = browserName === 'chromium' ? ['clipboard-read', 'clipboard-write'] : [];
+      const context = await browser.newContext({ viewport, locale, timezoneId, permissions, ...options });
       contexts.push(context);
       const headers = { 'x-swanflowy': '1' };
       const answer = await context.request.post(`${server.url}/api/${ready ? 'login' : 'setup'}`, {
@@ -102,7 +107,7 @@ export const test = base.extend<Fixtures>({
       ready = true;
       const page = await context.newPage();
       page.on('pageerror', (e) => problems.push(String(e.stack)));
-      page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) problems.push(m.text()); });
+      page.on('console', (m) => { if (m.type() === 'error' && !NO_NETWORK.test(m.text())) problems.push(m.text()); });
       // Without an address a phone starts on Today.
       await page.goto(`${server.url}/#/`);
       await page.waitForSelector('.outline');
