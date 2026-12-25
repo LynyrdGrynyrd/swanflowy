@@ -318,9 +318,15 @@ describe('ideas that are a link', () => {
       const numbers = added.map((a) => a.change);
       expect(runTool('undo', { changes: numbers }, ctx).data).toEqual({ undone: [numbers[0]], not_undone: [numbers[1]] });
       expect(desk.readFor({ journal: true }).isDeleted(one)).toBe(true);
+      // The same when the owner undoes all that it did: only what they went on with stays there.
+      const run = desk.runs().find((r) => r.agent === 'Robo')!;
+      const three = (runTool('add', { text: 'https://a.com/3', kind: 'idea' }, ctx).data as { added: { id: string }[] }).added[0]!.id;
+      await vi.waitFor(() => expect(noteOf(three)).toBe('How they work.'));
+      desk.undoRun({ ...run, to: desk.log(1)[0]!.n });
+      expect([one, two, three].map((id) => desk.readFor({ journal: true }).isDeleted(id))).toEqual([true, false, true]);
       // Nothing of the title is left behind when it had made a link of something else.
       const [pumps] = add(IDEAS, '- [?] Heat pumps');
-      const { change } = runTool('update', { id: pumps, text: 'https://a.com/3' }, { ...ctx, agent: { ...ctx.agent, access: 'write' } }).data;
+      const { change } = runTool('update', { id: pumps, text: 'https://a.com/4' }, { ...ctx, agent: { ...ctx.agent, access: 'write' } }).data;
       await vi.waitFor(() => expect(noteOf(pumps!)).toBe('How they work.'));
       runTool('undo', { changes: [change] }, { ...ctx, agent: { ...ctx.agent, access: 'write' } });
       expect(textOf(pumps!)).toBe('Heat pumps');

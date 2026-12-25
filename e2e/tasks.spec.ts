@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { devices, type Page } from '@playwright/test';
-import { bullet, day, expect, expectOutline, focusedText, inMenu, menu, outlineOf, part, PASSWORD, paste, synced, test, write } from './fixtures.ts';
+import { caretIn, bullet, day, expect, expectOutline, focusedText, inMenu, menu, outlineOf, part, PASSWORD, paste, synced, test, write } from './fixtures.ts';
 
 const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
 const field = (page: Page) => box(page).getByRole('textbox');
@@ -330,12 +330,13 @@ test('all that an agent did in one go can be undone with one tap', async ({ app,
   const headers = { 'x-swanflowy': '1' };
   const { token } = await (await app.request.post(`${server.url}/api/agents`, { data: { name: 'Wild', access: 'write' }, headers })).json();
   const ids = await app.evaluate(() => [...document.querySelectorAll('.rows > .row')].map((r) => r.getAttribute('data-key')));
-  for (const id of ids) {
-    const answer = await fetch(`${server.url}/api/v1/update`, {
-      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ id, text: 'gone' }),
+  const wild = async (tool: string, args: unknown) => {
+    const answer = await fetch(`${server.url}/api/v1/${tool}`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(args),
     });
     expect(answer.status, await answer.text()).toBe(200);
-  }
+  };
+  for (const id of ids) await wild('update', { id, text: 'gone' });
   await expect.poll(async () => new Set(await outlineOf(app))).toEqual(new Set(['gone']));
   await app.goto(`${server.url}/#/settings`);
   await part(app, 'Agents');
@@ -348,6 +349,18 @@ test('all that an agent did in one go can be undone with one tap', async ({ app,
   await expect(app.locator('.run .undone')).toHaveCount(12);
   await app.goto(`${server.url}/#/`);
   await expect.poll(() => outlineOf(app)).toEqual(ids.map((_, i) => `line ${i}`));
+  // What I went on with stays.
+  for (const text of ['Tent', 'Stove']) await wild('add', { text, to: 'top' });
+  await caretIn(app, 'Tent');
+  await app.keyboard.type(' for two');
+  await synced(app);
+  await app.goto(`${server.url}/#/settings`);
+  await part(app, 'Agents');
+  await app.getByRole('button', { name: 'Undo the other 2' }).click();
+  await expect(app.locator('.toast')).toHaveText('Took back 1 change by Wild. One stays, because it was changed since: undo it by itself');
+  await app.goto(`${server.url}/#/`);
+  await expect.poll(async () => (await outlineOf(app)).at(-1)).toBe('Tent for two');
+  expect(await outlineOf(app)).toHaveLength(13);
 });
 
 test('a program connects through the browser', async ({ app, server }) => {
