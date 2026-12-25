@@ -21,7 +21,7 @@ const SCALARS: Record<ScalarField, (v: unknown) => boolean> = {
   lastDone: (v) => v === undefined || isTimeOrNull(v),
 };
 
-function file(v: unknown): FileRef | null {
+export function readFileRef(v: unknown): FileRef | null {
   if (!isObject(v) || !isId(v.id) || typeof v.hash !== 'string' || !/^[0-9a-f]{64}$/.test(v.hash)) return null;
   if (!isText(v.name) || !isText(v.type) || !isTime(v.size)) return null;
   const size = isTime(v.w) && isTime(v.h) ? { w: v.w, h: v.h } : {};
@@ -34,7 +34,7 @@ export function readNode(v: unknown, id: string): Node | null {
   const fields = Object.entries(SCALARS);
   if (!fields.every(([f, ok]) => ok(v[f]))) return null;
   if (!Array.isArray(v.files) || !isObject(v.st)) return null;
-  const files = v.files.map(file);
+  const files = v.files.map(readFileRef);
   if (files.includes(null)) return null;
   const st = Object.fromEntries(Object.entries(v.st).filter(([k, t]) => (k === 'move' || k in SCALARS) && isTime(t)));
   // One that may be missing is left out when it says nothing.
@@ -70,7 +70,7 @@ export function readOp(v: unknown): Op | null {
       return isId(v.parent) && typeof v.order === 'string' && isOrder(v.order) ? { ...base, t: 'move', parent: v.parent, order: v.order } : null;
     case 'file+':
     case 'file-': {
-      const f = file(v.file);
+      const f = readFileRef(v.file);
       return f && { ...base, t: v.t, file: f };
     }
     case 'purge':

@@ -2,6 +2,7 @@ import type { Tree } from './commands.ts';
 import type { Outline } from './outline.ts';
 import { link, oneLine } from './text.ts';
 import { isKind, type Kind, type Node, type Priority } from './types.ts';
+import { readFileRef } from './validate.ts';
 
 /** What export needs; lets the server export straight from its database. */
 export type Source = Pick<Outline, 'get' | 'children'>;
@@ -84,7 +85,7 @@ export function fromOpml(xml: string): Tree[] {
     if (attrs._mirrorOf) tree.mirrorRef = attrs._mirrorOf;
     if (attrs._files) {
       try {
-        tree.files = (JSON.parse(attrs._files) as Node['files']).filter((f) => /^[\da-f]{64}$/.test(f.hash) && typeof f.id === 'string');
+        tree.files = (JSON.parse(attrs._files) as unknown[]).map(readFileRef).filter((f) => f !== null);
       } catch { /* leave the bullet without its attachments */ }
     }
     (stack.at(-1)?.children ?? top).push(tree);
