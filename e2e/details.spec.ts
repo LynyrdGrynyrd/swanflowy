@@ -179,6 +179,7 @@ test('settings: nothing moves when the server answers, also with large text', as
     const values = phone.locator('.part > summary small');
     const rows = () => phone.locator('.part > summary').evaluateAll((all) => all.map((row) => [row.querySelector('h3')!.textContent, row.getBoundingClientRect().top]));
     await part(phone, 'Other services');
+    await phone.getByRole('heading', { name: 'LubeLogger' }).waitFor();
     await expect(values.filter({ hasText: /./ })).toHaveText(['Like the device', 'Off', 'Calendars, weather, voice…']);
     const before = await rows();
     answer();
@@ -285,7 +286,8 @@ test('a row of Today can be tapped anywhere, and has room for large text', async
     Water the plants @${formatDate(new Date())}
   `);
   await phone.evaluate(() => { location.hash = '#/today'; });
-  await phone.getByRole('checkbox', { name: 'Complete Water the plants' }).tap();
+  const water = phone.getByRole('checkbox', { name: 'Complete Water the plants' });
+  await water.tap();
   const [row, text] = [phone.locator('.entry').first(), phone.getByRole('button', { name: 'Pay the insurance before it runs out', exact: true })];
   await row.tap({ position: { x: 120, y: 3 } });
   const sheet = phone.getByRole('dialog', { name: 'To-do' });
@@ -297,7 +299,9 @@ test('a row of Today can be tapped anywhere, and has room for large text', async
   // Nor on a box, or on what one writes.
   const clear = async (what: Locator) => expect((await what.boundingBox())!.y).toBeGreaterThan(await phone.locator('.toast').evaluate((el) => el.getBoundingClientRect().bottom));
   await phone.getByRole('button', { name: 'Undo' }).tap();
-  await phone.getByRole('checkbox', { name: 'Complete Water the plants' }).tap();
+  // The one that was completed is still fading out.
+  await expect(water).toHaveCount(1);
+  await water.tap();
   await row.getByRole('button', { name: /^Date of/ }).tap();
   await clear(phone.getByRole('dialog', { name: 'Date' }));
   await phone.goBack();
