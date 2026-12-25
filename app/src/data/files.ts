@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import { newId, type FileRef } from '@swanflowy/core';
+import { fileName, isPicture, newId, type FileRef } from '@swanflowy/core';
 import { ApiError, isNative, messageOf } from './api.ts';
 import { api, connected, disk, onSynced, sync } from './engine.ts';
 
-const isImage = (type: string) => /^image\/(png|jpeg|gif|webp|avif|bmp|svg\+xml)$/.test(type);
-export const showsInline = (f: FileRef) => isImage(f.type);
+export const showsInline = (f: FileRef) => isPicture(f.type);
 
 /** What a file is called by, made from what is in it. Browsers only do that over https. */
 export async function hashOf(file: Blob): Promise<string> {
@@ -19,7 +18,7 @@ export async function storeFile(file: File): Promise<FileRef> {
   if (!crypto.subtle) throw new Error('Attachments need a secure (https) connection to your server');
   const hash = await hashOf(file);
   const ref: FileRef = { id: newId(), hash, name: file.name || 'image', type: file.type || 'application/octet-stream', size: file.size };
-  if (isImage(file.type)) {
+  if (isPicture(file.type)) {
     const size = await measure(file);
     if (size) Object.assign(ref, size);
   }
@@ -104,7 +103,7 @@ export async function loadFile(ref: FileRef, keep = true): Promise<Blob> {
   if (sync.get().state === 'local') throw new Error('This file is not on this device');
   const response = await api.send(`/api/files/${ref.hash}`, { timeout: 30 * 60_000 });
   // The type comes from the bullet; the server sends everything as an anonymous download.
-  const blob = new Blob([await response.blob()], { type: isImage(ref.type) || ref.type === 'application/pdf' ? ref.type : 'application/octet-stream' });
+  const blob = new Blob([await response.blob()], { type: isPicture(ref.type) || ref.type === 'application/pdf' ? ref.type : 'application/octet-stream' });
   if (keep) {
     await disk.putBlob(ref.hash, blob, false);
     untidy = true;
@@ -158,9 +157,6 @@ export function useFileUrl(ref: FileRef): { url?: string; error?: string } {
   }, [ref.hash]);
   return result;
 }
-
-/** Characters that are not allowed in the name of a file everywhere. */
-export const fileName = (name: string) => name.replace(/[/\\:*?"<>|]/g, '_');
 
 /** A large file goes to Android in pieces. Each is a multiple of three bytes, so that they fit together in base64. */
 const PIECE = 3 * 1024 * 1024;

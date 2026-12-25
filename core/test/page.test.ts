@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { addTo, fromText, insertTrees, mirror, MOMENTS, Outline, ROOT, setDone, toPage, type FileRef } from '../src/index.ts';
+import { addTo, filesOnPage, fromText, insertTrees, mirror, MOMENTS, nodeLink, Outline, PRIVATE, ROOT, setDone, toPage, type FileRef } from '../src/index.ts';
 
 const NOW = new Date(2026, 11, 24);
 const build = (text: string) => {
@@ -83,5 +83,79 @@ describe('a page to share', () => {
     const { o, id } = build('- Page\n  - +1 555 010 9999, 555-010-9999, 555.010.9999\n  - 2026-12-24, 4111 1111 1111 1111, SN 12-555-010-9999-1, 10.123.45.0, 911');
     const html = body(toPage(o, id('Page'), { showDone: false, contents: () => undefined, now: NOW }));
     expect([...html.matchAll(/tel:([^"]*)/g)].map((m) => m[1])).toEqual(['+15550109999', '5550109999', '5550109999']);
+  });
+
+  describe('with its files next to it', () => {
+    let n = 0;
+    const attach = (o: Outline, id: string, name: string, type = 'image/jpeg', hash = `h${++n}`) =>
+      o.run([{ t: 'file+', id, file: { id: `f${++n}`, hash, name, type, size: 1 } }]);
+    const names = (o: Outline, id: string, showDone = false) => [...filesOnPage(o, id, showDone).values()].map((f) => f.name);
+
+    it('shows each by what it is, and lets nothing else in', () => {
+      const { o, id } = build('- Kim');
+      for (const [name, type] of [['a "1".png', 'image/png'], ['b.weba', 'audio/webm'], ['c.heic', 'image/heic'], ['d.mp4', 'video/mp4'], ['gone.jpg', 'image/jpeg']] as const) attach(o, id('Kim'), name, type);
+      const page = (folder: string) => toPage(o, id('Kim'), { showDone: false, contents: (f) => (f.name === 'gone.jpg' ? undefined : `${folder}${encodeURIComponent(f.name)}`), now: NOW });
+      const html = page('files/');
+      expect(html).toContain('<img src="files/a%20%221%22.png" alt="a &quot;1&quot;.png">');
+      expect(html).toContain('<audio controls src="files/b.weba" title="b.weba"></audio>');
+      expect(html).toContain('<a download="c.heic" href="files/c.heic">c.heic</a>');
+      expect(html).toContain('<a download="d.mp4" href="files/d.mp4">d.mp4</a>');
+      expect(html).toContain('gone.jpg is not included');
+      expect(html).toContain("default-src 'none'; img-src file: 'self'; media-src file: 'self'; style-src 'unsafe-inline'");
+      // One that has everything in it still asks for nothing else.
+      expect(page('data:image/jpeg;base64,')).toContain("default-src 'none'; img-src data:; media-src data:; style-src 'unsafe-inline'");
+    });
+
+    it('gives each a name that is good anywhere: by day, in order, and none twice', () => {
+      const { o, id } = build('- Kim\n  - Beach\n    - Later');
+      const beach = id('Beach');
+      for (const name of ['beach.jpg', 'beach.jpg', '../../.bashrc', '..\\..\\x.exe', '..', '', 'a/b:c?.png', 'is 100% #1?.png', 'nul\0\n\u202egpj.exe', 'half \ud83d.png', 'end. ']) attach(o, beach, name);
+      attach(o, id('Later'), 'later.pdf', 'application/pdf');
+      // What is attached twice is one file.
+      attach(o, id('Later'), 'again.jpg', 'image/jpeg', o.get(beach)!.files[0]!.hash);
+      expect(names(o, id('Kim'))).toEqual([
+        '2026-12-24 001 beach.jpg', '2026-12-24 002 beach.jpg', '2026-12-24 003 .._.._.bashrc', '2026-12-24 004 .._.._x.exe', '2026-12-24 005', '2026-12-24 006',
+        '2026-12-24 007 a_b_c_.png', '2026-12-24 008 is 100% #1_.png', '2026-12-24 009 nul___gpj.exe', '2026-12-24 010 half _.png', '2026-12-24 011 end', '2026-12-24 012 later.pdf',
+      ]);
+    });
+
+    it('shortens a long name, and keeps its ending', () => {
+      const { o, id } = build('- Kim');
+      attach(o, id('Kim'), `${'👩‍👧 '.repeat(100)}.jpeg`);
+      attach(o, id('Kim'), 'x'.repeat(300));
+      attach(o, id('Kim'), `x.${'y'.repeat(300)}`);
+      const [picture, ...others] = names(o, id('Kim'));
+      expect(picture).toMatch(/^2026-12-24 001 .+\.jpeg$/u);
+      // No system takes more than 255 bytes.
+      for (const name of [picture!, ...others]) {
+        expect(new TextEncoder().encode(name).length).toBeLessThan(250);
+        expect(() => encodeURIComponent(name)).not.toThrow();
+      }
+    });
+
+    it('has what is on the page of one person, and nothing of others or from Private', () => {
+      const { o } = build('- x');
+      const add = (to: string, text: string) => {
+        const { ids, drafts } = addTo(o, to, fromText(text));
+        o.run(drafts);
+        return ids[0]!;
+      };
+      const [kim, sam, secret] = [add(MOMENTS, '- Kim'), add(MOMENTS, '- Sam'), add(PRIVATE, '- Where the gift is')];
+      const both = add(sam, '- At the lake');
+      for (const [id, name] of [[both, 'lake.jpg'], [add(sam, '- Alone'), 'sam.jpg'], [secret, 'gift.jpg'], [add(kim, `- See [this](${nodeLink(secret)}) and [that](${nodeLink(sam)})`), 'kim.jpg']] as const) attach(o, id, name);
+      o.run(mirror(o, both, kim, null).drafts);
+      const html = toPage(o, kim, { showDone: false, contents: (f) => `files/${f.name}`, now: NOW });
+      // A moment with two people is mirrored to the second page, and is in both.
+      expect(names(o, kim).map((name) => name.slice(15)).sort()).toEqual(['kim.jpg', 'lake.jpg']);
+      expect(html).toContain('At the lake');
+      for (const other of ['Alone', 'sam.jpg', 'gift', secret, sam]) expect(html).not.toContain(other);
+    });
+
+    it('has the files of what is done when that is on the screen', () => {
+      const { o, id } = build('- Kim\n  - Swim');
+      attach(o, id('Swim'), 'swim.jpg');
+      o.run(setDone(o, [id('Swim')], true));
+      expect([names(o, id('Kim')).length, names(o, id('Kim'), true).length]).toEqual([0, 1]);
+    });
   });
 });

@@ -161,6 +161,12 @@ phone, without a connection, and prints well. Phone numbers in it can be tapped.
 the place where they were taken, and other files up to 18 MB together. It is a copy: what you change later is not in it, and
 you can't take it back.
 
+When there are files, the message after that has *Everything in full size (.zip)*: the page again, and a folder with every
+photo, recording and file as it is, named by date. That is for years of moments with somebody. Unpack it on a computer first,
+and then open the page in it. The files are ordinary ones that stay good without the page and without this app. A photo as it
+is can tell where it was taken. One .zip takes up to 4 GB, and what this device can't get at just then is not in it; the
+message says how many, and the page which ones.
+
 ## Links
 
 What you share with the app goes to *Ideas* when it is nothing but links, and each link becomes an idea of its own. So you can
@@ -182,6 +188,22 @@ server itself picks from the answer the tags that you use already, or one new on
 knows its address, such as a shared document, is sent like any other. Links that you saved before get them too; those that
 have a tag or a note are left alone. In December 2026, about forty pages cost a cent. *What they did* under *Settings →
 Agents* undoes one, or all of them at once.
+
+## Documents in Paperless
+
+Do you keep your documents in [Paperless-ngx](https://docs.paperless-ngx.com)? Enter its address and a token under
+*Settings → Other services → Paperless*. Then type `[[` and a few words, such as `[[car insurance`, and choose the last line
+of the list, *Find “car insurance” in Paperless*. The list then has up to eight documents with their dates, and `Enter` puts
+a link to one in the bullet. The document stays in Paperless. This needs a connection; the links are ordinary text.
+
+Paperless finds whole words, in the title and in what the document says. `insur*` finds all that begin like that. The links
+go to the address that you entered, so take the one that also works when you are away.
+
+The token is behind *My Profile* in Paperless. Better make a user there for this that may only view documents, and take its
+token: then your server can't change anything. The token is kept in `data/paperless.json`, which only the server can read and
+which is not part of the nightly backups, and it is only ever sent to that address. Agents can't search in Paperless. They do
+see the links, with the titles, like any other text. This was made from the source of Paperless-ngx 2 and was not tried with
+the program itself yet.
 
 ## Calendars
 

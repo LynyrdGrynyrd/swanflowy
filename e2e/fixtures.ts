@@ -24,6 +24,26 @@ const freePort = () => new Promise<number>((done) => {
 /** A picture of 10 by 10 pixels. */
 export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FAAhKDveksOjmAAAAAElFTkSuQmCC', 'base64');
 
+/** Silence of a certain length, by which a song can be told from the others. */
+export function song(seconds: number) {
+  const rate = 8000;
+  const size = Math.round(rate * seconds);
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0);
+  head.writeUInt32LE(36 + size, 4);
+  head.write('WAVEfmt ', 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate, 28);
+  head.writeUInt16LE(1, 32);
+  head.writeUInt16LE(8, 34);
+  head.write('data', 36);
+  head.writeUInt32LE(size, 40);
+  return Buffer.concat([head, Buffer.alloc(size, 128)]);
+}
+
 /** The built server with a data folder of its own. */
 export class TestServer {
   url = '';
@@ -259,7 +279,7 @@ export async function processorTime(page: Page, ...acts: (() => Promise<unknown>
 export async function part(page: Page, title: string) {
   const heading = (name: string) => page.locator('.part > summary').getByRole('heading', { name, exact: true });
   await heading('Other services').or(heading('Copy and export')).first().waitFor();
-  if (['Calendars', 'Weather', 'Links', 'Voice notes', 'LubeLogger'].includes(title) && !(await heading('Voice notes').isVisible())) await heading('Other services').click();
+  if (['Calendars', 'Weather', 'Links', 'Voice notes', 'LubeLogger', 'Paperless'].includes(title) && !(await heading('Voice notes').isVisible())) await heading('Other services').click();
   await heading(title).click();
 }
 

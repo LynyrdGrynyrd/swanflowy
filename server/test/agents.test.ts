@@ -1587,8 +1587,29 @@ describe('MCP', () => {
       const failed = await client.callTool({ name: 'fetch', arguments: { id: 'nope' } });
       expect(failed).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/^There is no bullet with the id nope\./) }] });
       await expect(client.callTool({ name: 'explode', arguments: {} })).rejects.toThrow(/Unknown tool/);
+      const { prompts } = await client.listPrompts();
+      expect(prompts).toEqual([{ name: 'sort_inbox', title: 'Sort the inbox', description: expect.stringContaining('until you agree') }]);
+      const { messages } = await client.getPrompt({ name: 'sort_inbox' });
+      expect(messages).toEqual([{ role: 'user', content: { type: 'text', text: expect.stringMatching(/^Sort the inbox in Swanflowy\. Fetch "inbox", .*Move nothing until/) } }]);
+      await expect(client.getPrompt({ name: 'explode' })).rejects.toMatchObject({ code: -32602, message: expect.stringContaining('Unknown prompt: explode') });
       await client.close();
     });
+
+  it('tells how to sort the inbox, in one text for the instructions and the prompt, but only to an agent that may move things', async () => {
+    const client = await connect(await newKey('write'), { mode: 'auto' });
+    const { text } = (await client.getPrompt({ name: 'sort_inbox' })).messages[0]!.content as { text: string };
+    expect(client.getInstructions()).toContain(`- Asked to sort the inbox? ${text.replace('Sort the inbox in Swanflowy. ', '')}`);
+    // Claude Code cuts off what is longer.
+    expect(client.getInstructions()!.length).toBeLessThan(4096);
+    await client.close();
+    for (const access of ['read', 'add'] as const) {
+      const less = await connect(await newKey(access), { mode: 'auto' });
+      expect((await less.listPrompts()).prompts).toEqual([]);
+      await expect(less.getPrompt({ name: 'sort_inbox' })).rejects.toMatchObject({ code: -32602, message: expect.stringContaining('Unknown prompt: sort_inbox') });
+      expect(less.getInstructions()).not.toMatch(/sort the inbox/i);
+      await less.close();
+    }
+  });
 
   it('says so when the disk of the server is full', async () => {
     const client = await connect(await newKey('add'), { mode: 'auto' });
@@ -1632,6 +1653,15 @@ describe('MCP', () => {
     for (const headers of [h('tools/call'), h('tools/call', { 'mcp-name': 'add' }), h('tools/list', { 'mcp-name': 'tasks' }), {}]) {
       expect(await send(request('tools/call', call), headers)).toMatchObject({ status: 400, body: { id: 1, error: { code: -32020 } } });
     }
+    // A prompt has its name in a header as well. This agent has none, and that is what it is told once the header is right.
+    const get = { ...meta, name: 'sort_inbox' };
+    for (const headers of [h('prompts/get'), h('prompts/get', { 'mcp-name': 'tasks' })]) {
+      expect(await send(request('prompts/get', get), headers)).toMatchObject({ status: 400, body: { id: 1, error: { code: -32020 } } });
+    }
+    expect(await send(request('prompts/get', get), h('prompts/get', { 'mcp-name': 'sort_inbox' }))).toMatchObject({ status: 400, body: { id: 1, error: { code: -32602 } } });
+    expect(await send(request('prompts/get', { name: 'sort_inbox' }))).toMatchObject({ status: 200, body: { id: 1, error: { code: -32602 } } });
+    expect(await send(request('prompts/get', { name: 7 }))).toMatchObject({ status: 200, body: { error: { code: -32602 } } });
+    expect(await send(request('prompts/list'), h('prompts/list'))).toMatchObject({ status: 200, body: { result: { resultType: 'complete', prompts: [], cacheScope: 'private' } } });
     const old = { _meta: { 'io.modelcontextprotocol/protocolVersion': '2030-01-01' } };
     expect(await send(request('tools/list', old), { ...h('tools/list'), 'mcp-protocol-version': '2030-01-01' }))
       .toMatchObject({ status: 400, body: { error: { code: -32022, data: { requested: '2030-01-01', supported: expect.arrayContaining([VERSION]) } } } });

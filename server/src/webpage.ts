@@ -50,10 +50,12 @@ interface Opening {
   allowed?: typeof isPublic;
   /** The owner chose this one, so it may be at home. But it can't lead to another one there. */
   chosen?: boolean;
+  /** With a key among the headers, false: that is for nobody else. The answer then only says that it leads elsewhere. */
+  follow?: boolean;
 }
 
 /** Opens an address on the internet, and follows where it leads. `host` is where it ended up. */
-export async function open(address: string, { headers: asked, signal, allowed = isPublic, chosen = false }: Opening): Promise<{ response: IncomingMessage; host: string }> {
+export async function open(address: string, { headers: asked, signal, allowed = isPublic, chosen = false, follow = true }: Opening): Promise<{ response: IncomingMessage; host: string }> {
   let url = new URL(address);
   const own = chosen ? url.hostname : null;
   for (let left = REDIRECTS; ; left--) {
@@ -66,7 +68,7 @@ export async function open(address: string, { headers: asked, signal, allowed = 
       get(url, { ...(isOwn ? {} : { lookup: lookupOnly(allowed) }), signal, agent: false, headers: { ...asked, 'Accept-Encoding': 'gzip, br' } }, done).on('error', fail);
     });
     const { statusCode = 0, headers } = response;
-    if (statusCode < 300 || statusCode > 399 || !headers.location) return { response, host: url.hostname };
+    if (!follow || statusCode < 300 || statusCode > 399 || !headers.location) return { response, host: url.hostname };
     response.destroy();
     if (!left) throw new Error('It leads from one address to the next');
     url = new URL(headers.location, url);

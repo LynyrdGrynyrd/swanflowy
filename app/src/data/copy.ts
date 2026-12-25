@@ -1,7 +1,7 @@
-import { formatDate, fromCopy, ROOT, toCopy, toOpml, type Draft, type FileRef } from '@swanflowy/core';
+import { fileName, formatDate, fromCopy, ROOT, toCopy, toOpml, type Draft, type FileRef } from '@swanflowy/core';
 import { ApiError } from './api.ts';
 import { api, connected, disk, outline } from './engine.ts';
-import { fileName, hashOf, loadFile, saveFile, uploadNew } from './files.ts';
+import { hashOf, loadFile, saveFile, uploadNew } from './files.ts';
 import { readZip, writeZip } from './zip.ts';
 
 /** Everything in one .zip: the outline for Swanflowy, the same as OPML for other apps, and the attached files. */
