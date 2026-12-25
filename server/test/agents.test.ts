@@ -302,6 +302,28 @@ describe('tools', () => {
     expect(JSON.stringify(added)).not.toContain(IDEAS);
   });
 
+  it('say which filter there is not, and what a misspelled word may be', async () => {
+    const act = use(await newKey('read'));
+    const me = await new Device().write('- [ ] Call the plumber\n- Kitchen\n- What is:odd means');
+    const note = async (query: string) => (await act('search', { query })).note;
+    expect(await note('date:nextweek')).toBe('There is no filter date:nextweek, so it was read as a word. date: takes today, overdue, week or a day such as 2026-12-25 or next_friday.');
+    expect(await note('status:open')).toMatch(/^There is no filter status:open, .* The filters are is: .*by:\.$/);
+    expect(await note('kitchen is:foo')).toMatch(/^Nothing has all of these words\. These have some of them\. There is no filter is:foo/);
+    // Something was found, but not by all that was asked.
+    expect(await act('search', { query: 'kitchen -is:foo' })).toMatchObject({ total: 1, note: expect.stringMatching(/^There is no filter is:foo/) });
+    expect(await note('plumbr is:todo')).toBe('Words have to be spelled as they are there. Did you mean “plumber is:todo”?');
+    for (const query of ['is:odd', 'plumber', 'plumbr is:idea', 'zebra', 'https://x.y', 'after:2099-01-01']) expect(await note(query), query).toBeUndefined();
+
+    // Nothing of what is private, nor that there is something.
+    me.o.run([...addTo(me.o, PRIVATE, fromText('The zephyr plan\nis:hidden')).drafts, ...addTo(me.o, formatDate(new Date()), fromText('Met a violinist')).drafts]);
+    await me.sync();
+    for (const query of ['zephr', 'violinst']) expect(await act('search', { query })).toEqual({ results: [], total: 0, text: '{"results":[],"total":0}' });
+    expect(await note('is:hidden')).toMatch(/^There is no filter is:hidden/);
+    await asOwner('POST', `/api/agents/${(await asOwner('GET', '/api/agents')).body.agents[0].id}`, { journal: true });
+    expect(await note('violinst')).toContain('“violinist”');
+    expect(await note('zephr')).toBeUndefined();
+  });
+
   it('respect what each agent may do', async () => {
     const me = await new Device().write('- a');
     const [reader, adder] = [use(await newKey('read')), use(await newKey('add', 'Adder'))];

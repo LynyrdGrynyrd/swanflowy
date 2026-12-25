@@ -1,6 +1,6 @@
 import {
-  addDays, addTo, agenda, blankNode, canMove, CHECK_INS, checkIn, checkIns, dueIn, fold, formatDate, fromText, hiddenFrom, INBOX, isAnswer, isDay, isWithin, JOURNAL, lineOf, LIST_FOR, LISTS, MOMENTS, moveTo,
-  nameOfList, nodeLink, NEVER, oneLine, openList, parseDate, parseDue, parseQuery, plainText, readCheckIn, readNumber, remove, ROOT, setDone, titleOf, withDue, type Access, type Agent, type Capture, type CheckIn,
+  addDays, addTo, agenda, blankNode, canMove, CHECK_INS, checkIn, checkIns, dueIn, FILTERS, finish, fold, formatDate, fromText, hiddenFrom, INBOX, isAnswer, isDay, isWithin, JOURNAL, lineOf, LIST_FOR, LISTS, MOMENTS, moveTo,
+  nameOfList, nodeLink, NEVER, oneLine, openList, parseDate, parseDue, parseQuery, plainText, readCheckIn, readNumber, remove, respelling, ROOT, setDone, titleOf, withDue, type Access, type Agent, type Capture, type CheckIn,
   type CheckKind, type Draft, type FileRef, type Kind, type Node, type Outline, type Priority, type Task, type TextField, type Tree,
 } from '@swanflowy/core';
 import { allows } from './agents.ts';
@@ -356,13 +356,13 @@ export const TOOLS: readonly Tool[] = [
   {
     name: 'search',
     title: 'Search',
-    description: `Find notes, to-dos and ideas anywhere in the outline. All words have to match. Also understands "exact phrase", -without, #tag, and
-is:todo is:idea is:done is:starred is:repeating, priority:1, has:date has:note has:file, date:today date:overdue date:week, before:2026-12-31, after:tomorrow,
-changed:7d, created:24h, by:agent. Completed items are left out unless is:done is used.`.replace(/\n/g, ' '),
+    description: `Find notes, to-dos and ideas. All words have to be in the bullet itself; to see what is in a list, fetch it. Also understands "exact phrase",
+-without, #tag, is:todo is:idea is:done is:starred is:repeating priority:1 has:date has:note has:file by:agent, the date in a bullet as date:today date:overdue date:week
+before:2026-12-31 after:tomorrow, and when it was edited or made as changed:7d created:24h. Completed items are left out without is:done.`.replace(/\n/g, ' '),
     needs: 'read',
     asJson: true,
     input: obj({
-      query: { type: 'string', maxLength: 500, description: 'What to look for, for example: kitchen is:todo' },
+      query: { type: 'string', maxLength: 500, description: 'What to look for, for example: plumber is:todo' },
       limit: { type: 'integer', minimum: 1, maximum: 100, description: 'How many results at most. Default 20.' },
     }, ['query']),
     run(args, { o, address, now = new Date() }) {
@@ -378,24 +378,32 @@ changed:7d, created:24h, by:agent. Completed items are left out unless is:done i
         return words.filter((w) => all.includes(w)).length;
       };
       let hits = best(nodes.filter(query.test), (n) => among(query.words, plainText(n.text)));
-      let note: string | undefined;
+      const notes: string[] = [];
+      for (const term of query.unread.slice(0, 3)) {
+        // Somebody may have written just that.
+        if ([...o.walk()].some((n) => fold(`${n.text}\n${n.note}`).includes(fold(term)))) continue;
+        const name = term.slice(0, term.indexOf(':')).toLowerCase();
+        notes.push(`There is no filter ${term}, so it was read as a word. ${Object.hasOwn(FILTERS, name) ? `${name}: takes ${FILTERS[name]}.` : `The filters are ${Object.keys(FILTERS).map((f) => `${f}:`).join(' ')}.`}`);
+      }
       if (!hits.length) {
+        // Only words that this agent can read come from this.
+        const meant = finish(respelling(o, text));
+        if (meant && nodes.some(parseQuery(`${meant} `, now)!.test)) notes.push(`Words have to be spelled as they are there. Did you mean “${meant}”?`);
         // Agents often ask in sentences. Something close is more use to them than nothing. What is not a word, such as has:file or -word, still counts.
         const words = query.words.filter((w) => w.length > 3);
         const rest = query.parts.filter((part) => !part.some((term) => term.word));
         hits = best(nodes.filter((n) => query.testInside(n, rest)), (n) => among(words, n.text, n.note)).filter((x) => x.s > 0);
-        if (hits.length) note = 'Nothing has all of these words. These have some of them.';
+        if (hits.length) notes.unshift('Nothing has all of these words. These have some of them.');
       }
       const results = hits.slice(0, limit).map(({ n }) => ({ title: title(n), ...details(o, n, address) }));
-      const data = { results, total: hits.length, ...(note ? { note } : {}) };
+      const data = { results, total: hits.length, ...(notes.length ? { note: notes.join(' ') } : {}) };
       return { text: JSON.stringify(data), data };
     },
   },
   {
     name: 'fetch',
     title: 'Read a bullet',
-    description: `Read a bullet with everything inside it, as indented text. Use id "top" for an overview of the whole outline, "inbox" for the inbox,
-"notes" for the list of notes, "ideas" for the ideas list. Each line ends with the bullet's id in {braces}, which the other tools take.`.replace(/\n/g, ' '),
+    description: 'Read a bullet with everything inside it, as indented text; "top" is an overview of the whole outline. Each line ends with the bullet\'s id in {braces}, which the other tools take.',
     needs: 'read',
     asJson: true,
     input: obj({
@@ -409,7 +417,7 @@ changed:7d, created:24h, by:agent. Completed items are left out unless is:done i
       const id = node?.id ?? ROOT;
       const depth = (args.depth as number | undefined) ?? (isTop ? 2 : 50);
       const { text, cut } = branch(o, id, { depth: isTop ? depth - 1 : depth, done: args.completed === true, limit: LIMIT.read });
-      const more = cut ? '\n(There is more. Read the bullets inside one at a time, or use a smaller depth.)' : '';
+      const more = cut ? '\n(There is more. Read the bullets inside one at a time, use a smaller depth, or find the rest of a long list with search.)' : '';
       const data = {
         id, title: node ? title(node) : 'Home', text: (text || '(empty)') + more, url: `${address}/${nodeLink(id)}`,
         metadata: node ? details(o, node, address) : {},
@@ -459,17 +467,17 @@ files, and for large ones, you get a link that works once.`.replace(/\n/g, ' '),
       const until = formatDate(addDays(now, days));
       const later = all.later.filter((d) => d.day <= until);
       const lines = [`Now: ${clock(now)}`];
-      const list = (heading: string, tasks: Task[], most = 200) => {
+      const list = (heading: string, tasks: Task[], most = 200, others = 'is:todo has:date') => {
         lines.push('', `${heading} (${tasks.length})`);
         for (const { node } of tasks.slice(0, most)) lines.push(`${tagged(node)} in ${pathOf(o, node.id)}`);
-        if (tasks.length > most) lines.push(`(${tasks.length - most} more; use search with is:todo)`);
+        if (tasks.length > most) lines.push(`(${tasks.length - most} more; use search with ${others})`);
       };
       if (all.overdue.length) list('Overdue', all.overdue);
       list('Today', all.today);
       for (const { day, tasks } of later) {
         list(`${day} ${parseDate(day).toLocaleDateString('en-US', { weekday: 'long' })}`, tasks);
       }
-      if (args.undated !== false) list('No date', all.undated, 50);
+      if (args.undated !== false) list('No date', all.undated, 50, 'is:todo -has:date');
       const flat = (tasks: Task[]) => tasks.map((t) => details(o, t.node, address));
       return {
         text: lines.join('\n'),

@@ -338,6 +338,7 @@ describe('what is due', () => {
     expect(hits('is:idea')).toEqual(['an idea']);
     expect(hits('is:repeating')).toEqual(['tomorrow']);
     expect(hits('Is:Repeating')).toEqual(['tomorrow']);
+    expect(['is:todo kitchen', 'is:foo -date:nextweek', 'status:open', 'https://x.y 9:30 "is:foo" #sleep:7'].map((q) => parseQuery(q, NOW)!.unread)).toEqual([[], ['is:foo', 'date:nextweek'], ['status:open'], []]);
     expect(['is:done', 'Is:Done', 'is:DONE or', 'is:completed', '-is:done', 'is:open'].map((q) => parseQuery(q, NOW)!.wantsDone)).toEqual([true, true, true, true, false, false]);
   });
   it('changes a date in place', () => {
