@@ -207,6 +207,7 @@ test('links and photos open without a mouse, and Tab gets out of the list', asyn
 
   // To another bullet, and the caret with it.
   await menu(app, 'Trip', 'Copy link');
+  await expect(app.locator('.toast')).toContainText('Link copied');
   await caretIn(app, 'To Trip');
   await app.keyboard.type(': ');
   await app.keyboard.press('Control+v');
