@@ -243,6 +243,7 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .files { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 0 4px; }
 .picture { position: relative; max-width: 100%; border-radius: 8px; overflow: hidden; background: var(--panel); display: grid; place-items: center; min-width: 48px; min-height: 48px; }
 .picture img { width: 100%; height: 100%; object-fit: contain; display: block; cursor: zoom-in; }
+.picture img:focus-visible { outline-offset: -2px; }
 .picture span { padding: 12px; color: var(--soft); font-size: 0.875rem; text-align: center; }
 .picture > button { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: #0009; color: #fff; opacity: 0; }
 .picture:hover > button, .picture > button:focus-visible { opacity: 1; }
@@ -477,7 +478,7 @@ kbd { font: inherit; }
 
 .toast { position: fixed; z-index: 50; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); translate: -50% 0; display: flex; align-items: center; gap: 14px; width: max-content; max-width: min(520px, calc(100vw - 24px)); padding: 10px 16px; border-radius: 11px; background: light-dark(#1b272d, #e4ebee); color: light-dark(#fff, #11181c); font-size: 15px; box-shadow: var(--shadow); }
 /* What was opened, or what is written on a phone, is below it then. */
-.shell:has(> .veil:not(.side), > .toolbar) > .toast { bottom: auto; top: calc(10px + env(safe-area-inset-top)); }
+.shell:has(> .veil:not(.side), > .toolbar) .toast { bottom: auto; top: calc(10px + env(safe-area-inset-top)); }
 .toast button { font-weight: 700; color: light-dark(#8edbe9, #0d6b7e); flex: none; }
 
 .drop-line { position: fixed; z-index: 60; border-radius: 3px; background: var(--accent); pointer-events: none; }
@@ -512,7 +513,7 @@ kbd { font: inherit; }
   .search, .player input { height: 44px; }
   .entry .more { opacity: 1; display: flex; }
   .toast { bottom: calc(64px + env(safe-area-inset-bottom)); }
-  .shell:has(> .bubble):not(:has(> .veil:not(.side))) > .toast { bottom: calc(94px + env(safe-area-inset-bottom)); }
+  .shell:has(> .bubble):not(:has(> .veil:not(.side))) .toast { bottom: calc(94px + env(safe-area-inset-bottom)); }
   /* Nothing hovers on a phone: what is needed is always there, the rest is in the toolbar and long-press menu. */
   .toggle { opacity: 0.8; width: 38px; left: -36px; padding-left: 4px; }
   .rows .more, .board .more { display: none; }

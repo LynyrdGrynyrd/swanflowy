@@ -1,15 +1,18 @@
 import { describeDue, findBullets, fold, link, nodeLink, parseDue, splitDue, tagsIn, type Node, type Row, type TextField } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { run, suggest, type Suggestion } from '../screen.ts';
-import { toast, ui } from '../ui.ts';
+import { say, toast, ui } from '../ui.ts';
 import { replaceText } from './actions.ts';
 import { caretIn, caretRect } from './caret.ts';
 import { commandsFor } from './commands.ts';
 import { labelOf, nameOf, pathOf } from './names.ts';
 import { mirrorInto } from './place.ts';
-import type { Spot } from './spot.ts';
+import { activeSpot, type Spot } from './spot.ts';
 
 const hide = () => suggest.get().items.length && suggest.set({ items: [] });
+
+/** The commands besides those of the strips that leave the caret where it is and show what they did only to the eye. */
+const QUIET = ['star', 'board', 'expand', 'collapse'];
 
 /** This runs for every letter; bullets are replaced when they change, so what was read stays true. */
 const read = new WeakMap<Node, string[]>();
@@ -73,6 +76,7 @@ export function updateSuggest(spot: Spot | null) {
         pick: () => {
           run([{ t: 'text', id: row.cid, f: 'text', base: text, v: (text.slice(0, from) + text.slice(at)).trimEnd() }], { id: row.id, key: row.key, at: from });
           c.run([row]);
+          if (c.strip || QUIET.includes(c.id)) say(c.label);
         },
       }));
   } else if ((m = before.match(/(?:^|[\s(])@([^\s@][^@]{0,40}|)$/))) {
@@ -101,6 +105,18 @@ function mirrorHere(row: Row, field: TextField, from: number, to: number, source
   const text = outline.get(row.cid)!.text;
   const rest = (text.slice(0, from) + text.slice(to)).trim();
   mirrorInto(row, rest, source);
+}
+
+/**
+ * Says which of them Enter would take, while the caret stays in the text. That one is a text field and cannot become a
+ * combobox for a while: a role is not to change, and only a combobox can say that it is open.
+ */
+export function pointTo(index: number): (() => void) | undefined {
+  const el = activeSpot()?.el;
+  if (!el) return;
+  const tie = { 'aria-autocomplete': 'list', 'aria-controls': 'suggestions', ...(index >= 0 && { 'aria-activedescendant': `suggestion-${index}` }) };
+  for (const [name, value] of Object.entries(tie)) el.setAttribute(name, value);
+  return () => { for (const name of Object.keys(tie)) el.removeAttribute(name); };
 }
 
 /** Lets the list react to a key first. Returns whether it did. */

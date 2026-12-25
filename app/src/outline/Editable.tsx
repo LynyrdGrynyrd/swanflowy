@@ -33,7 +33,7 @@ function toHtml(text: string, kind: Kind): string {
     }
     const tag = s.tag ?? s.mention;
     if (tag) return `<span class="${[...styles, 'tag'].join(' ')}" data-tag="${escape(tag)}" style="--hue: ${hue(tag)}">${body}</span>`;
-    if (s.href !== undefined) return `<a class="${[...styles, 'link'].join(' ')}" data-href="${escape(s.href)}">${body}</a>`;
+    if (s.href !== undefined) return `<a class="${[...styles, 'link'].join(' ')}" role="link" data-href="${escape(s.href)}">${body}</a>`;
     return styles.length ? `<span class="${styles.join(' ')}">${body}</span>` : body;
   }).join('') + tail;
 }

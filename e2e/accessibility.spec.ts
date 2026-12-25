@@ -108,6 +108,11 @@ for (const [size, options] of Object.entries({ phone: { viewport, userAgent, dev
     await expect(inMenu(page, 'Priority 1')).toBeVisible();
     await see('The menu of a bullet');
     await page.keyboard.press('Escape');
+    await caretIn(page, 'Call Ana');
+    await page.keyboard.type(' /');
+    await expect(page.getByRole('option').first()).toBeVisible();
+    await see('The suggestions');
+    await page.keyboard.press('Escape');
 
     await go(page, '#/settings');
     // These come in when the server has answered.

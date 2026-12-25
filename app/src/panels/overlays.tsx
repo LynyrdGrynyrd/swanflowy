@@ -11,12 +11,13 @@ import { replaceText, undo } from '../outline/actions.ts';
 import { commandsFor, FIRST, type Command } from '../outline/commands.ts';
 import { nameOf, pathOf } from '../outline/names.ts';
 import { mirrorTo, moveInto } from '../outline/place.ts';
+import { pointTo } from '../outline/suggest.ts';
 import { inPieces } from '../pieces.ts';
 import { PLACES, type Place } from '../places.ts';
 import { permissionState, type Permission } from '../reminders.ts';
 import { focusLater, isTitle, rowOf, selectedRows, suggest } from '../screen.ts';
 import { useStore } from '../store.ts';
-import { toast, ui } from '../ui.ts';
+import { said, toast, ui } from '../ui.ts';
 import { Veil } from '../Veil.tsx';
 import { pinch } from './pinch.ts';
 
@@ -45,12 +46,13 @@ export function SuggestList() {
   const { items, index, x, y, top } = useStore(suggest, (s) => s);
   const ref = usePlacement(x, top, y, [items, x, y]);
   useEffect(() => void ref.current?.children[index]?.scrollIntoView({ block: 'nearest' }), [index]);
+  useLayoutEffect(() => (items.length ? pointTo(index) : undefined), [items, index]);
   if (!items.length) return null;
   return (
-    <div className="popup suggest" ref={ref} role="listbox" aria-label="Suggestions">
+    <div className="popup suggest" ref={ref} id="suggestions" role="listbox" aria-label="Suggestions">
       {items.map((item, i) => (
         <button
-          key={i} role="option" aria-selected={i === index}
+          key={i} id={`suggestion-${i}`} role="option" tabIndex={-1} aria-selected={i === index}
           // Without this the bullet would lose the caret before the choice is applied.
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => { suggest.set({ items: [] }); item.pick(); }}
@@ -370,8 +372,8 @@ const KEYS: [string, [string, string][]][] = (() => {
   return [
     ['Write', [['Enter', 'New bullet'], ['Shift Enter', 'Note'], ['Tab / Shift Tab', 'Indent / outdent'], [`${MOVE} ↑ ↓`, 'Move bullet'],
       [`${M} J`, 'Quick add'], [`${M} Enter`, 'Complete'], [`${M} D`, 'Duplicate'], [`${M} Shift M`, 'Move to…'], [`${M} Shift Backspace`, 'Delete'], [`${M} Z / ${M} Shift Z`, 'Undo / redo']]],
-    ['Look around', [[`${M} ↑ ↓`, 'Collapse / expand'], [`${A} → ←`, 'Open bullet / go up'], [`${M} K`, 'Go to a bullet or page'], [`${M} F`, 'Search'],
-      ['Shift ↑ ↓', 'Select bullets'], [`${M} Shift O`, 'Show or hide completed']]],
+    ['Look around', [[`${M} ↑ ↓`, 'Collapse / expand'], [`${A} → ←`, 'Open bullet / go up'], [`${M} K`, 'Go to a bullet or page'], [`${M} F`, 'Search'], [`${A} Enter`, 'Open the link'],
+      ['Shift ↑ ↓', 'Select bullets'], [`${M} Shift O`, 'Show or hide completed'], ['Esc Esc Tab', 'To its files, then out of the list']]],
     ['Format', [[`${M} B / I / E`, 'Bold / italic / code'], [`${M} Shift X / H`, 'Strike / highlight'], ['# @', 'Tag, person or date'],
       ['[[', 'Link to a bullet'], ['((', 'Mirror a bullet'], ['/', 'All actions']]],
     ['Search for', [['#tag  -word  "a phrase"', 'Tags, exclusions, phrases'], ['this OR that', 'Either'], ['is:done  is:todo  is:idea  is:starred', 'State'], ['priority:1  by:agent', 'Priority, author'],
@@ -399,11 +401,17 @@ export function Help() {
 
 export function Toast() {
   const toast = useStore(ui, (s) => s.toast);
-  if (!toast) return null;
+  const { text, n } = useStore(said, (s) => s);
   return (
-    <div className="toast" role="status" key={toast.text}>
-      <span>{toast.text}</span>
-      {toast.action && <button onPointerDown={(e) => e.preventDefault()} onClick={() => { ui.set({ toast: null }); toast.action!.run(); }}>{toast.action.label}</button>}
+    // It is here all the time, because what comes together with its region is often not read out. Only what is new in it is said.
+    <div role="status" aria-atomic="false">
+      {n > 0 && <span className="unseen" key={n}>{text}</span>}
+      {toast && (
+        <div className="toast" key={toast.text}>
+          <span>{toast.text}</span>
+          {toast.action && <button onPointerDown={(e) => e.preventDefault()} onClick={() => { ui.set({ toast: null }); toast.action!.run(); }}>{toast.action.label}</button>}
+        </div>
+      )}
     </div>
   );
 }

@@ -45,6 +45,7 @@ const KINDS: [Kind, string, LucideIcon, string][] = [
   ['h1', 'Heading 1', Heading1, 'title large'], ['h2', 'Heading 2', Heading2, 'title'], ['h3', 'Heading 3', Heading3, 'title small'],
   ['quote', 'Quote', Quote, ''], ['code', 'Code', Code, 'monospace'],
 ];
+export const kindName = (kind: Kind) => KINDS.find(([it]) => it === kind)![1];
 
 /** Everything that can be done to the given rows; used by the menu, the / list and the bar for selected bullets. */
 export function commandsFor(rows: Row[]): Command[] {

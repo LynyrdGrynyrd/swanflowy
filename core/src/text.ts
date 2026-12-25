@@ -166,6 +166,23 @@ export function datesWritten(text: string): DateInText[] {
   return out;
 }
 
+/** Every link in a text and where it is written, with the marks around it. */
+export function linksWritten(text: string): { href: string; start: number; end: number }[] {
+  const out: { href: string; start: number; end: number }[] = [];
+  let start = 0;
+  let open: number | null = null;
+  for (const s of parseInline(text)) {
+    const end = start + s.text.length;
+    if (s.syntax && s.text === '[') open = start;
+    else if (s.syntax && open !== null && s.text.startsWith('](')) {
+      out.push({ href: s.text.slice(2, -1), start: open, end });
+      open = null;
+    } else if (s.href !== undefined && open === null) out.push({ href: s.href, start, end });
+    start = end;
+  }
+  return out;
+}
+
 export const datesIn = (text: string): string[] => datesWritten(text).map((d) => d.date).filter(isRealDate);
 
 /** All dates in the text, and then those in the note. The first one is when it is due. */

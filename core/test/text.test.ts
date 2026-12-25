@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
-  addressesIn, compareTexts, create, datesIn, describeDate, finish, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
+  addressesIn, compareTexts, create, datesIn, describeDate, finish, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, linksWritten, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
   parseDue, parseQuery, parseWhen, plainText, relink, remindersAround, remindersIn, respelling, ROOT, search, searchLink, searchOf, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
 } from '../src/index.ts';
 
@@ -33,6 +33,12 @@ describe('markup', () => {
     expect(relink(text, new Map([[IDEAS, 'new-1']]))).toBe('[a](#/new-1) [b](#/other) [c](https://x.y)');
     expect(parseInline(link('a [b]', nodeLink(IDEAS))).find((s) => s.href)).toMatchObject({ text: 'a b', href: '#/idea-list' });
     expect(['[]', '****'].map((name) => link(name, '#/x'))).toEqual(['[link](#/x)', '[link](#/x)']);
+  });
+  it('knows where each link is written, with its marks', () => {
+    const text = 'a [**b** c](https://d.e/f_(g)) **https://h.i** `https://j.k` [l](#/abc)';
+    expect(linksWritten(text).map(({ href, start, end }) => [href, text.slice(start, end)])).toEqual([
+      ['https://d.e/f_(g)', '[**b** c](https://d.e/f_(g))'], ['https://h.i', 'https://h.i'], ['#/abc', '[l](#/abc)'],
+    ]);
   });
   it('makes reminders from dates that have a time', () => {
     expect(remindersIn({ id: 'x', text: 'Call **Bo** @2026-12-25 09:00 or @2026-12-26', note: '' }))
@@ -193,6 +199,10 @@ describe('rows and search', () => {
     expect(lines(o, 'after:2026-12-24 before:2026-12-26')).toHaveLength(2);
     expect(lines(o, 'resume', ROOT, false)).toEqual([]);
     expect(lines(o, 'is:done', ROOT, false)).toHaveLength(2);
+  });
+  it('counts what matches, without the bullets above', () => {
+    const hits = (q: string) => search(o, ROOT, parseQuery(q)!, true).hits;
+    expect(['washer', '#repair ', 'home', 'nothing'].map(hits)).toEqual([1, 2, 1, 0]);
   });
   it('finds words that are spread over a list and what is in it', () => {
     const t = build(fromText(`- Trip to Norway #travel

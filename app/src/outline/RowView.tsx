@@ -117,8 +117,8 @@ function Picture({ file, id }: { file: FileRef; id: string }) {
   const ratio = file.w && file.h ? { aspectRatio: `${file.w} / ${file.h}`, width: Math.min(file.w, (320 * file.w) / file.h) } : { width: 240 };
   return (
     <figure className="picture" style={ratio}>
-      {url ? <img src={url} alt={file.name} draggable={false} onClick={() => ui.set({ picture: file })} /> : <span>{error ?? 'Loading…'}</span>}
-      <button onClick={() => removeFile(id, file)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
+      {url ? <img src={url} alt={file.name} role="button" aria-label={`Enlarge ${file.name}`} tabIndex={0} draggable={false} onClick={() => ui.set({ picture: file })} /> : <span>{error ?? 'Loading…'}</span>}
+      <button tabIndex={-1} onClick={() => removeFile(id, file)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
     </figure>
   );
 }
@@ -130,7 +130,7 @@ function Recording({ file, id }: { file: FileRef; id: string }) {
     <span className="attachment">
       {on ? <Player file={file} /> : <button onClick={() => setOn(true)} aria-label={`Play ${file.name}`}><Play size={15} />{file.name}<small>{sizeOf(file.size)}</small></button>}
       {on && <button onClick={() => open(file)} aria-label={`Save ${file.name}`} title="Save"><Download size={15} /></button>}
-      <button onClick={() => removeFile(id, file)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
+      <button tabIndex={-1} onClick={() => removeFile(id, file)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
     </span>
   );
 }
@@ -146,7 +146,7 @@ function Attachment({ file, id }: { file: FileRef; id: string }) {
   return (
     <span className="attachment">
       <button onClick={() => open(file)}><FileIcon size={15} />{file.name}<small>{sizeOf(file.size)}</small></button>
-      <button onClick={() => removeFile(id, file)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
+      <button tabIndex={-1} onClick={() => removeFile(id, file)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
     </span>
   );
 }

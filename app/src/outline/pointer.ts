@@ -1,10 +1,11 @@
-import { isSearch, linkedId, type Row } from '@swanflowy/core';
-import { go, openBullet, setQuery } from '../address.ts';
+import type { Row } from '@swanflowy/core';
+import { openBullet, setQuery } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { isTitle, selectedRows, TITLE } from '../screen.ts';
-import { toast, ui } from '../ui.ts';
+import { ui } from '../ui.ts';
 import { dateAt, isBroken, restoreFromTrash, toggleCollapsed, toggleDoneRows } from './actions.ts';
 import { startDrag } from './drag.ts';
+import { openLink } from './links.ts';
 import { activeSpot, pick, rowAt, selectBetween, spotOf, type Area } from './spot.ts';
 
 /** Clicks, the menu, dragging bullets, and dragging across them to select. */
@@ -95,14 +96,7 @@ export function attachPointer({ root, on }: Area) {
     const tag = target.closest<HTMLElement>('[data-tag]');
     const date = target.closest<HTMLElement>('[data-date]');
     if (link) {
-      const href = link.dataset.href!;
-      const id = linkedId(href);
-      if (id) {
-        if (outline.get(id) && !outline.isDeleted(id)) go(href);
-        else toast('That bullet has been deleted');
-      } else if (isSearch(href)) go(href);
-      else if (/^(https?:|mailto:|tel:)/i.test(href)) window.open(href, '_blank', 'noopener');
-      else toast('Only web, mail and phone links can be opened');
+      openLink(link.dataset.href!);
     } else if (tag) setQuery(`${tag.dataset.tag} `);
     else if (date) {
       const range = document.createRange();

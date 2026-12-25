@@ -1,8 +1,9 @@
 import { outline } from '../data/engine.ts';
+import { attachDescription } from './aloud.ts';
 import { caretIn } from './caret.ts';
 import { attachClipboard } from './clipboard.ts';
 import { attachPointer } from './pointer.ts';
-import { attachSelectionKeys, attachTextKeys } from './shortcuts.ts';
+import { attachFileKeys, attachSelectionKeys, attachTextKeys } from './shortcuts.ts';
 import { activeSpot, type Area } from './spot.ts';
 import { attachTyping } from './typing.ts';
 
@@ -19,7 +20,9 @@ export function attachEditor(root: HTMLElement): () => void {
   attachTyping(area);
   attachTextKeys(area);
   attachSelectionKeys(area);
+  attachFileKeys(area);
   attachClipboard(area);
   attachPointer(area);
+  attachDescription(area);
   return () => off.abort();
 }
