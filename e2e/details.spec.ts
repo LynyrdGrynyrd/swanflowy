@@ -52,7 +52,7 @@ test('on a phone the writing goes on after choosing a priority', async ({ device
   `);
   await caretIn(phone, 'Bread', 2);
   const bar = phone.locator('.toolbar');
-  for (const choice of ['Priority 1', 'Priority 1', 'To-do']) {
+  for (const choice of ['To-do', 'Priority 1', 'Priority 1']) {
     await bar.getByRole('button', { name: 'More' }).tap();
     await inMenu(phone, choice).tap();
     await expect(bar).toBeVisible();

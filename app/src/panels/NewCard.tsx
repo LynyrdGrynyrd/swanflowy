@@ -32,6 +32,8 @@ function Box({ page }: { page: string }) {
     run(drafts);
     close();
     toast(`Added to ${nameOf(column)}`, { label: 'Open', run: () => openBullet(card) }, 4000);
+    // On a phone, that column is half beside the screen.
+    requestAnimationFrame(() => document.querySelector(`.card[data-key$="${card}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' }));
   };
 
   return (

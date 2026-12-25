@@ -16,7 +16,8 @@ export function AboutPage({ id }: { id: string }) {
   const planned = dayPlanned(id);
   if (planned) return <AroundPlan day={planned} />;
   if (id === GOALS) return <Tracked />;
-  if (id === NOTES) return <div className="keep"><NewNotebook /></div>;
+  // The first notes need no notebook.
+  if (id === NOTES) return outline.children(id).length > 0 && <div className="keep"><NewNotebook /></div>;
   if (isCar(outline, id)) return <div className="keep"><button className="primary" onClick={() => ui.set({ fillUp: { car: id } })}><Fuel size={16} />Add a fill-up</button></div>;
   if (thisWeekIn(outline, id)) return <Planning page={id} />;
   if (cardColumn(outline, id)) return <div className="keep"><button className="primary" onClick={() => ui.set({ newCard: id })}><CreditCard size={16} />New card or account</button></div>;
