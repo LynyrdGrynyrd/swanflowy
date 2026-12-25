@@ -34,11 +34,22 @@ export class TestServer {
   private child?: ChildProcess;
   private port = 0;
 
-  async start() {
-    this.port ||= await freePort();
-    this.url = `http://localhost:${this.port}`;
+  /** The first time on a free port. When somebody else takes that before the server does, on another one. */
+  async start(tries = 3): Promise<void> {
+    const port = this.port || await freePort();
+    try {
+      await this.startOn(port);
+      this.port = port;
+    } catch (error) {
+      if (this.port || tries === 1 || !/EADDRINUSE/.test(String(error))) throw error;
+      await this.start(tries - 1);
+    }
+  }
+
+  private async startOn(port: number) {
+    this.url = `http://localhost:${port}`;
     this.child = spawn(process.execPath, [join(this.builtIn.server, 'server/dist/server.js')], {
-      env: { ...process.env, DATA_DIR: this.dir, PORT: String(this.port), STATIC_DIR: join(this.builtIn.app, 'app/dist') },
+      env: { ...process.env, DATA_DIR: this.dir, PORT: String(port), STATIC_DIR: join(this.builtIn.app, 'app/dist') },
     });
     await new Promise<void>((done, fail) => {
       let out = '';
@@ -48,8 +59,11 @@ export class TestServer {
         // The code is printed after the port, and only the first time.
         if (/running on port/.test(out) && this.code) done();
       });
-      this.child!.stderr!.on('data', (d) => process.stderr.write(`[server] ${d}`));
-      this.child!.on('exit', (c) => fail(new Error(`The server stopped (${c}): ${out}`)));
+      this.child!.stderr!.on('data', (d) => {
+        out += d;
+        process.stderr.write(`[server] ${d}`);
+      });
+      this.child!.on('close', (c) => fail(new Error(`The server stopped (${c}): ${out}`)));
     });
   }
 
