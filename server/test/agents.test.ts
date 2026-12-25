@@ -1701,6 +1701,43 @@ describe('signing in through a browser', () => {
     for (const path of paths) expect(path).toMatch(/^\/(mcp$|oauth\/|\.well-known\/oauth-)/);
   });
 
+  it('lets it in at a public address that only sends the sign-in page on to the private one', async () => {
+    await shut(app);
+    const [atPublic, atHome] = ['https://agents.example.com', 'https://notes.example.com'];
+    app = createApp({ db, staticDir: join(dir, 'web'), ...OPTIONS, trustProxy: true, publicUrl: atPublic });
+    base = await listen(app);
+    // As the README says it for the proxy: these paths, and no page to sign in.
+    const opened: string[] = [];
+    const proxy = (from: string, isPassed: (path: string) => boolean) => (url: string | URL, init?: RequestInit) => {
+      const to = new URL(url);
+      opened.push(to.origin + to.pathname);
+      expect([to.origin, isPassed(to.pathname)]).toEqual([from, true]);
+      return fetch(base + to.pathname + to.search, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), 'x-forwarded-proto': 'https' } });
+    };
+    const internet = proxy(atPublic, (path) => /^\/(mcp$|oauth\/(register|token)$|\.well-known\/oauth-)/.test(path));
+    const browser = proxy(atHome, () => true);
+    const { p, kept } = provider('https://chat.example/callback');
+    const connect = () => new StreamableHTTPClientTransport(new URL(`${atPublic}/mcp`), { authProvider: p, fetch: internet });
+    const transport = connect();
+    await expect(new Client({ name: 't', version: '1' }).connect(transport)).rejects.toThrow();
+    expect(kept.url.origin + kept.url.pathname).toBe(`${atPublic}/oauth/authorize`);
+
+    const html = await (await browser(`${atHome}/oauth/authorize${kept.url.search}`)).text();
+    const hidden = [...html.matchAll(/type="hidden" name="(\w+)" value="([^"]*)"/g)].map((m) => [m[1]!, m[2]!.replace(/&#(\d+);/g, (_, c) => String.fromCharCode(c))]);
+    const answer = await browser(atHome + html.match(/action="([^"]+)"/)![1], {
+      method: 'POST', redirect: 'manual', headers: { origin: atHome, 'sec-fetch-site': 'same-origin' },
+      body: new URLSearchParams([...hidden, ['password', PASSWORD], ['access', 'read'], ['answer', 'yes']] as [string, string][]),
+    });
+    const back = new URL(answer.headers.get('location')!);
+    expect([answer.status, back.origin, back.searchParams.get('iss')]).toEqual([303, 'https://chat.example', atPublic]);
+    await transport.finishAuth(back.searchParams);
+    const client = new Client({ name: 't', version: '1' });
+    await client.connect(connect());
+    expect((await client.listTools()).tools.length).toBeGreaterThan(3);
+    await client.close();
+    expect(opened).toContain(`${atPublic}/oauth/token`);
+  });
+
   it('shows who asks, safely, and wants the password', async () => {
     const { kept } = await begin();
     const wrong = await answerPage(kept.url, { password: 'nope', access: 'read', answer: 'yes' });

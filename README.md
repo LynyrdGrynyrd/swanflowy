@@ -298,21 +298,30 @@ newer words. On the server itself, this does the same without a browser:
 `docker compose exec swanflowy swanflowy add-agent "Claude Code" https://<your server>`. For others, give the address
 `https://<your server>/mcp` as an HTTP (streamable) MCP server with the header `Authorization: Bearer <key>`.
 
-**Claude and ChatGPT on the web and phone.** Add a custom connector with the address `https://<your server>/mcp`. It
-opens a page of your server that asks for your password or a passkey, and what it may do. These connect from the internet,
-so an address that only exists inside your network or tailnet does not work for them. To keep the rest private, give them a
-public address of their own that passes on only what they need. In a Cloudflare Tunnel, that is a public hostname with this
-as its path: `^/(mcp$|oauth/|\.well-known/oauth-)`. With Caddy:
+**Claude and ChatGPT on the web and phone.** They connect from the internet, so an address that only exists inside your
+network or tailnet does not work for them. Give them a public address of their own that passes on only what they need, and set
+`PUBLIC_URL=https://agents.example.com`. The page that asks for your password does not have to be on the internet for this.
+
+- **Claude takes a key.** Make one under *Settings → Agents*. [Add a custom connector](https://claude.com/docs/connectors/custom/remote-mcp.md)
+  with the address `https://agents.example.com/mcp`, and choose *API key*, sent as `Authorization: Bearer <key>`. Only `/mcp`
+  has to be public. In a Cloudflare Tunnel, that is a public hostname with the path `^/mcp$`.
+- **ChatGPT wants you to sign in,** and OpenAI offers this
+  [for Business, Enterprise and Edu](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt).
+  Let the public address send you on to your private one, which needs `https`, for that page. There you say what it may do, with
+  your password or a passkey, while your device is in your network or tailnet. With Caddy:
 
 ```
 agents.example.com {
-    @agents path /mcp /oauth/* /.well-known/oauth-*
+    @signin path /authorize /oauth/authorize
+    redir @signin https://<your private address>/oauth/authorize?{query}
+    @agents path /mcp /oauth/register /oauth/token /.well-known/oauth-*
     reverse_proxy @agents 127.0.0.1:8420
 }
 ```
 
-Set `PUBLIC_URL=https://agents.example.com` for this. Pass on `/api/v1/files/*` too if the links to attachments should work
-there; nobody gets a file from it without such a link. The page that asks for your password is on the internet then.
+In a Cloudflare Tunnel, the path is `^/(mcp$|oauth/(register|token)$|\.well-known/oauth-)`, and a
+[redirect rule](https://developers.cloudflare.com/rules/url-forwarding/) does the rest. Pass on `/api/v1/files/*` too if the links to
+attachments should work there; nobody gets a file from it without such a link.
 
 **Without MCP**, the same tools are a web API: `POST /api/v1/<tool>` with JSON. `/api/v1/openapi.json` describes it;
 ask for it with the key to see all that this agent can do. `attachment` answers with the file itself.
