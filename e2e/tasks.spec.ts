@@ -271,6 +271,7 @@ test('an agent with a key: its work shows up at once, signed, and can be undone'
   await app.goto(`${server.url}/#/settings`);
   await part(app, 'Agents');
   await app.getByRole('button', { name: 'New key' }).click();
+  await expect(app.locator('form.banner')).toContainText('Give every agent or chat a key of its own');
   await app.getByLabel('Name').fill('Robo');
   await expect(app.getByRole('radio', { name: 'Read and add' })).toBeChecked();
   await app.getByRole('button', { name: 'Create key' }).click();

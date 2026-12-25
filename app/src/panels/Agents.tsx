@@ -95,6 +95,7 @@ export function Agents() {
       )}
       {adding ? (
         <form className="stack banner" onSubmit={(e) => void create(e)}>
+          <p>Give every agent or chat a key of its own: two that share one can overwrite each other’s newer words.</p>
           <label>Name<input name="name" required maxLength={60} autoFocus placeholder="Claude Code on the laptop" /></label>
           <fieldset>
             <legend>It may</legend>

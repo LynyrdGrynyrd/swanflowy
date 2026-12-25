@@ -258,7 +258,8 @@ agent did in one go. Unless it names a place, its to-dos go to *Inbox*, its note
   for large ones, a link that works once, within ten minutes.
 
 **Programs on your computer or network**, such as Claude Code, Codex, Gemini CLI or a script. Make a key; the page then
-shows the command for Claude Code. On the server itself, this does the same without a browser:
+shows the command for Claude Code. Give every agent or chat a key of its own: two that share one can overwrite each other's
+newer words. On the server itself, this does the same without a browser:
 `docker compose exec swanflowy swanflowy add-agent "Claude Code" https://<your server>`. For others, give the address
 `https://<your server>/mcp` as an HTTP (streamable) MCP server with the header `Authorization: Bearer <key>`.
 
