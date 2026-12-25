@@ -8,11 +8,16 @@ import { api, connected, disk, onSynced, sync } from './engine.ts';
 const isImage = (type: string) => /^image\/(png|jpeg|gif|webp|avif|bmp|svg\+xml)$/.test(type);
 export const showsInline = (f: FileRef) => isImage(f.type);
 
+/** What a file is called by, made from what is in it. Browsers only do that over https. */
+export async function hashOf(file: Blob): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
+  return [...digest].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 /** Stores a file on this device and queues it for the server. */
 export async function storeFile(file: File): Promise<FileRef> {
   if (!crypto.subtle) throw new Error('Attachments need a secure (https) connection to your server');
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
-  const hash = [...digest].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const hash = await hashOf(file);
   const ref: FileRef = { id: newId(), hash, name: file.name || 'image', type: file.type || 'application/octet-stream', size: file.size };
   if (isImage(file.type)) {
     const size = await measure(file);

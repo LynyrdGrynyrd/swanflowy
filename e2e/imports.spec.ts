@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { blankNode, ROOT } from '@swanflowy/core';
 import { makeZip } from '../app/test/make-zip.ts';
 import { bullet, expect, expectOutline, outlineOf, part, PASSWORD, PNG, synced, test, TestServer, write } from './fixtures.ts';
 
@@ -156,4 +158,22 @@ test('a copy of everything brings back what was lost, photos too', async ({ app,
   } finally {
     await empty.dispose();
   }
+});
+
+test('a damaged file in a copy is left out, and it says so', async ({ app, server }) => {
+  const files = ['a contract', 'a letter', 'a recipe'].map((text) => ({ text, hash: createHash('sha256').update(text).digest('hex') }));
+  const nodes = files.map(({ text, hash }, i) => blankNode(`lost${i}`, ROOT, `a${i}`, { text: `Here is ${text}`, files: [{ id: `f${i}`, hash, name: 'it.txt', type: 'text/plain', size: text.length }] }));
+  const [contract, letter, recipe] = files.map(({ hash }) => `files/${hash}/it.txt`) as [string, string, string];
+  const zip = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }), [contract]: 'A contract', [letter]: 'a letter', [recipe]: 'a recipe' });
+  // The first has one other letter, and the second can't even be unpacked.
+  zip[zip.indexOf(letter) + letter.length] = 0xff;
+  await app.goto(`${server.url}/#/settings`);
+  await part(app, 'Bring things over');
+  await app.getByText('From a copy of Swanflowy').click();
+  const [chooser] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('button', { name: 'Choose the copy' }).click()]);
+  await chooser.setFiles({ name: 'copy.zip', mimeType: 'application/zip', buffer: zip });
+  await expect(app.locator('.toast')).toContainText('Brought back 3 bullets. 2 damaged files left out');
+  await synced(app);
+  const statuses = await Promise.all(files.map(async ({ hash }) => (await app.request.get(`${server.url}/api/files/${hash}`)).status()));
+  expect(statuses).toEqual([404, 404, 200]);
 });
