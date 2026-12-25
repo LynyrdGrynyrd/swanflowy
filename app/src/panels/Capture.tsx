@@ -98,6 +98,7 @@ function Box({ request }: { request: CaptureRequest }) {
       setText('');
       setKeep([]);
       setFiles([]);
+      voice.forget();
       setAdded(said);
       field.current?.focus();
       return;
@@ -198,7 +199,7 @@ function Clock() {
 function useVoice(text: string, as: Capture, change: (text: string) => void, save: () => void, keep?: (recording: File) => void) {
   const [state, setState] = useState<'off' | 'starting' | 'listening' | 'working'>('off');
   const [problem, setProblem] = useState<VoiceError | null>(null);
-  const [saveNow, setSaveNow] = useState(false);
+  const [saveNow, setSaveNow] = useState(0);
   // An effect, so that what was said has arrived in the box.
   useEffect(() => { if (saveNow) save(); }, [saveNow]);
   const session = useRef<{ before: string; listening?: Listening; saveAfter?: boolean } | null>(null);
@@ -219,7 +220,7 @@ function useVoice(text: string, as: Capture, change: (text: string) => void, sav
     work(mine).then(
       (said) => over(() => {
         write(mine.before, spoken(said, now.current.as));
-        if (mine.saveAfter && (said || keep || mine.before.trim())) setSaveNow(true);
+        if (mine.saveAfter && (said || keep || mine.before.trim())) setSaveNow((n) => n + 1);
         else if (!said && !keep) setProblem(new VoiceError('No words were understood'));
       }),
       (error: unknown) => over(() => setProblem(error instanceof VoiceError ? error : new VoiceError(messageOf(error)))),
