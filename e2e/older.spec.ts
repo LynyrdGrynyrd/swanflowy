@@ -122,7 +122,9 @@ for (const [age, name] of ['the last version that is out', 'a much older version
       expect(await outlineOf(phone)).toEqual(expect.arrayContaining(expected));
 
       // At last it gets the new app, with something in it that was not sent yet.
-      await phone.route('**/api/sync', (route) => route.abort());
+      // Taking the route away again could leave a request waiting that is just under way.
+      let isCut = true;
+      await phone.route('**/api/sync', (route) => (isCut ? route.abort() : route.continue()));
       await caretIn(phone, 'Old list');
       await phone.keyboard.type(', and the last words');
       await expect.poll(async () => (await stored(phone, 'ops')).length).toBe(1);
@@ -130,7 +132,7 @@ for (const [age, name] of ['the last version that is out', 'a much older version
       await phone.reload();
       expect(await app(phone)).toBe(await app(laptop));
       await expect(bullet(phone, 'and the last words')).toBeVisible();
-      await phone.unroute('**/api/sync');
+      isCut = false;
       await synced(phone);
       expected[expected.indexOf('Old list')] = 'Old list, and the last words';
       await same();
