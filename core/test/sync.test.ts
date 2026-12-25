@@ -596,6 +596,44 @@ describe('sync', () => {
     expect(b.outline.get(id)!.text).toBe('log, shortened');
   });
 
+  it('keeps an edit that is too large for any server, and sends the others', () => {
+    const { server, a, b } = pair();
+    // As a server does with what it can't even read.
+    server.accepts = (op) => {
+      if (op.t === 'text' && op.v.length > 32_000_000) throw new Error('413');
+      return true;
+    };
+    const [large, other] = [add(a, 'large'), add(a, 'other')];
+    settle(a, b);
+    type(a, large, 'large ' + 'x'.repeat(33_000_000));
+    a.outline.closePending();
+    type(a, large, 'large ' + 'x'.repeat(33_000_001));
+    type(a, other, 'other, with more');
+    a.sync();
+    b.sync();
+    expect(b.outline.get(other)!.text).toBe('other, with more');
+    expect(b.outline.get(large)!.text).toBe('large');
+    // It waits here, and the app says so.
+    expect(a.outline.refusedCount).toBe(1);
+    a.open();
+    expect(a.outline.get(large)!.text).toHaveLength(33_000_007);
+    type(a, large, 'large, but shorter');
+    a.outline.closePending();
+    settle(a, b);
+    expect(a.outline.pendingCount).toBe(0);
+    expect(b.outline.get(large)!.text).toBe('large, but shorter');
+  });
+
+  it('starts over with more waiting edits than fit into one call', () => {
+    const o = new Outline();
+    o.load({ rows: [], cursor: 5, epoch: 'one', pending: Array.from({ length: 130_000 }, (_, n): Pending => ({
+      n, tab: '', op: { t: 'set', op: `op${n}`, id: `id${n}`, f: 'starred', v: n, ts: n },
+    })) });
+    o.adopt(() => true);
+    o.receive(o.nextRequest(), { epoch: 'two', cursor: 0, rows: [], acked: [], refused: [], more: false, reset: true });
+    expect(o.pendingCount).toBe(130_000);
+  });
+
   it('moves on once when a repeating task is completed on two devices', () => {
     for (const [every, one, two, next] of [
       ['every day', '2026-12-20', '2026-12-22', '@2026-12-23 every day'],

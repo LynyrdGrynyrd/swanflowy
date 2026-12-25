@@ -8,7 +8,9 @@ import { run } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { fail, toast, ui } from '../ui.ts';
 import { isBroken } from './actions.ts';
+import { textName } from './aloud.ts';
 import { Editable } from './Editable.tsx';
+import { labelOf } from './names.ts';
 import { rowAt } from './spot.ts';
 
 export function useNode(id: string): Node | undefined {
@@ -37,11 +39,12 @@ export const Check = ({ node }: { node: Node }) => (
   </button>
 );
 
-export const More = () => <button className="more" data-act="menu" tabIndex={-1} aria-label="More actions"><i /><i /><i /></button>;
+export const More = ({ name }: { name: string }) => <button className="more" data-act="menu" tabIndex={-1} aria-label={`Actions for ${name}`}><i /><i /><i /></button>;
 
 export function RowParts({ row, count }: { row: Row; count?: boolean }) {
   const node = useNode(row.cid);
   if (!node) return null;
+  const name = labelOf(row.cid);
   const mirrored = row.id !== row.cid;
   const broken = isBroken(row);
   const state = [
@@ -52,11 +55,12 @@ export function RowParts({ row, count }: { row: Row; count?: boolean }) {
   return (
     <div className={`line ${state}`}>
       {row.hasChildren && !count && (
-        <button className="toggle" data-act="toggle" tabIndex={-1} aria-label={row.open ? 'Collapse' : 'Expand'} aria-expanded={row.open}>
+        <button className="toggle" data-act="toggle" tabIndex={-1} aria-label={`${row.open ? 'Collapse' : 'Expand'} ${name}`} aria-expanded={row.open}>
           <svg viewBox="0 0 10 10" aria-hidden><path d="M3 1.5 7 5 3 8.5" /></svg>
         </button>
       )}
-      <a className="bullet" href={nodeLink(row.cid)} data-act="open" tabIndex={-1} draggable={false} aria-label="Open this bullet">
+      <a className="bullet" href={nodeLink(row.cid)} data-act="open" tabIndex={-1} draggable={false}
+        aria-label={[`Open ${name}`, mirrored && 'mirror', node.starred !== null && 'starred'].filter(Boolean).join(', ')}>
         <i />
       </a>
       {node.kind === 'todo' && <Check node={node} />}
@@ -67,7 +71,7 @@ export function RowParts({ row, count }: { row: Row; count?: boolean }) {
         <Files node={node} />
       </div>
       {kids > 0 && <span className="count">{kids}</span>}
-      <More />
+      <More name={name} />
     </div>
   );
 }
@@ -80,11 +84,11 @@ export function Texts({ row, node, readOnly, title }: { row: Row; node: Node; re
   return (
     <>
       {isMoments(outline, node.parent) && <small className="written-on">{describeDate(formatDate(new Date(node.created)))}</small>}
-      <Editable field="text" value={node.text} kind={node.kind} readOnly={readOnly} day={day} placeholder={title ? 'Untitled' : undefined} />
+      <Editable field="text" value={node.text} kind={node.kind} name={textName(node.kind)} readOnly={readOnly} day={day} placeholder={title ? 'Untitled' : undefined} />
       {node.parent === NOTES && !title && !row.open && row.hasChildren && <FirstLine of={row.cid} />}
       {isChecks && !title && !editingNote && <DayInWords day={node.id} />}
       {((node.note && !isChecks) || editingNote) && (
-        <Editable field="note" value={node.note} kind="bullet" readOnly={readOnly} day={day} placeholder="Note" />
+        <Editable field="note" value={node.note} kind="bullet" name="Note" readOnly={readOnly} day={day} placeholder="Note" />
       )}
     </>
   );
@@ -114,7 +118,7 @@ function Remove({ file, id }: OfBullet) {
   const remove = (e: React.MouseEvent) => {
     const row = rowAt(e.currentTarget);
     // With the keyboard, the focus would go away together with the file.
-    run([{ t: 'file-', id, file }], row && !e.detail ? { id: row.id, key: row.key, at: 'end' } : undefined);
+    if (!run([{ t: 'file-', id, file }], row && !e.detail ? { id: row.id, key: row.key, at: 'end' } : undefined)) return;
     toast(`Removed ${file.name}`, { label: 'Undo', run: () => run([{ t: 'file+', id, file }]) });
   };
   return <button tabIndex={-1} onClick={remove} aria-label={`Remove ${file.name}`}><X size={14} /></button>;

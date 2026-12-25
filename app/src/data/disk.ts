@@ -140,7 +140,8 @@ export class Disk {
         if (this.reupload) writes.push(meta.put(true, 'reupload'));
         // Rows are always written together with the cursor, so when that is right they are too.
         if (storedEpoch !== epoch || stored < cursor || count < rows.length) {
-          writes.push(nodes.clear(), ...rows.map((row) => nodes.put(row)), meta.put(cursor, 'cursor'));
+          writes.push(nodes.clear(), meta.put(cursor, 'cursor'));
+          for (const row of rows) writes.push(nodes.put(row));
           writes.push(epoch === null ? meta.delete('epoch') : meta.put(epoch, 'epoch'));
         }
         await Promise.all([...writes, tx.done]);

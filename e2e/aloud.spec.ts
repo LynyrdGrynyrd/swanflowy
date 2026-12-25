@@ -126,10 +126,11 @@ test('what changes where the caret stays is said once, and nothing while one typ
   await caretIn(app, 'Car');
   await app.keyboard.type(' /heading 2');
   expect(await after('Enter')).toEqual(['Heading 2']);
-  expect(await about(app), 'NVDA would say it a second time').toBe('');
+  const heading = { is: 'textbox Heading 2', about: '' };
+  expect(await heard(app), 'NVDA would say it a second time').toMatchObject(heading);
   await app.keyboard.press('ArrowUp');
   await app.keyboard.press('ArrowDown');
-  expect(await about(app)).toBe('Heading 2');
+  expect(await heard(app)).toMatchObject(heading);
 
   // A message on the screen is in the same region, and nowhere a second time.
   expect(await after('Control+Shift+Backspace')).toEqual(['Deleted, Undo']);
@@ -150,6 +151,41 @@ test('what changes where the caret stays is said once, and nothing while one typ
   expect(await said()).toEqual([]);
   await app.context().setOffline(false);
   await expect.poll(said, { timeout: 15_000 }).toEqual(['Everything is synced']);
+});
+
+test('swiping over them, one hears what a bullet is, and which one a button is for', async ({ app }) => {
+  await write(app, `
+    House
+      Garden
+    Car @2030-05-01
+    Slowly
+    Kettle
+    Someday
+  `);
+  for (const [text, kind] of [['Garden', 'Heading 3'], ['Slowly', 'Quote'], ['Kettle', 'Code']] as const) {
+    await menu(app, text, kind);
+    await expect(bullet(app, text).getByRole('textbox')).toHaveAccessibleName(kind);
+  }
+  // These say it with their box and their icon.
+  await menu(app, 'Car', 'To-do');
+  await menu(app, 'Someday', 'Idea');
+  for (const text of ['House', 'Car', 'Someday']) await expect(bullet(app, text).getByRole('textbox')).toHaveAccessibleName('Bullet');
+  await caretIn(app, 'Someday');
+  expect(await about(app)).toBe('Idea');
+
+  const part = (text: string, name: string) => bullet(app, text).locator(`> .line .${name}`);
+  await expect(part('House', 'toggle')).toHaveAccessibleName('Collapse House');
+  await part('House', 'toggle').click();
+  await expect(part('House', 'toggle')).toHaveAccessibleName('Expand House');
+  await expect(part('House', 'more')).toHaveAccessibleName('Actions for House');
+  await expect(part('Car', 'more')).toHaveAccessibleName('Actions for Car');
+  await expect(part('Car', 'bullet')).toHaveAccessibleName('Open Car');
+  await menu(app, 'Car', 'Star');
+  await expect(part('Car', 'bullet')).toHaveAccessibleName('Open Car, starred');
+  await menu(app, 'Car', 'Mirror to');
+  await app.keyboard.type('Slowly');
+  await app.keyboard.press('Enter');
+  await expect(app.locator('.mirror .bullet')).toHaveAccessibleName('Open Car, mirror, starred');
 });
 
 test('the suggestions belong to the text, which says what Enter would take', async ({ app }) => {

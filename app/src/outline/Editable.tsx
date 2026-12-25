@@ -78,20 +78,22 @@ interface Props {
   field: TextField;
   value: string;
   kind: Kind;
+  /** What a screen reader calls it. */
+  name: string;
   placeholder?: string;
   readOnly?: boolean;
   /** Re-renders date labels after midnight. */
   day: string;
 }
 
-export const Editable = memo(function Editable({ field, value, kind, placeholder, readOnly, day }: Props) {
+export const Editable = memo(function Editable({ field, value, kind, name, placeholder, readOnly, day }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => refreshEditable(ref.current!, value, kind), [value, kind, day]);
   return (
     <div
       ref={ref} className={field} data-field={field} data-kind={kind} data-placeholder={placeholder}
       contentEditable={readOnly ? false : 'plaintext-only'} suppressContentEditableWarning role="textbox" tabIndex={-1}
-      aria-label={field === 'note' ? 'Note' : 'Bullet'} spellCheck autoCapitalize="sentences"
+      aria-label={name} spellCheck autoCapitalize="sentences"
     />
   );
 });

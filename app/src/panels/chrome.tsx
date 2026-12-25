@@ -8,7 +8,7 @@ import { comesFrom, endSearch, linkProps, linkTo, setQuery } from '../address.ts
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, useOutlineVersion, usePendingCount, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
-import { indentRows, outdentRows, pickFiles, setKind, shiftRows, undo } from '../outline/actions.ts';
+import { indentRows, isBroken, outdentRows, pickFiles, setKind, shiftRows, undo } from '../outline/actions.ts';
 import { addDate, commandsFor, editNote } from '../outline/commands.ts';
 import { setQuiet } from '../outline/motion.ts';
 import { nameOf } from '../outline/names.ts';
@@ -239,6 +239,7 @@ export function Toolbar() {
   const row = rowOf(editing.key);
   if (!row) return null;
   const title = isTitle(row);
+  const broken = isBroken(row);
   const todo = outline.get(row.cid)?.kind === 'todo';
   return (
     <div className="toolbar" role="toolbar" aria-label="Edit bullet" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
@@ -246,10 +247,10 @@ export function Toolbar() {
       {button('Indent', <IndentIncrease size={20} />, () => indentRows([row]), title)}
       {button('Move up', <ArrowUp size={20} />, () => shiftRows([row], -1), title)}
       {button('Move down', <ArrowDown size={20} />, () => shiftRows([row], 1), title)}
-      {button('To-do', <SquareCheck size={20} />, () => setKind(row, todo ? 'bullet' : 'todo'), false, todo)}
-      {button('Date', <CalendarDays size={19} />, () => addDate(row))}
-      {button('Note', <StickyNote size={19} />, () => editNote(row))}
-      {button('Attach', <Paperclip size={19} />, () => pickFiles(row))}
+      {button('To-do', <SquareCheck size={20} />, () => setKind(row, todo ? 'bullet' : 'todo'), broken, todo)}
+      {button('Date', <CalendarDays size={19} />, () => addDate(row), broken)}
+      {button('Note', <StickyNote size={19} />, () => editNote(row), broken)}
+      {button('Attach', <Paperclip size={19} />, () => pickFiles(row), broken)}
       {button('Undo', <Undo2 size={20} />, undo)}
       {button('More', <MoreVertical size={20} />, () => openMenu(row.key))}
     </div>

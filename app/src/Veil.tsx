@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import type { Row } from '@swanflowy/core';
+import { outline, useOutlineVersion } from './data/engine.ts';
 import { stops } from './focus.ts';
 import { keepPlace } from './outline/caret.ts';
+import { rowOf } from './screen.ts';
 
 /** The boxes that are open, the top one last. */
 const boxes: { box: HTMLElement; goBack: () => void }[] = [];
@@ -60,4 +63,16 @@ export function Veil({ close, escape = close, clear, children }: { close: () => 
       {children}
     </div>
   );
+}
+
+/**
+ * The row that a box is about. It can go away meanwhile, for example when another device deletes it. The box closes then: Undo
+ * and Back would still be for it.
+ */
+export function useRowOf(key: string | null | undefined, close: () => void): Row | undefined {
+  useOutlineVersion();
+  const row = key ? rowOf(key) : undefined;
+  const isGone = !!key && !(row && outline.get(row.cid));
+  useEffect(() => { if (isGone) close(); }, [isGone]);
+  return isGone ? undefined : row;
 }

@@ -65,7 +65,7 @@ export function pressEnter(spot: Spot) {
   }
   if (caret.start !== caret.end) {
     const text = outline.get(spot.row.cid)!.text;
-    outline.run([{ t: 'text', id: spot.row.cid, f: 'text', base: text, v: text.slice(0, caret.start) + text.slice(caret.end) }]);
+    if (!run([{ t: 'text', id: spot.row.cid, f: 'text', base: text, v: text.slice(0, caret.start) + text.slice(caret.end) }])) return;
   }
   // A date at the end stays where it is.
   enter(spot.row, caret.start && caret.start >= endIn(spot.el) ? outline.get(spot.row.cid)!.text.length : caret.start);

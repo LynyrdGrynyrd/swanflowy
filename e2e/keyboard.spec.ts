@@ -196,6 +196,8 @@ test('a message stays while the mouse or the focus is on it, and each button of 
   await expect(app.getByRole('button', { name: 'Restore: Milk' })).toBeVisible();
   await press(app.getByRole('button', { name: 'Delete forever: Milk' }));
   await expect(app.getByRole('button', { name: 'Really delete: Milk' })).toBeFocused();
+  await app.keyboard.press('Escape');
+  await expect(app.getByRole('button', { name: 'Delete forever: Milk' })).toBeFocused();
 });
 
 test('restoring the last one in the trash does not lead to the button that deletes another one', async ({ app }) => {
@@ -229,8 +231,11 @@ test('in a search, Tab only goes under what can be seen, and Escape puts the car
     await expect(bullet(app, 'Vet')).toHaveCount(0);
   };
   await find();
+  // The ring shows where the keys go, and that is one place.
+  await expect(app.locator('.search')).not.toHaveCSS('box-shadow', 'none');
   await app.keyboard.press('Enter');
   await expect.poll(() => focusedText(app)).toContain('Household');
+  await expect(app.locator('.search')).toHaveCSS('box-shadow', 'none');
   // The one above is not among the results.
   await app.keyboard.press('Tab');
   await expect.poll(() => focusedText(app)).toContain('Household');

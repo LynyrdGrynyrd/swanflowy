@@ -37,6 +37,11 @@ test('settings: one line for each part, which says how it stands', async ({ app,
   app.on('request', (r) => asked.push(new URL(r.url()).pathname));
   await app.goto(`${server.url}/#/settings`);
   await expect(app.locator('.part[open], .settings input')).toHaveCount(0);
+  // Also once the app is kept for offline use, when almost every address opens the app.
+  await app.waitForFunction(() => navigator.serviceWorker.controller);
+  const [licenses] = await Promise.all([app.waitForEvent('popup'), app.getByRole('link', { name: 'Licenses' }).click()]);
+  for (const words of ['react-dom', 'SIL OPEN FONT LICENSE', 'AndroidX']) await expect(licenses.locator('body')).toContainText(words);
+  await licenses.close();
   await expect(app.locator('.part', { hasText: 'Backups' }).locator('small')).toHaveText('On one disk');
   // What the server gets from others is in one, and three of those are about the same answer.
   expect(asked.filter((path) => path === '/api/services')).toHaveLength(0);
@@ -138,7 +143,7 @@ test('an opened list can be moved and deleted', async ({ app }) => {
     Someday
   `);
   await bullet(app, 'Norway').locator('.bullet').first().click();
-  const actions = app.locator('.title').getByRole('button', { name: 'More actions' });
+  const actions = app.locator('.title').getByRole('button', { name: /^Actions for/ });
   await actions.click();
   await inMenu(app, 'Delete').click();
   await expect(app.locator('.title .text')).toHaveText('Trips');

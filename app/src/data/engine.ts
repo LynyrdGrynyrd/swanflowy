@@ -54,8 +54,7 @@ export async function openEngine(onEdit: () => void): Promise<void> {
 
   // Held for as long as this tab lives, so that others can tell.
   void navigator.locks?.request(`tab:${outline.tab}`, () => new Promise(() => {}));
-  outline.load(await disk.load());
-  void disk.waitingUploads().then((files) => sync.set({ files: files.length }), () => {});
+  const loaded = disk.load().then((stored) => outline.load(stored));
   outline.onChange = (change) => {
     disk.save(change);
     if (change.putOps.length || change.delOps.length) {
@@ -66,7 +65,9 @@ export async function openEngine(onEdit: () => void): Promise<void> {
     schedule();
   };
   if (channel) {
-    channel.onmessage = ({ data }: MessageEvent<TabMessage>) => {
+    channel.onmessage = async ({ data }: MessageEvent<TabMessage>) => {
+      // It can be about the edits that are being read right now.
+      await loaded;
       if ('signedOut' in data) {
         disk.stop();
         return void setTimeout(() => location.reload(), 500);
@@ -84,6 +85,8 @@ export async function openEngine(onEdit: () => void): Promise<void> {
     };
   }
 
+  await loaded;
+  void disk.waitingUploads().then((files) => sync.set({ files: files.length }), () => {});
   await adoptClosedTabs();
 
   if (isNative) {
