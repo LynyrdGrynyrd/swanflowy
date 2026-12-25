@@ -36,11 +36,15 @@ export function Agents() {
     load();
   };
 
-  const undoRun = async ({ agent, from, to }: UndoRun) => {
+  const undoRun = async ({ agent, from, to, left }: AgentRun) => {
     setUndoing(true);
     try {
       const { undone } = await api.json<{ undone: number }>('/api/agents/undo', { json: { agent, from, to } satisfies UndoRun, timeout: 120_000 });
-      toast(`Took back ${undone} changes by ${agent}`);
+      const stay = left - undone;
+      toast([
+        `Took back ${undone} ${undone === 1 ? 'change' : 'changes'} by ${agent}`,
+        stay === 1 ? 'One stays, because it was changed since: undo it by itself' : stay > 1 && `${stay} stay, because they were changed since: undo them one by one`,
+      ].filter(Boolean).join('. '));
     } catch (error) {
       fail(error);
     } finally {

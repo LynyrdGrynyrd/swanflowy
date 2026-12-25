@@ -318,6 +318,12 @@ describe('ideas that are a link', () => {
       const numbers = added.map((a) => a.change);
       expect(runTool('undo', { changes: numbers }, ctx).data).toEqual({ undone: [numbers[0]], not_undone: [numbers[1]] });
       expect(desk.readFor({ journal: true }).isDeleted(one)).toBe(true);
+      // The same when the owner undoes all that it did: only what they went on with stays there.
+      const run = desk.runs().find((r) => r.agent === 'Robo')!;
+      const three = (runTool('add', { text: 'https://a.com/3', kind: 'idea' }, ctx).data as { added: { id: string }[] }).added[0]!.id;
+      await vi.waitFor(() => expect(noteOf(three)).toBe('How they work.'));
+      desk.undoRun({ ...run, to: desk.log(1)[0]!.n });
+      expect([one, two, three].map((id) => desk.readFor({ journal: true }).isDeleted(id))).toEqual([true, false, true]);
     });
 
     it('wait when it does not work, and say why; a page that it can’t use holds up no other', async () => {

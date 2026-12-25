@@ -19,6 +19,7 @@ export type Seen = Map<string, Partial<Record<TextField, string>>>;
 
 /** Something that an agent did, and what undoes it. */
 interface Entry { n: number; at: number; drafts: Draft[] }
+const readEntry = ({ n, at, undo }: Record<string, unknown>): Entry => ({ n: n as number, at: at as number, drafts: JSON.parse(undo as string) });
 
 /** The same as the agent is told about it, with what undoes it. */
 export interface Change { n: number; what: string; node: string | null; undo: Draft[] }
@@ -28,6 +29,8 @@ export interface OwnChange extends Change { by: Agent; at: number; needs: Access
 const partOf = (d: Draft) => `${d.id} ${d.t === 'set' ? d.f : d.t}`;
 /** When that part of a bullet was changed last. */
 const changedAt = (node: Node | undefined, d: Draft) => (d.t === 'set' ? node?.st[d.f] : d.t === 'move' ? node?.st.move : node?.updated) ?? 0;
+/** When anybody did anything with it. That it is folded says nothing. */
+const touchedAt = ({ updated, st: { collapsed, ...st } }: Node) => Math.max(updated, ...Object.values(st));
 const isDeleting = (d: Draft) => d.t === 'set' && d.f === 'deleted' && d.v !== null;
 const isRestoring = (d: Draft) => d.t === 'set' && d.f === 'deleted' && d.v === null;
 
@@ -86,7 +89,7 @@ export class Desk {
     this.save(() => {
       if (!undo.length) return;
       // The bullets say themselves when that was: `asLeft` compares it.
-      const at = Math.max(...undo.map((d) => changedAt(this.outline.get(d.id), d))) || Date.now();
+      const at = Math.max(...undo.map((d) => (isDeleting(d) ? touchedAt(this.outline.get(d.id)!) : changedAt(this.outline.get(d.id), d)))) || Date.now();
       n = Number(this.db.query('INSERT INTO agent_log (at, agent, what, node, undo) VALUES (?, ?, ?, ?, ?)')
         .run(at, agent, what.slice(0, 300), node, JSON.stringify(undo)).lastInsertRowid);
     });
@@ -138,8 +141,11 @@ export class Desk {
   tend(id: string, make: () => void): void {
     this.sync();
     const own = [...this.own.values()].flat().filter((c) => c.undo.some((d) => d.id === id) && this.isAsItLeft(c.by, c));
+    const touched = ({ drafts }: Entry) => Math.max(...drafts.map((d) => touchedAt(this.outline.get(d.id)!)));
+    const entries = this.db.query('SELECT n, at, undo FROM agent_log WHERE undo LIKE ?').all(`%"${id}"%`).map(readEntry).filter((e) => touched(e) <= e.at);
     make();
     for (const c of own) c.left = this.stateOf(c.by, c.undo);
+    for (const e of entries) this.db.query('UPDATE agent_log SET at = ? WHERE n = ?').run(touched(e), e.n);
   }
 
   /** Whether nothing that taking it back would change is different by now, whoever that was, and nothing went out of its sight. */
@@ -218,29 +224,30 @@ export class Desk {
     return this.takeBack(this.db.query('SELECT n, at, undo FROM agent_log WHERE n = ? AND undo IS NOT NULL').all(n)) > 0;
   }
 
+  /** What was added and somebody went on with stays, and can still be undone by itself. Counts the changes of which nothing is left. */
   undoRun({ agent, from, to }: UndoRun): number {
-    return this.takeBack(this.db.query('SELECT n, at, undo FROM agent_log WHERE agent = ? AND n BETWEEN ? AND ? AND undo IS NOT NULL ORDER BY n DESC').all(agent, from, to));
+    return this.takeBack(this.db.query('SELECT n, at, undo FROM agent_log WHERE agent = ? AND n BETWEEN ? AND ? AND undo IS NOT NULL ORDER BY n DESC').all(agent, from, to), true);
   }
 
   /** The latest first: what came after something was built on it. */
-  private takeBack(rows: Record<string, unknown>[]): number {
+  private takeBack(rows: Record<string, unknown>[], isCareful = false): number {
     this.sync();
-    const entries = this.asLeft(rows.map(({ n, at, undo }) => ({ n: n as number, at: at as number, drafts: JSON.parse(undo as string) as Draft[] })));
+    const entries = this.asLeft(rows.map(readEntry), isCareful);
     for (const { drafts: all } of entries) {
       const drafts = this.withoutReviving(all);
       this.outline.run([...this.moveOut(drafts), ...drafts.map((d) => undoCheckIns(this.outline, d))], { undo: false });
     }
     this.save(() => {
-      for (const { n } of entries) this.db.query('UPDATE agent_log SET undo = NULL WHERE n = ?').run(n);
+      for (const { n, rest } of entries) this.db.query('UPDATE agent_log SET undo = ? WHERE n = ?').run(rest.length ? JSON.stringify(rest) : null, n);
     });
-    return entries.length;
+    return entries.filter(({ rest }) => !rest.length).length;
   }
 
   /**
    * Only what is still as the agent left it. What was moved, set or deleted again since then was the owner, and stays so. What
    * is on a page that agents do not see also stays there when somebody wrote in it since, or moved what it is in.
    */
-  private asLeft(entries: Entry[]): Entry[] {
+  private asLeft(entries: Entry[], isCareful: boolean): (Entry & { rest: Draft[] })[] {
     const o = this.outline;
     // When they last did something to a bullet, and to each part of it.
     const last = new Map<string, number>();
@@ -259,11 +266,16 @@ export class Desk {
         && Object.values(node.st).every((t) => t <= Math.max(at, last.get(d.id)!))
         && [node, ...o.walk(d.id)].every((n) => n.updated <= Math.max(at, last.get(n.id) ?? 0) && (last.has(n.id) || n.seq <= node.seq));
     };
+    const wentOn = (d: Draft) => isDeleting(d) && !o.isDeleted(d.id) && touchedAt(o.get(d.id)!) > last.get(d.id)!;
+    const kept = new Set(isCareful ? entries.flatMap((e) => e.drafts.filter(wentOn).map((d) => d.id)) : []);
     return entries.map((entry) => {
-      const drafts = entry.drafts.filter(isLeft);
+      const drafts = entry.drafts.filter((d) => !kept.has(d.id) && isLeft(d));
       // What stays gets no mirror in its old place either.
       const staying = new Set(entry.drafts.flatMap((d) => (d.t === 'move' && !drafts.includes(d) ? [d.id] : [])));
-      return { ...entry, drafts: drafts.filter((d) => !(isRestoring(d) && staying.has(o.get(d.id)?.mirrorOf ?? ''))) };
+      return {
+        ...entry, drafts: drafts.filter((d) => !(isRestoring(d) && staying.has(o.get(d.id)?.mirrorOf ?? ''))),
+        rest: entry.drafts.filter((d) => kept.has(d.id)),
+      };
     });
   }
 

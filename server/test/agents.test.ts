@@ -217,6 +217,30 @@ describe('tools', () => {
     expect((await asOwner('POST', '/api/agents/undo', { agent: 'Wild' })).status).toBe(400);
   });
 
+  it('and what somebody went on with stays then, until they undo just that', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- Garden');
+    await act('add', { text: '- [ ] Plumber\n- [ ] Milk\n- [ ] Bread\n- [ ] Eggs\n- Tent\n  - Pegs', to: me.id('Garden') });
+    await act('update', { id: (await me.sync()).id('Plumber'), text: 'Call the plumber' });
+    await act('add', { text: '- Rope', to: me.id('Garden') });
+    await me.sync();
+    const [plumber, milk, eggs, pegs, tent] = ['Call', 'Milk', 'Eggs', 'Pegs', 'Tent'].map(me.id) as [string, string, string, string, string];
+    me.o.run([{ t: 'text', id: plumber, f: 'text', base: 'Call the plumber', v: 'Call the plumber: only mornings' }]);
+    me.o.run([{ t: 'set', id: milk, f: 'done', v: 1 }, { t: 'set', id: tent, f: 'collapsed', v: true }]);
+    me.o.run(moveTo(me.o, [eggs], ROOT, null));
+    me.o.run([{ t: 'text', id: pegs, f: 'note', base: '', v: 'Ten' }]);
+    await me.sync();
+    const [run] = (await asOwner('GET', '/api/agents')).body.runs;
+    const undoAll = async () => (await asOwner('POST', '/api/agents/undo', { agent: 'Robo', from: run.from, to: run.to })).body;
+    expect(await undoAll()).toEqual({ undone: 1 });
+    const left = '- Eggs\n- Garden\n  - [ ] Call the plumber: only mornings\n  - [x] Milk\n  - Pegs\n    > Ten';
+    expect((await me.text()).replace('- [ ] Eggs', '- Eggs')).toBe(left);
+    expect((await asOwner('GET', '/api/agents')).body.runs[0]).toMatchObject({ count: 3, left: 2 });
+    expect(await undoAll()).toEqual({ undone: 0 });
+    for (const { n, canUndo } of (await asOwner('GET', '/api/agents')).body.log) if (canUndo) await asOwner('POST', `/api/agents/log/${n}/undo`);
+    expect(await me.text()).toBe('- Garden');
+  });
+
   it('complete something that repeats together with its steps', async () => {
     const act = use(await newKey('write'));
     const me = await new Device().write('- [ ] Clean @2026-01-05 every week\n  - [ ] kitchen');
