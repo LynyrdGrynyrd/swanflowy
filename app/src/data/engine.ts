@@ -14,7 +14,13 @@ export type SyncState =
   | 'signed-out'
   | 'error';
 
-export const outline = new Outline();
+/** How long the other tabs wait for an answer to the question who is there. */
+const ANSWER_WITHIN = 300;
+/**
+ * Without locks, another tab may take over what waits here while this one is too busy to answer. Keys that were pressed
+ * meanwhile come before that question, so after a pause in which that can happen, nothing is added to what waits.
+ */
+export const outline = new Outline({ joinWithin: navigator.locks ? Infinity : ANSWER_WITHIN - 100 });
 /** For what shows more than one bullet. */
 export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
 export let disk: Disk;
@@ -109,7 +115,7 @@ async function adoptClosedTabs() {
     // Browsers only have locks on https pages; without, ask around.
     answers.clear();
     channel?.postMessage({ ask: 'who' } satisfies TabMessage);
-    await new Promise((done) => setTimeout(done, 300));
+    await new Promise((done) => setTimeout(done, ANSWER_WITHIN));
     alive = new Set(answers);
   }
   outline.adopt((tab) => !alive.has(tab));

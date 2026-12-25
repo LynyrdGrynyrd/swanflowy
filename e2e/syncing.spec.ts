@@ -230,6 +230,34 @@ for (const how of ['stands still', 'is behind the Back button']) {
   });
 }
 
+test('over plain http, what is typed while the page is busy is kept when another tab sends its words', async ({ server, browser, problems }) => {
+  const page = await overHttp(server, browser, problems);
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+  await expectOutline(tab, 'One');
+  await page.route('**/api/**', (route) => route.abort());
+  await caretIn(page, 'One');
+  await page.keyboard.type(' two');
+  await expect(page.locator('.sync')).toHaveAttribute('aria-label', /offline/i);
+  await page.keyboard.type(' three');
+  await expectOutline(tab, 'One two three');
+  // The other tab asks who is there, and is answered too late. The keys that waited come even before that question.
+  const busy = page.evaluate(() => new Promise<void>((done) => setTimeout(() => {
+    for (const until = Date.now() + 1500; Date.now() < until;);
+    done();
+  })));
+  const sent = tab.waitForResponse('**/api/sync');
+  await tab.evaluate(() => dispatchEvent(new Event('online')));
+  const typed = page.keyboard.type(' four');
+  await sent;
+  await Promise.all([busy, typed]);
+  await page.unroute('**/api/**');
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await synced(page);
+  for (const p of [page, tab]) await expectOutline(p, 'One two three four');
+  await page.context().close();
+});
+
 test('a phone: touch, toolbar, long texts fit', async ({ device }) => {
   const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
   const phone = await device({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });

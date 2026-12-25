@@ -96,10 +96,14 @@ export class Outline {
   private nodeListeners = new Map<string, Set<() => void>>();
   private listeners = new Set<() => void>();
   private now: () => number;
+  private joinWithin: number;
+  private lastEdit = 0;
 
-  constructor(options: { tab?: string; now?: () => number } = {}) {
+  /** `joinWithin`: after how many milliseconds without an edit the next one is not joined any more with those that wait. */
+  constructor(options: { tab?: string; now?: () => number; joinWithin?: number } = {}) {
     this.tab = options.tab ?? newId(8);
     this.now = options.now ?? Date.now;
+    this.joinWithin = options.joinWithin ?? Infinity;
   }
 
   // ---- reading ----------------------------------------------------------
@@ -380,6 +384,9 @@ export class Outline {
     // It stays when the edit is undone, like a page that was opened.
     const first = drafts.flatMap((d) => this.unmade(d));
     if (first.length) this.perform(first);
+    const now = this.now();
+    if (now - this.lastEdit > this.joinWithin) this.closePending();
+    this.lastEdit = now;
     const inverse: Draft[] = [];
     const touched = new Set<string>();
     const change = emptyChange();
