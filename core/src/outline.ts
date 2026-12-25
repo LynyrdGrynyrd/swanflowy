@@ -733,6 +733,8 @@ export class Outline {
       for (const [i, op] of since.entries()) {
         const next: Pending = { n: mine.n + (i + 1) / (since.length + 1), op, tab: this.tab };
         this.addPending(next);
+        // What is typed next has to be later than this, also in a bullet from an import that says it was changed in the future.
+        this.sawOp(next);
         change.putOps.push(next);
       }
     }

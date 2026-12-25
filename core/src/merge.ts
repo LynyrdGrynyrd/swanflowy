@@ -14,11 +14,15 @@ export function compareTexts(text: string, other: string): { text: string; gone:
     .filter((part) => part.text);
 }
 
+const goesOn = (longer: string[], shorter: string[]) =>
+  shorter.every((word, i) => word === longer[i]) || shorter.every((word, i) => word === longer[longer.length - shorter.length + i]);
+
 /**
  * Three-way text merge, word by word. Both sides' changes are kept; where they
  * changed the same words differently, both versions stay, one after the other,
  * so nothing that was typed can disappear. Of two dates the later one stays:
  * a repeating task that was completed on two devices moves on once. Of two numbers for one tag the higher one stays.
+ * When one has all that the other one wrote there and more, it stays alone: it was written on top of that, as in a second tab.
  */
 export function merge3(base: string, current: string, incoming: string): string {
   if (current === base || current === incoming) return incoming;
@@ -38,6 +42,11 @@ export function merge3(base: string, current: string, incoming: string): string 
     const [x, y] = [a.match(COUNTED), b.match(COUNTED)];
     if (x && x[1] === y?.[1]) {
       out += Number(x[2]) > Number(y![2]) ? a : b;
+      continue;
+    }
+    const [longer, shorter] = part.conflict.a.length > part.conflict.b.length ? [part.conflict.a, part.conflict.b] : [part.conflict.b, part.conflict.a];
+    if (goesOn(longer, shorter)) {
+      out += longer.join('');
       continue;
     }
     const needsSpace = a !== '' && b !== '' && !/\s$/.test(a) && !/^\s/.test(b);

@@ -809,6 +809,21 @@ describe('sync', () => {
     expect(b.outline.nextRequest().ops).toEqual([]);
   });
 
+  it('has a word once that a sleeping tab wrote and another one went on from', () => {
+    const { server, a, b } = pair();
+    a.outline.onChange = (c) => { a.save(c); b.outline.importPending(structuredClone(c.putOps)); b.outline.noteConfirmedElsewhere(c.delOps); };
+    const id = add(a, 'one');
+    a.sync();
+    type(a, id, 'one two');
+    type(b, id, 'one two three');
+    // It has waited long enough for the other tab.
+    const early = b.outline.nextRequest();
+    expect(early.ops.map((op) => op.t)).toEqual(['text']);
+    b.outline.receive(early, server.sync(early, 100));
+    a.sync();
+    expect([server.rows.get(id)!.text, a.outline.get(id)!.text]).toEqual(['one two three', 'one two three']);
+  });
+
   it('loses nothing when a tab stands still, another one sends its edits, and it goes on before it hears of that', async () => {
     const story = fc.record({ steps: fc.array(step, { minLength: 5, maxLength: 60 }), both: fc.boolean() });
     await fc.assert(
@@ -891,6 +906,26 @@ describe('sync', () => {
     }
     for (const o of [page, other]) expect(o.get(id)!.text).toBe('Milk and bread');
     expect(server.rows.get(id)!.text).toBe('Milk and bread');
+  });
+
+  it('loses nothing either in a bullet from the future, when the other tab takes over twice', () => {
+    const server = new MemoryServer();
+    const [page, other] = [0, 1].map(() => new Outline()) as [Outline, Outline];
+    page.onChange = (c) => other.importPending(structuredClone(c.putOps));
+    const { draft, id } = create(ROOT, orderAfter(page, ROOT, null), { text: 'Milk', updated: Date.now() + 60_000 });
+    page.run([draft]);
+    for (const v of ['Milk and', 'Milk and bread']) {
+      const said: Change[] = [];
+      other.onChange = (c) => said.push(structuredClone(c));
+      other.adopt(() => true);
+      page.run([{ t: 'text', id, f: 'text', base: page.get(id)!.text, v }]);
+      for (const c of said) page.importPending(c.putOps);
+    }
+    for (const o of [page, other, page]) {
+      const next = o.nextRequest();
+      o.receive(next, server.sync(structuredClone(next)));
+    }
+    expect([server.rows.get(id)!.text, page.get(id)!.text]).toEqual(['Milk and bread', 'Milk and bread']);
   });
 
   it('sends edits that build on those of another tab after them', () => {
@@ -1121,6 +1156,21 @@ describe('what one device still worked on when another deleted it for good', () 
     laptop.sync();
     add(phone, 'New');
     ends('Keep', 'New');
+  });
+
+  it('brings along what is in a bullet that was moved into a list that had to be made again too', () => {
+    const { phone, laptop, keep, list, bullet, ends } = begin();
+    const week = add(phone, 'Week');
+    run(phone, (o) => moveTo(o, [list], week, null));
+    settle(phone, laptop);
+    type(phone, bullet, 'Flight KL 1');
+    run(phone, (o) => moveTo(o, [bullet], keep, null));
+    run(phone, (o) => remove(o, [week]));
+    type(phone, keep, 'Keep this');
+    for (const id of [list, keep]) forGood(laptop, id);
+    laptop.sync();
+    phone.sync(false, 2);
+    ends('Keep this', 'Flight KL 1', 'Seat 12A', 'by the window');
   });
 
   it('does so too for a mirror in a list that was restored', () => {

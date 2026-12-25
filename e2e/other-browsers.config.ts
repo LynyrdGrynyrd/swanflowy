@@ -46,7 +46,7 @@ export default defineConfig(usual, {
   use: { launchOptions: {} },
   projects: [
     { name: 'webkit', use: { browserName: 'webkit' }, grepInvert: [...needsChromium, ...needsPhone, ...notInWebKit] },
-    // About one page in thirty never finishes loading in Playwright's Firefox, each time in other tests. What is really wrong fails three times.
-    { name: 'firefox', retries: 2, use: { browserName: 'firefox' }, grepInvert: [...needsChromium, ...needsPhone, ...needsWindow] },
+    // `Cross-Origin-Opener-Policy` puts a page into another process while it loads. Playwright's Firefox then misses now and then that it arrived.
+    { name: 'firefox', use: { browserName: 'firefox', launchOptions: { firefoxUserPrefs: { 'browser.tabs.remote.useCrossOriginOpenerPolicy': false } } }, grepInvert: [...needsChromium, ...needsPhone, ...needsWindow] },
   ],
 });

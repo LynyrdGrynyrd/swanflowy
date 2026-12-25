@@ -64,14 +64,15 @@ export function makeAgain(rows: Rows, was: Rows, sent: Op[], waiting: Op[]): Op[
 
   for (const id of was.keys()) {
     const [row, before] = [rows.get(id)!, was.get(id)];
-    if (row.purged) find(id);
-    else if (isLive(before) && sentTo.get(id)?.some(writes) && (row.st.deleted ?? 0) > (before.st.deleted ?? 0)) {
+    if (!row.purged && isLive(before) && sentTo.get(id)?.some(writes) && (row.st.deleted ?? 0) > (before.st.deleted ?? 0)) {
       // What was written here brought it back. If the server has nothing more than that, the rest was gone.
       // Its place is for the moves below.
       const [bare, old] = [edited(applyToRow(before, { op: '', t: 'purge', id, ts: 0 }), sentTo.get(id))!, asSent(id)!];
       found.set(id, sameContent(bare, row) ? newest({ ...row, ...contentOf(old), updated: row.updated + 1 }, { ...old, updated: 0, st: { ...old.st, move: 0 } }) : row);
     }
   }
+  // After those, because what was inside of them comes along.
+  for (const id of was.keys()) if (rows.get(id)!.purged) find(id);
   // Nor did the server have the place for what was put into such a bullet, or was in there and has come back by itself.
   const moves = ids.flatMap((id): Op[] => {
     const [row, mine] = [rows.get(id), asSent(id)];
