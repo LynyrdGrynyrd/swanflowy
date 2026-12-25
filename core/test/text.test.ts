@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
-  addressesIn, compareTexts, create, datesIn, describeDate, finish, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
+  addressesIn, compareTexts, create, dateInside, datesIn, describeDate, finish, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
   parseDue, parseQuery, parseWhen, plainText, relink, remindersAround, remindersIn, respelling, ROOT, search, searchLink, searchOf, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
 } from '../src/index.ts';
 
@@ -143,6 +143,8 @@ describe('dates', () => {
   it('describes days near today by name', () => {
     expect(describeDate('2026-12-24', now, 'en-US')).toBe('Tomorrow');
     expect(describeDate('2027-01-05 09:00', now, 'en-US')).toMatch(/^Tue, Jan 5, 2027 9:00\sAM$/);
+    expect(dateInside('2026-12-24 09:00', now, 'en-US')).toMatch(/^tomorrow 9:00\sAM$/);
+    expect(dateInside('2027-01-05', now, 'en-US')).toBe('Tue, Jan 5, 2027');
   });
 });
 

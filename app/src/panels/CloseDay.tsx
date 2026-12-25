@@ -56,7 +56,7 @@ function Steps({ now }: { now: Date }) {
     leave(entry, false);
     run([letGo(node, now)]);
     const due = dueIn(outline.get(node.id)!);
-    toast(due ? `Skipped. Next: ${describeDate(due.date)}` : `No date any more. It is still in ${nameOf(node.parent)}`, { label: 'Undo', run: undo });
+    toast(due ? `Skipped. Next: ${describeDate(due.date, now)}` : `No date any more. It is still in ${nameOf(node.parent)}`, { label: 'Undo', run: undo });
   };
   return (
     <Veil close={close}>

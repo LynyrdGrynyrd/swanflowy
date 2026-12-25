@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
-import { addressesIn, appointmentsOn, DAY, describeDate, describeTime, formatDate, type Shown } from '@swanflowy/core';
+import { addressesIn, appointmentsOn, dateInside, DAY, describeTime, formatDate, type Shown } from '@swanflowy/core';
 import { openSettings } from '../address.ts';
 import { useAppointments } from '../appointments.ts';
 
@@ -12,7 +12,7 @@ const timeOn = (day: string, { isAllDay, begins, ends }: Shown) => (isAllDay ? '
 /** Of something that goes on for days, the last one. */
 function lastDay(day: string, { begins, ends }: Shown): string {
   const last = formatDate(new Date(ends.getTime() - 1));
-  return last > day && ends.getTime() - begins.getTime() > DAY ? `until ${describeDate(last).replace('Tomorrow', 'tomorrow')}` : '';
+  return last > day && ends.getTime() - begins.getTime() > DAY ? `until ${dateInside(last)}` : '';
 }
 
 /** What is in the calendars on a day. Only to look at, unlike a to-do. With `now`, what is over steps back. */

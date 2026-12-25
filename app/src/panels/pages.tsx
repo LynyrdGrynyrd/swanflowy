@@ -1,7 +1,7 @@
 import { memo, useEffect, useState } from 'react';
 import { CalendarDays, ExternalLink, Lightbulb, Plus, Repeat } from 'lucide-react';
 import {
-  addressesIn, agenda, appointmentsOn, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
+  addressesIn, agenda, appointmentsOn, dateInside, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
   openList, plainText, postpone, purge, redate, setDone, splitDue, tagsIn, titleOf, withAppointments, type Node, type Task,
 } from '@swanflowy/core';
 import { openBullet, openSettings, reveal } from '../address.ts';
@@ -14,7 +14,7 @@ import { Fold } from '../outline/Fold.tsx';
 import { leave } from '../outline/motion.ts';
 import { nameOf, pathOf } from '../outline/names.ts';
 import { CheckMark } from '../outline/RowView.tsx';
-import { AboutToday, inside } from '../journal/CheckLine.tsx';
+import { AboutToday } from '../journal/CheckLine.tsx';
 import { askPermission, declineReminders, permissionState, reminderProblem } from '../reminders.ts';
 import { rowOf, run } from '../screen.ts';
 import { openCapture, toast, ui } from '../ui.ts';
@@ -33,7 +33,7 @@ export function complete(node: Node, entry: HTMLElement) {
 export function later(node: Node, entry: HTMLElement, now?: Date) {
   leave(entry, false);
   run([postpone(node, now)]);
-  toast(`Moved to ${inside(describeDate(dayOf(dueIn(outline.get(node.id)!)!.date)))}`, { label: 'Undo', run: undo });
+  toast(`Moved to ${dateInside(dayOf(dueIn(outline.get(node.id)!)!.date), now)}`, { label: 'Undo', run: undo });
 }
 
 /** One bullet outside the outline: check it off, change its date, or go to where it is. */
@@ -76,7 +76,7 @@ const timeOf = (t: Task) => (t.due ? describeTime(t.due.date) : '');
 const entries = (tasks: Task[], when: (t: Task) => string = timeOf) =>
   tasks.map((t) => <Entry key={t.node.id + (t.due?.date ?? '')} node={t.node} path={listOf(t.node)} when={when(t)} repeat={t.due?.repeat} />);
 /** Something that repeats is done for now. */
-const again = (n: Node) => (n.done === null ? `next ${describeDate(dueIn(n)?.date ?? formatDate(new Date()))}` : undefined);
+const again = (n: Node) => (n.done === null ? `next ${dateInside(dueIn(n)?.date ?? formatDate(new Date()))}` : undefined);
 const AddButton = ({ label }: { label: string }) => <button className="start" onClick={() => openCapture()}><Plus size={16} />{label}</button>;
 
 function RemindersOff() {
