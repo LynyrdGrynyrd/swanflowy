@@ -266,7 +266,7 @@ export class Desk {
       const changed = new Set<Entry>();
       for (const entry of entries) {
         const gone = this.withoutReviving(entry.drafts);
-        const drafts = this.withoutReviving([...this.moveOut(gone, entry), ...gone.map((d) => undoCheckIns(this.outline, d))]);
+        const drafts = this.moveOut(gone, entry).map((d) => undoCheckIns(this.outline, d));
         const run = () => this.outline.run(drafts, { undo: false });
         for (const line of this.quietly(drafts.map(({ id }) => id), lines, run, { ...entry, drafts: gone })) changed.add(line);
       }
@@ -375,11 +375,10 @@ export class Desk {
       : d.t === 'text' && !!later.get(partOf(d))?.some((l) => l.t === 'text' && l.base === d.v && l.v === d.base));
     /** It has no place to go back to, or would leave something without one. */
     const isInTheWay = (d: Undo) => {
-      if (isDeleting(d)) return o.children(d.id).some((kid) => later.has(`${kid} move`));
-      if (d.t === 'set') return false;
+      if (d.t === 'set' && !isDeleting(d)) return false;
       const path = pathOf(d.t === 'move' ? d.parent : d.id);
       return path.some((id) => o.get(id)?.deleted && later.has(`${id} deleted`))
-        || (d.t === 'move' && [...path.includes(d.id) ? path : [], ...leaves(d) ?? []].some((id) => later.has(`${id} move`)));
+        || (d.t === 'move' ? [...path.includes(d.id) ? path : [], ...leaves(d) ?? []] : isDeleting(d) ? o.children(d.id) : []).some((id) => later.has(`${id} move`));
     };
     return since.flatMap((entry) => {
       const rest: Undo[] = [];
@@ -411,29 +410,37 @@ export class Desk {
     });
   }
 
+  /** Whether that is in the trash, and these don't take it out again. */
+  private isGone(id: string, drafts: Draft[]): boolean {
+    const o = this.outline;
+    return id !== ROOT && [...o.ancestors(id), o.get(id)].some((n) => !n || (n.deleted !== null && !drafts.some((d) => isRestoring(d) && d.id === n.id)));
+  }
+
   /** Words and places bring back what is in the trash. The owner put it there, unless this takes it out again. */
   private withoutReviving(drafts: Draft[]): Draft[] {
-    const o = this.outline;
-    const back = new Set(drafts.filter(isRestoring).map((d) => d.id));
-    const isGone = (id: string) => id !== ROOT && [...o.ancestors(id), o.get(id)].some((n) => !n || (n.deleted !== null && !back.has(n.id)));
-    return drafts.filter((d) => d.t === 'set' || !isGone(d.t === 'move' ? d.parent : d.id));
+    return drafts.filter((d) => d.t === 'set' || !this.isGone(d.t === 'move' ? d.parent : d.id, drafts));
   }
 
   /**
    * What others have put into bullets that are about to go stays, in their place. One that was in the trash before goes there
-   * with all that came back with it.
+   * with all that came back with it. When there is no such place, because the owner deleted all of it, the bullets stay with it.
    */
   private moveOut(drafts: Draft[], { at, ids }: Left): Draft[] {
     const o = this.outline;
     const cameBack = (kid: Node) => !ids.has(kid.id) && o.get(kid.parent)!.st.deleted !== undefined && (kid.st.move ?? kid.created) <= at;
-    const going = new Set(drafts.flatMap((d) => (d.t === 'set' && d.f === 'deleted' && d.v !== null ? [d.id] : [])));
-    return [...going].flatMap((id) => {
+    const going = new Set(drafts.filter(isDeleting).map((d) => d.id));
+    const staying = new Set<string>();
+    const moves = [...going].flatMap((id) => {
       const others = o.children(id).filter((kid) => !going.has(kid) && !cameBack(o.get(kid)!));
       if (!others.length) return [];
-      let top: Node = o.get(id)!;
-      while (going.has(top.parent)) top = o.get(top.parent)!;
-      return moveTo(o, others, top.parent, top.id);
+      const path = [o.get(id)!];
+      while (going.has(path[0]!.parent)) path.unshift(o.get(path[0]!.parent)!);
+      const [top] = path;
+      if (!this.isGone(top!.parent, drafts)) return moveTo(o, others, top!.parent, top!.id);
+      for (const n of path) staying.add(n.id);
+      return [];
     });
+    return [...moves, ...drafts.filter((d) => !isDeleting(d) || !staying.has(d.id))];
   }
 
   /** Has the database take the edits, together with what is written down about them. */
