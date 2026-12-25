@@ -1,8 +1,8 @@
 # Working on Swanflowy
 
 A self-hosted outliner for one person. The [README](README.md) says what it is, how to run it, and what is in each folder;
-[docs/guide.md](docs/guide.md) how each part is used; and [docs/knots.md](docs/knots.md) what was untangled in the code, and
-what was left as it is on purpose. This page has what none of them says.
+[docs/guide.md](docs/guide.md) how each part is used; and [docs/knots.md](docs/knots.md) what in the code was left as it is on
+purpose. This page has what none of them says.
 
 ## The plan
 
@@ -28,29 +28,51 @@ There is no plan or to-do file in this repository.
 
 Needs the Node version in `.nvmrc`; in a cloud session it is in `/opt/node24/bin`, and another one may come first in the
 `PATH`. On a new machine, run `npm ci` and `npx playwright install chromium` first; a cloud session has that browser. Run
-all of these before a push. GitHub runs the same, builds the Android app, and installs the server with `install.sh`.
+all of these before a push. GitHub runs the same (`.github/workflows/checks.yml`), builds the Android app, and installs the
+server with `install.sh`.
 
 ```sh
 npm run typecheck && npm test
+npm run test:days                              # the unit tests again, as if it were another day in another time zone
 npm run build && npm run e2e -- --trace off    # the browser tests run on what was built
 ```
 
 One test: `npx vitest run core/test/text.test.ts`, or `npm run e2e -- --trace off -g "part of its name"`.
-`npm run test:days` plays the unit tests as if it were another day, in other time zones; GitHub does that too.
 `npm run apk` also rebuilds `app/dist`, so don't run the browser tests at the same time.
 
 ## A new version
 
 A merge to `main` publishes the server and the app only when the number is new. So raise it once in every pull request that
 changes what either of them does, but not for docs or tests alone: the last part for fixes, the middle one for something new.
-It is in five files: `package.json`, the one of `core`, `server` and `app`, and `package-lock.json`, also where they name
-each other. Android's version follows from it. What changed since the last one goes into the pull request.
+When the number in `package.json` is higher than what `git ls-remote --tags --sort=v:refname origin | tail -1` shows, that was
+done already. It is in five files: `package.json`, the one of `core`, `server` and `app`, and `package-lock.json`, also where
+they name each other. Android's version follows from it. What changed since the last one goes into the pull request.
+
+## There is one of these already
+
+New features often brought their own copy of something, and then only one of the two was right. Before you write one of
+these:
+
+- **A finished file on the server** gets its name with `putInPlace` (`server/src/files.ts`). The address and the key of a
+  service go through `readAddress`, `readKey`, `keepSecret` and `readSecret` (`server/src/secrets.ts`).
+- **Another website** is opened by `open` (`server/src/webpage.ts`). It stays out of the home network, unless the owner
+  chose the address.
+- **What agents may not see:** `hiddenFrom` and `isWithin` (`core/src/lists.ts`), and `without` (`server/src/private.ts`).
+- **A date in words:** `describeDate`, and `dateInside` in the middle of a sentence. `splitDue` and `joinDue` take one
+  with its repeat apart (all in `core/src/dates.ts`).
+- **What a bullet is called, and where it is:** `nameOf`, `labelOf` and `pathOf` (`app/src/outline/names.ts`).
+- **A link** to a bullet is made by `nodeLink` and read by `linkedId` (`core/src/text.ts`). One to a page of the app takes
+  `linkProps` (`app/src/address.ts`).
+- **A form that waits for the server** is an `AskForm`, and a part of the settings asks with `useServer`
+  (`app/src/panels/Part.tsx`). What went wrong is said by `fail` (`app/src/ui.ts`).
+- **Files:** `chooseFiles` and `saveFile` (`app/src/data/files.ts`), on the phone too.
 
 ## Easy to get wrong
 
 - Phones that were offline for weeks still send edits in the form of their old version, and an app and a server of different
   versions talk to each other. Keep reading the old form, and think about what the other side does with a new one.
 - An edit goes through `outline.run` with drafts, never straight into the rows. Everything one action does is one undo.
+- The help in the app (`KEYS` in `app/src/panels/overlays.tsx`) lists the keys and the search words. A new one goes in there.
 - The app works without a server and without a network. Don't wait for the server where the local outline has the answer.
 - The journal and the moments are hidden from agents unless their owner allowed it, and the private page always is. A new way to read
   bullets has to keep to that, and so does anything that sends them elsewhere.
