@@ -118,13 +118,14 @@ function BehindMenu({ menu }: { menu: RefObject<HTMLElement | null> }) {
 }
 
 export function Sidebar() {
-  const { page, root, query, showDone, sidebar, theme, quiet } = useStore(ui, (s) => s);
+  // Nobody sees it while it is closed, so it stays as it was.
+  const { page, root, query, showDone, sidebar, theme, quiet } = useStore(ui, (s) => (s.sidebar ? s : null)) ?? ui.get();
+  useSyncExternalStore(outline.subscribe, () => sidebar && outline.version);
   const menu = useRef<HTMLElement>(null);
   const isOver = useNarrow() && sidebar && !quiet;
   const deviceIsDark = useDark();
   const isDark = theme === 'auto' ? deviceIsDark : theme === 'dark';
   const look = isDark ? 'Light mode' : 'Dark mode';
-  useOutlineVersion();
   const marked = [...outline.walkMarked()];
   const starred = marked.filter((n) => n.starred !== null && !n.mirrorOf).sort((a, b) => a.starred! - b.starred! || outline.compare(a.id, b.id));
   const search = page === 'outline' && query && searchLink(query, root);
@@ -136,8 +137,7 @@ export function Sidebar() {
     if (n?.text && !(n.id in LISTS) && outline.children(n.id).length && (showDone || n.done === null)) lists.push(n);
     if (lists.length === 30) break;
   }
-  // Nobody sees the numbers while the sidebar is closed.
-  const { overdue, today } = sidebar ? agenda(outline, new Date(), marked) : { overdue: [], today: [] };
+  const { overdue, today } = agenda(outline, new Date(), marked);
   const link = (to: string, on: boolean, icon: React.ReactNode, text: string, count = 0) => (
     <a key={to} {...linkProps(to)} aria-current={on ? 'page' : undefined}>{icon}<span>{text}</span>{count > 0 && <small>{count}</small>}</a>
   );

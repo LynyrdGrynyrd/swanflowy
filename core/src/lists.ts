@@ -19,8 +19,10 @@ export const hiddenFrom = ({ journal }: { journal: boolean }): readonly string[]
 /** Whether an id is that of one of these pages. A day belongs to the journal, also where the owner has moved it out of there. */
 export const isPage = (id: string, pages: readonly string[]) => pages.includes(id) || (pages.includes(JOURNAL) && isDay(id));
 /** The same, or in one of them. */
-export const isWithin = (o: Outline, id: string, pages: readonly string[]): boolean =>
-  pages.some((p) => o.isInside(id, p)) || (pages.includes(JOURNAL) && (isDay(id) || o.ancestors(id).some((n) => isDay(n.id))));
+export function isWithin(o: Outline, id: string, pages: readonly string[]): boolean {
+  for (let at: string | undefined = id; at !== undefined && at !== ROOT; at = o.get(at)?.parent) if (isPage(at, pages)) return true;
+  return false;
+}
 
 /** What is in a list of the app, which is nothing while that is in the trash. */
 export const inList = (o: Outline, id: string): readonly string[] => (o.isDeleted(id) ? [] : o.children(id));

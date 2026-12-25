@@ -169,6 +169,16 @@ export function parseWhen(input: string, now = new Date()): string | null {
   return formatDate(new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, mi), true);
 }
 
+const DAY_FORM = { weekday: 'short', month: 'short', day: 'numeric' } as const;
+const FORMS = { day: DAY_FORM, year: { ...DAY_FORM, year: 'numeric' }, time: { hour: 'numeric', minute: '2-digit' } } as const;
+const made = new Map<string, Intl.DateTimeFormat>();
+/** Kept, because making one takes longer than all the rest. It works in UTC: otherwise it would stay in the time zone that it was made in. */
+function inWords(d: Date, form: keyof typeof FORMS, locale = ''): string {
+  const key = form + locale;
+  if (!made.has(key)) made.set(key, new Intl.DateTimeFormat(locale || undefined, { ...FORMS[form], timeZone: 'UTC' }));
+  return made.get(key)!.format(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()));
+}
+
 /** "Today", "Tomorrow 9:00 AM", "Fri, Dec 25", with the year only when it is not this one. */
 export function describeDate(value: string, now = new Date(), locale?: string): string {
   const d = parseDate(value);
@@ -178,12 +188,7 @@ export function describeDate(value: string, now = new Date(), locale?: string): 
   if (days === 0) label = 'Today';
   else if (days === 1) label = 'Tomorrow';
   else if (days === -1) label = 'Yesterday';
-  else {
-    label = d.toLocaleDateString(locale, {
-      weekday: 'short', month: 'short', day: 'numeric',
-      ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
-    });
-  }
+  else label = inWords(d, d.getFullYear() === now.getFullYear() ? 'day' : 'year', locale);
   return hasTime(value) ? `${label} ${describeTime(value, locale)}` : label;
 }
 
@@ -193,7 +198,7 @@ export const dateInside = (value: string, now?: Date, locale?: string) =>
 
 /** "9:00 AM", or nothing for a day without a time. */
 export const describeTime = (value: string, locale?: string) =>
-  hasTime(value) ? parseDate(value).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' }) : '';
+  hasTime(value) ? inWords(parseDate(value), 'time', locale) : '';
 
 /** "Dec 25, 2026, 9:00 AM", for when something happened. */
 export const describeMoment = (at: number, withTime = true) =>

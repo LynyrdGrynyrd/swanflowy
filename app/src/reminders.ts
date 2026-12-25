@@ -29,9 +29,9 @@ const upcoming = (): Reminder[] => remindersAround([...outline.walkMarked()].fil
  * answer of `permissionState`, so that Today can show it at once.
  */
 export function reminderProblem(): 'ask' | 'denied' | null {
-  if (saved('reminders') === 'no' || !upcoming().length) return null;
+  if (saved('reminders') === 'no') return null;
   const state = isNative ? saved('permission') : browserPermission();
-  return state === 'ask' || state === 'denied' ? state : null;
+  return (state === 'ask' || state === 'denied') && upcoming().length ? state : null;
 }
 export const declineReminders = () => save('reminders', 'no');
 

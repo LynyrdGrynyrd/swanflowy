@@ -219,7 +219,7 @@ export function finishReminder(o: Outline, { id, at }: Pick<Reminder, 'id' | 'at
 /** When it was finished, if that was on the same day as `now`. Something that repeats is open again by then. */
 export function finishedOn(node: Node, now: Date): number | null {
   const at = Math.max(node.done ?? 0, node.lastDone ?? 0);
-  return at >= new Date(now).setHours(0, 0, 0, 0) ? at : null;
+  return at && at >= new Date(now).setHours(0, 0, 0, 0) ? at : null;
 }
 
 /** Gives a bullet another date; `due` is what goes behind the @. */

@@ -94,7 +94,7 @@ function RemindersOff() {
 
 export function Today() {
   useOutlineVersion();
-  const marked = [...outline.walkMarked()].sort((a, b) => outline.compare(a.id, b.id));
+  const marked = [...outline.walkMarked()].filter((n) => n.done === null).sort((a, b) => outline.compare(a.id, b.id));
   const { overdue, today } = agenda(outline, new Date(), marked);
   const finished = finishedToday(outline);
   const appointments = appointmentsOn(useAppointments()?.appointments ?? [], formatDate(new Date()));

@@ -48,10 +48,12 @@ export function toClose(o: Outline, now = new Date(), gone: ReadonlySet<string> 
  */
 export function isEvening(o: Outline, now = new Date()): boolean {
   if (now.getHours() < 17) return false;
-  const { left, inbox, tomorrow, journal } = toClose(o, now);
+  // What is late has a date, and is found without looking at everything.
+  if (agenda(o, addDays(now, 1), o.walkMarked()).overdue.length) return true;
+  const { inbox, tomorrow, journal } = toClose(o, now);
   // With one to three first ones the day was closed, whatever device that was on. What is there every day was not chosen.
   const chosen = tomorrow.filter((n) => isFirst(n, now) && !dueIn(n)!.repeat).length;
-  return left.length > 0 || ((chosen === 0 || chosen > 3) && (inbox.length > 0 || tomorrow.length > 0 || journal));
+  return (chosen === 0 || chosen > 3) && (inbox.length > 0 || tomorrow.length > 0 || journal);
 }
 
 /** Takes the date away; everything else stays. What repeats would lose its rhythm with that, so it only skips this time. */
