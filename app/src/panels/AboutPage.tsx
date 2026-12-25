@@ -1,5 +1,5 @@
 import { CreditCard, Fuel, PenLine } from 'lucide-react';
-import { cardColumn, formatDate, GOALS, isCar, isDay, isMoments, isPlan, NOTES, thisWeekIn } from '@swanflowy/core';
+import { cardColumn, dayPlanned, formatDate, GOALS, isCar, isDay, isMoments, NOTES, thisWeekIn } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { CheckLine, Questions } from '../journal/CheckLine.tsx';
 import { Tracked } from '../journal/Tracked.tsx';
@@ -13,7 +13,8 @@ import { AroundPlan, Planning } from './Planning.tsx';
 export function AboutPage({ id }: { id: string }) {
   // On a day that is still to come there is nothing to check in.
   if (isDay(id)) return id <= formatDate(new Date()) && <><CheckLine day={id} /><Questions day={id} /></>;
-  if (isPlan(id)) return <AroundPlan day={id.slice(-10)} />;
+  const planned = dayPlanned(id);
+  if (planned) return <AroundPlan day={planned} />;
   if (id === GOALS) return <Tracked />;
   if (id === NOTES) return <div className="keep"><NewNotebook /></div>;
   if (isCar(outline, id)) return <div className="keep"><button className="primary" onClick={() => ui.set({ fillUp: { car: id } })}><Fuel size={16} />Add a fill-up</button></div>;
