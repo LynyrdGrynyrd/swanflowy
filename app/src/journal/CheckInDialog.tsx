@@ -41,7 +41,7 @@ function Dialog({ old }: { old?: CheckIn }) {
   const names = new Set(checkIns(outline).map((c) => c.name));
   const more = old ? [] : STARTERS.filter((s) => !names.has(s.name));
   return (
-    <Veil close={close}>
+    <Veil close={close} form>
       <div className="dialog check-in" role="dialog" aria-label={old ? `Change ${old.name}` : 'New check-in'}>
         {more.length > 0 && (
           <div className="chips" role="group" aria-label="To begin with">

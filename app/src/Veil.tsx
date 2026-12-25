@@ -50,15 +50,17 @@ export function useFocusIn(box: RefObject<HTMLElement | null>, escape: () => voi
 
 /**
  * Covers the page behind a dialog or menu. It closes on the click, not on the press before it: otherwise the click of a
- * tap would land on whatever is underneath.
+ * tap would land on whatever is underneath. Once something was typed in a `form`, a tap beside it does nothing.
  */
-export function Veil({ close, escape = close, clear, children }: { close: () => void; escape?: () => void; clear?: boolean; children: React.ReactNode }) {
+export function Veil({ close, escape = close, clear, form, children }: { close: () => void; escape?: () => void; clear?: boolean; form?: boolean; children: React.ReactNode }) {
   const pressed = useRef(false);
+  const typed = useRef(false);
   const box = useRef<HTMLDivElement>(null);
   useFocusIn(box, escape);
   return (
     <div className={`veil${clear ? ' clear' : ''}`} ref={box} onPointerDown={(e) => { pressed.current = e.target === e.currentTarget; }}
-      onClick={(e) => { if (pressed.current && e.target === e.currentTarget) close(); }}
+      onClick={(e) => { if (pressed.current && e.target === e.currentTarget && !typed.current) close(); }}
+      onChange={form ? () => { typed.current = true; } : undefined}
       onContextMenu={clear ? (e) => { e.preventDefault(); close(); } : undefined}>
       {children}
     </div>

@@ -19,6 +19,8 @@ test('questions of the journal: asked on Today, answered in a line, and read tog
   await dialog.getByRole('button', { name: 'Grateful for' }).click();
   await expect(dialog.getByRole('radio', { name: 'In words' })).toBeChecked();
   await dialog.getByLabel('Question').fill('What was good today?');
+  // A click beside the box does not throw that away.
+  await app.locator('.veil').click({ position: { x: 8, y: 8 } });
   await press(app, 'Add');
 
   await go(app, '#/today');

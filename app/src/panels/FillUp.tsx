@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { addTo, cars, contradicts, describeDate, formatDate, listNamed, ROOT, writeFillUp } from '@swanflowy/core';
 import { openBullet } from '../address.ts';
 import { outline } from '../data/engine.ts';
@@ -22,7 +22,6 @@ function Box({ at }: { at?: string }) {
   // The one of last time. Empty is for a car that has no list yet.
   const [id, choose] = useState(at ?? all[0]?.id ?? '');
   const [question, ask] = useState('');
-  const typed = useRef(false);
   const car = all.find((c) => c.id === id);
   const last = car?.fillUps[0];
   const today = formatDate(new Date());
@@ -48,10 +47,9 @@ function Box({ at }: { at?: string }) {
   };
 
   return (
-    // At the pump it is easy to tap beside the box.
-    <Veil close={() => typed.current || close()} escape={close}>
+    <Veil close={close} form>
       <div className="dialog check-in" role="dialog" aria-label="Fill-up">
-        <form className="stack" onSubmit={save} onChange={() => { typed.current = true; ask(''); }}>
+        <form className="stack" onSubmit={save} onChange={() => ask('')}>
           {all.length > 0 && (
             <label>Car
               <select value={id} onChange={(e) => choose(e.target.value)}>
