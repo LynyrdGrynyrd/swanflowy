@@ -47,6 +47,7 @@ export async function openEngine(onEdit: () => void): Promise<void> {
   // Held for as long as this tab lives, so that others can tell.
   void navigator.locks?.request(`tab:${outline.tab}`, () => new Promise(() => {}));
   outline.load(await disk.load());
+  if (await disk.getMeta('reupload')) void disk.reuploadAll();
   void disk.waitingUploads().then((files) => sync.set({ files: files.length }), () => {});
   outline.onChange = (change) => {
     disk.save(change);

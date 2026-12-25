@@ -1,3 +1,5 @@
+import { cpSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { bullet, caretIn, expect, expectOutline, menu, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
 
@@ -35,6 +37,60 @@ test('typing goes on when the browser drops the storage', async ({ app, device, 
   await synced(app);
   await restartOffline(app);
   await expectOutline(app, all);
+});
+
+test('nobody is bothered when it does so once more while all is written again', async ({ app, server, problems }) => {
+  await write(app, 'First');
+  await synced(app);
+  await app.evaluate(() => {
+    const { transaction } = IDBDatabase.prototype;
+    let isFirst = true;
+    IDBDatabase.prototype.transaction = function (...args) {
+      const tx = transaction.apply(this, args);
+      // An ordinary edit is written with options.
+      if (args[1] === 'readwrite' && !args[2] && isFirst) {
+        isFirst = false;
+        queueMicrotask(() => tx.abort());
+      }
+      return tx;
+    };
+  });
+  const cdp = await app.context().newCDPSession(app);
+  await cdp.send('Storage.clearDataForOrigin', { origin: server.url, storageTypes: 'indexeddb' });
+  await app.keyboard.type(' and last', { delay: 20 });
+  await synced(app);
+  await restartOffline(app);
+  await expectOutline(app, 'First and last');
+  expect(problems).toEqual([]);
+});
+
+test('attachments get back to a server that lost them, also when the app is closed right then', async ({ app, server }) => {
+  const [data, copy] = [server.dir, `${server.dir}-copy`];
+  const uploaded = () => (existsSync(join(data, 'files')) ? readdirSync(join(data, 'files')).length : 0);
+  await write(app, 'Photos');
+  await synced(app);
+  await server.stop();
+  cpSync(data, copy, { recursive: true });
+  await server.start();
+  await attach(app, 'Photos');
+  await expect.poll(uploaded, { timeout: 20_000 }).toBe(1);
+  await synced(app);
+  await server.stop();
+  // An older copy of the data folder is put back. The app hears of it, and gets no further than that.
+  rmSync(data, { recursive: true });
+  cpSync(copy, data, { recursive: true });
+  rmSync(copy, { recursive: true });
+  await app.evaluate(() => {
+    const nothing = { value: () => {} };
+    const never: ReturnType<IDBObjectStore['openCursor']> = Object.create(IDBRequest.prototype, { addEventListener: nothing, removeEventListener: nothing });
+    IDBObjectStore.prototype.openCursor = () => never;
+  });
+  await expect(app.locator('.sync')).toHaveClass(/offline/);
+  await server.start();
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', 'Everything is synced', { timeout: 20_000 });
+  expect(uploaded()).toBe(0);
+  await app.reload();
+  await expect.poll(uploaded).toBe(1);
 });
 
 test('nothing is missing on the device after writing to it failed for a while', async ({ app, device, problems }) => {

@@ -101,8 +101,9 @@ interface OpBase {
   ts: number;
 }
 /**
- * `again` is for a server that lost bullets, or the last edits to them: it holds the state that server had confirmed. Also
- * for a bullet that was deleted for good while the device that sends this still worked on it.
+ * `again` is for a server that lost bullets, or the last edits to them: it holds the state that server had confirmed, and `ts`
+ * is when the bullet was made. Also for a bullet that was deleted for good while the device that sends this still worked on
+ * it, and then `ts` is when it was last changed.
  */
 export type CreateOp = OpBase & { t: 'create'; node: Node; again?: true };
 export type SetOp = { [F in ScalarField]: OpBase & { t: 'set'; f: F; v: ScalarFields[F] } }[ScalarField];

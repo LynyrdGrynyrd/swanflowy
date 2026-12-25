@@ -1,13 +1,27 @@
 import { DAY, type FileRef } from '@swanflowy/core';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
-  closeSync, createReadStream, createWriteStream, existsSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, utimesSync,
+  closeSync, createReadStream, createWriteStream, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, utimesSync,
 } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { HttpError, json } from './http.ts';
+
+/** Has a file, or the names in a folder, written to the disk now. Without that a power cut can undo a rename. */
+export function flush(path: string): void {
+  try {
+    const fd = openSync(path, 'r');
+    try {
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    // Not every file system can do this with a folder.
+  }
+}
 
 /** For how long a file that was lent can be fetched. */
 const LENT = 10 * 60_000;
@@ -85,13 +99,15 @@ export class Files {
 
   async receive(req: IncomingMessage, res: ServerResponse, hash: string, maxSize: number): Promise<void> {
     const path = this.path(hash);
-    if (existsSync(path)) {
+    const length = Number(req.headers['content-length'] ?? 0);
+    // One of another size is damaged, such as half of it after somebody copied the folder. This is the chance to replace it.
+    if (existsSync(path) && statSync(path).size === length) {
       utimesSync(path, new Date(), new Date());
       req.resume();
       return json(req, res, 200, {});
     }
     const tooBig = new HttpError(413, `Files can be up to ${Math.floor(maxSize / 1024 / 1024)} MB`, { Connection: 'close' });
-    if (Number(req.headers['content-length'] ?? 0) > maxSize) throw tooBig;
+    if (length > maxSize) throw tooBig;
     const partial = join(this.root, `${randomUUID()}.partial`);
     const digest = createHash('sha256');
     let size = 0;
@@ -105,8 +121,10 @@ export class Files {
     try {
       await pipeline(req, measure, createWriteStream(partial, { flush: true }));
       if (digest.digest('hex') !== hash) throw new HttpError(400, 'The file was damaged on the way');
-      mkdirSync(dirname(path), { recursive: true });
+      const isNew = mkdirSync(dirname(path), { recursive: true });
       renameSync(partial, path);
+      flush(dirname(path));
+      if (isNew) flush(this.root);
     } finally {
       rmSync(partial, { force: true });
     }

@@ -3,8 +3,8 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import {
-  addressOf, compareSiblings, DAY, isInTrash, receiveOp, remindersAround, remindersIn, ROOT, toOpml, withoutUnseen, type Node, type Op, type Reminder, type Store,
-  type SyncRequest, type SyncResponse, type Version,
+  addressOf, compareSiblings, DAY, goBack, isInTrash, receiveOp, remindersAround, remindersIn, ROOT, toOpml, withoutUnseen, type Content, type Node,
+  type Op, type Reminder, type Store, type SyncRequest, type SyncResponse, type Version,
 } from '@swanflowy/core';
 
 const SCHEMA = `
@@ -20,7 +20,8 @@ CREATE INDEX IF NOT EXISTS nodes_mirror ON nodes (json_extract(data, '$.mirrorOf
 CREATE TABLE IF NOT EXISTS starts (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, seq INTEGER NOT NULL);
 -- Ids of edits already applied, so that a resent edit is recognised.
 CREATE TABLE IF NOT EXISTS applied_ops (op TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
--- What bullets have said, the last one being what they say now.
+-- What bullets have said, the last one being what they say now. With a ~ before the id it is JSON, and what one said when
+-- the server went back to an earlier state: see 'lost' in core/src/apply.ts.
 CREATE TABLE IF NOT EXISTS versions (n INTEGER PRIMARY KEY, node TEXT NOT NULL, at INTEGER NOT NULL, text TEXT NOT NULL, note TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS versions_node ON versions (node);
 CREATE TABLE IF NOT EXISTS sessions (
@@ -53,7 +54,7 @@ export const ACCESS = {
 /** The rest is the outline and its settings, and goes back in time with a backup. A test finds a table that is in neither, and the type check a key. */
 export const OUTLINE = {
   tables: ['meta', 'nodes', 'starts', 'applied_ops', 'versions', 'agent_log'],
-  keys: ['epoch', 'went_back', 'titles', 'tags', 'weather'],
+  keys: ['epoch', 'went_back', 'lost', 'titles', 'tags', 'weather'],
 } as const;
 type Key = (typeof ACCESS | typeof OUTLINE)['keys'][number];
 
@@ -137,7 +138,8 @@ export class Database implements Store {
     if (row.purged) this.query('DELETE FROM versions WHERE node = ?').run(row.id);
   }
 
-  private keepVersion(before: Node, after: Node, ts: number): void {
+  /** With `isWhole` it is not what somebody typed, but a state that a device had, and nothing goes on in that. */
+  private keepVersion(before: Node, after: Node, ts: number, isWhole: boolean): void {
     const { id } = after;
     if (after.text === before.text && after.note === before.note) return;
     const add = (v: Node) => this.query('INSERT INTO versions (node, at, text, note) VALUES (?, ?, ?, ?)').run(id, v.updated, v.text, v.note);
@@ -145,7 +147,7 @@ export class Database implements Store {
     const isKnown = last?.text === before.text && last.note === before.note;
     const since = after.updated - (isKnown ? Number(last.at) : before.created);
     const isAtOnce = isKnown && Math.abs(ts - Number(last.at)) < AT_ONCE;
-    const goesOn = isAtOnce || (since < PAUSE && !isMuchGone(before.text, after.text) && !isMuchGone(before.note, after.note));
+    const goesOn = !isWhole && (isAtOnce || (since < PAUSE && !isMuchGone(before.text, after.text) && !isMuchGone(before.note, after.note)));
     if (!isKnown && !goesOn && (before.text || before.note)) add(before);
     if (isKnown && goesOn) {
       this.query('UPDATE versions SET at = ?, text = ?, note = ? WHERE n = ?').run(after.updated, after.text, after.note, last.n!);
@@ -182,16 +184,47 @@ export class Database implements Store {
     return this.meta('went_back') === '1';
   }
 
+  get lost(): string | null {
+    return this.meta('lost') ?? null;
+  }
+  set lost(epoch: string | null) {
+    this.setMeta('lost', epoch);
+  }
+
+  before(id: string): Content | undefined {
+    const was = this.query('SELECT at, text FROM versions WHERE node = ?').get(`~${id}`);
+    return was && { ...(JSON.parse(was.text as string) as Content), updated: Number(was.at) };
+  }
+
+  setBefore(id: string, was: Content | null): void {
+    this.query('DELETE FROM versions WHERE node = ?').run(`~${id}`);
+    if (!was) return;
+    const { text, note, files } = was;
+    this.query(`INSERT INTO versions (node, at, text, note) VALUES (?, ?, ?, '')`).run(`~${id}`, was.updated, JSON.stringify({ text, note, files }));
+  }
+
+  hasSaid(id: string, text: string, note: string): boolean {
+    return this.query('SELECT 1 FROM versions WHERE node = ? AND text = ? AND note = ? LIMIT 1').get(id, text, note) !== undefined;
+  }
+
   /** Whether everything a device has seen is still here, by the epoch and cursor it got from an earlier answer. */
   private remembers(theirs: string, cursor: number): boolean {
-    const [epoch, start] = theirs.split('.');
-    if (epoch !== this.meta('epoch') || cursor > this.seq) return false;
-    if (start === undefined || start === this.start) return true;
-    const n = this.query('SELECT n FROM starts WHERE id = ?').get(start)?.n;
+    const [epoch, start] = theirs.split('.') as [string, string?];
+    if (epoch !== this.meta('epoch')) {
+      this.transaction(() => goBack(this, epoch, this.query('SELECT id FROM nodes').all().map((row) => row.id as string)));
+      return false;
+    }
+    if ((start === undefined || start === this.start) && cursor <= this.seq) return true;
     // It ended where the next one began. If the device has seen more than that, this is an earlier copy.
-    if (n !== undefined && cursor <= Number(this.query('SELECT seq FROM starts WHERE n > ? ORDER BY n LIMIT 1').get(n)!.seq)) return true;
-    // This is not the backup that the owner went back to, but a new loss: the newest state has to win again.
-    this.setMeta('went_back', null);
+    const next = this.query('SELECT seq FROM starts WHERE n > (SELECT n FROM starts WHERE id = ?) ORDER BY n LIMIT 1').get(start ?? '');
+    if (next && cursor <= Number(next.seq)) return true;
+    // One that is not known here was after the copy was made. That was put back before the server started this time.
+    const end = Number((next ?? this.query('SELECT seq FROM starts WHERE id = ?').get(this.start)!).seq);
+    this.transaction(() => {
+      // This is not the backup that the owner went back to, but a new loss: the newest state has to win again.
+      this.setMeta('went_back', null);
+      goBack(this, `${epoch}.${end}`, this.query('SELECT id FROM nodes WHERE seq > ?').all(end).map((row) => row.id as string));
+    });
     return false;
   }
 
@@ -210,9 +243,10 @@ export class Database implements Store {
         const now = Date.now();
         for (const op of withoutUnseen(this, ops, request.cursor)) {
           if (this.query('SELECT 1 FROM applied_ops WHERE op = ?').get(op.op)) continue;
-          const before = op.t === 'text' && this.get(op.id);
+          const isWhole = op.t === 'create' && op.again === true;
+          const before = (op.t === 'text' || isWhole) && this.get(op.id);
           receiveOp(this, op, now);
-          if (before) this.keepVersion(before, this.get(op.id)!, op.ts);
+          if (before) this.keepVersion(before, this.get(op.id)!, op.ts, isWhole);
           this.query('INSERT INTO applied_ops VALUES (?, ?)').run(op.op, now);
         }
       });
@@ -293,7 +327,7 @@ export class Database implements Store {
   clearOld(): void {
     const lastYear = Date.now() - 365 * DAY;
     this.query('DELETE FROM applied_ops WHERE at < ?').run(lastYear);
-    this.query('DELETE FROM versions WHERE at < ?').run(lastYear);
+    this.query(`DELETE FROM versions WHERE at < ? AND node NOT LIKE '~%'`).run(lastYear);
   }
 
   close(): void {

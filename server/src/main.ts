@@ -88,7 +88,8 @@ The agent does not see the journal, unless you allow it under Settings → Agent
 
     restore <backup.db>                 go back to how it was. Bullets that your devices have in a newer version
                                         are put in a list called "Newer versions".
-    restore --keep-newer <backup.db>    after a broken disk: your devices bring everything up to date again.`);
+    restore --keep-newer <backup.db>    after a broken disk: your devices bring everything up to date again. What two of
+                                        them changed since then is merged, or one version is put in that list.`);
       process.exit(1);
     }
     let aside: string | null;

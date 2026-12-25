@@ -8,7 +8,7 @@ import { Agents } from './agents.ts';
 import { Auth } from './auth.ts';
 import { ACCESS, makeTables, type Database } from './db.ts';
 import { Desk } from './desk.ts';
-import { Files } from './files.ts';
+import { Files, flush } from './files.ts';
 
 const HOUR = 3_600_000;
 
@@ -109,7 +109,9 @@ export function makeBackup(db: Database, name = formatDate(new Date())): string 
     const before = extentOf(db.sql);
     db.sql.prepare('VACUUM INTO ?').run(partial);
     checkBackup(partial, before);
+    flush(partial);
     renameSync(partial, file);
+    flush(folderOf(db.dir));
     // Only to read without Swanflowy. If this one fails, the backup is there.
     writeFileSync(file.replace(/\.db$/, '.opml'), db.toOpml());
   } catch (error) {
@@ -122,8 +124,8 @@ export function makeBackup(db: Database, name = formatDate(new Date())): string 
 /** How many bullets there are, and the number of the last edit. Neither ever gets smaller, also when a server goes on meanwhile. */
 const extentOf = (sql: DatabaseSync) => sql.prepare('SELECT COUNT(*) AS bullets, COALESCE(MAX(seq), 0) AS edits FROM nodes').get() as { bullets: number; edits: number };
 
-/** Opens a backup that was just written: it has to be whole, and to have everything that was there before. */
-function checkBackup(file: string, before: { bullets: number; edits: number }): void {
+/** Opens a backup: it has to be whole, and to have everything that was there before it was written. */
+function checkBackup(file: string, before = { bullets: 0, edits: 0 }): void {
   const sql = new DatabaseSync(file, { readOnly: true });
   try {
     // Reads all of it, in half the time that writing it took. `integrity_check` takes four times as long, only to compare
@@ -166,11 +168,10 @@ function staleBackups(files: string[]): string[] {
  * after a broken disk. Otherwise the outline stays as it was in the backup.
  */
 export function restoreBackup(dir: string, backup: string, keepNewer = false): string | null {
-  const check = new DatabaseSync(backup, { readOnly: true });
   try {
-    check.prepare('SELECT COUNT(*) FROM nodes').get();
-  } finally {
-    check.close();
+    checkBackup(backup);
+  } catch (error) {
+    throw new Error(`${backup} is damaged, or not a backup. Take another one. Nothing was changed.`, { cause: error });
   }
   const live = join(dir, 'swanflowy.db');
   const aside = join(folderOf(dir), `before-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
@@ -197,22 +198,30 @@ export function restoreBackup(dir: string, backup: string, keepNewer = false): s
     old.close();
     if (!replaced) copyFileSync(live, aside);
   }
+  flush(aside);
+  flush(folderOf(dir));
   for (const suffix of ['-wal', '-shm']) rmSync(live + suffix, { force: true });
   copyFileSync(backup, live);
   const db = new DatabaseSync(live);
-  // A new identity tells every device to compare notes with the server from scratch.
+  makeTables(db);
+  // A new identity tells every device to compare notes with the server from scratch. Those with the old one went on from here.
+  db.exec(`
+    DELETE FROM meta WHERE key IN ('went_back', 'lost');
+    INSERT INTO meta SELECT 'lost', value FROM meta WHERE key = 'epoch';
+    DELETE FROM versions WHERE node LIKE '~%';
+  `);
   db.prepare(`UPDATE meta SET value = ? WHERE key = 'epoch'`).run(randomUUID());
-  db.prepare(`DELETE FROM meta WHERE key = 'went_back'`).run();
   if (!keepNewer) db.prepare(`INSERT INTO meta VALUES ('went_back', '1')`).run();
   if (replaced) {
     // The outline goes back in time, but not who may get in: a device, passkey or agent that was removed since has to stay out,
     // and the others go on.
-    makeTables(db);
     db.prepare('ATTACH ? AS replaced').run(aside);
     for (const table of ACCESS.tables) db.exec(`DELETE FROM main.${table}; INSERT INTO main.${table} SELECT * FROM replaced.${table}`);
     const keys = `key IN ('${ACCESS.keys.join("', '")}')`;
     db.exec(`DELETE FROM main.meta WHERE ${keys}; INSERT INTO main.meta SELECT * FROM replaced.meta WHERE ${keys}`);
   }
   db.close();
+  flush(live);
+  flush(dir);
   return existed ? aside : null;
 }

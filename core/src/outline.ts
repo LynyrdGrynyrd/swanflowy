@@ -1,5 +1,5 @@
 import { makeAgain, offers } from './again.ts';
-import { applyToRow, waitsFor } from './apply.ts';
+import { applyToRow, isLive, sameContent, waitsFor } from './apply.ts';
 import { isMadeAlike, isShared, newId } from './id.ts';
 import { compareSiblings } from './order.ts';
 import { nodeLink } from './text.ts';
@@ -77,6 +77,8 @@ export class Outline {
   private confirmedElsewhere = new Set<string>();
   /** The bullets that the sync that is going on has changed, as the server had them before. */
   private was = new Map<string, Node | undefined>();
+  /** Those among them in which another device wrote something, while they were deleted for good here. */
+  private unseen = new Set<string>();
   private kids = new Map<string, string[]>();
   private mirrors = new Map<string, Set<string>>();
   private deletedIds = new Set<string>();
@@ -417,11 +419,12 @@ export class Outline {
     const start = own.findLastIndex((x) => this.pending.get(x)!.op.t === 'purge') + 1;
     for (const opId of own.slice(start)) {
       const entry = this.pending.get(opId)!;
-      if (entry.tab !== this.tab || this.inFlight.has(opId)) continue;
+      if (entry.tab !== this.tab || this.inFlight.has(opId) || this.confirmedElsewhere.has(opId)) continue;
       const prev = entry.op;
       let folded: Op | null = null;
       // Another device may have made the same day or list. Of two that are made one stays, so what is in it has to be an edit.
-      if (prev.t === 'create' && !isMadeAlike(op.id) && (op.t === 'text' || op.t === 'set' || op.t === 'file+' || op.t === 'file-')) {
+      // The same goes for what a server gets back that lost something: other devices have that too.
+      if (prev.t === 'create' && !prev.again && !isMadeAlike(op.id) && (op.t === 'text' || op.t === 'set' || op.t === 'file+' || op.t === 'file-')) {
         folded = { ...prev, node: applyToRow(prev.node, op)! };
       } else if (prev.t === 'text' && op.t === 'text' && prev.f === op.f && prev.v === op.base) {
         // When another device's edit came in between, this one does not continue from the last, and stays separate.
@@ -548,15 +551,19 @@ export class Outline {
     const refused = new Set(response.refused);
     for (const op of response.acked) if (!refused.has(op)) this.acked.add(op);
     this.keepRefused(refused, change);
+    for (const row of response.rows) this.spare(row, change);
     const sent: Op[] = [];
+    const purges: Op[] = [];
     if (!response.more) {
       for (const opId of [...this.acked, ...confirmedBefore]) {
         this.inFlight.delete(opId);
         this.confirmedElsewhere.delete(opId);
-        const op = this.pending.get(opId)?.op;
-        if (!op) continue;
+        const entry = this.pending.get(opId);
+        if (!entry) continue;
+        const { op } = entry;
         this.dropPending(opId);
         sent.push(op);
+        if (op.t === 'purge' && entry.tab === this.tab) purges.push(op);
         touched.add(op.id);
         change.delOps.push(opId);
       }
@@ -570,10 +577,16 @@ export class Outline {
       change.putRows.push(row);
     }
     if (!response.more) {
-      const again = makeAgain(this.base, this.was, sent, [...this.pending.values()].map((x) => x.op));
+      // The server deletes nothing for good that changed after this device last looked. If nobody wrote in it, it can go now.
+      const undone = purges.filter(({ id }) => isLive(this.base.get(id)));
+      const isKnown = ({ id }: Op) => !this.unseen.has(id);
+      const once = undone.some((op) => isKnown(op) && this.was.has(op.id)) ? undone.filter(isKnown).map((op) => ({ ...op, op: newId() })) : [];
+      const waiting = [...once, ...[...this.pending.values()].map((x) => x.op)];
+      const first = [...once, ...makeAgain(this.base, this.was, sent.filter((op) => !undone.includes(op)), waiting)];
       this.was.clear();
-      if (again.length) this.putFirst(again, change);
-      for (const { id } of again) touched.add(id);
+      this.unseen.clear();
+      if (first.length) this.putFirst(first, change);
+      for (const { id } of first) touched.add(id);
     }
     const from = request.cursor;
     this.cursor = response.cursor;
@@ -585,6 +598,28 @@ export class Outline {
     this.onChange(change);
     if (changed.length) this.notify(changed);
     else for (const fn of [...this.listeners]) fn();
+  }
+
+  /**
+   * What is deleted for good here was meant to be gone as it was. When a bullet arrives in which another device wrote something,
+   * it stays in the trash.
+   */
+  private spare(row: Node, change: Change) {
+    const ops = [...(this.pendingById.get(row.id) ?? [])].map((id) => this.pending.get(id)!);
+    const first = ops.findIndex(({ op }) => op.t === 'purge');
+    if (first < 0 || row.purged) return;
+    const until = (from: Node | undefined, entries: Pending[]) => entries.reduce((n, { op }) => applyToRow(n, op), from);
+    const had = until(this.base.get(row.id), ops.slice(0, first));
+    const has = until(row, ops.slice(0, first).filter(({ op }) => !this.acked.has(op.op)))!;
+    // One that somebody made again says the same as before, but later.
+    if (had && has.updated <= had.updated && sameContent(had, has)) return;
+    this.unseen.add(row.id);
+    for (const { op, tab } of ops) {
+      if (op.t !== 'purge' || tab !== this.tab || this.acked.has(op.op)) continue;
+      this.dropPending(op.op);
+      this.inFlight.delete(op.op);
+      change.delOps.push(op.op);
+    }
   }
 
   private keepRefused(ids: Set<string>, change: Change) {
@@ -615,10 +650,24 @@ export class Outline {
   private startOver(epoch: string) {
     const change = emptyChange();
     change.clearRows = true;
-    this.inFlight.clear();
+    // What was sent before stays closed: the server may still know that edit, and would not look at what was added to it.
     this.acked.clear();
     this.refused.clear();
     this.was.clear();
+    this.unseen.clear();
+    for (const entry of [...this.pending.values()]) {
+      const { op, tab } = entry;
+      if (tab !== this.tab) continue;
+      if (op.t === 'purge') {
+        // Nobody knows what the server has there now.
+        this.dropPending(op.op);
+        change.delOps.push(op.op);
+      } else if (op.t === 'create' && op.again) {
+        // It was for the server as it was. Now it is one of those that this device has.
+        entry.op = { ...op, ts: op.node.created };
+        change.putOps.push(entry);
+      }
+    }
     this.putFirst(offers([...this.base.values()].filter((r) => !r.purged)), change);
     this.base.clear();
     this.cursor = 0;

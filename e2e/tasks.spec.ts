@@ -407,6 +407,20 @@ test('on a phone', async ({ device }) => {
   await expect(phone.locator('.entry')).toHaveClass(/p2/);
 });
 
+test('on a phone, one thing comes after another, whatever kind it is', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  await phone.getByRole('button', { name: 'Quick add' }).last().tap();
+  for (const [kind, text, list] of [['To-do', 'Buy milk', 'Inbox'], ['Note', 'Paint: green', 'Notes'], ['Idea', 'A sauna', 'Ideas']] as const) {
+    await box(phone).getByRole('radio', { name: kind }).tap();
+    await field(phone).fill(text);
+    await box(phone).getByRole('button', { name: 'Add', exact: true }).tap();
+    await expect(box(phone).locator('.added')).toHaveText(`Added to ${list}`);
+    await expect(field(phone)).toHaveValue('');
+  }
+  await phone.goBack();
+  await expect(box(phone)).toHaveCount(0);
+});
+
 test('from Today to where a to-do is: the caret is in front of the date, and the buttons are there', async ({ device }) => {
   const phone = await device(devices['Pixel 7']);
   await phone.getByRole('button', { name: 'Quick add' }).last().tap();

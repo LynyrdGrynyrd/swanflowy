@@ -16,6 +16,9 @@ interface Schema extends DBSchema {
   blobs: { key: string; value: StoredBlob; indexes: { upload: number } };
 }
 
+/** When the browser aborts a transaction, a request in it fails first. After that nobody would wait for the end of it. */
+const heard = (tx: { done: Promise<void> }) => tx.done.catch(() => {});
+
 /** Everything the app keeps on this device, in IndexedDB. */
 export class Disk {
   /** Null while there is no connection: browsers drop it when the owner clears the site's data, and now and then just so. */
@@ -27,6 +30,9 @@ export class Disk {
   private again = false;
   private catching = false;
   private retry: ReturnType<typeof setTimeout> | undefined;
+  private failures = 0;
+  /** The device starts over with a server that may lack the attachments as well. Also stored, in case the app is closed now. */
+  private reupload = false;
   private stopped = false;
   onError: (error: unknown) => void = console.error;
   /** Everything is written again after an error. */
@@ -83,12 +89,14 @@ export class Disk {
    */
   save(change: Change): void {
     if (this.stopped) return;
+    if (change.clearRows) this.reupload = true;
     if (this.behind || !this.db) return this.catchUp();
     try {
       const tx = this.db.transaction(['nodes', 'ops', 'meta'], 'readwrite', { durability: 'relaxed' });
+      heard(tx);
       const [nodes, ops] = [tx.objectStore('nodes'), tx.objectStore('ops')];
       const writes: Promise<unknown>[] = [];
-      if (change.clearRows) writes.push(nodes.clear());
+      if (change.clearRows) writes.push(nodes.clear(), tx.objectStore('meta').put(true, 'reupload'));
       for (const id of change.delOps) writes.push(ops.delete(id));
       for (const p of change.putOps) writes.push(ops.put({ ...p, key: p.op.op }));
       if (change.synced) writes.push(this.saveRows(tx, change, change.synced));
@@ -116,11 +124,13 @@ export class Disk {
         const db = await this.connect();
         const { rows, pending, cursor, epoch } = this.whole!();
         const tx = db.transaction(['nodes', 'ops', 'meta'], 'readwrite');
+        heard(tx);
         const [nodes, ops, meta] = [tx.objectStore('nodes'), tx.objectStore('ops'), tx.objectStore('meta')];
         const [stored = 0, storedEpoch = null, count] = await Promise.all([
           meta.get('cursor') as Promise<number | undefined>, meta.get('epoch') as Promise<string | undefined>, nodes.count(),
         ]);
         const writes: Promise<unknown>[] = pending.map((p) => ops.put({ ...p, key: p.op.op }));
+        if (this.reupload) writes.push(meta.put(true, 'reupload'));
         // Rows are always written together with the cursor, so when that is right they are too.
         if (storedEpoch !== epoch || stored < cursor || count < rows.length) {
           writes.push(nodes.clear(), ...rows.map((row) => nodes.put(row)), meta.put(cursor, 'cursor'));
@@ -129,13 +139,16 @@ export class Disk {
         await Promise.all([...writes, tx.done]);
       }
       this.behind = false;
+      this.failures = 0;
       this.onRecovered();
     })().catch((error: unknown) => {
-      this.onError(error);
+      // The browser can drop what is stored at any moment, also this one. The first time it is enough to try again.
+      const isFirst = this.failures++ === 0;
+      if (!isFirst) this.onError(error);
       this.retry = setTimeout(() => {
         this.retry = undefined;
         this.catchUp();
-      }, 10_000);
+      }, isFirst ? 0 : 10_000);
     }).finally(() => (this.catching = false));
   }
 
@@ -202,10 +215,14 @@ export class Disk {
     if (hit) await (await this.connect()).put('blobs', { ...hit, upload: 0 });
   }
 
+  /** Not together with the rows: this can take long, and edits would have to wait for it. */
   async reuploadAll(): Promise<void> {
     const tx = (await this.connect()).transaction('blobs', 'readwrite');
     for await (const cursor of tx.store) void cursor.update({ ...cursor.value, upload: 1 });
     await tx.done;
+    await this.last;
+    this.reupload = false;
+    await this.setMeta('reupload', undefined);
   }
 
   /** Drops the longest unused downloads. Files that only exist here are never dropped. */
