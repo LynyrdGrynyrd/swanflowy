@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /** Decides which reminders to keep, show and wait for. No Android in here, so that it can be tested by itself. */
 final class Agenda {
@@ -31,8 +32,9 @@ final class Agenda {
             return id + " " + at;
         }
 
-        boolean isAbout(String id, String of) {
-            return this.id.equals(id) && this.of.equals(of);
+        /** The bullet and the time that it has there. */
+        String origin() {
+            return id + " " + of;
         }
 
         /** Epoch milliseconds, or null when `at` is not a time. */
@@ -51,9 +53,9 @@ final class Agenda {
      *
      * One that was snoozed stays for as long as the bullet still has that time.
      *
-     * @param keep also keep known reminders that are not in the fresh list
+     * @param keep which known reminders to keep although they are not in the fresh list
      */
-    static List<Item> update(List<Item> known, List<Item> fresh, boolean keep, long now, ZoneId zone) {
+    static List<Item> update(List<Item> known, List<Item> fresh, Predicate<Item> keep, long now, ZoneId zone) {
         Set<String> knownKeys = keys(known);
         List<Item> out = new ArrayList<>();
         for (Item item : fresh) {
@@ -62,8 +64,8 @@ final class Agenda {
         }
         Set<String> freshKeys = keys(fresh);
         for (Item item : known) {
-            boolean isSnoozed = !item.at().equals(item.of()) && freshKeys.contains(item.id() + " " + item.of());
-            if ((keep || isSnoozed) && !freshKeys.contains(item.key())) out.add(item);
+            boolean isSnoozed = !item.at().equals(item.of()) && freshKeys.contains(item.origin());
+            if ((isSnoozed || keep.test(item)) && !freshKeys.contains(item.key())) out.add(item);
         }
         return out;
     }

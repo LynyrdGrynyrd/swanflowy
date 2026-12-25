@@ -54,7 +54,7 @@ public class RemindersPlugin extends Plugin {
         try {
             JSArray reminders = call.getArray("reminders");
             Reminders.store(getContext()).edit().putBoolean("unsent", Boolean.TRUE.equals(call.getBoolean("unsent", false))).apply();
-            Reminders.update(getContext(), Reminders.parse(reminders), false);
+            Reminders.handOver(getContext(), Reminders.parse(reminders), Boolean.TRUE.equals(call.getBoolean("behind", false)));
             call.resolve();
         } catch (JSONException e) {
             call.reject("Could not read the reminders", e);

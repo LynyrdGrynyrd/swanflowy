@@ -18,6 +18,7 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -31,6 +32,8 @@ final class Reminders {
     static final String REVEAL = "app.swanflowy.REVEAL";
     private static final String CHANNEL = "reminders";
     private static final String LIST = "list";
+    /** What the app has handed over since it last knew everything. */
+    private static final String HANDED = "handed";
     /** The buttons on a notification. */
     static final String DONE = "app.swanflowy.DONE";
     static final String SNOOZE = "app.swanflowy.SNOOZE";
@@ -52,7 +55,19 @@ final class Reminders {
         return items;
     }
 
-    static synchronized void update(Context context, List<Item> fresh, boolean keep) {
+    /**
+     * The app's own list. When the app is `behind` the server, what it never handed over can only have been fetched, and
+     * stays. What it handed over and has no more was completed or moved in it, and goes.
+     */
+    static synchronized void handOver(Context context, List<Item> fresh, boolean behind) {
+        Set<String> handed = new HashSet<>();
+        if (behind) handed.addAll(store(context).getStringSet(HANDED, Set.of()));
+        for (Item item : fresh) handed.add(item.origin());
+        store(context).edit().putStringSet(HANDED, handed).commit();
+        update(context, fresh, (item) -> behind && !handed.contains(item.origin()));
+    }
+
+    static synchronized void update(Context context, List<Item> fresh, Predicate<Item> keep) {
         save(context, Agenda.update(load(context), fresh, keep, System.currentTimeMillis(), ZoneId.systemDefault()));
         run(context);
     }
@@ -82,7 +97,7 @@ final class Reminders {
         context.getSystemService(NotificationManager.class).cancel(item.key().hashCode());
         long now = System.currentTimeMillis();
         List<Item> items = load(context);
-        items.removeIf((other) -> other.isAbout(item.id(), item.of()));
+        items.removeIf((other) -> other.origin().equals(item.origin()));
         if (SNOOZE.equals(intent.getAction())) items.add(new Item(item.id(), Agenda.wall(now + HOUR, ZoneId.systemDefault()), item.title(), item.of()));
         save(context, items);
         run(context);

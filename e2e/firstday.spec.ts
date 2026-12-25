@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { devices } from '@playwright/test';
-import { bullet, caretIn, day, expect, expectOutline, focusedText, outlineOf, pasteFiles, synced, test, write } from './fixtures.ts';
+import { bullet, caretIn, day, expect, expectOutline, focusedText, outlineOf, PASSWORD, pasteFiles, synced, test, write } from './fixtures.ts';
 
 // What people ran into who used it for the first time, and what went wrong on a bad day.
 
@@ -241,23 +241,31 @@ test('reminders that are off are asked about until there is an answer', async ({
   await expect(other.getByText('Reminders are off on this device.')).toBeVisible();
 });
 
+/** As much of Android as these tests take. It thinks for a while before it says whether notifications are allowed. */
+const madeUpAndroid = () => {
+  const methods = ['addListener', 'schedule', 'connect', 'answered', 'permission', 'request', 'speech', 'setStyle'].map((name) => ({ name, rtype: name === 'addListener' ? 'callback' : 'promise' }));
+  const handedOver: unknown[] = [];
+  Object.assign(window, {
+    handedOver,
+    androidBridge: {},
+    Capacitor: {
+      PluginHeaders: ['App', 'Phone', 'Reminders', 'SystemBars'].map((name) => ({ name, methods })),
+      nativePromise: (_plugin: string, method: string, options: unknown) => new Promise((done) => {
+        if (method === 'schedule') handedOver.push(options);
+        if (method === 'request') sessionStorage.setItem('state', 'granted');
+        setTimeout(() => done({ state: sessionStorage.getItem('state') ?? 'ask', done: [] }), 500);
+      }),
+      nativeCallback: () => Promise.resolve('id'),
+    },
+  });
+};
+/** The lists of reminders that Android got since the page was loaded. */
+const handedOver = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => (window as unknown as { handedOver: { reminders: { title: string }[]; unsent: boolean; behind: boolean }[] }).handedOver);
+
 test('Today says at once that reminders are off, and does not move when the phone confirms it', async ({ browser, server }) => {
   const context = await browser.newContext(devices['Pixel 7']);
-  // As much of Android as this takes. It thinks for a while before it says whether notifications are allowed.
-  await context.addInitScript(() => {
-    const methods = ['addListener', 'schedule', 'connect', 'answered', 'permission', 'request', 'speech', 'setStyle'].map((name) => ({ name, rtype: name === 'addListener' ? 'callback' : 'promise' }));
-    Object.assign(window, {
-      androidBridge: {},
-      Capacitor: {
-        PluginHeaders: ['App', 'Phone', 'Reminders', 'SystemBars'].map((name) => ({ name, methods })),
-        nativePromise: (_plugin: string, method: string) => new Promise((done) => {
-          if (method === 'request') sessionStorage.setItem('state', 'granted');
-          setTimeout(() => done({ state: sessionStorage.getItem('state') ?? 'ask', done: [] }), 500);
-        }),
-        nativeCallback: () => Promise.resolve('id'),
-      },
-    });
-  });
+  await context.addInitScript(madeUpAndroid);
   await context.addInitScript(noteFirst);
   const phone = await context.newPage();
   await phone.goto(`${server.url}/#/`);
@@ -278,6 +286,67 @@ test('Today says at once that reminders are off, and does not move when the phon
   await phone.reload();
   await expect(phone.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible();
   expect(await first(phone)).not.toContain('Reminders are off on this device.');
+  await context.close();
+});
+
+test('the phone hands over its reminders when they change, and not by the clock', async ({ browser, server }) => {
+  const context = await browser.newContext(devices['Pixel 7']);
+  await context.addInitScript(madeUpAndroid);
+  const phone = await context.newPage();
+  await phone.clock.install({ time: new Date(`${day()}T12:00:00`) });
+  await phone.goto(`${server.url}/#/`);
+  await phone.getByRole('button', { name: 'Use it on this phone only for now' }).click();
+  await write(phone, `Medicine @${day(1)} 09:00`);
+  await phone.clock.runFor(3000);
+  const lists = await handedOver(phone);
+  // Without a server there is nobody who could know more.
+  expect(lists.at(-1)).toMatchObject({ reminders: [{ title: 'Medicine' }], behind: false });
+  await phone.clock.runFor(2 * 3_600_000);
+  expect(await handedOver(phone)).toHaveLength(lists.length);
+  await context.close();
+});
+
+test('the phone says when it may know less than the server', async ({ app, server, browser }) => {
+  void app; // the server has its password from it
+  // The files of the app come without the rules of the server's pages on a phone.
+  const context = await browser.newContext({ ...devices['Pixel 7'], bypassCSP: true });
+  await context.addInitScript(madeUpAndroid);
+  let answer: 'real' | 'none' | 'signed out' = 'real';
+  await context.route('https://notes.example.com/**', async (route) => {
+    const headers = { 'access-control-allow-origin': '*' };
+    if (answer === 'none') return route.abort();
+    if (answer === 'signed out') return route.fulfill({ status: 401, headers, json: { error: 'Not signed in' } });
+    const { pathname, search } = new URL(route.request().url());
+    const response = await route.fetch({ url: server.url + pathname + search });
+    return route.fulfill({ response, headers: { ...response.headers(), ...headers } });
+  });
+  const phone = await context.newPage();
+  const last = async () => (await handedOver(phone)).at(-1);
+  await phone.goto(`${server.url}/#/`);
+  await phone.getByLabel('Server address').fill('notes.example.com');
+  await phone.getByRole('button', { name: 'Continue' }).click();
+  await phone.getByLabel('Password').fill(PASSWORD);
+  await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await write(phone, `Medicine @${day(1)} 09:00`);
+  await expect.poll(last).toMatchObject({ reminders: [{ title: 'Medicine' }], unsent: false, behind: false });
+
+  // Meanwhile the closed app may have fetched more than this page knows.
+  answer = 'none';
+  await phone.reload();
+  await expect(bullet(phone, 'Medicine')).toBeVisible();
+  expect((await handedOver(phone))[0]).toMatchObject({ reminders: [{ title: 'Medicine' }], behind: true });
+  answer = 'real';
+  await phone.evaluate(() => dispatchEvent(new Event('online')));
+  await expect.poll(last).toMatchObject({ behind: false });
+
+  // Also when the page was there all the time, but out of sight.
+  answer = 'signed out';
+  await phone.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(phone.getByText('This device is signed out.')).toBeVisible();
+  await caretIn(phone, 'Medicine');
+  await phone.keyboard.type('!');
+  await expect.poll(last).toMatchObject({ unsent: true, behind: true });
+  await context.unrouteAll({ behavior: 'ignoreErrors' });
   await context.close();
 });
 
