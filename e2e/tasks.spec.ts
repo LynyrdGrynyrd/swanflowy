@@ -196,8 +196,11 @@ test('a to-do is changed without leaving Today', async ({ app }) => {
   await expect(text).toBeFocused();
   await expect(text).toHaveValue('Buy milk');
   await text.fill('Buy bread');
+  await expect(app.getByRole('button', { name: 'Buy bread House', exact: true })).toBeVisible();
   await sheet(app).getByRole('textbox', { name: 'Note' }).fill('two\nof them');
   await expect(app.locator('.entry .what span')).toHaveText('Buy bread');
+  // That there is a note is seen, and heard.
+  await expect(app.getByRole('button', { name: 'Buy bread Has a note House', exact: true }).locator('svg')).toBeVisible();
   // The date lies over it, and gives it back.
   await sheet(app).getByRole('button', { name: 'Today 5:00 PM' }).click();
   await app.getByRole('button', { name: /^Tomorrow/ }).click();
@@ -213,7 +216,7 @@ test('a to-do is changed without leaving Today', async ({ app }) => {
   await sheet(app).getByRole('button', { name: 'Delete' }).click();
   await expect(app.locator('.entry')).toHaveCount(0);
   await app.locator('.toast button').click();
-  await expect.poll(() => entries(app)).toEqual(['Buy bread']);
+  await expect(app.getByRole('button', { name: 'Buy bread Has a note House', exact: true })).toBeVisible();
   await app.locator('.entry .what').click();
   await sheet(app).getByRole('checkbox', { name: 'Complete' }).click();
   await expect(sheet(app)).toHaveCount(0);

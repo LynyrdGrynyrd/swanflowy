@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from 'react';
-import { CalendarDays, ExternalLink, Lightbulb, Plus, Repeat } from 'lucide-react';
+import { CalendarDays, ExternalLink, Lightbulb, Plus, Repeat, StickyNote } from 'lucide-react';
 import {
   addressesIn, agenda, appointmentsOn, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
   openList, plainText, postpone, purge, redate, setDone, splitDue, tagsIn, titleOf, withAppointments, type Node, type Task,
@@ -56,7 +56,8 @@ const Entry = memo(function Entry({ node, when, repeat, detail, path, done = fal
         </button>
       )}
       <button className="what" onClick={() => (node.kind === 'idea' ? openBullet(node.id) : ui.set({ sheet: node.id }))}>
-        <span>{title}</span>
+        {/* An idea has the first line of its note below. */}
+        <span>{title}{node.kind !== 'idea' && titleOf(node.note) && <i>&nbsp;<StickyNote size={13} aria-label="Has a note" /></i>}</span>
         {small && <small>{small}</small>}
       </button>
       {node.kind !== 'idea' && !done && (

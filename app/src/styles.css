@@ -574,6 +574,9 @@ kbd { font: inherit; }
 /* The whole height of the row. With large text the date goes below: "ch" grows with the text, also on Android. */
 .entry button.what { flex-basis: 15ch; align-self: stretch; margin-block: -7px; padding-block: 7px; }
 .entry .what span { display: block; overflow-wrap: anywhere; }
+/* It has a note. The sign stays with the last word. */
+.entry .what i { white-space: nowrap; }
+.entry .what i svg { margin-left: 2px; vertical-align: -1px; color: var(--faint); }
 .entry .what label { display: inline-flex; align-items: center; gap: 7px; margin-top: 4px; font-size: 14px; }
 .entry .what label input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .entry .what small { display: block; color: var(--soft); font-size: 13px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
