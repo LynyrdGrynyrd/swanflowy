@@ -243,6 +243,38 @@ describe('the weather in the journal', () => {
     expect(asked.map((a) => a.get('latitude'))).toEqual(['39.8', '1']);
   });
 
+  it('does not bring back a day that is deleted while it is asked for', async () => {
+    write('2026-07-10');
+    write('2026-07-11');
+    write('2026-07-12');
+    meanwhile = () => {
+      meanwhile = () => {};
+      edit((o) => remove(o, ['2026-07-10', '2026-07-11']));
+      edit((o) => purge(o, '2026-07-11'));
+    };
+    start();
+    weather.change(CHICAGO);
+    await vi.waitFor(() => expect(noteOf('2026-07-12')).toBe('#sun #daily-high:71'));
+    expect(outline().isDeleted('2026-07-10')).toBe(true);
+    expect([noteOf('2026-07-10'), noteOf('2026-07-11')]).toEqual(['', undefined]);
+    // It gets its turn when it is there again.
+    write('2026-07-10', 'After all');
+    await vi.waitFor(() => expect(noteOf('2026-07-10')).toBe('#sun #daily-high:71'));
+  });
+
+  it('goes on after it could not be written down, and says why it is missing', async () => {
+    write('2026-07-10');
+    db.sql.exec("CREATE TEMP TRIGGER no_room BEFORE UPDATE ON nodes BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END");
+    start();
+    weather.change(CHICAGO);
+    await vi.waitFor(() => expect(weather.settings.problem).toBe('database or disk is full'));
+    db.sql.exec('DROP TRIGGER no_room');
+    now('2026-07-15T18:30:00Z');
+    write('2026-07-15');
+    await vi.waitFor(() => expect(noteOf('2026-07-10')).toBe('#sun #daily-high:71'));
+    expect(weather.settings.problem).toBeUndefined();
+  });
+
   it('is something that a mood can go with', async () => {
     for (let n = 1; n <= 24; n++) {
       const day = back('2026-07-15', n);

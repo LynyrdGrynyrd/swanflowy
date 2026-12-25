@@ -226,6 +226,29 @@ describe('ideas that are a link', () => {
     expect(textOf(other!)).toBe('https://b.org');
   });
 
+  it('stay deleted when that happens while the page is read, or while it is described', async () => {
+    keys.change({ key: 'k-1' });
+    db.setMeta('tags', 'on');
+    let finish = () => {};
+    answer = () => new Promise((r) => { finish = () => r('A page'); });
+    start();
+    const [one] = add(IDEAS, '- [?] https://a.com/1');
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    desk.edit((o) => remove(o, [one!]));
+    finish();
+    await settled();
+    expect(sent).toHaveLength(0);
+    openai = () => new Promise((r) => { finish = () => r(says(['home'], 'How they work.')); });
+    answer = async () => 'A page';
+    const [two] = add(IDEAS, '- [?] https://a.com/2');
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    desk.edit((o) => remove(o, [two!]));
+    finish();
+    await settled();
+    expect(desk.readFor({ journal: true }).children(IDEAS)).toEqual([]);
+    expect([textOf(one!), textOf(two!), noteOf(two!)]).toEqual(['https://a.com/1', '[A page](https://a.com/2)', '']);
+  });
+
   it('are left alone while it is switched off, and get their turn after', async () => {
     start();
     expect(links.settings).toMatchObject({ titles: true, tags: false, canTag: false });
