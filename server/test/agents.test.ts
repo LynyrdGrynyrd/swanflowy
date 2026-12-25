@@ -524,6 +524,7 @@ describe('tools', () => {
     await me.sync();
     expect(me.o.get(test)!.parent).toBe(PRIVATE);
     expect(me.o.isDeleted(list)).toBe(false);
+    expect(me.o.children(health)).toEqual([]);
     expect((await act('search', { query: 'blood' })).total).toBe(0);
   });
 

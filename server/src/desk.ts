@@ -142,13 +142,15 @@ export class Desk {
   }
 
   /**
-   * What the owner has put on a page that the agent does not see stays there. Only what is there because of the agent comes
-   * back: it saw the journal then, or it deleted a bullet and a mirror there took over.
+   * What the owner has put on a page that the agent does not see stays there, and does not get a mirror elsewhere either. Only
+   * what is there because of the agent comes back: it saw the journal then, or it deleted a bullet and a mirror there took over.
    */
   private withoutUnhiding(drafts: Draft[], agent: string, untouched: ReadonlySet<string>): Draft[] {
     const o = this.outline;
     const pages = hiddenFrom({ journal: this.db.query('SELECT 1 FROM agents WHERE name = ? AND journal = 1').get(agent) !== undefined });
-    return drafts.filter((d) => d.t !== 'move' || untouched.has(d.id) || !pages.some((p) => isWithin(o, d.id, [p]) && !isWithin(o, d.parent, [p])));
+    const staying = new Set(drafts.flatMap((d) =>
+      (d.t === 'move' && !untouched.has(d.id) && pages.some((p) => isWithin(o, d.id, [p]) && !isWithin(o, d.parent, [p])) ? [d.id] : [])));
+    return drafts.filter((d) => !(d.t === 'move' ? staying.has(d.id) : d.t === 'set' && d.f === 'deleted' && d.v === null && staying.has(o.get(d.id)?.mirrorOf ?? '')));
   }
 
   /** What others have put into bullets that are about to go stays, in their place. */
