@@ -1,6 +1,6 @@
 import { devices, type Locator, type Page } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
-import { bullet, caretIn, expect, menu, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, menu, test, write } from './fixtures.ts';
 
 const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
 const PHONE = { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch };
@@ -197,4 +197,63 @@ test('a message stays while the mouse or the focus is on it, and each button of 
   await expect(app.getByRole('button', { name: 'Restore: Milk' })).toBeVisible();
   await press(app.getByRole('button', { name: 'Delete forever: Milk' }));
   await expect(app.getByRole('button', { name: 'Really delete: Milk' })).toBeFocused();
+});
+
+test('restoring the last one in the trash does not lead to the button that deletes another one', async ({ app }) => {
+  await write(app, `
+    Milk
+    Bread
+  `);
+  for (const text of ['Milk', 'Bread']) {
+    await caretIn(app, text);
+    await app.keyboard.press('Control+Shift+Backspace');
+  }
+  await go(app, '#/trash');
+  await press(app.getByRole('button', { name: /^Restore/ }).last());
+  await expect(app.getByRole('button', { name: /^Restore/ })).toHaveCount(1);
+  await expect(app.getByRole('button', { name: /^Restore/ })).toBeFocused();
+});
+
+test('in a search, Tab only goes under what can be seen, and Escape puts the caret back', async ({ app }) => {
+  await write(app, `
+    Vet
+    Household
+      Kettle
+    Car
+    Kettle for the car
+  `);
+  await caretIn(app, 'Car');
+  const search = app.getByRole('searchbox');
+  const find = async () => {
+    await app.keyboard.press('Control+f');
+    await app.keyboard.type('kettle');
+    await expect(bullet(app, 'Vet')).toHaveCount(0);
+  };
+  await find();
+  await app.keyboard.press('Enter');
+  await expect.poll(() => focusedText(app)).toContain('Household');
+  // The one above is not among the results.
+  await app.keyboard.press('Tab');
+  await expect.poll(() => focusedText(app)).toContain('Household');
+  await caretIn(app, 'Kettle for the car');
+  await app.keyboard.press('Tab');
+  await expect.poll(() => focusedText(app)).toContain('Kettle for the car');
+  await search.focus();
+  await app.keyboard.press('Escape');
+  await expect.poll(() => focusedText(app)).toContain('Car');
+  await expectOutline(app, `
+    Vet
+    Household
+      Kettle
+      Kettle for the car
+    Car
+  `);
+  // Also from the results, and when nothing was typed.
+  await find();
+  await app.keyboard.press('Enter');
+  for (let i = 0; i < 3; i++) await app.keyboard.press('Escape');
+  await expect.poll(() => focusedText(app)).toContain('Car');
+  await app.keyboard.press('Control+f');
+  await app.keyboard.press('Escape');
+  await expect.poll(() => focusedText(app)).toContain('Car');
 });

@@ -55,6 +55,8 @@ test('with the arrows one hears what each bullet is, and in which column a card 
   await app.keyboard.press('Enter');
   await app.keyboard.press('Control+Enter');
   await caretIn(app, 'Water');
+  await app.keyboard.type(' @2030-05-01 /star');
+  await app.keyboard.press('Enter');
   await app.keyboard.press('Control+ArrowUp');
   await caretIn(app, 'House', 0);
   // A plain one at the top has nothing to say.
@@ -64,7 +66,7 @@ test('with the arrows one hears what each bullet is, and in which column a card 
     return about(app);
   };
   expect(await next()).toBe('To-do, completed, priority 1, level 2');
-  expect(await next()).toBe('collapsed, 2 inside, level 2');
+  expect(await next()).toBe('Wed, May 1, 2030, starred, collapsed, 2 inside, level 2');
   expect(await next()).toBe('1 link');
   expect(await next()).toBe('');
 
@@ -105,7 +107,7 @@ test('what changes where the caret stays is said once, and nothing while one typ
   expect(await about(app)).toBe('level 2');
   expect(await said()).toEqual([]);
   for (const [key, what] of [
-    ['Control+Enter', 'Completed'], ['Control+Enter', 'Reopened'], ['Control+ArrowUp', 'Collapsed'], ['Control+ArrowDown', 'Expanded'], ['Shift+Tab', 'Moved out'], ['Tab', 'Moved in'],
+    ['Control+Enter', 'Completed'], ['Control+Enter', 'Reopened'], ['Control+ArrowUp', 'Collapsed'], ['Control+ArrowDown', 'Expanded'], ['Shift+Tab', 'Moved out'], ['Tab', 'Moved into House'],
     ['Control+z', 'Undone'], ['Alt+Shift+ArrowDown', 'Moved down'],
   ] as const) expect(await after(key), key).toEqual([what]);
   // It cannot go further, so nothing is said, and what was said about it before is not true any more.

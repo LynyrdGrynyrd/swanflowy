@@ -1,7 +1,7 @@
 import { Component, useEffect, useRef, useState } from 'react';
 import { App as NativeApp } from '@capacitor/app';
 import { formatDate, isDay, isMoments, ROOT } from '@swanflowy/core';
-import { closeTop, go, linkTo, openBullet, reveal, setQuery, START } from './address.ts';
+import { closeTop, endSearch, go, linkTo, openBullet, reveal, setQuery, START } from './address.ts';
 import { isNative } from './data/api.ts';
 import { askServer, disk, outline, sync, syncNow, useOutlineVersion } from './data/engine.ts';
 import { isLost, keepGoing } from './focus.ts';
@@ -253,7 +253,7 @@ function globalKeys() {
       if (e.key === 'Escape' && !typing && !e.defaultPrevented && !e.isComposing && !isCovered()) {
         const { picked, query, selection, quiet } = ui.get();
         if (picked) return () => ui.set(UNSELECTED);
-        if (query && !selection) return () => setQuery('');
+        if (query && !selection) return endSearch;
         if (quiet) return () => setQuiet(false);
       }
       return null;

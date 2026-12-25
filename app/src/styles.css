@@ -156,7 +156,10 @@ span.player { display: flex; align-items: center; flex: none; }
 .closed > .bullet i { box-shadow: 0 0 0 4.5px var(--line); }
 .closed > .bullet:hover i { scale: 1.2; }
 .mirror > .bullet i { border-radius: 1.5px; rotate: 45deg; background: var(--accent); }
-.starred > .bullet i { background: light-dark(#d98a00, #ffb84d); }
+.starred > .bullet i { background: light-dark(#b87300, #ffb84d); }
+/* A shape, not only a color. It would cut off the ring of a closed one, which is behind it instead. */
+.starred:not(.mirror) > .bullet i { min-width: 14px; min-height: 14px; border-radius: 0; clip-path: polygon(50% 2%, 64% 35%, 99% 38%, 72% 61%, 81% 96%, 50% 77%, 19% 96%, 28% 61%, 1% 38%, 36% 35%); }
+.starred.closed:not(.mirror) > .bullet { background: radial-gradient(circle, var(--line) 9px, transparent 9.5px); }
 .toggle { position: absolute; left: -22px; top: 3px; width: 22px; height: var(--lh); display: grid; place-items: center; opacity: 0; }
 .toggle svg { width: 10px; fill: none; stroke: var(--soft); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: rotate 0.12s; }
 .toggle[aria-expanded='true'] svg { rotate: 90deg; }
@@ -531,6 +534,7 @@ kbd { font: inherit; }
   .title .more { width: 44px; height: 44px; right: -9px; top: -4px; }
   .add-row { width: 44px; height: 44px; margin: 0 0 0 -12px; }
   .search, .player input { height: 44px; }
+  .toast button { min-width: 44px; min-height: 44px; margin: -10px -8px; }
   .entry .more { opacity: 1; display: flex; }
   .toast { bottom: calc(64px + env(safe-area-inset-bottom)); }
   .shell:has(> .bubble):not(:has(> .veil:not(.side))) .toast { bottom: calc(94px + env(safe-area-inset-bottom)); }

@@ -18,7 +18,7 @@ import { PLACES, type Place } from '../places.ts';
 import { permissionState, type Permission } from '../reminders.ts';
 import { focusLater, isTitle, rowOf, selectedRows, suggest } from '../screen.ts';
 import { useStore } from '../store.ts';
-import { said, toast, ui } from '../ui.ts';
+import { said, say, toast, ui } from '../ui.ts';
 import { Veil } from '../Veil.tsx';
 import { pinch } from './pinch.ts';
 
@@ -267,6 +267,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
     replaceText(row, target.field, target.start, target.end, `${lead}@${v}`, true, text);
     // On the other pages the bullet may go out of sight.
     if (ui.get().page !== 'outline') toast(describeDue(v, now), { label: 'Undo', run: undo });
+    else say(describeDue(v, now));
   };
   const clear = () => {
     ui.set({ datePicker: null });

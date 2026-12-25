@@ -1,4 +1,4 @@
-import { linksWritten, type Row } from '@swanflowy/core';
+import { describeDue, dueIn, joinDue, linksWritten, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { isCard, isColumn, isTitle } from '../screen.ts';
 import { ui } from '../ui.ts';
@@ -13,11 +13,14 @@ export function describe(row: Row): string {
   if (!node) return '';
   const inside = outline.children(row.cid).length;
   const isOnBoard = isColumn(row) || isCard(row);
+  const due = dueIn(node);
   return [
     isTitle(row) && 'title of this page',
     isColumn(row) && 'column',
     node.kind !== 'bullet' && kindName(node.kind),
     node.done !== null && 'completed',
+    due && describeDue(joinDue(due.date, due.repeat)),
+    node.starred !== null && 'starred',
     node.priority && `priority ${node.priority}`,
     row.id !== row.cid && (outline.isDeleted(row.cid) ? 'mirror, the original is in the trash' : 'mirror'),
     node.view === 'board' && 'board',

@@ -28,7 +28,7 @@ export function Board({ row, cid, selected }: { row: Row | null; cid: string; se
               </div>
             ))}
           </div>
-          <button className="add" onClick={() => addChild(column, column.cid, 'last')}><Plus size={15} />Card</button>
+          <button className="add" aria-label={`Add a card to ${nameOf(column.cid)}`} onClick={() => addChild(column, column.cid, 'last')}><Plus size={15} />Card</button>
         </Column>
       ))}
       <button className="add add-column" onClick={() => addChild(row, cid, 'last')}><Plus size={15} />Column</button>

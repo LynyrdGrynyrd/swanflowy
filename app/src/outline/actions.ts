@@ -7,6 +7,7 @@ import { chooseFiles, storeFile } from '../data/files.ts';
 import { focusLater, isCard, isTitle, linger, live, outermost, run, visible } from '../screen.ts';
 import { fail, redraw, say, toast, ui, UNSELECTED } from '../ui.ts';
 import { unfolded } from './motion.ts';
+import { nameOf } from './names.ts';
 
 const nodeOf = (row: Row) => outline.get(row.cid)!;
 const newRowFocus = (id: string, near: Row | null) => ({ id, key: near ? childKey(near, id) : id, at: 0 });
@@ -16,7 +17,7 @@ export const isBroken = (row: Row) => row.id !== row.cid && outline.isDeleted(ro
 /** The real parent and position of a row; for the page title, the inside of the opened bullet. */
 const parentId = (row: Row) => outline.get(row.id)!.parent;
 
-const lastVisible = (cid: string) => outline.children(cid).filter(visible).at(-1);
+const lastVisible = (cid: string) => outline.children(cid).filter(visible()).at(-1);
 
 export function addChild(row: Row | null, cid: string, where: 'first' | 'last', init: Partial<Node> = {}) {
   const after = where === 'first' ? null : (outline.children(cid).at(-1) ?? null);
@@ -111,9 +112,9 @@ const keepFocus = (rows: Row[]) => {
 
 export function indentRows(rows: Row[]) {
   if (rows.some(isTitle)) return;
-  if (!run(indent(outline, ids(rows), visible))) return;
+  if (!run(indent(outline, ids(rows), visible()))) return;
   keepFocus(rows);
-  say('Moved in');
+  say(`Moved into ${nameOf(parentId(rows[0]!))}`);
 }
 
 export function outdentRows(rows: Row[]) {
@@ -126,9 +127,12 @@ export function outdentRows(rows: Row[]) {
 
 export function shiftRows(rows: Row[], dir: -1 | 1) {
   if (rows.some(isTitle)) return;
-  if (!run(shift(outline, ids(rows), dir, rows[0]!.parent?.id ?? null, visible))) return;
+  const from = parentId(rows[0]!);
+  if (!run(shift(outline, ids(rows), dir, rows[0]!.parent?.id ?? null, visible()))) return;
   keepFocus(rows);
-  say(dir < 0 ? 'Moved up' : 'Moved down');
+  // At the end of a list, or of a column, it goes on in the next one.
+  const to = parentId(rows[0]!);
+  say(to !== from ? `Moved to ${nameOf(to)}` : dir < 0 ? 'Moved up' : 'Moved down');
 }
 
 export function toggleDoneRows(rows: Row[]) {
@@ -233,6 +237,7 @@ export async function attachFiles(row: Pick<Row, 'cid'>, files: Iterable<File>) 
     try {
       const ref: FileRef = await storeFile(file);
       run([{ t: 'file+', id: row.cid, file: ref }]);
+      say(`Attached ${file.name}`);
     } catch (error) {
       fail(error, 'Could not attach the file');
     }

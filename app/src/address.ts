@@ -3,7 +3,7 @@ import { isNative } from './data/api.ts';
 import { outline } from './data/engine.ts';
 import { depart, setQuiet } from './outline/motion.ts';
 import { PLACES, type Page } from './places.ts';
-import { focusLater, isApart, suggest, TITLE } from './screen.ts';
+import { focusLater, isApart, suggest, TITLE, type FocusTarget } from './screen.ts';
 import { CLOSED, closeBox, isNarrow, openBox, openCapture, setPreference, ui, UNSELECTED, type PartName } from './ui.ts';
 
 // Where we are is kept in the address, so that Back works.
@@ -152,6 +152,19 @@ export function setQuery(query: string) {
     history.replaceState(null, '', hash);
   }
   readAddress();
+}
+
+/** Where the caret was before it went to the search. */
+let before: FocusTarget | null = null;
+export const comesFrom = (place: FocusTarget | null) => { if (!ui.get().query) before = place; };
+
+/** Clears the search, and puts the caret back. */
+export function endSearch() {
+  setQuery('');
+  const back = () => before && focusLater(before);
+  // When clearing it means to go back in the history, that takes a moment.
+  if (ui.get().query) addEventListener('popstate', back, { once: true });
+  else back();
 }
 
 /** Limits the search to a bullet and what is in it, or not. */

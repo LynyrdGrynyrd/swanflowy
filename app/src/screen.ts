@@ -33,8 +33,15 @@ export const titleRow = (id: string): Row =>
 /** The inbox, the notes, the ideas and the journal are in the menu. Home is for the lists that the owner made. */
 export const isApart = (id: string) => id in LISTS && outline.get(id)?.parent === ROOT;
 
-/** Bullets the user cannot see should not get in the way of moving others. */
-export const visible = (id: string) => (ui.get().showDone || linger.has(id) || outline.content(id)?.done === null) && !isApart(id);
+/** Which bullets can be seen now: the others should not get in the way of moving these. A search shows only some, also completed ones. */
+export function visible(): (id: string) => boolean {
+  if (live.search) {
+    const shown = new Set([...live.layout.byKey.values()].map((r) => r.id));
+    return (id) => shown.has(id);
+  }
+  const { showDone } = ui.get();
+  return (id) => (showDone || linger.has(id) || outline.content(id)?.done === null) && !isApart(id);
+}
 
 export function rowOf(key: string): Row | undefined {
   const { root, page } = ui.get();

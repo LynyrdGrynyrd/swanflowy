@@ -17,7 +17,9 @@ export function placeOf(el: HTMLElement): () => HTMLElement | undefined {
   return () => {
     if (!isGone(el)) return el;
     if (!page?.isConnected) return undefined;
-    const next = after.find((e) => !isGone(e)) ?? stops(page).at(-1);
+    const last = stops(page).at(-1);
+    // Behind the end of a list, the first button of its last one: its last may be the one that deletes.
+    const next = after.find((e) => !isGone(e)) ?? stops(last?.closest('.entry') ?? page).at(last?.closest('.entry') ? 0 : -1);
     // In a list, the same button of the next one.
     return (el.className && next?.closest('.entry')?.querySelector<HTMLElement>(`button.${el.classList[0]}`)) || next;
   };

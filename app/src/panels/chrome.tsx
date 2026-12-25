@@ -4,7 +4,7 @@ import {
   Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
 } from 'lucide-react';
 import { agenda, isDay, INBOX, LISTS, MOMENTS, nodeLink, NOTES, ROOT, searchLink, searchOf, type Node } from '@swanflowy/core';
-import { linkProps, linkTo, setQuery } from '../address.ts';
+import { comesFrom, endSearch, linkProps, linkTo, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, useOutlineVersion, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
@@ -12,6 +12,7 @@ import { indentRows, outdentRows, pickFiles, setKind, shiftRows, undo } from '..
 import { addDate, commandsFor, editNote } from '../outline/commands.ts';
 import { setQuiet } from '../outline/motion.ts';
 import { nameOf } from '../outline/names.ts';
+import { spotOf } from '../outline/spot.ts';
 import { ADDED, FIXED, PLACES, type Page } from '../places.ts';
 import { caretNow, focusLater, isTitle, live, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
@@ -78,11 +79,12 @@ export function TopBar() {
         <input
           ref={field} type="search" placeholder="Search" aria-label="Search" defaultValue={query} enterKeyHint="search" autoCapitalize="none"
           onChange={(e) => setQuery(e.target.value)}
+          onFocus={(e) => comesFrom(spotOf(e.relatedTarget)?.row ?? null)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               e.currentTarget.value = '';
-              setQuery('');
               e.currentTarget.blur();
+              endSearch();
             } else if (e.key === 'Enter' || e.key === 'ArrowDown') {
               e.preventDefault();
               document.querySelector<HTMLElement>('.rows [data-field=text]')?.focus();
