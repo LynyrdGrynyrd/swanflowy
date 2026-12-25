@@ -279,6 +279,42 @@ public class RemindersTest {
         assertEquals(List.of("mine"), ids());
     }
 
+    @Test
+    public void saysOnceThatThePhoneWasSignedOut() throws Exception {
+        int[] status = { 401 };
+        try (ServerSocket server = serve(status, "[]", new ArrayList<>())) {
+            String url = "http://127.0.0.1:" + server.getLocalPort();
+            Reminders.connect(app, url, "old");
+            refresh();
+            assertEquals(List.of("Swanflowy is signed out"), shown());
+            Notification told = shadowOf(notifications).getAllNotifications().get(0);
+            assertEquals("Sign in again to get new reminders", told.extras.getString(Notification.EXTRA_TEXT));
+            assertNull(told.actions);
+            Intent open = shadowOf(told.contentIntent).getSavedIntent();
+            assertEquals(MainActivity.class.getName(), open.getComponent().getClassName());
+            assertNull("it is not about a bullet", open.getStringExtra(Reminders.REVEAL));
+
+            notifications.cancelAll();
+            refresh();
+            assertEquals(List.of(), shown());
+
+            // The next time that it happens is news again. Until somebody signs in, opening the app changes nothing.
+            Reminders.connect(app, url, "new");
+            refresh();
+            Reminders.connect(app, url, "new");
+            assertEquals(List.of("Swanflowy is signed out"), shown());
+            Reminders.connect(app, url, "newest");
+            assertEquals(List.of(), shown());
+
+            // Somebody signed in while the server was asked with the old one.
+            Reminders.signedOut(app, "new");
+            assertEquals(List.of(), shown());
+            status[0] = 500;
+            refresh();
+            assertEquals(List.of(), shown());
+        }
+    }
+
     /** Gives everyone who asks the same answer, until it is closed. */
     private static ServerSocket serve(int[] status, String json, List<String> asked) throws IOException {
         ServerSocket server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress());

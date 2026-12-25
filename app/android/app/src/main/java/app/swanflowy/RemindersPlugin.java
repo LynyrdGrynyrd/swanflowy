@@ -72,7 +72,7 @@ public class RemindersPlugin extends Plugin {
     @PluginMethod
     public void connect(PluginCall call) {
         String url = call.getString("url", "");
-        Reminders.store(getContext()).edit().putString("url", url).putString("token", call.getString("token", "")).apply();
+        Reminders.connect(getContext(), url, call.getString("token", ""));
         if (url.isEmpty()) RefreshWorker.stop(getContext());
         else RefreshWorker.start(getContext());
         call.resolve();

@@ -39,6 +39,8 @@ final class Reminders {
     static final String SNOOZE = "app.swanflowy.SNOOZE";
     private static final long HOUR = 60 * 60 * 1000;
     private static final String ANSWERED = "answered";
+    /** The token that the server did not accept, once that was said. Also the name of the notification that says so. */
+    private static final String REFUSED = "refused";
 
     private Reminders() {}
 
@@ -132,40 +134,59 @@ final class Reminders {
         store(context).edit().putString(ANSWERED, left.toString()).commit();
     }
 
+    /** Where to ask for new reminders. With another token, that the phone was signed out is old news. */
+    static synchronized void connect(Context context, String url, String token) {
+        SharedPreferences store = store(context);
+        if (!token.equals(store.getString("token", ""))) context.getSystemService(NotificationManager.class).cancel(REFUSED, 0);
+        store.edit().putString("url", url).putString("token", token).apply();
+    }
+
+    /** Says so once, unless somebody signed in again while the server was asked. */
+    static synchronized void signedOut(Context context, String token) {
+        SharedPreferences store = store(context);
+        if (!token.equals(store.getString("token", "")) || token.equals(store.getString(REFUSED, null))) return;
+        store.edit().putString(REFUSED, token).commit();
+        context.getSystemService(NotificationManager.class).notify(
+            REFUSED, 0, notification(context, 0, new Intent(context, MainActivity.class), context.getString(R.string.signed_out), context.getString(R.string.sign_in)).build()
+        );
+    }
+
     static boolean isExact(Context context) {
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.S || context.getSystemService(AlarmManager.class).canScheduleExactAlarms();
     }
 
     private static void show(Context context, Item item, long time) {
-        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        int number = item.key().hashCode();
+        Intent open = new Intent(context, MainActivity.class).putExtra(REVEAL, item.id());
+        context.getSystemService(NotificationManager.class).notify(
+            number,
+            notification(context, number, open, item.title(), DateFormat.getTimeFormat(context).format(new Date(time)))
+                .setCategory(android.app.Notification.CATEGORY_REMINDER)
+                .setWhen(time)
+                .setShowWhen(true)
+                .addAction(button(context, item, DONE, R.string.done))
+                .addAction(button(context, item, SNOOZE, R.string.snooze))
+                .build()
+        );
+    }
+
+    /** What all notifications have in common. A tap opens the app. */
+    private static android.app.Notification.Builder notification(Context context, int number, Intent open, String title, String text) {
         NotificationChannel channel = new NotificationChannel(
             CHANNEL, context.getString(R.string.reminders), NotificationManager.IMPORTANCE_HIGH
         );
         channel.enableVibration(true);
-        manager.createNotificationChannel(channel);
-
-        int number = item.key().hashCode();
-        Intent open = new Intent(context, MainActivity.class)
-            .putExtra(REVEAL, item.id())
-            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        manager.notify(
-            number,
-            new android.app.Notification.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_reminder)
-                .setColor(context.getColor(R.color.accent))
-                .setContentTitle(item.title())
-                .setContentText(DateFormat.getTimeFormat(context).format(new Date(time)))
-                .setCategory(android.app.Notification.CATEGORY_REMINDER)
-                .setWhen(time)
-                .setShowWhen(true)
-                .setAutoCancel(true)
-                .addAction(button(context, item, DONE, R.string.done))
-                .addAction(button(context, item, SNOOZE, R.string.snooze))
-                .setContentIntent(
-                    PendingIntent.getActivity(context, number, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
-                )
-                .build()
-        );
+        context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
+        open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return new android.app.Notification.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_reminder)
+            .setColor(context.getColor(R.color.accent))
+            .setContentTitle(title)
+            .setContentText(text)
+            .setAutoCancel(true)
+            .setContentIntent(
+                PendingIntent.getActivity(context, number, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
+            );
     }
 
     private static android.app.Notification.Action button(Context context, Item item, String action, int label) {
