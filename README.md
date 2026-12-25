@@ -337,7 +337,7 @@ npm run typecheck
 - `e2e/speed.spec.ts` compares 30,000 bullets with 900, and has a limit for the size of the app. A comment at each says what to do
   when it is reached.
 - GitHub runs all tests on every push (`.github/workflows/checks.yml`). It also builds the Android app, without the
-  signing key, and installs the server with Docker Compose as described above.
+  signing key, starts it on an emulator (`scripts/try-apk.sh`), and installs the server with Docker Compose as described above.
 - `docs/guide.md` says how to use each part, and `docs/knots.md` lists the knots that were untangled in the code, and the ones left as they are.
 
 ### The Android app
