@@ -136,7 +136,7 @@ test('what was moved out of a list offline stays when another device deletes tha
 
 test('a link to a bullet that this device does not have yet opens it when it arrives', async ({ app, device }) => {
   const other = await device();
-  await other.route('**/api/{sync,wait}*', (route) => route.abort());
+  await other.context().setOffline(true);
   await write(app, `
     Trip
       Hotel
@@ -147,8 +147,7 @@ test('a link to a bullet that this device does not have yet opens it when it arr
   const link = new URL(app.url()).hash;
   await other.evaluate((to) => { location.hash = to; }, link);
   await expect(other.locator('.row')).toHaveCount(0);
-  await other.unroute('**/api/{sync,wait}*');
-  await other.evaluate(() => dispatchEvent(new Event('online')));
+  await other.context().setOffline(false);
   await expect(other.locator('h1')).toHaveText('Trip');
   await expectOutline(other, 'Hotel');
 });
