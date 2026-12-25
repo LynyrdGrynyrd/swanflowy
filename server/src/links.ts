@@ -107,7 +107,7 @@ export class Links {
     const page = await this.#read(address, needsTags, AbortSignal.any([signal, AbortSignal.timeout(PATIENCE)]));
     if (!page?.title || signal.aborted) return;
     const named = needsTitle ? link(page.title, address) : text;
-    if (needsTitle) this.#desk.edit((o) => (isOpen(o, id, text) ? [{ t: 'text', id, f: 'text', base: text, v: named }] : []));
+    if (needsTitle) this.#desk.tend(id, () => this.#desk.edit((o) => (isOpen(o, id, text) ? [{ t: 'text', id, f: 'text', base: text, v: named }] : [])));
     if (!needsTags || !page.text || !isOpen(this.#desk.readFor({ journal: false }), id, named)) return;
 
     let answer: string;
@@ -129,7 +129,7 @@ export class Links {
     const drafts: Draft[] = [];
     if (tags.length) drafts.push({ t: 'text', id, f: 'text', base: named, v: `${named} ${tags.join(' ')}` });
     if (about) drafts.push({ t: 'text', id, f: 'note', base: '', v: about });
-    this.#desk.change(WRITER, `Described “${page.title}”`, drafts, id);
+    this.#desk.tend(id, () => this.#desk.change(WRITER, `Described “${page.title}”`, drafts, id));
   }
 }
 

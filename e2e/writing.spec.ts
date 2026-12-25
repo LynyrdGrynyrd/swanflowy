@@ -550,6 +550,7 @@ test('a bullet with a date is called by it in words, and a link to it leaves the
 });
 
 test('at midnight the page begins again, and the writing goes on', async ({ app }) => {
+  test.slow(); // WebKit on GitHub took 15 to 30 seconds for it.
   await app.clock.install({ time: new Date(new Date().setHours(23, 58, 30, 0)) });
   await app.reload();
   const all = Array.from({ length: 200 }, (_, i) => `Line ${i}`);

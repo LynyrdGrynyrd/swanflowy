@@ -4,7 +4,8 @@ import {
   type CheckKind, type Draft, type FileRef, type Kind, type Node, type Outline, type Priority, type Query, type Task, type TextField, type Tree,
 } from '@swanflowy/core';
 import { allows } from './agents.ts';
-import type { Desk, Seen } from './desk.ts';
+import { sha256 } from './auth.ts';
+import type { Change, Desk, OwnChange, Seen } from './desk.ts';
 import type { Files } from './files.ts';
 import { isHidden } from './private.ts';
 
@@ -30,6 +31,8 @@ export interface Result {
   data: Record<string, unknown>;
   /** What was asked for, when that is a file. It is on the server. */
   file?: FileRef;
+  /** What it changed. */
+  change?: Change | null;
 }
 
 /** The part of JSON Schema that is used here. */
@@ -37,7 +40,7 @@ type Field = { description: string } & (
   | { type: 'string'; enum?: readonly string[]; maxLength?: number }
   | { type: 'integer'; minimum: number; maximum: number }
   | { type: 'boolean' }
-  | { type: 'array'; items: { type: 'string' }; minItems: number; maxItems: number }
+  | { type: 'array'; items: { type: 'string' | 'integer' }; minItems: number; maxItems: number }
 );
 interface Schema {
   type: 'object';
@@ -144,7 +147,7 @@ function bullet(o: Outline, given: string): Node {
   // By nothing but what was sent: a bullet that was deleted can live on in a mirror that the agent does not see.
   if (!node || o.isDeleted(node.id)) {
     throw new ToolError(`There is no bullet with the id ${cutAt(given, 60)}. ${isLikeId(idIn(given))
-      ? 'If there was one, it is in the trash, and only the owner can restore it.' : 'Ids are what lines end with in {braces}: find it with search, or with fetch "top".'}`);
+      ? 'If there was one, it is in the trash, where the owner can restore it.' : 'Ids are what lines end with in {braces}: find it with search, or with fetch "top".'}`);
   }
   return node;
 }
@@ -169,6 +172,8 @@ const withoutId = (o: Outline, text: string) => text.replace(/ \{([\w-]{7,})\}$/
 
 // ---- showing bullets ---------------------------------------------------------------
 
+const minute = (at: number) => formatDate(new Date(at), true);
+
 function details(o: Outline, node: Node, address: string): Record<string, unknown> {
   const due = dueIn(node);
   shown(node, 'text', 'note');
@@ -176,6 +181,8 @@ function details(o: Outline, node: Node, address: string): Record<string, unknow
     id: node.id, text: node.text, ...(node.note ? { note: node.note } : {}), kind: node.kind === 'bullet' ? 'note' : node.kind,
     done: node.done !== null, ...(node.priority ? { priority: node.priority } : {}), ...(due ? { due: due.date } : {}),
     ...(due?.repeat ? { repeat: due.repeat } : {}), ...(node.starred !== null ? { starred: true } : {}), ...(node.by ? { by: node.by } : {}),
+    created: minute(node.created), ...(node.done !== null ? { finished: minute(node.done) } : node.lastDone ? { last_finished: minute(node.lastDone) } : {}),
+    ...(node.files.length ? { files: node.files.map(({ name, type, size }) => ({ name, type, size })) } : {}),
     path: placeOf(o, node.id), url: `${address}/${nodeLink(node.id)}`,
   };
 }
@@ -247,10 +254,13 @@ function readArgs(schema: Schema, given: unknown): Args {
         if (value === 'true' || value === 'false') value = value === 'true';
         if (typeof value !== 'boolean') throw wrong('true or false');
         break;
-      case 'array':
-        if (typeof value === 'string') value = [value];
-        if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) throw wrong('a list of texts');
-        if (value.length < field.minItems || value.length > field.maxItems) throw wrong(`a list of ${field.minItems} to ${field.maxItems}`);
+      case 'array': {
+        const isText = field.items.type === 'string';
+        const list = (Array.isArray(value) ? value : [value]).map((v) => (!isText && typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v));
+        if (list.some((v) => (isText ? typeof v !== 'string' : !Number.isSafeInteger(v)))) throw wrong(isText ? 'a list of texts' : 'a list of whole numbers');
+        if (list.length < field.minItems || list.length > field.maxItems) throw wrong(`a list of ${field.minItems} to ${field.maxItems}`);
+        value = list;
+      }
     }
     out[name] = value;
   }
@@ -391,8 +401,9 @@ function addCheckIn(args: Args, { o, desk, agent, now = new Date() }: Context & 
   if (!text) throw new ToolError('There is nothing in "text"');
 
   const { drafts, id } = c.kind === 'words' ? answerTo(o, c, day, text, agent.name) : { drafts: checkIn(o, day, c, readValue(c.name, c.kind, text)), id: day };
-  desk.change(agent.name, `Checked in “${c.name}” for ${day}: ${text}`, drafts, id);
+  const change = desk.change(agent.name, `Checked in “${c.name}” for ${day}: ${text}`, drafts, id);
   return {
+    change,
     text: `Checked in for ${day}:\n${branch(o, id, { depth: 0, done: true, limit: 5000 }).text || '(nothing)'}`,
     data: { checked_in: { day, name: c.name, value: text } },
   };
@@ -425,7 +436,8 @@ export const TOOLS: readonly Tool[] = [
     title: 'Search',
     description: `Find notes, to-dos and ideas. A word may also be in the name of a list that the bullet is in, as in groceries is:todo; to see all that is in a list, fetch it. Also understands "exact phrase",
 -without, #tag, is:todo is:idea is:done is:starred is:repeating priority:1 has:date has:note has:file by:agent, the date in a bullet as date:today date:overdue date:week
-before:2026-12-31 after:tomorrow, and when it was edited or made as changed:7d created:24h. Completed items are left out without is:done.`.replace(/\n/g, ' '),
+before:2026-12-31 after:tomorrow, and when it was edited or made as changed:7d created:24h. Completed items are left out without is:done. For what got
+done lately use is:done changed:7d and look at "finished", and for what repeats changed:7d and "last_finished".`.replace(/\n/g, ' '),
     needs: 'read',
     asJson: true,
     input: obj({
@@ -623,11 +635,12 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
       const made = addTo(o, parent, trees, args.position as string | undefined);
       const what = `Added “${title(blankNode('x', ROOT, 'a', trees[0]!))}”${count > 1 ? ` and ${count - 1} more` : ''}`;
       const listName = nameOf(o, parent);
-      desk.change(agent.name, `${what} to ${listName}`, made.drafts, made.ids[0]!);
+      const change = desk.change(agent.name, `${what} to ${listName}`, made.drafts, made.ids[0]!);
       const added = made.ids.flatMap((id) => [o.get(id)!, ...o.walk(id)]);
       const notes = sayOnlyWords(added.slice(0, 100).flatMap((n) => onlyWords(n, now)), agent);
       if (due && !splitDue(due).repeat && trees.some((t) => t.kind === undefined)) notes.push('A note leaves the tasks after that day. Something to do needs kind "todo".');
       return {
+        change,
         text: [`Added to ${listName}:\n${made.ids.map((id) => branch(o, id, { depth: 50, done: true, limit: 5000 }).text).join('\n').slice(0, 8000)}`, ...notes].join('\n\n'),
         data: { added: made.ids.map((id) => details(o, o.get(id)!, address)) },
       };
@@ -677,14 +690,14 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
         drafts.push({ t: 'set', id, f: 'starred', v: args.starred ? now.getTime() : null });
       }
       if (!drafts.length) return { text: `Nothing to change: ${tagged(node)}`, data: { updated: details(o, node, address) } };
-      desk.change(agent.name, `Changed “${title(node)}”`, drafts, id);
+      const change = desk.change(agent.name, `Changed “${title(node)}”`, drafts, id);
       const after = o.get(id)!;
       const notes = args.text === undefined ? [] : sayOnlyWords(onlyWords(after, now).filter((w) => !node.text.includes(w)), agent);
       const [gone, left] = [dueIn(node), dueIn(after)];
       if (gone && args.due === undefined && (!left || (gone.field === 'text' && left.field === 'note'))) {
         notes.push(`Its date @${joinDue(gone.date, gone.repeat)} is gone. Set it again with due.`);
       }
-      return { text: [`Changed: ${tagged(after)}${args.note === undefined ? '' : `\n  > ${after.note}`}`, ...notes].join('\n\n'), data: { updated: details(o, after, address) } };
+      return { change, text: [`Changed: ${tagged(after)}${args.note === undefined ? '' : `\n  > ${after.note}`}`, ...notes].join('\n\n'), data: { updated: details(o, after, address) } };
     },
   },
   {
@@ -701,14 +714,14 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
       const ids = [...new Set((args.ids as string[]).map((id) => original(o, id).id))];
       const done = args.done !== false;
       // The log of what repeats can be on a page that the agent does not see.
-      desk.change(agent.name, `${done ? 'Completed' : 'Reopened'} ${quoted(o, ids)}`, (whole) => setDone(whole, ids, done, now), ids[0]!);
+      const change = desk.change(agent.name, `${done ? 'Completed' : 'Reopened'} ${quoted(o, ids)}`, (whole) => setDone(whole, ids, done, now), ids[0]!);
       const lines = ids.map((id) => {
         const node = o.get(id)!;
         const due = dueIn(node);
         const open = due?.repeat ? `repeats; next ${due.date}` : 'open again, with what repeats around it';
         return `${tagged(node)}${done && node.done === null ? ` (${open})` : ''}`;
       });
-      return { text: `${done ? 'Completed' : 'Reopened'}:\n${lines.join('\n')}`, data: { updated: ids.map((id) => details(o, o.get(id)!, address)) } };
+      return { change, text: `${done ? 'Completed' : 'Reopened'}:\n${lines.join('\n')}`, data: { updated: ids.map((id) => details(o, o.get(id)!, address)) } };
     },
   },
   {
@@ -735,9 +748,9 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
         if (after === null) throw new ToolError(`“${title(o.get(given))}” is not directly inside ${nameOf(o, parent)}`);
         if (ids.includes(after)) throw new ToolError('"after" is one of the bullets that are being moved');
       }
-      desk.change(agent.name, `Moved ${quoted(o, ids.map((id) => o.contentId(id)))} to ${nameOf(o, parent)}`,
+      const change = desk.change(agent.name, `Moved ${quoted(o, ids.map((id) => o.contentId(id)))} to ${nameOf(o, parent)}`,
         [...openList(o, parent), ...moveTo(o, ids, parent, after)], ids[0]!);
-      return { text: `Moved ${ids.length} to ${pathOf(o, ids[0]!)}`, data: { moved: ids } };
+      return { change, text: `Moved ${ids.length} to ${pathOf(o, ids[0]!)}`, data: { moved: ids } };
     },
   },
   {
@@ -755,12 +768,41 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
       const inside = ids.reduce((n, id) => n + [...o.walk(id)].length, 0);
       const what = `${quoted(o, ids.map((id) => o.contentId(id)))}${inside ? `, with ${inside} inside` : ''}`;
       // A mirror inherits what is deleted, also one on a page that the agent does not see.
-      desk.change(agent.name, `Deleted ${what}`, (whole) => {
+      const change = desk.change(agent.name, `Deleted ${what}`, (whole) => {
         const holder = ids.find((id) => [...whole.walk(id)].some((n) => isWithin(whole, n.id, hiddenFrom(agent))));
         if (holder) throw new ToolError(`“${title(o.get(holder))}” cannot be deleted: there is something private in it`);
         return remove(whole, ids);
       }, ids[0]!);
-      return { text: `Moved to the trash: ${what}`, data: { deleted: ids } };
+      return { change, text: `Moved to the trash: ${what}`, data: { deleted: ids } };
+    },
+  },
+  {
+    name: 'undo',
+    title: 'Undo',
+    description: `Take back changes that you made yourself, by the numbers in the answers: what you added goes to the trash, and what you changed, moved,
+checked off or deleted is as it was. Each goes back as a whole, and only while all that it changed is just as you left it. If you changed the same thing
+again yourself, or put something in it, give both numbers. Without numbers, it lists what you can take back now.`.replace(/\n/g, ' '),
+    needs: 'add',
+    destructive: true,
+    input: obj({
+      changes: { type: 'array', items: { type: 'integer' }, minItems: 1, maxItems: 100, description: 'Their numbers' },
+    }),
+    run(args, { desk, agent }) {
+      const list = (changes: OwnChange[]) => changes.map(({ n, at, what }) => `${n}: ${what} (${minute(at)})`).join('\n');
+      if (!args.changes) {
+        const latest = desk.ownChanges(agent);
+        return {
+          text: latest.length ? `What you can take back now, the latest first:\n${list(latest)}` : 'There is nothing of yours that you can take back now.',
+          data: { latest: latest.map(({ n, at, what }) => ({ change: n, at: minute(at), what })) },
+        };
+      }
+      const numbers = [...new Set(args.changes as number[])];
+      const undone = desk.takeBackOwn(agent, numbers);
+      const left = numbers.filter((n) => !undone.some((c) => c.n === n));
+      // The same words whatever the reason, so that nobody learns what there is where they can't look.
+      const why = `You can't take back ${left.join(', ')}. Either that was done already, or something about it was changed since, or it is too long ago.`;
+      if (!undone.length) throw new ToolError(why);
+      return { text: `Taken back:\n${list(undone)}${left.length ? `\n\n${why}` : ''}`, data: { undone: undone.map(({ n }) => n), not_undone: left } };
     },
   },
 ];
@@ -784,7 +826,21 @@ export function runTool(name: string, args: unknown, ctx: Context): Result {
     const given = readArgs(asShownTo(ctx.agent, tool).input, args);
     // Of an attachment it is not even said that it is hidden.
     if (!tool.asFile) for (const id of [given.id, given.ids, given.to, given.after].flat()) if (typeof id === 'string') checkHidden(ctx.agent, id);
-    return tool.run(given, { ...ctx, o: ctx.desk.readFor(ctx.agent) });
+    const run = () => tool.run(given, { ...ctx, o: ctx.desk.readFor(ctx.agent) });
+    if (tool.needs === 'read') return run();
+    // An agent whose answer got lost asks again. That must not add something twice, or complete it for the next time as well.
+    const asked = name === 'add' ? sha256(JSON.stringify(Object.entries(given).sort())) : name === 'complete' && given.done !== false ? sha256(JSON.stringify(given.ids)) : '';
+    const before = asked ? ctx.desk.answerBefore(ctx.agent, asked) : null;
+    if (before) {
+      for (const id of (given.ids as string[] | undefined) ?? []) original(ctx.desk.readFor(ctx.agent), id);
+      const text = `You asked for just this a few minutes ago, so it was not done again. If you mean it once more, wait five minutes. The answer was:\n\n${before.text}`;
+      return { text, data: { ...before.data, repeated: true } };
+    }
+    const { change, ...result } = run();
+    if (!change) return result;
+    const answer = { text: `${result.text}\n\n(Change ${change.n}. To take it back, use undo.)`, data: { ...result.data, change: change.n } };
+    ctx.desk.keep(ctx.agent, change, { needs: tool.needs, asked, answer: asked ? answer : null });
+    return answer;
   } finally {
     seen = null;
   }

@@ -1,21 +1,36 @@
-import { DAY, hiddenFrom, isShared, isWithin, moveTo, Outline, ROOT, undoCheckIns, type Agent, type AgentRun, type Draft, type LogEntry, type Node, type TextField, type UndoRun } from '@swanflowy/core';
+import { DAY, hiddenFrom, isShared, isWithin, moveTo, Outline, ROOT, undoCheckIns, type Access, type Agent, type AgentRun, type Draft, type LogEntry, type Node, type TextField, type UndoRun } from '@swanflowy/core';
+import { allows } from './agents.ts';
+import { sha256 } from './auth.ts';
 import type { Database } from './db.ts';
 import { without } from './private.ts';
+import type { Result } from './tools.ts';
 
 /** An agent that did nothing for this long has begun something new. */
 const PAUSE = 10 * 60_000;
 /** So many stretches of work are shown of each agent, and so many changes of each. */
 const RUNS = 100;
+/** So many of its latest changes an agent can take back itself. */
+const OWN_CHANGES = 100;
+/** The same request again within this time is about an answer that got lost. */
+const AGAIN = 5 * 60_000;
 
 /** What an agent was last shown of a bullet. */
 export type Seen = Map<string, Partial<Record<TextField, string>>>;
 
 /** Something that an agent did, and what undoes it. */
 interface Entry { n: number; at: number; drafts: Draft[] }
+/** What of it is still so, and all the bullets that it was about. */
+type Left = Entry & { ids: Set<string> };
+
+/** The same as the agent is told about it, with what undoes it. */
+export interface Change { n: number; what: string; node: string | null; undo: Draft[] }
+/** What the agent can take back itself: what it needed to be allowed, what it asked for and was told, and how it left everything. */
+export interface OwnChange extends Change { by: Agent; at: number; needs: Access; asked: string; answer: Result | null; left: string }
 
 const partOf = (d: Draft) => `${d.id} ${d.t === 'set' ? d.f : d.t}`;
 /** When that part of a bullet was changed last. */
 const changedAt = (node: Node | undefined, d: Draft) => (d.t === 'set' ? node?.st[d.f] : d.t === 'move' ? node?.st.move : node?.updated) ?? 0;
+const isDeleting = (d: Draft) => d.t === 'set' && d.f === 'deleted' && d.v !== null;
 const isRestoring = (d: Draft) => d.t === 'set' && d.f === 'deleted' && d.v === null;
 
 /**
@@ -28,6 +43,8 @@ export class Desk {
   private withJournal!: Outline;
   private withoutJournal!: Outline;
   private seen = new Map<string, Seen>();
+  /** The latest last, until the server starts again. */
+  private own = new Map<string, OwnChange[]>();
 
   constructor(db: Database) {
     this.db = db;
@@ -62,19 +79,101 @@ export class Desk {
   }
 
   /** Makes the edits, and writes down who did what so that it can be undone. Edits that depend on what the agent does not see are worked out here. */
-  change(agent: string, what: string, edits: Draft[] | ((whole: Outline) => Draft[]), node: string | null): void {
+  change(agent: string, what: string, edits: Draft[] | ((whole: Outline) => Draft[]), node: string | null): Change | null {
     const drafts = typeof edits === 'function' ? edits(this.outline) : edits;
     // A list or a day stays when the first thing in it goes again: by then there is more in it.
     const undo = this.outline.run(drafts, { undo: false })
-      .filter((d) => !(d.t === 'set' && d.f === 'deleted' && d.v !== null && isShared(d.id)));
+      .filter((d) => !(isDeleting(d) && isShared(d.id)));
+    let n = 0;
     this.save(() => {
       if (!undo.length) return;
       // The bullets say themselves when that was: `asLeft` compares it.
       const at = Math.max(...undo.map((d) => changedAt(this.outline.get(d.id), d))) || Date.now();
-      this.db.query('INSERT INTO agent_log (at, agent, what, node, undo) VALUES (?, ?, ?, ?, ?)')
-        .run(at, agent, what.slice(0, 300), node, JSON.stringify(undo));
+      n = Number(this.db.query('INSERT INTO agent_log (at, agent, what, node, undo) VALUES (?, ?, ?, ?, ?)')
+        .run(at, agent, what.slice(0, 300), node, JSON.stringify(undo)).lastInsertRowid);
+    });
+    return n ? { n, what, node, undo } : null;
+  }
+
+  // ---- what an agent takes back itself ----
+
+  /** Keeps a change for the agent that made it: to take it back, and for when the answer does not arrive. */
+  keep(by: Agent, change: Change, about: Pick<OwnChange, 'needs' | 'asked' | 'answer'>): void {
+    const now = Date.now();
+    const own = (this.own.get(by.id) ?? []).slice(1 - OWN_CHANGES);
+    for (const c of own) if (now - c.at > AGAIN) c.answer = null;
+    const undo = this.withoutReviving(change.undo);
+    this.own.set(by.id, [...own, { ...change, undo, by, at: now, ...about, left: this.stateOf(by, undo) }]);
+  }
+
+  /** What was answered to the same request a moment ago, unless nothing is left of what it did. */
+  answerBefore(agent: Agent, asked: string): Result | null {
+    this.sync();
+    const o = this.outline;
+    const own = this.own.get(agent.id) ?? [];
+    const before = own.findLast((c) => c.asked === asked && Date.now() - c.at <= AGAIN);
+    // Who went on with it did get the answer, and means it.
+    const isOfIt = (d: Draft) => before!.undo.some(({ id }) => id === d.id);
+    if (before && own.slice(own.indexOf(before) + 1).some((c) => c.undo.some(isOfIt))) return null;
+    const checked = before?.undo.flatMap((d) => (d.t === 'set' && (d.f === 'done' || d.f === 'lastDone') ? [[o.get(d.id)?.[d.f], d.v]] : [])) ?? [];
+    const isLeft = checked.length ? checked.some(([is, was]) => is && is !== was) : before?.undo.some((d) => isDeleting(d) && !o.isDeleted(d.id));
+    return isLeft ? before!.answer : null;
+  }
+
+  /** What this agent can take back now, the latest first. */
+  ownChanges(agent: Agent): OwnChange[] {
+    this.sync();
+    return (this.own.get(agent.id) ?? []).filter((c) => this.isAsItLeft(agent, c)).reverse();
+  }
+
+  /** Takes back those of its own changes that it can, each as a whole, and returns them. For the owner that is one more thing it did. */
+  takeBackOwn(agent: Agent, numbers: readonly number[]): OwnChange[] {
+    this.sync();
+    const own = this.own.get(agent.id) ?? [];
+    return own.filter(({ n }) => numbers.includes(n)).reverse().filter((c) => {
+      if (!this.isAsItLeft(agent, c)) return false;
+      this.change(agent.name, `Took back: ${c.what}`, c.undo.map((d) => (d.t === 'text' ? { ...d, base: this.outline.get(d.id)![d.f] } : d)), c.node);
+      own.splice(own.indexOf(c), 1);
+      // What it writes next starts from what is there now, not from what is gone again.
+      for (const d of c.undo) this.seenBy(agent.id).delete(d.id);
+      return true;
     });
   }
+
+  /** What the server adds to a bullet by itself, such as the title of a link, is nobody going on with it. */
+  tend(id: string, make: () => void): void {
+    this.sync();
+    const own = [...this.own.values()].flat().filter((c) => c.undo.some((d) => d.id === id) && this.isAsItLeft(c.by, c));
+    make();
+    for (const c of own) c.left = this.stateOf(c.by, c.undo);
+  }
+
+  /** Whether nothing that taking it back would change is different by now, whoever that was, and nothing went out of its sight. */
+  private isAsItLeft(agent: Agent, c: OwnChange): boolean {
+    return allows(agent.access, c.needs) && c.undo.length > 0 && this.stateOf(agent, c.undo) === c.left;
+  }
+
+  /** All that these edits would replace or put away, and where that is, in short. */
+  private stateOf(agent: Agent, undo: readonly Draft[]): string {
+    const o = this.outline;
+    const isHidden = (id: string) => this.hides(agent, id) || this.hides(agent, o.contentId(id));
+    const whole = ({ st, seq, updated, collapsed, ...node }: Node) => [node, o.children(node.id), o.mirrorsOf(node.id)];
+    const state = undo.map((d) => {
+      const node = o.get(d.id);
+      if (!node) return null;
+      const is = isDeleting(d) ? whole(node)
+        // What was written there since must not come back to where the agent can read it.
+        : isHidden(d.id) ? [node, ...o.walk(d.id)].map(whole)
+          : d.t === 'move' ? [node.parent, node.order]
+            : d.t === 'set' || d.t === 'text' ? node[d.f] : node.files;
+      const to = d.t === 'move' ? [isHidden(d.parent), o.isDeleted(d.parent), o.isInside(d.parent, d.id)] : null;
+      return [is, to, isHidden(d.id), node.deleted, node.purged, !o.content(d.id), o.isDeleted(node.parent)];
+    });
+    // A bullet that never had a priority has none, like one that lost it.
+    return sha256(JSON.stringify(state, (_, v) => v ?? undefined));
+  }
+
+  // ---- what the owner undoes ----
 
   /** Whether it changed this before, also when that was undone. */
   hasChanged(agent: string, node: string): boolean {
@@ -133,9 +232,9 @@ export class Desk {
   private takeBack(rows: Record<string, unknown>[]): number {
     this.sync();
     const entries = this.asLeft(rows.map(({ n, at, undo }) => ({ n: n as number, at: at as number, drafts: JSON.parse(undo as string) as Draft[] })));
-    for (const { drafts: all } of entries) {
-      const drafts = this.withoutReviving(all);
-      this.outline.run([...this.moveOut(drafts), ...drafts.map((d) => undoCheckIns(this.outline, d))], { undo: false });
+    for (const entry of entries) {
+      const drafts = this.withoutReviving(entry.drafts);
+      this.outline.run([...this.moveOut(drafts, entry), ...drafts.map((d) => undoCheckIns(this.outline, d))], { undo: false });
     }
     this.save(() => {
       for (const { n } of entries) this.db.query('UPDATE agent_log SET undo = NULL WHERE n = ?').run(n);
@@ -147,7 +246,7 @@ export class Desk {
    * Only what is still as the agent left it. What was moved, set or deleted again since then was the owner, and stays so. What
    * is on a page that agents do not see also stays there when somebody wrote in it since, or moved what it is in.
    */
-  private asLeft(entries: Entry[]): Entry[] {
+  private asLeft(entries: Entry[]): Left[] {
     const o = this.outline;
     // When they last did something to a bullet, and to each part of it.
     const last = new Map<string, number>();
@@ -170,7 +269,10 @@ export class Desk {
       const drafts = entry.drafts.filter(isLeft);
       // What stays gets no mirror in its old place either.
       const staying = new Set(entry.drafts.flatMap((d) => (d.t === 'move' && !drafts.includes(d) ? [d.id] : [])));
-      return { ...entry, drafts: drafts.filter((d) => !(isRestoring(d) && staying.has(o.get(d.id)?.mirrorOf ?? ''))) };
+      return {
+        at: entry.at, n: entry.n, ids: new Set(entry.drafts.map((d) => d.id)),
+        drafts: drafts.filter((d) => !(isRestoring(d) && staying.has(o.get(d.id)?.mirrorOf ?? ''))),
+      };
     });
   }
 
@@ -182,12 +284,16 @@ export class Desk {
     return drafts.filter((d) => d.t === 'set' || !isGone(d.t === 'move' ? d.parent : d.id));
   }
 
-  /** What others have put into bullets that are about to go stays, in their place. */
-  private moveOut(drafts: Draft[]): Draft[] {
+  /**
+   * What others have put into bullets that are about to go stays, in their place. One that was in the trash before goes there
+   * with all that came back with it.
+   */
+  private moveOut(drafts: Draft[], { at, ids }: Left): Draft[] {
     const o = this.outline;
+    const cameBack = (kid: Node) => !ids.has(kid.id) && o.get(kid.parent)!.st.deleted !== undefined && (kid.st.move ?? kid.created) <= at;
     const going = new Set(drafts.flatMap((d) => (d.t === 'set' && d.f === 'deleted' && d.v !== null ? [d.id] : [])));
     return [...going].flatMap((id) => {
-      const others = o.children(id).filter((kid) => !going.has(kid));
+      const others = o.children(id).filter((kid) => !going.has(kid) && !cameBack(o.get(kid)!));
       if (!others.length) return [];
       let top: Node = o.get(id)!;
       while (going.has(top.parent)) top = o.get(top.parent)!;

@@ -279,6 +279,9 @@ Changing the password disconnects all agents unless you untick that; `reset-pass
   day stay as they are, and so does an answer that you wrote yourself.
 - An agent can open what is attached to a bullet that it sees. It gets pictures and text as they are, and for other files, and
   for large ones, a link that works once, within ten minutes.
+- An agent can take back what it did itself, by the number in the answer, while all that it changed is just as it left it.
+  When the server starts again, only you still can.
+- When an answer gets lost and the agent asks for the same again within five minutes, nothing is added or completed twice.
 - Its search takes words as they are spelled, and asks whether you meant another one. Only yours forgives a typo.
 
 **Programs on your computer or network**, such as Claude Code, Codex, Gemini CLI or a script. Make a key; the page then
@@ -311,7 +314,7 @@ curl https://<your server>/api/v1/add -H "Authorization: Bearer <key>" -H "Conte
   -d '{"text": "Compare heat pumps", "kind": "idea"}'
 ```
 
-The tools are `search`, `fetch`, `attachment`, `tasks`, `add`, `update`, `complete`, `move` and `delete`. A date goes into
+The tools are `search`, `fetch`, `attachment`, `tasks`, `add`, `update`, `complete`, `move`, `delete` and `undo`. A date goes into
 `due` or behind an `@` in the text, in words such as "every friday 3pm"; without the `@` it stays text. Deleted bullets go to
 the trash; agents cannot empty it. An agent that can read your outline can also be told things by it: be careful with one that
 can write here and also reads mail or web pages of strangers.

@@ -11,6 +11,7 @@ import { Desk } from '../src/desk.ts';
 import { Keys } from '../src/keys.ts';
 import { Links, readAnswer, type LinkOptions } from '../src/links.ts';
 import { isPublic, readPage, textIn, titleIn } from '../src/webpage.ts';
+import { runTool, type Context } from '../src/tools.ts';
 import { listen, shut } from './helpers.ts';
 
 describe('the title of a page', () => {
@@ -305,6 +306,24 @@ describe('ideas that are a link', () => {
       desk.undoRun(run!);
       await settled();
       expect([textOf(other!), noteOf(other!), sent.length]).toEqual(['[Other](https://a.com/4)', '', 2]);
+    });
+
+    it('do not keep an agent from taking back the link that it added, unless somebody else wrote there too', async () => {
+      const ctx = { desk, agent: { id: 'a', name: 'Robo', access: 'add', journal: false } } as unknown as Context;
+      const added = [1, 2].map((n) => runTool('add', { text: `https://a.com/${n}`, kind: 'idea' }, ctx).data as { change: number; added: { id: string }[] });
+      const [one, two] = added.map((a) => a.added[0]!.id) as [string, string];
+      desk.edit(() => [{ t: 'set', id: two, f: 'priority', v: 1 }]);
+      start();
+      for (const id of [one, two]) await vi.waitFor(() => expect(noteOf(id)).toBe('How they work.'));
+      const numbers = added.map((a) => a.change);
+      expect(runTool('undo', { changes: numbers }, ctx).data).toEqual({ undone: [numbers[0]], not_undone: [numbers[1]] });
+      expect(desk.readFor({ journal: true }).isDeleted(one)).toBe(true);
+      // Nothing of the title is left behind when it had made a link of something else.
+      const [pumps] = add(IDEAS, '- [?] Heat pumps');
+      const { change } = runTool('update', { id: pumps, text: 'https://a.com/3' }, { ...ctx, agent: { ...ctx.agent, access: 'write' } }).data;
+      await vi.waitFor(() => expect(noteOf(pumps!)).toBe('How they work.'));
+      runTool('undo', { changes: [change] }, { ...ctx, agent: { ...ctx.agent, access: 'write' } });
+      expect(textOf(pumps!)).toBe('Heat pumps');
     });
 
     it('wait when it does not work, and say why; a page that it can’t use holds up no other', async () => {
