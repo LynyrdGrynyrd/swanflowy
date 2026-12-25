@@ -15,6 +15,7 @@ export * from './journal.ts';
 export * from './years.ts';
 export * from './closing.ts';
 export * from './asks.ts';
+export * from './plans.ts';
 export * from './journal-import.ts';
 export * from './fillups.ts';
 export * from './music.ts';

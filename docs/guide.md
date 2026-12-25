@@ -128,9 +128,13 @@ encrypted: who can read the server's disk or its backups can read it, so passwor
 
 *Ready to fill in*, in the same place, puts a page there that asks for what is worth writing down: *For a sitter*, an
 *Emergency binder* after [Ready.gov](https://www.ready.gov/financial-preparedness), and *House*, with what is in it and what
-needs care now and then. *Plans* has a place for this quarter and this week, and *Plan the week* with its steps, for every
-Sunday evening; tap its date for another day. They are ordinary bullets: change them as you like, and move one out of
-*Private* when an agent may help with it.
+needs care now and then. They are ordinary bullets: change them as you like, and move one out of *Private* when an agent may
+help with it.
+
+*Plans*, in the same place, has room for this quarter and this week, and *Plan the week* with its steps, for every Sunday
+evening; tap its date for another day. On top are the next eight days with what is in them already. *Begin a new week* puts
+what stands under *This week* into *Earlier*, and leaves the to-dos there that are still open. Any page with a bullet *This
+week* directly in it has that.
 
 *Share as a file* in the menu of any bullet makes one file of it and all that is in it. It opens in every browser, on any
 phone, without a connection, and prints well. Phone numbers in it can be tapped. Pictures are in it, made smaller and without

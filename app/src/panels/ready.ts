@@ -5,6 +5,12 @@ export interface Ready { name: string; page: () => Tree[] }
 /** So many days from now, as it is written in a bullet. */
 const inDays = (days: number) => `@${formatDate(addDays(new Date(), days))}`;
 
+/** The first day of the next quarter. */
+const nextQuarter = () => {
+  const now = new Date();
+  return `@${formatDate(new Date(now.getFullYear(), now.getMonth() - (now.getMonth() % 3) + 3, 1))}`;
+};
+
 /** Next to the page and not in it: who gets the page has nothing to do with it. */
 const look = (name: string) => `- [ ] Read “${name}” again: is it all still right? ${inDays(365)} every year`;
 
@@ -117,7 +123,8 @@ ${look('Emergency binder')}`) },
     - [ ] Look at Values, Goals and Trends
     - [ ] Read the journal of the week
     - [ ] Look at the plan for the quarter
-    - [ ] Move the last week to Earlier, and write the new one
+    - [ ] Begin a new week, and write it down
+  - [ ] Write the quarter ${nextQuarter()} every 3 months
   - ## This quarter
     - Work
       -

@@ -36,12 +36,15 @@ export function AppointmentList({ day, shown, now }: { day: string; shown: Shown
   );
 }
 
+/** "Dentist 9:00 AM, Standup, Call Ana and 2 more" */
+export const few = (names: string[]) => names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
+/** The appointments of a day in a few words. */
+export const inShort = (day: string, shown: Shown[]) => few(shown.map((a) => `${a.title || 'Busy'} ${timeOn(day, a)}`.trim()));
+
 /** A day in one line, to plan around. */
 export function AppointmentLine({ day }: { day: string }) {
   const shown = appointmentsOn(useAppointments()?.appointments ?? [], day);
-  if (!shown.length) return null;
-  const names = shown.slice(0, 3).map((a) => `${a.title || 'Busy'} ${timeOn(day, a)}`.trim());
-  return <p>In your calendar: {names.join(', ')}{shown.length > 3 && ` and ${shown.length - 3} more`}.</p>;
+  return shown.length > 0 && <p>In your calendar: {inShort(day, shown)}.</p>;
 }
 
 export function AppointmentsToday({ day, shown }: { day: string; shown: Shown[] }) {

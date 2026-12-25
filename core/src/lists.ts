@@ -26,6 +26,8 @@ export function isWithin(o: Outline, id: string, pages: readonly string[]): bool
 
 /** What is in a list of the app, which is nothing while that is in the trash. */
 export const inList = (o: Outline, id: string): readonly string[] => (o.isDeleted(id) ? [] : o.children(id));
+/** How much of it is still open. */
+export const openIn = (o: Outline, id: string) => inList(o, id).filter((k) => o.content(k)?.done === null).length;
 
 /** Whether a bullet is a page of moments with someone. */
 export const isMoments = (o: Outline, id: string) => o.get(id)?.parent === MOMENTS;
