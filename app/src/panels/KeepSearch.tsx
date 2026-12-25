@@ -8,13 +8,14 @@ import { nameOf } from '../outline/names.ts';
 import { toast } from '../ui.ts';
 
 /** Makes an ordinary bullet with a star that is a link to this search. From the menu, that opens the search. */
-export function KeepSearch({ query, root }: { query: string; root: string }) {
+export function KeepSearch({ query, root, isEmpty }: { query: string; root: string; isEmpty: boolean }) {
   const [isNaming, setNaming] = useState(false);
   useSyncExternalStore(outline.subscribe, () => outline.version);
   const to = searchLink(query, root);
   // To give it another name, or to let it go.
   const kept = [...outline.walkMarked()].find((n) => n.starred !== null && searchOf(n.text) === to);
   if (kept) return <button onClick={() => reveal(kept.id)}><Star size={14} fill="currentColor" />Kept as “{nameOf(kept.id)}”</button>;
+  if (isEmpty) return null;
   if (!isNaming) return <button onClick={() => setNaming(true)}><Star size={14} />Keep this search</button>;
 
   const keep = (e: React.FormEvent<HTMLFormElement>) => {

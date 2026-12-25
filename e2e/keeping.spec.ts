@@ -87,6 +87,10 @@ test('a search is kept in the menu under a name of its own', async ({ app }) => 
   await expect(side(app, 'For a dry day')).toHaveCount(0);
   await search.fill('#outside -shed');
   await expect(app.getByRole('button', { name: 'Keep this search' })).toBeVisible();
+  // One that finds nothing is not worth a place there.
+  await search.fill('#indoors');
+  await expect(app.locator('.outline .empty')).toContainText('Nothing matches “#indoors”');
+  await expect(app.getByRole('button', { name: 'Keep this search' })).toHaveCount(0);
 });
 
 test('a page for plans comes with a to-do for every week', async ({ app }) => {

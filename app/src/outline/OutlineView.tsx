@@ -134,7 +134,7 @@ export function OutlineView() {
       {query.trim() && (
         <div className="chips">
           {from !== ROOT && <button aria-pressed={root !== ROOT} onClick={() => searchIn(root === ROOT ? from : ROOT)}>Only in {nameOf(from)}</button>}
-          <KeepSearch key={query} query={query} root={root} />
+          <KeepSearch key={query} query={query} root={root} isEmpty={!found?.result.shown.size || !!found.instead} />
         </div>
       )}
       {found?.instead && <p className="hint instead">Nothing matches “{found.query.trim()}”. This is for “{found.instead.trim()}”.</p>}
