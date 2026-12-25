@@ -1,9 +1,10 @@
-import { Component, useEffect, useState } from 'react';
+import { Component, useEffect, useRef, useState } from 'react';
 import { App as NativeApp } from '@capacitor/app';
 import { formatDate, isDay, isMoments, ROOT } from '@swanflowy/core';
 import { closeTop, go, linkTo, openBullet, reveal, setQuery, START } from './address.ts';
 import { isNative } from './data/api.ts';
 import { askServer, disk, outline, sync, syncNow, useOutlineVersion } from './data/engine.ts';
+import { isLost, keepGoing } from './focus.ts';
 import { CheckInDialog } from './journal/CheckInDialog.tsx';
 import { JournalPage } from './journal/JournalPage.tsx';
 import { Trends } from './journal/Trends.tsx';
@@ -30,6 +31,7 @@ import { PLACES, type Page } from './places.ts';
 import { isApart, isTitle, selectedRows } from './screen.ts';
 import { useStore } from './store.ts';
 import { CLOSED, openBox, openCapture, setPreference, ui, UNSELECTED } from './ui.ts';
+import { isCovered } from './Veil.tsx';
 
 type Gate = 'checking' | 'sign-in' | 'welcome' | 'open';
 
@@ -122,8 +124,19 @@ function Main() {
   useEffect(globalKeys, []);
   useEffect(backButton, []);
   useEffect(liftAboveKeyboard, []);
+  useEffect(keepGoing, []);
   // A bullet that goes away with its page does not say that the writing in it is over.
   useEffect(() => { if (!activeSpot()) ui.set({ editing: null }); }, [page, root]);
+  // The link that was followed is gone too. A keyboard and a screen reader go on from the title of the new page.
+  const isFirst = useRef(true);
+  useEffect(() => {
+    const title = document.querySelector<HTMLElement>('main h1');
+    if (!isFirst.current && title && isLost()) {
+      title.tabIndex = -1;
+      title.focus({ preventScroll: true });
+    }
+    isFirst.current = false;
+  }, [page, root]);
   return (
     <div className={`shell${quiet ? ' quiet' : sidebar ? ' with-side' : ''}`}>
       <button className="skip primary" onClick={skipToPage}>Skip to the page</button>
@@ -237,7 +250,7 @@ function globalKeys() {
         }
       }
       // It ends one thing at a time: a box has had it by now.
-      if (e.key === 'Escape' && !typing && !e.defaultPrevented && !e.isComposing && !openBox()) {
+      if (e.key === 'Escape' && !typing && !e.defaultPrevented && !e.isComposing && !isCovered()) {
         const { picked, query, selection, quiet } = ui.get();
         if (picked) return () => ui.set(UNSELECTED);
         if (query && !selection) return () => setQuery('');

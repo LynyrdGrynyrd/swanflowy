@@ -1,4 +1,5 @@
 /** Caret positions as plain character offsets into an editable's text. */
+import { isLost, placeOf } from '../focus.ts';
 
 export function caretIn(el: HTMLElement): { start: number; end: number } | null {
   const sel = getSelection();
@@ -81,18 +82,21 @@ export function caretRect(el: HTMLElement, offset?: number): DOMRect {
 }
 
 /**
- * Remembers where the caret is. What it returns puts it back there, unless something else has the focus by then, or does
- * `otherwise` if that place is gone. On a phone it does nothing, because the keyboard would jump up.
+ * Remembers where the focus is, with the caret. What it returns puts it back there, unless something else has it by then,
+ * or does `otherwise` if that place is gone. On a phone no text gets it back, because the keyboard would jump up.
  */
 export function keepPlace(otherwise?: () => void): () => void {
   const el = document.activeElement;
-  if (!(el instanceof HTMLElement) || el === document.body || matchMedia('(pointer: coarse)').matches) return () => {};
+  if (!(el instanceof HTMLElement) || el === document.body) return () => {};
+  const place = placeOf(el);
   const caret = el.isContentEditable ? caretIn(el) : null;
   return () => requestAnimationFrame(() => {
-    if (document.activeElement !== document.body) return;
-    if (!el.isConnected) return otherwise?.();
-    el.focus({ preventScroll: true });
-    if (caret) setCaret(el, caret.start, caret.end);
+    if (!isLost()) return;
+    const to = place();
+    if (!to) return otherwise?.();
+    if (matchMedia('(pointer: coarse)').matches && (to.isContentEditable || to.matches('input, textarea'))) return;
+    to.focus({ preventScroll: true });
+    if (caret && to === el) setCaret(el, caret.start, caret.end);
   });
 }
 

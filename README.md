@@ -170,7 +170,8 @@ in place of numbers.
 Open the HTTPS address in Chrome or Edge and choose *Install* in the address bar. In Safari: *File → Add to Dock*.
 
 To save the web page you are reading, drag *Save to Swanflowy* from *Settings → Save a web page* to your bookmarks bar
-once. It opens quick add with the title, the link, and the text you selected on that page.
+once, or press it and paste what it copies as the address of a new bookmark. It opens quick add with the title, the link,
+and the text you selected on that page.
 
 ## Android
 

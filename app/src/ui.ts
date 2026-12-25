@@ -149,7 +149,13 @@ let toastTimer: ReturnType<typeof setTimeout>;
 export function toast(text: string, action?: { label: string; run: () => void }, ms = 6000) {
   clearTimeout(toastTimer);
   ui.set({ toast: { text, action } });
-  if (ms) toastTimer = setTimeout(() => ui.set({ toast: null }), ms);
+  if (ms) toastTimer = setTimeout(endToast, ms);
+}
+
+/** Not while somebody is about to press its button. */
+function endToast() {
+  if (document.querySelector('.toast:is(:hover, :focus-within)')) toastTimer = setTimeout(endToast, 1000);
+  else ui.set({ toast: null });
 }
 
 /** Undo takes back the last edit. After another one, that is not what the message says any more. */

@@ -24,11 +24,8 @@ import { swipe } from './swipe.ts';
 
 /** What can be done with one of them at once. The others close the gap. */
 export function complete(node: Node, entry: HTMLElement) {
-  const next = entry.contains(document.activeElement) && [entry.nextElementSibling, entry.previousElementSibling].find((e) => e?.matches('.entry'));
   leave(entry);
   toggleDoneRows([rowOf(node.id)!]);
-  // With only a keyboard one would have to begin at the top of the page again.
-  if (next) next.querySelector<HTMLElement>('.check')?.focus({ preventScroll: true });
 }
 export function later(node: Node, entry: HTMLElement, now?: Date) {
   leave(entry, false);
@@ -228,9 +225,9 @@ export function Trash() {
     for (const id of ids) if (outline.get(id)) outline.run(purge(outline, id), { undo: false });
     setSure(null);
   };
-  const ask = (key: string, label: string, act: () => void) => sure === key
-    ? <button className="danger" onClick={act} onBlur={() => setSure(null)}>Really delete</button>
-    : <button onClick={() => setSure(key)}>{label}</button>;
+  const ask = (key: string, label: string, act: () => void, name = '') => sure === key
+    ? <button className="danger" aria-label={`Really delete${name}`} onClick={act} onBlur={() => setSure(null)}>Really delete</button>
+    : <button aria-label={`${label}${name}`} onClick={() => setSure(key)}>{label}</button>;
   return (
     <div className="page">
       <h1>Trash</h1>
@@ -239,14 +236,15 @@ export function Trash() {
       {items.map((n) => {
         const shown = outline.content(n.id) ?? n;
         const inside = n.mirrorOf ? 0 : [...outline.walk(n.id)].length;
+        const name = nameOf(shown.id);
         return (
           <div className="entry" key={n.id}>
             <div className="what">
-              <span>{nameOf(shown.id)}{n.mirrorOf && ' (mirror)'}</span>
+              <span>{name}{n.mirrorOf && ' (mirror)'}</span>
               <small>{[inside && `${inside} inside`, describeMoment(n.deleted!)].filter(Boolean).join('  ·  ')}</small>
             </div>
-            <button onClick={() => { restoreFromTrash(n.id); toast('Restored', { label: 'Show', run: () => reveal(n.id) }); }}>Restore</button>
-            {ask(n.id, 'Delete forever', () => forever([n.id]))}
+            <button aria-label={`Restore: ${name}`} onClick={() => { restoreFromTrash(n.id); toast('Restored', { label: 'Show', run: () => reveal(n.id) }); }}>Restore</button>
+            {ask(n.id, 'Delete forever', () => forever([n.id]), `: ${name}`)}
           </div>
         );
       })}

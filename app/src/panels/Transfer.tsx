@@ -8,6 +8,7 @@ import { api, outline } from '../data/engine.ts';
 import { chooseFiles, saveFile } from '../data/files.ts';
 import { readKeep } from '../data/keep.ts';
 import { undo } from '../outline/actions.ts';
+import { write } from '../outline/commands.ts';
 import { PLACES } from '../places.ts';
 import { fail, toast } from '../ui.ts';
 import { useCopy } from './OnlyHere.tsx';
@@ -162,12 +163,12 @@ export function Clipper() {
   return (
     <>
       <p>
-        {inBrowser ? 'Drag this to your bookmarks bar.' : 'Open Swanflowy in a tab of your browser. This place then has a button to drag to your bookmarks bar.'}
+        {inBrowser ? 'Drag this to your bookmarks bar. Or press it, and paste what it copies as the address of a new bookmark.' : 'Open Swanflowy in a tab of your browser. This place then has a button to drag to your bookmarks bar.'}
         {' '}On any page, it opens quick add with the title, the link, and the text you selected.
       </p>
       {inBrowser && (
         <div className="buttons">
-          <a ref={link} className="bookmark" onClick={(e) => { e.preventDefault(); toast('Drag it to your bookmarks bar'); }}><Bookmark size={16} />Save to Swanflowy</a>
+          <a ref={link} className="bookmark" onClick={(e) => { e.preventDefault(); void write(bookmark(), 'Copied. Paste it as the address of a new bookmark.'); }}><Bookmark size={16} />Save to Swanflowy</a>
         </div>
       )}
     </>

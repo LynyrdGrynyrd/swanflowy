@@ -57,7 +57,7 @@ export function AddPage() {
   if (!open) return null;
   return (
     <Veil close={close}>
-      <div className="dialog add-page" role="dialog" aria-label="Add a page" tabIndex={-1} ref={(el) => el?.focus()}>
+      <div className="dialog add-page" role="dialog" aria-label="Add a page">
         {ADDED.filter((id) => !outline.children(ROOT).includes(id)).map((id) => {
           const { icon: Icon, about } = FIXED[id]!;
           return <button key={id} onClick={() => addList(id)}><Icon size={20} /><span><b>{nameOf(id)}</b><small>{about}</small></span></button>;
