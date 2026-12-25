@@ -861,6 +861,22 @@ describe('going back to a backup, when that is cut short', () => {
     await start();
   });
 
+  it('tells who has the name wrong which ones there are, and not to stop the server', async () => {
+    const restore = (...args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, '../src/main.ts'), 'restore', ...args],
+      { env: { ...process.env, DATA_DIR: join(dir, 'data') }, encoding: 'utf8' });
+    expect(restore('/nas/a.db')).toMatchObject({ status: 1, stderr: `There is no /nas/a.db. There are none in ${join(dir, 'data')} either.\n` });
+    const folder = join(dir, 'data', 'backups');
+    const files = [1, 2, 3, 4, 5, 6].map((n) => join(folder, `swanflowy-2026-12-0${n}.db`));
+    for (const [n, file] of files.entries()) {
+      writeFileSync(file, '');
+      utimesSync(file, n, n);
+    }
+    const said = restore('--keep-newer', '/nas/a.db');
+    expect(said).toMatchObject({ status: 1, stdout: '', stderr: expect.stringMatching(/^There is no \/nas\/a\.db\. These are the newest/) });
+    expect(said.stderr.match(/\S+\.db$/gm)).toEqual(files.slice(1).reverse());
+    expect(restore().stderr).toMatch(/^Stop the server first/);
+  });
+
   it('changes nothing when there is no room for it', async () => {
     const token = await setUp();
     const o = new Outline();

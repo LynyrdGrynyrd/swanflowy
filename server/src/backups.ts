@@ -219,6 +219,13 @@ function staleBackups(files: string[]): string[] {
   return files.filter((f) => dayOf(f) && !keep.has(dayOf(f)!));
 }
 
+/** The last few of all that there are, the newest first, for somebody who has to choose one. */
+export function newestBackups(dir: string): string[] {
+  const folder = folderOf(dir);
+  return readdirSync(folder).filter((f) => f.endsWith('.db')).map((f) => join(folder, f))
+    .map((file) => ({ file, at: statSync(file).mtimeMs })).sort((a, b) => b.at - a.at).slice(0, 5).map(({ file }) => file);
+}
+
 /**
  * Puts a backup in place of the database. The server must not be running.
  * With `keepNewer` the devices bring everything up to date again, as is right

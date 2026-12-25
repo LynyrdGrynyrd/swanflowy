@@ -972,8 +972,10 @@ describe('access', () => {
     expect(new Agents(db).list().map((a) => a.access)).toEqual(['read', 'write', 'add']);
     // The server writes about links under this name, and the list of what was done has to tell them apart.
     expect(new Agents(db).freeName('OpenAI')).toBe('OpenAI 2');
-    await Promise.all([[], ['Robo', 'all'], ['Robo', 'read', 'add'], ['Robo', 'nas:8446'], ['https://nas.example.ts.net']].map((wrong) =>
-      expect(run(...wrong), wrong.join(' ')).rejects.toThrow('Makes a key')));
+    await expect(run()).rejects.toMatchObject({ stderr: expect.stringMatching(/^Makes a key/) });
+    // The last one of these is what is wrong.
+    await Promise.all([['Robo', 'all'], ['Robo', 'read', 'add'], ['Robo', 'write', 'journal'], ['Robo', 'nas:8446'], ['https://nas.example.ts.net']].map((wrong) =>
+      expect(run(...wrong), wrong.join(' ')).rejects.toMatchObject({ stderr: expect.stringMatching(`^Not understood: "${wrong.at(-1)}"\n\nMakes a key`) })));
     new Auth(db).reset();
     await expect(run('Robo')).rejects.toThrow('Choose a password first');
     expect(new Agents(db).list()).toEqual([]);
