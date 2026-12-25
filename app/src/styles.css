@@ -500,7 +500,7 @@ kbd { font: inherit; }
 .toast { position: fixed; z-index: 50; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); translate: -50% 0; display: flex; align-items: center; gap: 14px; width: max-content; max-width: min(520px, calc(100vw - 24px)); padding: 10px 16px; border-radius: 11px; background: light-dark(#1b272d, #e4ebee); color: light-dark(#fff, #11181c); font-size: 15px; box-shadow: var(--shadow); }
 /* What was opened, or what is written on a phone, is below it then. */
 .shell:has(> .veil:not(.side), > .toolbar) .toast { bottom: auto; top: calc(10px + env(safe-area-inset-top)); }
-.toast button { font-weight: 700; color: light-dark(#8edbe9, #0d6b7e); flex: none; }
+.toast button { font-weight: 700; color: light-dark(#8edbe9, #0d6b7e); flex: none; max-width: 40%; text-align: start; text-wrap: balance; }
 
 .drop-line { position: fixed; z-index: 60; border-radius: 3px; background: var(--accent); pointer-events: none; }
 .drag-ghost { position: fixed; top: 0; left: 0; z-index: 61; max-width: 240px; padding: 5px 11px; border-radius: 8px; background: var(--raised); box-shadow: var(--shadow); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }

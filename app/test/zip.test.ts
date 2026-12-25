@@ -21,9 +21,9 @@ it('refuses what is not a whole zip', async () => {
 
 it('writes a zip that it can read again, and that others can too', async () => {
   const photo = new Uint8Array(70_000).map((_, i) => (i * 7) % 256);
-  const zip = await writeZip([{ name: 'a.json', blob: new Blob(['{"a":1}']) }, { name: 'files/Café.jpg', blob: new Blob([photo]) }, { name: 'empty', blob: new Blob([]) }]);
+  const zip = await writeZip([{ name: 'a.json', blob: new Blob(['{"a":1}']) }, { name: 'files/2026-12-24 001 Café #1 👶.jpg', blob: new Blob([photo]) }, { name: 'empty', blob: new Blob([]) }]);
   const files = await readZip(zip);
-  expect(files.map((f) => f.name)).toEqual(['a.json', 'files/Café.jpg', 'empty']);
+  expect(files.map((f) => f.name)).toEqual(['a.json', 'files/2026-12-24 001 Café #1 👶.jpg', 'empty']);
   expect(new Uint8Array(await (await files[1]!.read()).arrayBuffer())).toEqual(photo);
   expect(await (await files[0]!.read()).text()).toBe('{"a":1}');
   // Others refuse a file whose checksum is wrong: it stands 14 bytes after the start of each.

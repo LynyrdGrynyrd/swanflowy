@@ -139,6 +139,12 @@ phone, without a connection, and prints well. Phone numbers in it can be tapped.
 the place where they were taken, and other files up to 18 MB together. It is a copy: what you change later is not in it, and
 you can't take it back.
 
+When there are files, the message after that has *Everything in full size (.zip)*: the page again, and a folder with every
+photo, recording and file as it is, named by date. That is for years of moments with somebody. Unpack it on a computer first,
+and then open the page in it. The files are ordinary ones that stay good without the page and without this app. A photo as it
+is can tell where it was taken. One .zip takes up to 4 GB, and what this device can't get at just then is not in it; the
+message says how many, and the page which ones.
+
 ## Links
 
 What you share with the app goes to *Ideas* when it is nothing but links, and each link becomes an idea of its own. So you can
