@@ -16,7 +16,6 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
-import org.json.JSONArray;
 import org.json.JSONException;
 
 /** The web page's side of the reminders; see app/src/reminders.ts. */
@@ -61,12 +60,17 @@ public class RemindersPlugin extends Plugin {
         }
     }
 
-    /** Hands over what was marked as done on a notification. The page puts it in the outline; if the server knows already, that changes nothing. */
+    /** What was marked as done on a notification. The page puts it in the outline; if the server knows already, that changes nothing. */
     @PluginMethod
     public void answered(PluginCall call) {
-        JSONArray done = Reminders.answered(getContext());
-        Reminders.arrived(getContext(), done);
-        call.resolve(new JSObject().put("done", done));
+        call.resolve(new JSObject().put("done", Reminders.answered(getContext())));
+    }
+
+    /** These are in the outline now. */
+    @PluginMethod
+    public void arrived(PluginCall call) {
+        Reminders.arrived(getContext(), call.getArray("done"));
+        call.resolve();
     }
 
     @PluginMethod

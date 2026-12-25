@@ -203,7 +203,7 @@ public class RemindersTest {
         know(item("other", -1));
         Reminders.run(app);
         press("Done");
-        Reminders.arrived(app, sent);
+        Reminders.arrived(app, new JSONArray(sent.toString())); // the page got a copy
         assertEquals("other", Reminders.answered(app).getJSONObject(0).getString("id"));
         assertEquals(1, Reminders.answered(app).length());
     }
@@ -277,6 +277,30 @@ public class RemindersTest {
         know(theirs);
         Reminders.handOver(app, List.of(mine), false);
         assertEquals(List.of("mine"), ids());
+    }
+
+    @Test
+    public void whatWasCompletedInTheAppDoesNotComeBackBeforeItIsSent() throws Exception {
+        Item mine = item("mine", 30), theirs = item("theirs", 20);
+        String both = "[" + json(mine) + "," + json(theirs) + "]";
+        Reminders.handOver(app, List.of(mine), false);
+        try (ServerSocket server = serve(new int[] { 200 }, both, new ArrayList<>())) {
+            Reminders.store(app).edit().putString("url", "http://127.0.0.1:" + server.getLocalPort()).putBoolean("unsent", true).commit();
+            Reminders.handOver(app, List.of(), false);
+            refresh();
+            assertEquals(List.of("theirs"), ids());
+
+            // Undone in the app, it is a reminder like before.
+            Reminders.handOver(app, List.of(mine), false);
+            refresh();
+            assertEquals(List.of("mine", "theirs"), ids());
+
+            // Once everything is sent, the server is right.
+            Reminders.handOver(app, List.of(), false);
+            Reminders.store(app).edit().putBoolean("unsent", false).commit();
+            refresh();
+            assertEquals(List.of("mine", "theirs"), ids());
+        }
     }
 
     @Test

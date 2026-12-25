@@ -32,7 +32,7 @@ final class Reminders {
     static final String REVEAL = "app.swanflowy.REVEAL";
     private static final String CHANNEL = "reminders";
     private static final String LIST = "list";
-    /** What the app has handed over since it last knew everything. */
+    /** What the app has handed over since it and the server last knew the same. */
     private static final String HANDED = "handed";
     /** The buttons on a notification. */
     static final String DONE = "app.swanflowy.DONE";
@@ -62,14 +62,28 @@ final class Reminders {
      * stays. What it handed over and has no more was completed or moved in it, and goes.
      */
     static synchronized void handOver(Context context, List<Item> fresh, boolean behind) {
+        SharedPreferences store = store(context);
         Set<String> handed = new HashSet<>();
-        if (behind) handed.addAll(store(context).getStringSet(HANDED, Set.of()));
+        if (behind || store.getBoolean("unsent", false)) handed.addAll(store.getStringSet(HANDED, Set.of()));
         for (Item item : fresh) handed.add(item.origin());
-        store(context).edit().putStringSet(HANDED, handed).commit();
+        store.edit().putStringSet(HANDED, handed).commit();
         update(context, fresh, (item) -> behind && !handed.contains(item.origin()));
     }
 
-    static synchronized void update(Context context, List<Item> fresh, Predicate<Item> keep) {
+    /**
+     * The server's list. With `unsent` edits in the app, neither knows everything: what the app added stays, and what was
+     * completed or moved in it does not come back.
+     */
+    static synchronized void fetched(Context context, List<Item> fresh, boolean unsent) {
+        if (unsent) {
+            Set<String> gone = new HashSet<>(store(context).getStringSet(HANDED, Set.of()));
+            for (Item item : load(context)) gone.remove(item.origin());
+            fresh.removeIf((item) -> gone.contains(item.origin()));
+        }
+        update(context, fresh, (item) -> unsent);
+    }
+
+    private static void update(Context context, List<Item> fresh, Predicate<Item> keep) {
         save(context, Agenda.update(load(context), fresh, keep, System.currentTimeMillis(), ZoneId.systemDefault()));
         run(context);
     }

@@ -65,11 +65,10 @@ public class RefreshWorker extends Worker {
             JSONArray done = Reminders.answered(getApplicationContext());
             JSONArray answer = fetch(url + "/api/reminders", store.getString("token", ""), done);
             if (answer == null) return Result.success();
-            // Edits that the server does not have yet may include reminders; keep those too. What was done may be about
-            // such a bullet, so the app has to look at it as well.
             boolean unsent = store.getBoolean("unsent", false);
+            // What was done may be about a bullet that the server does not have yet, so the app has to look at it as well.
             if (!unsent) Reminders.arrived(getApplicationContext(), done);
-            Reminders.update(getApplicationContext(), Reminders.parse(answer), (item) -> unsent);
+            Reminders.fetched(getApplicationContext(), Reminders.parse(answer), unsent);
         } catch (IOException | JSONException e) {
             Log.i("Swanflowy", "The server could not be reached for reminders: " + e.getMessage());
         }

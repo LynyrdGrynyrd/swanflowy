@@ -11,8 +11,9 @@ export type Permission = 'unknown' | 'granted' | 'inexact' | 'ask' | 'denied' | 
 interface RemindersPlugin {
   /** `unsent`: the server does not have all of these yet. `behind`: the server may have more, which the closed app fetched. */
   schedule(options: { reminders: Reminder[]; unsent: boolean; behind: boolean }): Promise<void>;
-  /** What was marked as done on a notification since the last time. */
+  /** What was marked as done on a notification and has not arrived yet. */
   answered(): Promise<{ done: Answered[] }>;
+  arrived(options: { done: Answered[] }): Promise<void>;
   /** Lets the phone ask the server for reminders added on other devices. */
   connect(options: { url: string; token: string }): Promise<void>;
   permission(): Promise<{ state: Permission }>;
@@ -107,8 +108,11 @@ export function startReminders() {
     });
     tell();
     void plugin.addListener('opened', ({ id }) => reveal(id));
-    const catchUp = () => void plugin.answered().then(({ done }) => {
-      for (const d of done) outline.run(finishReminder(outline, d, new Date(d.time)), { undo: false });
+    const catchUp = () => void plugin.answered().then(async ({ done }) => {
+      // The others are about something that the closed app fetched. They wait until it is here too.
+      const known = done.filter((d) => outline.get(d.id));
+      for (const d of known) outline.run(finishReminder(outline, d, new Date(d.time)), { undo: false });
+      if (known.length) await plugin.arrived({ done: known });
     }).catch(console.error);
     catchUp();
     // Also when only the notifications were in front of it.

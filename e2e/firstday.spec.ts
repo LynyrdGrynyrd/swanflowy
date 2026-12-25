@@ -243,7 +243,7 @@ test('reminders that are off are asked about until there is an answer', async ({
 
 /** As much of Android as these tests take. It thinks for a while before it says whether notifications are allowed. */
 const madeUpAndroid = () => {
-  const methods = ['addListener', 'schedule', 'connect', 'answered', 'permission', 'request', 'speech', 'setStyle'].map((name) => ({ name, rtype: name === 'addListener' ? 'callback' : 'promise' }));
+  const methods = ['addListener', 'schedule', 'connect', 'answered', 'arrived', 'permission', 'request', 'speech', 'setStyle'].map((name) => ({ name, rtype: name === 'addListener' ? 'callback' : 'promise' }));
   const handedOver: unknown[] = [];
   Object.assign(window, {
     handedOver,
@@ -253,7 +253,12 @@ const madeUpAndroid = () => {
       nativePromise: (_plugin: string, method: string, options: unknown) => new Promise((done) => {
         if (method === 'schedule') handedOver.push(options);
         if (method === 'request') sessionStorage.setItem('state', 'granted');
-        setTimeout(() => done({ state: sessionStorage.getItem('state') ?? 'ask', done: [] }), 500);
+        const answered: { id: string }[] = JSON.parse(sessionStorage.getItem('answered') ?? '[]');
+        if (method === 'arrived') {
+          const gone = (options as { done: { id: string }[] }).done.map((d) => d.id);
+          sessionStorage.setItem('answered', JSON.stringify(answered.filter((d) => !gone.includes(d.id))));
+        }
+        setTimeout(() => done({ state: sessionStorage.getItem('state') ?? 'ask', done: answered }), 500);
       }),
       nativeCallback: () => Promise.resolve('id'),
     },
@@ -306,8 +311,7 @@ test('the phone hands over its reminders when they change, and not by the clock'
   await context.close();
 });
 
-test('the phone says when it may know less than the server', async ({ app, server, browser }) => {
-  void app; // the server has its password from it
+test('the phone says when it may know less than the server, and keeps a “Done” for what it does not know yet', async ({ app, server, browser }) => {
   // The files of the app come without the rules of the server's pages on a phone.
   const context = await browser.newContext({ ...devices['Pixel 7'], bypassCSP: true });
   await context.addInitScript(madeUpAndroid);
@@ -335,9 +339,26 @@ test('the phone says when it may know less than the server', async ({ app, serve
   await phone.reload();
   await expect(bullet(phone, 'Medicine')).toBeVisible();
   expect((await handedOver(phone))[0]).toMatchObject({ reminders: [{ title: 'Medicine' }], behind: true });
+  // On the notification of such a one, somebody pressed Done.
+  await caretIn(app, 'Medicine');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type(`Water @${day(1)} 10:00 `);
+  const id = (await bullet(app, 'Water').locator('.bullet').getAttribute('href'))!.split('/').at(-1)!;
+  await phone.evaluate((done) => sessionStorage.setItem('answered', JSON.stringify([done])), { id, at: `${day(1)} 10:00`, time: Date.now(), now: `${day()} 12:00` });
+  const left = () => phone.evaluate(() => sessionStorage.getItem('answered'));
+  const comeBack = async () => {
+    await phone.evaluate(() => dispatchEvent(new Event('focus')));
+    await phone.waitForTimeout(1200);
+  };
+  await comeBack();
+  expect(await left()).toContain(id);
   answer = 'real';
   await phone.evaluate(() => dispatchEvent(new Event('online')));
   await expect.poll(last).toMatchObject({ behind: false });
+  await expect(bullet(phone, 'Water')).toBeVisible();
+  await comeBack();
+  expect(await left()).toBe('[]');
+  await expect(bullet(phone, 'Water').locator('.line').first()).toHaveClass(/done/);
 
   // Also when the page was there all the time, but out of sight.
   answer = 'signed out';
