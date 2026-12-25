@@ -53,7 +53,7 @@ export interface UiState {
   picker: PickerRequest | null;
   /** `seen` is the text that `start` and `end` are about; it may change while the dialog is open. */
   datePicker: { key: string; field: TextField; seen: string; start: number; end: number; date: string | null; repeat: string | null } | null;
-  /** The bullet whose earlier versions are shown. */
+  /** The key of the row whose earlier versions are shown. */
   history: string | null;
   /** The to-do that is changed on a page like Today. */
   sheet: string | null;

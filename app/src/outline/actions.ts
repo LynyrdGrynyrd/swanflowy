@@ -145,7 +145,7 @@ export function toggleDoneRows(rows: Row[]) {
       redraw();
     }, 1400);
   }
-  run(toggleDone(outline, ids(real)));
+  if (!run(toggleDone(outline, ids(real)))) return;
   ui.set({ picked: null });
   if (!open.length) return say('Reopened');
   navigator.vibrate?.(12);
@@ -235,7 +235,7 @@ export async function attachFiles(row: Pick<Row, 'cid'>, files: Iterable<File>) 
   for (const file of files) {
     try {
       const ref: FileRef = await storeFile(file);
-      run([{ t: 'file+', id: row.cid, file: ref }]);
+      if (!run([{ t: 'file+', id: row.cid, file: ref }])) return;
       say(`Attached ${file.name}`);
     } catch (error) {
       fail(error, 'Could not attach the file');
@@ -282,10 +282,10 @@ export function toggleMark(row: Row, field: TextField, start: number, end: numbe
 }
 
 /** Replace part of the text, for example with a chosen date or tag. */
-export function replaceText(row: Row, field: TextField, start: number, end: number, insert: string, spaced = true, text = nodeOf(row)[field]) {
+export function replaceText(row: Row, field: TextField, start: number, end: number, insert: string, spaced = true, text = nodeOf(row)[field]): boolean {
   const after = text.slice(end);
   const gap = spaced && !/^\s/.test(after) ? ' ' : '';
-  run([{ t: 'text', id: row.cid, f: field, base: text, v: text.slice(0, start) + insert + gap + after }], {
+  return run([{ t: 'text', id: row.cid, f: field, base: text, v: text.slice(0, start) + insert + gap + after }], {
     id: row.id, key: row.key, field, at: start + insert.length + (spaced ? 1 : 0),
   });
 }

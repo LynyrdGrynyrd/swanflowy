@@ -1,6 +1,6 @@
 import { devices, type Page } from '@playwright/test';
 import { addDays, formatDate } from '@swanflowy/core';
-import { bullet, expect, expectOutline, menu, outlineOf, part, synced, test, write } from './fixtures.ts';
+import { bullet, expect, expectOutline, inMenu, menu, outlineOf, part, synced, test, write } from './fixtures.ts';
 
 const ago = (n: number) => formatDate(addDays(new Date(), -n));
 const go = (page: Page, where: string) => page.evaluate((to) => { location.hash = to; }, where);
@@ -301,4 +301,31 @@ test('looking at a day leaves nothing behind, and writing there makes it', async
   const found = other.locator('.rows .row', { has: other.locator('.hint') });
   await expect(found.locator('.hint')).toHaveText('good');
   await expect(other.locator('.rows')).not.toContainText('#mood');
+});
+
+test('a day in the trash comes back with what is checked in, also when it is mirrored', async ({ app }) => {
+  const mirror = app.locator('.row').filter({ has: app.locator('> .line.mirror') });
+  await write(app, 'Work');
+  await go(app, '#/journal');
+  await press(app, 'Mood');
+  await press(app, 'Walk');
+  await press(app, 'Mood: good');
+  await go(app, `#/${ago(0)}`);
+  await app.locator('.title .more').click();
+  await inMenu(app, 'More…').click();
+  await inMenu(app, 'Mirror to…').click();
+  await app.keyboard.type('work');
+  await app.keyboard.press('Enter');
+  // The mirror goes first, or the day would take its place.
+  await go(app, '#/');
+  await mirror.locator('.more').click();
+  await inMenu(app, 'Delete').click();
+  await app.getByLabel('Search', { exact: true }).fill(String(new Date().getFullYear()));
+  await menu(app, String(new Date().getFullYear()), 'Delete');
+  await go(app, '#/trash');
+  await app.locator('.entry').filter({ hasText: '(mirror)' }).getByRole('button', { name: /^Restore/ }).click();
+  await go(app, '#/journal');
+  await expect(app.locator('.day')).toHaveCount(0);
+  await line(app).getByRole('button', { name: 'Walk' }).click();
+  await expect(app.locator('.day small')).toHaveText('walk');
 });

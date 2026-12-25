@@ -1,5 +1,5 @@
 import { devices, type Browser } from '@playwright/test';
-import { caretIn, expect, expectOutline, menu, outlineOf, part, PASSWORD, synced, test, write, type TestServer } from './fixtures.ts';
+import { bullet, caretIn, day, expect, expectOutline, menu, outlineOf, part, PASSWORD, synced, test, write, type TestServer } from './fixtures.ts';
 
 test('first visit: setup code, password, and signing in again', async ({ page, server }) => {
   await page.goto(server.url);
@@ -179,6 +179,43 @@ test('two tabs of one browser stay the same, also without a connection', async (
   `);
 });
 
+test('a window that opens while another one sends its words does not wait for them for ever', async ({ app }) => {
+  await write(app, 'One');
+  await synced(app);
+  await app.route('**/api/**', (route) => route.abort());
+  await caretIn(app, 'One');
+  await app.keyboard.type(' two');
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /offline/i);
+  const tab = await app.context().newPage();
+  // It reads that these words wait, but only gets to know it a moment after the other window said that they arrived.
+  await tab.addInitScript(() => {
+    const arrived = new Promise<void>((done) => {
+      const other = new BroadcastChannel('swanflowy');
+      other.onmessage = ({ data }) => { if (data.confirmed?.length) setTimeout(done, 100); };
+      Object.assign(window, { other });
+    });
+    const listen = IDBRequest.prototype.addEventListener as EventTarget['addEventListener'];
+    IDBRequest.prototype.addEventListener = function (this: IDBRequest, type: string, fn: EventListener, options?: AddEventListenerOptions) {
+      const isWaiting = type === 'success' && this.source instanceof IDBObjectStore && this.source.name === 'ops';
+      listen.call(this, type, !isWaiting ? fn : (e) => {
+        document.documentElement.dataset.read = 'yes';
+        void arrived.then(() => fn(e));
+      }, options);
+    } as typeof listen;
+  });
+  await tab.goto(app.url());
+  await expect(tab.locator('html')).toHaveAttribute('data-read', 'yes');
+  await app.unroute('**/api/**');
+  await app.evaluate(() => dispatchEvent(new Event('online')));
+  await synced(app);
+  await expectOutline(tab, 'One two');
+  await synced(tab);
+  await caretIn(tab, 'One two');
+  for (let i = 0; i < 3; i++) await tab.keyboard.press('Backspace');
+  await tab.keyboard.type('three');
+  for (const page of [app, tab]) await expectOutline(page, 'One three');
+});
+
 /** Signed in at an address without https, where browsers have no locks with which tabs could tell that they are open. */
 async function overHttp(server: TestServer, browser: Browser, problems: string[]) {
   const { networkInterfaces } = await import('node:os');
@@ -274,6 +311,66 @@ test('over plain http, what is typed while the page is busy is kept when another
   await synced(page);
   for (const p of [page, tab]) await expectOutline(p, 'One two three four');
   await page.context().close();
+});
+
+for (const [name, command] of [['menu', ''], ['date box', 'Date or reminder…'], ['history', 'History…']] as const) {
+  test(`the ${name} of a bullet closes when another device deletes that, and Back leaves the page`, async ({ app, device }) => {
+    const other = await device();
+    await write(app, `
+      House
+        Kitchen
+        Garden
+    `);
+    await expect.poll(() => outlineOf(other)).toHaveLength(3);
+    await bullet(app, 'House').locator('> .line .bullet').click();
+    await expectOutline(app, `
+      Kitchen
+      Garden
+    `);
+    if (command) await menu(app, 'Kitchen', command);
+    else await bullet(app, 'Kitchen').locator('.bullet').click({ button: 'right' });
+    await expect(app.locator('.veil')).toBeVisible();
+    await menu(other, 'Kitchen', 'Delete');
+    await expectOutline(app, 'Garden');
+    await expect(app.locator('.veil')).toHaveCount(0);
+    await app.goBack();
+    await expectOutline(app, `
+      House
+        Garden
+    `);
+  });
+}
+
+test('the box of a to-do closes when another device deletes the list around it', async ({ app, device }) => {
+  const other = await device();
+  await write(app, `
+    House
+      Call Ana @${day(0)}
+  `);
+  await expect.poll(() => outlineOf(other)).toHaveLength(2);
+  await app.evaluate(() => { location.hash = '#/today'; });
+  await app.locator('.entry .what').click();
+  await expect(app.getByRole('dialog', { name: 'To-do' })).toBeVisible();
+  await menu(other, 'House', 'Delete');
+  await expect(app.locator('.entry')).toHaveCount(0);
+  await expect(app.locator('.veil')).toHaveCount(0);
+  await app.goBack();
+  await expectOutline(app, '');
+});
+
+test('the menu of an opened bullet closes when another device deletes that for good', async ({ app, device }) => {
+  const other = await device();
+  await write(app, 'House');
+  await expectOutline(other, 'House');
+  await bullet(app, 'House').locator('> .line .bullet').click();
+  await app.locator('.title .more').click();
+  await expect(app.getByRole('menu')).toBeVisible();
+  await menu(other, 'House', 'Delete');
+  await other.locator('aside').getByRole('link', { name: 'Trash' }).click();
+  await other.getByRole('button', { name: 'Empty trash' }).click();
+  await other.getByRole('button', { name: 'Really delete' }).click();
+  await expect(app.locator('.title')).toHaveCount(0);
+  await expect(app.locator('.veil')).toHaveCount(0);
 });
 
 test('a phone: touch, toolbar, long texts fit', async ({ device }) => {

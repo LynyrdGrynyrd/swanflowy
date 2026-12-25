@@ -1,16 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { CalendarDays, CornerDownRight, Trash2, X } from 'lucide-react';
-import { describeDue, dueIn, joinDue, oneLine, withDue, withWords, type Node, type TextField } from '@swanflowy/core';
+import { describeDue, dueIn, joinDue, oneLine, withDue, withWords, type Node, type Row, type TextField } from '@swanflowy/core';
 import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, toggleDoneRows } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
 import { nameOf } from '../outline/names.ts';
-import { CheckMark, useNode } from '../outline/RowView.tsx';
-import { rowOf } from '../screen.ts';
+import { CheckMark } from '../outline/RowView.tsx';
 import { useStore } from '../store.ts';
 import { ui } from '../ui.ts';
-import { Veil } from '../Veil.tsx';
+import { useRowOf, Veil } from '../Veil.tsx';
 
 /** Makes a text field as high as what is in it. */
 export function useHeight(field: RefObject<HTMLTextAreaElement | null>, text: string) {
@@ -23,18 +22,14 @@ export function useHeight(field: RefObject<HTMLTextAreaElement | null>, text: st
 
 /** A to-do of a page like Today, to change it without leaving that page. */
 export function Sheet() {
-  const id = useStore(ui, (s) => s.sheet);
-  const node = useNode(id ?? '');
-  // It can be deleted on another device meanwhile. Undo and Back would still be for this box then.
-  const isGone = id !== null && (!node || outline.isDeleted(id));
-  useEffect(() => { if (isGone) close(); }, [isGone]);
-  return id && node && !isGone ? <Open key={id} node={node} /> : null;
+  const row = useRowOf(useStore(ui, (s) => s.sheet), close);
+  return row ? <Open key={row.id} row={row} /> : null;
 }
 
 const close = () => ui.set({ sheet: null });
 
-function Open({ node }: { node: Node }) {
-  const row = rowOf(node.id)!;
+function Open({ row }: { row: Row }) {
+  const node = outline.get(row.cid)!;
   const due = dueIn(node);
   const isDone = node.done !== null;
   return (
