@@ -11,12 +11,27 @@ const needsChromium = [
   /typing goes on when the browser drops the storage/,
   /nobody is bothered when it does so once more/,
 ];
-// Playwright can't make a phone of Firefox (isMobile).
+// Playwright can't make a phone of Firefox (isMobile), and the phones here have no WebKit.
 const needsPhone = [
   /a phone: touch, toolbar, long texts fit/,
   /on a phone the date dialog fits/,
   /Today says at once that reminders are off/,
   /on a phone: a to-do in one tap/,
+];
+const notInWebKit = [
+  // Tests get a private window, and WebKit keeps no files in one. In a usual window it does.
+  /a picture opens on the whole screen/,
+  /attachments get back to a server/,
+  /an attachment that the server/,
+  /cutting and pasting a bullet moves its attachments/,
+  // Playwright's WebKit can't load a page again without a network,
+  /works offline, starts offline/,
+  /nothing is missing on the device after writing to it failed/,
+  /signing out empties the device/,
+  // and lets no test answer for the server once the app is kept for offline use.
+  /edits wait for a server that is too old/,
+  // After Escape, Tab begins at the top of the page there.
+  /Tab goes into the outline/,
 ];
 
 /**
@@ -28,7 +43,7 @@ export default defineConfig(usual, {
   // The microphone of the usual ones is a flag that only Chromium knows.
   use: { launchOptions: {} },
   projects: [
-    { name: 'webkit', use: { browserName: 'webkit' }, grepInvert: needsChromium },
+    { name: 'webkit', use: { browserName: 'webkit' }, grepInvert: [...needsChromium, ...needsPhone, ...notInWebKit] },
     { name: 'firefox', use: { browserName: 'firefox' }, grepInvert: [...needsChromium, ...needsPhone] },
   ],
 });

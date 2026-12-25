@@ -1,5 +1,5 @@
 import { devices } from '@playwright/test';
-import { bullet, caretIn, expect, expectOutline, focusedText, lines, menu, outlineOf, processorTime, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, lines, menu, outlineOf, paste, processorTime, test, write } from './fixtures.ts';
 
 const HOUSE = `
   House
@@ -298,11 +298,7 @@ test('a long list stays quick', async ({ app }) => {
   test.slow();
   const many = Array.from({ length: 4000 }, (_, i) => `${i % 10 ? '  ' : ''}Bullet number ${i} #tag${i % 17}`);
   await app.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
-  await app.evaluate((t) => {
-    const data = new DataTransfer();
-    data.setData('text/plain', t);
-    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  }, many.join('\n'));
+  await paste(app, many.join('\n'));
   await expect(app.getByText('Bullet number 3990 ')).toBeInViewport(); // the last one at the top level gets the caret
   await app.reload();
   await app.getByText('Bullet number 5 #tag5').click();

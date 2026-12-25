@@ -65,8 +65,8 @@ export class TestServer {
   }
 }
 
-/** What Chromium and WebKit write when there is no connection, which is what many tests are about. */
-const NO_NETWORK = /Failed to load resource|ERR_|^Fetch API cannot load \S+( due to access control checks)?\.$/;
+/** What Chromium and WebKit write when there is no connection, which is what many tests are about, and what WebKit does not know. */
+const EXPECTED = /Failed to load resource|ERR_|^Fetch API cannot load \S+( due to access control checks)?\.$|"interactive-widget" not recognized/;
 
 interface Fixtures {
   server: TestServer;
@@ -107,7 +107,7 @@ export const test = base.extend<Fixtures>({
       ready = true;
       const page = await context.newPage();
       page.on('pageerror', (e) => problems.push(String(e.stack)));
-      page.on('console', (m) => { if (m.type() === 'error' && !NO_NETWORK.test(m.text())) problems.push(m.text()); });
+      page.on('console', (m) => { if (m.type() === 'error' && !EXPECTED.test(m.text())) problems.push(m.text()); });
       // Without an address a phone starts on Today.
       await page.goto(`${server.url}/#/`);
       await page.waitForSelector('.outline');
@@ -138,13 +138,21 @@ export const lines = (text: string) => {
 
 export const expectOutline = (page: Page, text: string) => expect.poll(() => outlineOf(page)).toEqual(text ? lines(text) : []);
 
-/** Pastes as the clipboard would. */
-export const paste = (page: Page, text: string, html = '') => page.evaluate(([text, html]) => {
+/** Pastes as the clipboard would: text, or files that are pictures or texts by their names. */
+export const paste = (page: Page, text: string, html = '', files: string[] = []) => page.evaluate(([text, html, files, png]) => {
   const data = new DataTransfer();
-  data.setData('text/plain', text!);
+  if (text) data.setData('text/plain', text);
   if (html) data.setData('text/html', html);
-  document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-}, [text, html]);
+  for (const name of files) {
+    data.items.add(name.endsWith('.png') ? new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], name, { type: 'image/png' }) : new File(['milk'], name, { type: 'text/plain' }));
+  }
+  const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+  // Firefox leaves the data out of an event that a page made itself.
+  Object.defineProperty(event, 'clipboardData', { value: data });
+  document.activeElement!.dispatchEvent(event);
+}, [text, html, files, PNG.toString('base64')] as const);
+
+export const pasteFiles = (page: Page, ...names: string[]) => paste(page, '', '', names);
 
 /** Fills an empty page with an outline, written as indented lines. */
 export async function write(page: Page, text: string) {

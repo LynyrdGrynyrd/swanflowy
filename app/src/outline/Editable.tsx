@@ -72,7 +72,6 @@ export function refreshEditable(el: HTMLElement, value: string, kind: Kind) {
     if (caret.end > same) caret.end = Math.max(same, caret.end + shift);
   }
   setCaret(el, caret.start, caret.end);
-  openDates(el);
 }
 
 interface Props {

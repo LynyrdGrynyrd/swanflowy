@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { bullet, caretIn, expect, expectOutline, focusedText, menu, PNG, synced, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, menu, pasteFiles, synced, test, write } from './fixtures.ts';
 
 /** What Chromium hands to a screen reader: its own accessibility tree, and not what the attributes on the page would mean. */
 async function treeOf(page: Page) {
@@ -210,18 +210,14 @@ test('links and photos open without a mouse, and Tab gets out of the list', asyn
   await caretIn(app, 'To Trip');
   await app.keyboard.type(': ');
   await app.keyboard.press('Control+v');
+  await expect(bullet(app, 'To Trip').getByRole('link', { name: 'Trip', exact: true })).toBeVisible();
   await app.keyboard.press('Alt+Enter');
   await expect(app.locator('.title .text')).toBeFocused();
   await expect(app.locator('.title .text')).toHaveText('Trip');
   await app.keyboard.press('Alt+ArrowLeft');
 
   await caretIn(app, 'Trip');
-  await app.evaluate((png) => {
-    const data = new DataTransfer();
-    data.items.add(new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], 'lake.png', { type: 'image/png' }));
-    data.items.add(new File(['milk'], 'list.txt', { type: 'text/plain' }));
-    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  }, PNG.toString('base64'));
+  await pasteFiles(app, 'lake.png', 'list.txt');
   const photo = app.getByRole('button', { name: 'Enlarge lake.png' });
   await expect(photo).toBeVisible();
   await expect(app.getByRole('button', { name: /^list\.txt/ })).toBeVisible();

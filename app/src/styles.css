@@ -147,6 +147,8 @@ span.player { display: flex; align-items: center; flex: none; }
   /* One faint line for each level above. */
   background: repeating-linear-gradient(to right, transparent 0 8px, var(--line) 8px 9px, transparent 9px var(--indent)) no-repeat calc(var(--gutter) + var(--reach)) 0 / calc(var(--depth) * var(--indent)) 100%;
 }
+/* Safari, the only one that knows hanging punctuation, does not show a row again that had the caret when it was made. */
+@supports (hanging-punctuation: first) { .rows > .row { content-visibility: visible; } }
 
 .line { position: relative; display: flex; align-items: flex-start; padding: 3px 30px 3px 0; --lh: calc(var(--fs, 1rem) * var(--leading)); }
 .bullet, .check { flex: none; display: grid; place-items: center; height: var(--lh); }

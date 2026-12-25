@@ -1,11 +1,14 @@
 /** Caret positions as plain character offsets into an editable's text. */
 import { isLost, placeOf } from '../focus.ts';
 
-export function caretIn(el: HTMLElement): { start: number; end: number } | null {
+function selected(): Range | null {
   const sel = getSelection();
-  if (!sel?.rangeCount) return null;
-  const range = sel.getRangeAt(0);
-  if (!el.contains(range.startContainer) || !el.contains(range.endContainer)) return null;
+  return sel?.rangeCount ? sel.getRangeAt(0) : null;
+}
+
+export function caretIn(el: HTMLElement): { start: number; end: number } | null {
+  const range = selected();
+  if (!range || !el.contains(range.startContainer) || !el.contains(range.endContainer)) return null;
   const upTo = (node: Node, offset: number) => {
     const r = document.createRange();
     r.setStart(el, 0);
@@ -38,28 +41,24 @@ export function rangeIn(el: HTMLElement, start: number, end: number): Range {
 }
 
 export function setCaret(el: HTMLElement, start: number, end = start) {
+  const range = rangeIn(el, start, end);
+  // First the date that it goes into: Safari puts the caret in front of what is hidden.
+  openDates(el, range);
   const sel = getSelection()!;
   sel.removeAllRanges();
-  sel.addRange(rangeIn(el, start, end));
+  sel.addRange(range);
 }
 
 /**
  * A date is a label with words like "Tomorrow", also in the text that is edited. Only where the caret or the selection
  * is in it, such as when it is typed by hand, it is shown as it is written.
  */
-export function openDates(el: HTMLElement) {
-  const sel = getSelection();
-  const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
+export function openDates(el: HTMLElement, range = selected()) {
   for (const date of el.querySelectorAll('.date')) date.classList.toggle('at', !!range?.intersectsNode(date.firstChild!));
 }
 
-/** Everything, with its dates. They have to be open before the browser deletes or copies them. */
-export function selectAll(el: HTMLElement) {
-  for (let i = 0; i < 2; i++) {
-    setCaret(el, 0, (el.textContent ?? '').length);
-    openDates(el);
-  }
-}
+/** Everything, with its dates. */
+export const selectAll = (el: HTMLElement) => setCaret(el, 0, (el.textContent ?? '').length);
 
 /** Where writing goes on: at the end, or in front of the label of a date when that is the last thing. */
 export function endIn(el: HTMLElement): number {

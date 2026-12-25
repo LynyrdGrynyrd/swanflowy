@@ -1,6 +1,6 @@
 import { devices, type Locator, type Page } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
-import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, outlineOf, part, PNG, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, outlineOf, part, pasteFiles, test, write } from './fixtures.ts';
 
 const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
 const PHONE = { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch };
@@ -193,11 +193,7 @@ test('two fingers make a picture larger', async ({ device }) => {
   const phone = await device(PHONE);
   await write(phone, 'Holiday');
   await caretIn(phone, 'Holiday');
-  await phone.evaluate((bytes) => {
-    const data = new DataTransfer();
-    data.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], 'red.png', { type: 'image/png' }));
-    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  }, PNG.toString('base64'));
+  await pasteFiles(phone, 'red.png');
   // So small a picture is all behind its button.
   await phone.locator('.picture img').evaluate((el: HTMLElement) => el.click());
   const large = phone.getByRole('dialog', { name: 'red.png' });

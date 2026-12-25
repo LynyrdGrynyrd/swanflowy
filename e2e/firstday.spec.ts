@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { devices } from '@playwright/test';
-import { bullet, caretIn, expect, expectOutline, focusedText, outlineOf, PNG, synced, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, outlineOf, pasteFiles, synced, test, write } from './fixtures.ts';
 
 // What people ran into who used it for the first time, and what went wrong on a bad day.
 
@@ -88,11 +88,7 @@ test('an opened to-do can be checked off, and has its menu', async ({ app }) => 
 test('a picture opens on the whole screen, and a tap closes it', async ({ app }) => {
   await write(app, 'Holiday');
   await caretIn(app, 'Holiday');
-  await app.evaluate((bytes) => {
-    const data = new DataTransfer();
-    data.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], 'red.png', { type: 'image/png' }));
-    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  }, PNG.toString('base64'));
+  await pasteFiles(app, 'red.png');
   const picture = app.locator('.picture');
   await picture.locator('img').click({ position: { x: 5, y: 40 } });
   const large = app.getByRole('dialog', { name: 'red.png' });
