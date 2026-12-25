@@ -149,7 +149,9 @@ export function toText(o: Source, ids: readonly string[]): string {
   return lines.join('\n');
 }
 
-const DASH = /^[-*+•◦▪‣–][ \t\u00a0]+/;
+/** What stands in front of the lines of a list, in the text of other programs. */
+export const DASHES = '-*+•◦▪‣–';
+const DASH = new RegExp(`^[${DASHES}](?:[ \\t\\u00a0]+|$)`);
 
 /** Indented or bulleted text to a tree. Blank lines are dropped. With `titled`, a line without a dash is the title of the ones with a dash below it. */
 export function fromText(text: string, titled = false): Tree[] {
@@ -173,7 +175,7 @@ export function fromText(text: string, titled = false): Tree[] {
       tree.kind = 'quote';
       rest = quote[1]!;
     } else {
-      rest = rest.replace(DASH, '').replace(/^[-•]$/, '');
+      rest = rest.replace(DASH, '');
       const box = rest.match(/^\[( |x|X|\?|COMPLETE)\] ?/);
       if (box) {
         rest = rest.slice(box[0].length);

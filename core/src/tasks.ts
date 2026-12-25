@@ -1,6 +1,6 @@
 import { finishedOn, type Tree } from './commands.ts';
 import { DAY, dayOf, formatDate, parseDate, parseDue, splitDue } from './dates.ts';
-import { fromText } from './formats.ts';
+import { DASHES, fromText } from './formats.ts';
 import type { Outline } from './outline.ts';
 import { addressesIn, addressOf, dueIn, duesIn, isAddress, link, parseInline, type Due } from './text.ts';
 import type { Node, Priority } from './types.ts';
@@ -161,9 +161,10 @@ function findDue(text: string, now: Date, keep: readonly string[]) {
 
 export type Capture = 'todo' | 'note' | 'idea';
 
+const IN_FRONT = new RegExp(`^(\\d+[.)]|[${DASHES}])\\s+`);
 /** The addresses, when there is nothing else in it. Chrome shares several tabs as "1. https://…", one to a line. */
 function onlyAddresses(input: string): string[] | null {
-  const lines = input.split('\n').map((l) => l.trim().replace(/^(\d+[.)]|[-*•])\s+/, '')).filter(Boolean);
+  const lines = input.split('\n').map((l) => l.trim().replace(IN_FRONT, '')).filter(Boolean);
   return lines.length && lines.every(isAddress) ? [...new Set(lines)] : null;
 }
 
