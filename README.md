@@ -207,7 +207,9 @@ closed app within about 15 minutes, or later when Android is saving battery, so 
 On the notification you can mark it as done, or have it come back in an hour.
 With *Settings → Reminders → Also remind me earlier*, they come some minutes earlier and again at their time, on that device.
 When the phone was signed out, for example by a new password, a notification says so once.
-In a browser, reminders only appear while Swanflowy is open.
+In a browser, reminders also come while no window of Swanflowy is open, as long as the browser itself is running. The server
+sends them through the maker of the browser, such as Google, Apple, Microsoft or Mozilla, who sees that something comes and when, but not
+what it says. A laptop that was asleep gets them up to an hour late.
 
 *Settings → Lock* asks for your fingerprint, face or PIN when the app starts and when it was away for a minute. It also
 hides the app's picture in the list of recent apps. It keeps out somebody who holds your unlocked phone; it does not

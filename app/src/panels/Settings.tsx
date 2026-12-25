@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { describeMoment, type BackupStatus, type ServerStatus, type Services, type SessionList } from '@swanflowy/core';
+import { describeMoment, type BackupStatus, type PushStatus, type ServerStatus, type Services, type SessionList } from '@swanflowy/core';
 import { version } from '../../package.json';
 import { isNative } from '../data/api.ts';
 import { api, disconnect, sync, usePendingCount } from '../data/engine.ts';
 import { phone } from '../phone.ts';
-import { askPermission, minutesAhead, permissionState, remindAhead, type Permission } from '../reminders.ts';
+import { askPermission, minutesAhead, permissionState, remindAhead, tellServer, type Permission } from '../reminders.ts';
 import { useStore } from '../store.ts';
 import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
 import { Agents } from './Agents.tsx';
@@ -14,7 +14,7 @@ import { Links } from './Links.tsx';
 import { LubeLogger } from './LubeLogger.tsx';
 import { lastCopy } from './OnlyHere.tsx';
 import { Paperless } from './Paperless.tsx';
-import { Later, NoAnswer, Part, ServerPart, useDevice, useServer } from './Part.tsx';
+import { Attention, Later, NoAnswer, Part, ServerPart, useDevice, useServer } from './Part.tsx';
 import { SigningIn } from './SigningIn.tsx';
 import { Clipper, Export } from './Transfer.tsx';
 import { VoiceNotes } from './VoiceNotes.tsx';
@@ -97,21 +97,32 @@ function ServerVersion() {
 
 function Reminders() {
   const [permission = 'unknown', setPermission] = useDevice(permissionState);
+  const { now: push, load } = useServer<PushStatus>('/api/push');
+  // Just after the start, the server may not have been told yet.
+  useEffect(() => void tellServer().then(load), []);
+  const inBrowser = push && push.on ? 'On, also when Swanflowy is closed, as long as this browser is running.' : 'On, while Swanflowy is open in this browser. The Android app also notifies you when it is closed.';
   const text: Record<Permission, string> = {
-    unknown: '', granted: isNative ? 'On. This phone notifies you at the time you set, even without a connection.' : 'On, while Swanflowy is open in this browser. The Android app also notifies you when it is closed.',
+    unknown: '', granted: isNative ? 'On. This phone notifies you at the time you set, even without a connection.' : inBrowser,
     inexact: 'On, but Android may deliver them a few minutes late. Allow exact alarms to get them on time.',
     ask: 'Off. Allow notifications to be reminded of dates that have a time.', denied: `Off, and your ${isNative ? 'phone' : 'browser'} does not ask any more. Allow notifications for Swanflowy in its settings.`,
     unavailable: 'This browser only allows notifications over https.',
   };
+  const problem = permission === 'granted' && push && push.problem;
+  const allow = async () => {
+    setPermission(await askPermission());
+    await tellServer();
+    load();
+  };
   const now = { unknown: null, granted: 'On', inexact: 'On, may be late', ask: 'Off', denied: 'Off', unavailable: 'Off' }[permission];
   return (
-    <Part title="Reminders" now={now}>
+    <Part title="Reminders" now={problem ? <Attention /> : now}>
       {() => (
         <>
           <p>{text[permission]}</p>
+          {problem && <p className="error">Last time: {problem}</p>}
           <div className="stack">
             {(permission === 'ask' || permission === 'inexact' || (permission === 'denied' && isNative)) && (
-              <button onClick={() => void askPermission().then(setPermission)}>{{ ask: 'Allow notifications', inexact: 'Allow exact alarms', denied: 'Open phone settings' }[permission]}</button>
+              <button onClick={allow}>{{ ask: 'Allow notifications', inexact: 'Allow exact alarms', denied: 'Open phone settings' }[permission]}</button>
             )}
             {(permission === 'granted' || permission === 'inexact') && (
               <label>Also remind me earlier
