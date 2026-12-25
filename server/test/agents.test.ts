@@ -853,6 +853,48 @@ describe('tools', () => {
     expect(await me.text()).toBe(with2);
   });
 
+  it('bring a list back whole, also when the owner then undoes one or all of it', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- Shop\n  - milk\n  - bread\n    - rye\n- Other');
+    const start = await me.text();
+    const there = async () => {
+      const { change } = await act('delete', { ids: [me.id('Shop')] });
+      await act('undo', { changes: [change] });
+      expect(await me.text()).toBe(start);
+      return change as number;
+    };
+    const first = await there();
+    await asOwner('POST', '/api/agents/undo', { agent: 'Robo', from: first, to: first + 1 });
+    expect(await me.text()).toBe(start);
+    // Only what came in later is not from this list.
+    const second = await there();
+    me.o.run(addTo(me.o, me.id('Shop'), fromText('eggs')).drafts);
+    await me.sync();
+    await asOwner('POST', `/api/agents/log/${second + 1}/undo`);
+    expect(await me.text()).toBe('- eggs\n- Other');
+  });
+
+  it('say that something is back only when it is', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- A\n  - X\n- B\n- Garden');
+    const [a, x, b, garden] = ['A', 'X', 'B', 'Garden'].map(me.id) as [string, string, string, string];
+    // Its old place is inside of it by now.
+    const moved = (await act('move', { ids: [x], to: b })).change;
+    await me.sync();
+    me.o.run(moveTo(me.o, [a], x, null));
+    // What it showed is gone for good.
+    const shown = mirror(me.o, garden, b, null);
+    me.o.run(shown.drafts);
+    await me.sync();
+    const deleted = (await act('delete', { ids: [shown.id] })).change;
+    await me.sync();
+    me.o.run(remove(me.o, [garden]));
+    me.o.run(purge(me.o, garden));
+    const before = await me.text();
+    expect((await act('undo', { changes: [moved, deleted] })).error).toMatch(/^You can't take back/);
+    expect(await me.text()).toBe(before);
+  });
+
   it('take back only their own, and what they may still change', async () => {
     const me = await new Device().write('- [ ] Tax\n- Papers');
     const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Robo', access: 'write' })).body;
@@ -983,7 +1025,7 @@ describe('tools', () => {
     const first = await act('add', { text: 'Milk', kind: 'todo' });
     const again = await act('add', { kind: 'todo', text: 'Milk' });
     expect(again).toMatchObject({ added: [{ id: first.added[0].id }], change: first.change, repeated: true });
-    expect(again.text).toBe(`You asked for just this a few minutes ago, so it was not done again. The answer was:\n\n${first.text}`);
+    expect(again.text).toBe(`You asked for just this a few minutes ago, so it was not done again. If you mean it once more, wait five minutes. The answer was:\n\n${first.text}`);
     const water = { ids: [me.id('Water')] };
     const done = await act('complete', water);
     await me.sync();
@@ -1025,6 +1067,21 @@ describe('tools', () => {
     // To sort a list it takes the same more than once.
     for (const name of ['c', 'b', 'c']) await act('move', { ids: [me.id(name)], to: me.id('List'), position: 'first' });
     expect(await me.text()).toContain('- List\n  - c\n  - b\n  - a');
+  });
+
+  it('mean it when they ask for the same after they went on with it', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- [ ] Water @2026-01-05 every day');
+    const { added: [{ id }] } = await act('add', { text: 'Milk', kind: 'todo' });
+    await act('update', { id, text: 'Oat milk' });
+    expect((await act('add', { text: 'Milk', kind: 'todo' })).repeated).toBeUndefined();
+    const water = me.id('Water');
+    await act('complete', { ids: [water] });
+    await act('update', { id: water, due: formatDate(new Date()) });
+    expect((await act('complete', { ids: [water] })).repeated).toBeUndefined();
+    await me.sync();
+    expect(me.o.get(water)!.done).not.toBeNull();
+    expect((await me.text()).match(/milk/gi)).toHaveLength(2);
   });
 
   it('are not shown again what the owner has hidden from them since', async () => {

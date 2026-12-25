@@ -318,6 +318,12 @@ describe('ideas that are a link', () => {
       const numbers = added.map((a) => a.change);
       expect(runTool('undo', { changes: numbers }, ctx).data).toEqual({ undone: [numbers[0]], not_undone: [numbers[1]] });
       expect(desk.readFor({ journal: true }).isDeleted(one)).toBe(true);
+      // Nothing of the title is left behind when it had made a link of something else.
+      const [pumps] = add(IDEAS, '- [?] Heat pumps');
+      const { change } = runTool('update', { id: pumps, text: 'https://a.com/3' }, { ...ctx, agent: { ...ctx.agent, access: 'write' } }).data;
+      await vi.waitFor(() => expect(noteOf(pumps!)).toBe('How they work.'));
+      runTool('undo', { changes: [change] }, { ...ctx, agent: { ...ctx.agent, access: 'write' } });
+      expect(textOf(pumps!)).toBe('Heat pumps');
     });
 
     it('wait when it does not work, and say why; a page that it can’t use holds up no other', async () => {

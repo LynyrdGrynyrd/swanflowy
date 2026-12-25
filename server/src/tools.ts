@@ -781,7 +781,7 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
     title: 'Undo',
     description: `Take back changes that you made yourself, by the numbers in the answers: what you added goes to the trash, and what you changed, moved,
 checked off or deleted is as it was. Each goes back as a whole, and only while all that it changed is just as you left it. If you changed the same thing
-again yourself, give both numbers. Without numbers, it lists what you can take back now.`.replace(/\n/g, ' '),
+again yourself, or put something in it, give both numbers. Without numbers, it lists what you can take back now.`.replace(/\n/g, ' '),
     needs: 'add',
     destructive: true,
     input: obj({
@@ -790,7 +790,7 @@ again yourself, give both numbers. Without numbers, it lists what you can take b
     run(args, { desk, agent }) {
       const list = (changes: OwnChange[]) => changes.map(({ n, at, what }) => `${n}: ${what} (${minute(at)})`).join('\n');
       if (!args.changes) {
-        const latest = desk.ownChanges(agent).slice(0, 20);
+        const latest = desk.ownChanges(agent);
         return {
           text: latest.length ? `What you can take back now, the latest first:\n${list(latest)}` : 'There is nothing of yours that you can take back now.',
           data: { latest: latest.map(({ n, at, what }) => ({ change: n, at: minute(at), what })) },
@@ -833,7 +833,7 @@ export function runTool(name: string, args: unknown, ctx: Context): Result {
     const before = asked ? ctx.desk.answerBefore(ctx.agent, asked) : null;
     if (before) {
       for (const id of (given.ids as string[] | undefined) ?? []) original(ctx.desk.readFor(ctx.agent), id);
-      const text = `You asked for just this a few minutes ago, so it was not done again. The answer was:\n\n${before.text}`;
+      const text = `You asked for just this a few minutes ago, so it was not done again. If you mean it once more, wait five minutes. The answer was:\n\n${before.text}`;
       return { text, data: { ...before.data, repeated: true } };
     }
     const { change, ...result } = run();

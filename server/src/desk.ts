@@ -19,6 +19,8 @@ export type Seen = Map<string, Partial<Record<TextField, string>>>;
 
 /** Something that an agent did, and what undoes it. */
 interface Entry { n: number; at: number; drafts: Draft[] }
+/** What of it is still so, and all the bullets that it was about. */
+type Left = Entry & { ids: Set<string> };
 
 /** The same as the agent is told about it, with what undoes it. */
 export interface Change { n: number; what: string; node: string | null; undo: Draft[] }
@@ -108,7 +110,11 @@ export class Desk {
   answerBefore(agent: Agent, asked: string): Result | null {
     this.sync();
     const o = this.outline;
-    const before = this.own.get(agent.id)?.findLast((c) => c.asked === asked && Date.now() - c.at <= AGAIN);
+    const own = this.own.get(agent.id) ?? [];
+    const before = own.findLast((c) => c.asked === asked && Date.now() - c.at <= AGAIN);
+    // Who went on with it did get the answer, and means it.
+    const isOfIt = (d: Draft) => before!.undo.some(({ id }) => id === d.id);
+    if (before && own.slice(own.indexOf(before) + 1).some((c) => c.undo.some(isOfIt))) return null;
     const checked = before?.undo.flatMap((d) => (d.t === 'set' && (d.f === 'done' || d.f === 'lastDone') ? [[o.get(d.id)?.[d.f], d.v]] : [])) ?? [];
     const isLeft = checked.length ? checked.some(([is, was]) => is && is !== was) : before?.undo.some((d) => isDeleting(d) && !o.isDeleted(d.id));
     return isLeft ? before!.answer : null;
@@ -160,8 +166,8 @@ export class Desk {
         : isHidden(d.id) ? [node, ...o.walk(d.id)].map(whole)
           : d.t === 'move' ? [node.parent, node.order]
             : d.t === 'set' || d.t === 'text' ? node[d.f] : node.files;
-      const to = d.t === 'move' ? [isHidden(d.parent), o.isDeleted(d.parent)] : null;
-      return [is, to, isHidden(d.id), node.deleted, node.purged, o.isDeleted(node.parent)];
+      const to = d.t === 'move' ? [isHidden(d.parent), o.isDeleted(d.parent), o.isInside(d.parent, d.id)] : null;
+      return [is, to, isHidden(d.id), node.deleted, node.purged, !o.content(d.id), o.isDeleted(node.parent)];
     });
     // A bullet that never had a priority has none, like one that lost it.
     return sha256(JSON.stringify(state, (_, v) => v ?? undefined));
@@ -226,9 +232,9 @@ export class Desk {
   private takeBack(rows: Record<string, unknown>[]): number {
     this.sync();
     const entries = this.asLeft(rows.map(({ n, at, undo }) => ({ n: n as number, at: at as number, drafts: JSON.parse(undo as string) as Draft[] })));
-    for (const { drafts: all } of entries) {
-      const drafts = this.withoutReviving(all);
-      this.outline.run([...this.moveOut(drafts), ...drafts.map((d) => undoCheckIns(this.outline, d))], { undo: false });
+    for (const entry of entries) {
+      const drafts = this.withoutReviving(entry.drafts);
+      this.outline.run([...this.moveOut(drafts, entry), ...drafts.map((d) => undoCheckIns(this.outline, d))], { undo: false });
     }
     this.save(() => {
       for (const { n } of entries) this.db.query('UPDATE agent_log SET undo = NULL WHERE n = ?').run(n);
@@ -240,7 +246,7 @@ export class Desk {
    * Only what is still as the agent left it. What was moved, set or deleted again since then was the owner, and stays so. What
    * is on a page that agents do not see also stays there when somebody wrote in it since, or moved what it is in.
    */
-  private asLeft(entries: Entry[]): Entry[] {
+  private asLeft(entries: Entry[]): Left[] {
     const o = this.outline;
     // When they last did something to a bullet, and to each part of it.
     const last = new Map<string, number>();
@@ -263,7 +269,10 @@ export class Desk {
       const drafts = entry.drafts.filter(isLeft);
       // What stays gets no mirror in its old place either.
       const staying = new Set(entry.drafts.flatMap((d) => (d.t === 'move' && !drafts.includes(d) ? [d.id] : [])));
-      return { ...entry, drafts: drafts.filter((d) => !(isRestoring(d) && staying.has(o.get(d.id)?.mirrorOf ?? ''))) };
+      return {
+        at: entry.at, n: entry.n, ids: new Set(entry.drafts.map((d) => d.id)),
+        drafts: drafts.filter((d) => !(isRestoring(d) && staying.has(o.get(d.id)?.mirrorOf ?? ''))),
+      };
     });
   }
 
@@ -275,12 +284,16 @@ export class Desk {
     return drafts.filter((d) => d.t === 'set' || !isGone(d.t === 'move' ? d.parent : d.id));
   }
 
-  /** What others have put into bullets that are about to go stays, in their place. */
-  private moveOut(drafts: Draft[]): Draft[] {
+  /**
+   * What others have put into bullets that are about to go stays, in their place. One that was in the trash before goes there
+   * with all that came back with it.
+   */
+  private moveOut(drafts: Draft[], { at, ids }: Left): Draft[] {
     const o = this.outline;
+    const cameBack = (kid: Node) => !ids.has(kid.id) && o.get(kid.parent)!.st.deleted !== undefined && (kid.st.move ?? kid.created) <= at;
     const going = new Set(drafts.flatMap((d) => (d.t === 'set' && d.f === 'deleted' && d.v !== null ? [d.id] : [])));
     return [...going].flatMap((id) => {
-      const others = o.children(id).filter((kid) => !going.has(kid));
+      const others = o.children(id).filter((kid) => !going.has(kid) && !cameBack(o.get(kid)!));
       if (!others.length) return [];
       let top: Node = o.get(id)!;
       while (going.has(top.parent)) top = o.get(top.parent)!;
