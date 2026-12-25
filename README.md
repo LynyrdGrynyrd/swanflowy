@@ -279,7 +279,8 @@ Changing the password disconnects all agents unless you untick that; `reset-pass
   day stay as they are, and so does an answer that you wrote yourself.
 - An agent can open what is attached to a bullet that it sees. It gets pictures and text as they are, and for other files, and
   for large ones, a link that works once, within ten minutes.
-- An agent can take back what it did itself, by the number in the answer. What you went on with since then stays.
+- An agent can take back what it did itself, by the number in the answer, while all that it changed is just as it left it.
+  When the server starts again, only you still can.
 - When an answer gets lost and the agent asks for the same again within five minutes, nothing is added or completed twice.
 - Its search takes words as they are spelled, and asks whether you meant another one. Only yours forgives a typo.
 

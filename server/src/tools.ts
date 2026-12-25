@@ -5,7 +5,7 @@ import {
 } from '@swanflowy/core';
 import { allows } from './agents.ts';
 import { sha256 } from './auth.ts';
-import type { Change, Desk, Seen } from './desk.ts';
+import type { Change, Desk, OwnChange, Seen } from './desk.ts';
 import type { Files } from './files.ts';
 import { isHidden } from './private.ts';
 
@@ -31,8 +31,8 @@ export interface Result {
   data: Record<string, unknown>;
   /** What was asked for, when that is a file. It is on the server. */
   file?: FileRef;
-  /** The number of what it changed. */
-  change?: number | null;
+  /** What it changed. */
+  change?: Change | null;
 }
 
 /** The part of JSON Schema that is used here. */
@@ -436,8 +436,8 @@ export const TOOLS: readonly Tool[] = [
     title: 'Search',
     description: `Find notes, to-dos and ideas. A word may also be in the name of a list that the bullet is in, as in groceries is:todo; to see all that is in a list, fetch it. Also understands "exact phrase",
 -without, #tag, is:todo is:idea is:done is:starred is:repeating priority:1 has:date has:note has:file by:agent, the date in a bullet as date:today date:overdue date:week
-before:2026-12-31 after:tomorrow, and when it was edited or made as changed:7d created:24h. Completed items are left out without is:done; for what got
-done lately use is:done changed:7d and look at "finished".`.replace(/\n/g, ' '),
+before:2026-12-31 after:tomorrow, and when it was edited or made as changed:7d created:24h. Completed items are left out without is:done. For what got
+done lately use is:done changed:7d and look at "finished", and for what repeats changed:7d and "last_finished".`.replace(/\n/g, ' '),
     needs: 'read',
     asJson: true,
     input: obj({
@@ -779,32 +779,30 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
   {
     name: 'undo',
     title: 'Undo',
-    description: `Take back changes that you made yourself, by the numbers that you were told: what you added goes to the trash, and what you changed, moved,
-checked off or deleted is as it was. What somebody went on with since then stays. Without numbers, it only lists your latest changes.`.replace(/\n/g, ' '),
+    description: `Take back changes that you made yourself, by the numbers in the answers: what you added goes to the trash, and what you changed, moved,
+checked off or deleted is as it was. Each goes back as a whole, and only while all that it changed is just as you left it. If you changed the same thing
+again yourself, give both numbers. Without numbers, it lists what you can take back now.`.replace(/\n/g, ' '),
     needs: 'add',
     destructive: true,
     input: obj({
       changes: { type: 'array', items: { type: 'integer' }, minItems: 1, maxItems: 100, description: 'Their numbers' },
     }),
     run(args, { desk, agent }) {
-      const list = (changes: Change[], inPart: number[] = []) => changes.map(({ n, at, what }) =>
-        `${n}: ${what} (${minute(at)})${inPart.includes(n) ? ' Only in part: what somebody went on with stays.' : ''}`).join('\n');
+      const list = (changes: OwnChange[]) => changes.map(({ n, at, what }) => `${n}: ${what} (${minute(at)})`).join('\n');
       if (!args.changes) {
-        const latest = desk.latestOf(agent);
-        return { text: latest.length ? `Your latest changes that you can undo:\n${list(latest)}` : 'There is no change of yours that you can undo.', data: { latest: latest.map(({ n, at, what }) => ({ change: n, at: minute(at), what })) } };
+        const latest = desk.ownChanges(agent).slice(0, 20);
+        return {
+          text: latest.length ? `What you can take back now, the latest first:\n${list(latest)}` : 'There is nothing of yours that you can take back now.',
+          data: { latest: latest.map(({ n, at, what }) => ({ change: n, at: minute(at), what })) },
+        };
       }
-      const changes = args.changes as number[];
-      const { undone, inPart, left, before } = desk.undoOwn(agent, changes);
-      const known = [...undone, ...left].map(({ n }) => n).concat(before);
-      const unknown = [...new Set(changes)].filter((n) => !known.includes(n));
-      const text = [
-        undone.length ? `Undone:\n${list(undone, inPart)}` : '',
-        left.length ? `Not undone, because somebody went on with it. The owner still can, in Swanflowy under Settings, Agents, What they did:\n${list(left)}` : '',
-        before.length ? `Undone before: ${before.join(', ')}` : '',
-        unknown.length ? `There is no such change of yours that you can undo: ${unknown.join(', ')}` : '',
-      ].filter(Boolean).join('\n\n');
-      if (!undone.length && !before.length) throw new ToolError(text);
-      return { text, data: { undone: undone.map(({ n }) => n), undone_in_part: inPart, not_undone: [...left.map(({ n }) => n), ...unknown], undone_before: before } };
+      const numbers = [...new Set(args.changes as number[])];
+      const undone = desk.takeBackOwn(agent, numbers);
+      const left = numbers.filter((n) => !undone.some((c) => c.n === n));
+      // The same words whatever the reason, so that nobody learns what there is where they can't look.
+      const why = `You can't take back ${left.join(', ')}. Either that was done already, or something about it was changed since, or it is too long ago.`;
+      if (!undone.length) throw new ToolError(why);
+      return { text: `Taken back:\n${list(undone)}${left.length ? `\n\n${why}` : ''}`, data: { undone: undone.map(({ n }) => n), not_undone: left } };
     },
   },
 ];
@@ -831,13 +829,17 @@ export function runTool(name: string, args: unknown, ctx: Context): Result {
     const run = () => tool.run(given, { ...ctx, o: ctx.desk.readFor(ctx.agent) });
     if (tool.needs === 'read') return run();
     // An agent whose answer got lost asks again. That must not add something twice, or complete it for the next time as well.
-    const asked = sha256(JSON.stringify([name, Object.entries(given).sort()]));
-    const before = ctx.desk.answerBefore(ctx.agent, asked);
-    if (before) return { text: `You asked for just this a few minutes ago, so it was not done again. The answer was:\n\n${before.text}`, data: { ...before.data, repeated: true } };
+    const asked = name === 'add' ? sha256(JSON.stringify(Object.entries(given).sort())) : name === 'complete' && given.done !== false ? sha256(JSON.stringify(given.ids)) : '';
+    const before = asked ? ctx.desk.answerBefore(ctx.agent, asked) : null;
+    if (before) {
+      for (const id of (given.ids as string[] | undefined) ?? []) original(ctx.desk.readFor(ctx.agent), id);
+      const text = `You asked for just this a few minutes ago, so it was not done again. The answer was:\n\n${before.text}`;
+      return { text, data: { ...before.data, repeated: true } };
+    }
     const { change, ...result } = run();
     if (!change) return result;
-    const answer = { text: `${result.text}\n\n(Change ${change}. To take it back, use undo.)`, data: { ...result.data, change } };
-    ctx.desk.keepAnswer(ctx.agent, asked, change, answer);
+    const answer = { text: `${result.text}\n\n(Change ${change.n}. To take it back, use undo.)`, data: { ...result.data, change: change.n } };
+    ctx.desk.keep(ctx.agent, change, { needs: tool.needs, asked, answer: asked ? answer : null });
     return answer;
   } finally {
     seen = null;
