@@ -183,7 +183,8 @@ async function exchange() {
     for (;;) {
       const confirmed = outline.confirmedSoFar();
       // Other tabs go first with what they typed first, but one that is asleep must not hold this one up for long.
-      const request = outline.nextRequest(500, Date.now() - waitingSince < 5000);
+      const patient = Date.now() - waitingSince < 5000;
+      const request = outline.nextRequest(500, patient);
       const waiting = !request.ops.length && outline.hasUnsent;
       const response = await api.json<SyncResponse>('/api/sync', { json: request, timeout: 60_000 });
       outline.receive(request, response, confirmed);
@@ -191,7 +192,8 @@ async function exchange() {
       if (!outline.hasUnsent) waitingSince = Infinity;
       else if (waiting) {
         if (waitingSince === Infinity) waitingSince = Date.now();
-        again = true;
+        // What still waits after that is about a bullet that the other tab has not sent yet. It tells when it has.
+        again ||= patient;
       } else continue;
       break;
     }

@@ -3,7 +3,7 @@ import { applyToRow, isLive, sameContent, waitsFor } from './apply.ts';
 import { isMadeAlike, isShared, newId } from './id.ts';
 import { compareSiblings } from './order.ts';
 import { nodeLink } from './text.ts';
-import { ROOT, type Draft, type Node, type Op, type SyncRequest, type SyncResponse } from './types.ts';
+import { ROOT, type Draft, type FileRef, type Node, type Op, type ScalarField, type SyncRequest, type SyncResponse } from './types.ts';
 
 /** An edit the server has not confirmed yet. */
 export interface Pending {
@@ -243,11 +243,12 @@ export class Outline {
     return this.heldBack().size;
   }
 
-  private heldBack(): Set<string> {
+  /** Those edits, and with `isUnmade` also those that build on a bullet that only another tab has so far. */
+  private heldBack(isUnmade?: (entry: Pending) => boolean): Set<string> {
     const held = new Set<string>();
-    if (!this.refused.size) return held;
+    if (!this.refused.size && !isUnmade) return held;
     const missing = new Set<string>();
-    for (const [id, entry] of this.pending) if (waitsFor(entry.op, missing, this.refused.has(id))) held.add(id);
+    for (const [id, entry] of this.pending) if (waitsFor(entry.op, missing, this.refused.has(id) || isUnmade?.(entry))) held.add(id);
     return held;
   }
 
@@ -517,7 +518,8 @@ export class Outline {
    * we cannot know whether they arrived, so they must be resent unchanged.
    *
    * With `patient`, edits wait for older ones that another tab still has to
-   * send. They may build on those, and would clash if they arrived first.
+   * send. They may build on those, and would clash if they arrived first. What is about a bullet that the other tab made
+   * always waits: a server that does not have the bullet yet would drop it.
    */
   nextRequest(limit = 500, patient = false): SyncRequest {
     let barrier = Infinity;
@@ -526,7 +528,7 @@ export class Outline {
         if (entry.tab !== this.tab && !this.confirmedElsewhere.has(id)) barrier = Math.min(barrier, entry.n);
       }
     }
-    const held = this.heldBack();
+    const held = this.heldBack(({ op, tab }) => op.t === 'create' && tab !== this.tab && !this.confirmedElsewhere.has(op.op));
     const ops: Op[] = [];
     let size = 0;
     for (const entry of this.pending.values()) {
@@ -696,16 +698,44 @@ export class Outline {
   /** Show edits made in another tab. That tab stays responsible for sending them. */
   importPending(entries: Pending[]): void {
     const touched = new Set<string>();
+    const change = emptyChange();
     for (const entry of entries) {
       if (entry.tab === this.tab) continue;
-      if (this.pending.has(entry.op.op)) this.pending.get(entry.op.op)!.op = entry.op;
+      const known = this.pending.get(entry.op.op);
+      if (known?.tab === this.tab) this.splitFrom(known, entry.op, change);
+      else if (known) known.op = entry.op;
       else this.addPending(entry);
       this.sawOp(entry);
       touched.add(entry.op.id);
     }
     const changed = [...touched].filter((id) => this.setView(id, this.compute(id)));
     this.breakLoops(changed);
+    if (change.putOps.length) this.onChange(change);
     this.notify(changed);
+  }
+
+  /**
+   * Another tab took this one for closed, because it did not answer in time, and sends its edit as it was then. What was
+   * added to it since goes right behind it, as edits of their own. Both tabs may send it: the server takes it once.
+   */
+  private splitFrom(mine: Pending, sent: Op, change: Change) {
+    this.inFlight.add(sent.op);
+    const since = editsBetween(sent, mine.op);
+    if (!since.length) return;
+    mine.op = sent;
+    change.putOps.push(mine);
+    const all = [...this.pending.values()];
+    this.pending.clear();
+    this.pendingById.clear();
+    for (const entry of all) {
+      this.addPending(entry);
+      if (entry !== mine) continue;
+      for (const [i, op] of since.entries()) {
+        const next: Pending = { n: mine.n + (i + 1) / (since.length + 1), op, tab: this.tab };
+        this.addPending(next);
+        change.putOps.push(next);
+      }
+    }
   }
 
   noteConfirmedElsewhere(opIds: string[]): void {
@@ -732,8 +762,8 @@ export class Outline {
   /** Take over unsent edits of tabs that were closed. They are frozen: they may already have been sent. */
   adopt(isGone: (tab: string) => boolean): void {
     const change = emptyChange();
-    for (const entry of this.pending.values()) {
-      if (entry.tab === this.tab || !isGone(entry.tab)) continue;
+    for (const [id, entry] of this.pending) {
+      if (entry.tab === this.tab || !isGone(entry.tab) || this.confirmedElsewhere.has(id)) continue;
       entry.tab = this.tab;
       this.inFlight.add(entry.op.op);
       change.putOps.push(entry);
@@ -847,6 +877,23 @@ const weight = (op: Op) =>
 
 function emptyChange(): Change {
   return { putOps: [], delOps: [], putRows: [], clearRows: false };
+}
+
+/** What an unsent edit was given after it was as `earlier`: the other way around for all that `enqueue` folds into one. */
+function editsBetween(earlier: Op, later: Op): Op[] {
+  const make = (draft: object, ts: number) => ({ ...draft, id: later.id, op: newId(), ts }) as Op;
+  if (earlier.t !== 'create' || later.t !== 'create') {
+    if (later.ts <= earlier.ts) return [];
+    return [make(earlier.t === 'text' ? { ...later, base: earlier.v } : later, later.ts)];
+  }
+  const [was, is] = [earlier.node, later.node];
+  const set = (Object.keys(is.st) as ScalarField[]).filter((f) => is.st[f]! > (was.st[f] ?? 0)).map((f) => make({ t: 'set', f, v: is[f] }, is.st[f]!));
+  if (is.updated <= was.updated) return set;
+  const text = (['text', 'note'] as const).filter((f) => is[f] !== was[f]).map((f) => make({ t: 'text', f, base: was[f], v: is[f] }, is.updated));
+  const without = (a: FileRef[], b: FileRef[]) => a.filter(({ id }) => !b.some((x) => x.id === id));
+  const added = without(is.files, was.files).map((file) => make({ t: 'file+', file }, is.updated));
+  const removed = without(was.files, is.files).map((file) => make({ t: 'file-', file }, is.updated));
+  return [...set, ...text, ...added, ...removed];
 }
 
 /** The edit that undoes `op`, given the row as it was before and after. */

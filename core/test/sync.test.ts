@@ -782,6 +782,87 @@ describe('sync', () => {
     expect(a.outline.get(id)!.text).toBe('one two three');
   });
 
+  it('sends nothing about a bullet that only another tab has so far, however long that takes', () => {
+    const { a, b } = pair();
+    a.outline.onChange = (c) => { a.save(c); b.outline.importPending(structuredClone(c.putOps)); b.outline.noteConfirmedElsewhere(c.delOps); };
+    const id = add(a, 'one');
+    type(b, id, 'one two');
+    const other = add(b, 'other');
+    // It has waited long enough, but a server that does not have the bullet would drop what is in it.
+    const early = b.outline.nextRequest();
+    expect(early.ops.map((op) => op.id)).toEqual([other]);
+    a.sync();
+    b.outline.receive(early, b.server.sync(early, 100), b.outline.confirmedSoFar());
+    b.sync();
+    expect(b.server.get(id)!.text).toBe('one two');
+    expect(b.outline.pendingCount).toBe(0);
+  });
+
+  it('does not take over what another tab has sent already', () => {
+    const { a, b } = pair();
+    const id = add(a, 'one');
+    settle(a, b);
+    a.outline.onChange = (c) => { a.save(c); b.outline.importPending(structuredClone(c.putOps)); b.outline.noteConfirmedElsewhere(c.delOps); };
+    type(a, id, 'one two');
+    a.sync();
+    b.outline.adopt(() => true);
+    expect(b.outline.nextRequest().ops).toEqual([]);
+  });
+
+  it('loses nothing when a tab stands still, another one sends its edits, and it goes on before it hears of that', async () => {
+    const story = fc.record({ steps: fc.array(step, { minLength: 5, maxLength: 60 }), both: fc.boolean() });
+    await fc.assert(
+      fc.property(story, ({ steps, both }) => {
+        let clock = 1_000_000;
+        const server = new MemoryServer();
+        const tabs = [new Device(server, () => clock), new Device(server, () => clock)] as const;
+        const [a, b] = tabs;
+        // What was said to a tab, and it has not listened to yet.
+        const inbox = new Map<Device, (() => void)[]>(tabs.map((d) => [d, []]));
+        for (const [d, other] of [[a, b], [b, a]] as const) {
+          d.outline.onChange = (c) => {
+            const { putOps, delOps } = structuredClone({ putOps: c.putOps, delOps: c.delOps });
+            inbox.get(other)!.push(() => { other.outline.importPending(putOps); other.outline.noteConfirmedElsewhere(delOps); });
+          };
+        }
+        const listen = (d: Device) => { for (const hear of inbox.get(d)!.splice(0)) hear(); };
+        const sync = (d: Device, patient = true) => {
+          listen(d);
+          const confirmed = d.outline.confirmedSoFar();
+          const request = d.outline.nextRequest(500, patient);
+          d.outline.receive(request, server.sync(structuredClone(request), 1000), confirmed);
+        };
+        const screen = (d: Device) => shape(d.outline).map((x) => ({ ...x, updated: 0, st: {} }));
+        const typed = new Map<string, string>();
+        for (const s of steps) {
+          clock += 10;
+          if (s.what === 'sync' || s.what === 'look') sync(tabs[s.who % 2]!, s.b % 2 === 0);
+          else if (s.what === 'lost') listen(b);
+          else if (s.what === 'reopen') {
+            // It got no answer from the first tab.
+            listen(b);
+            inbox.get(a)!.push(() => a.outline.closePending());
+            b.outline.adopt((tab) => tab === a.outline.tab);
+          } else if (!both) {
+            act(a, s, new Map());
+            const before = screen(a);
+            if (s.b % 3 === 0) {
+              listen(a);
+              expect(screen(a)).toEqual(before);
+            }
+          } else if (['add', 'type', 'done', 'star', 'move'].includes(s.what)) act(tabs[s.who % 2]!, s, typed);
+        }
+        const before = screen(a);
+        for (let i = 0; i < 6; i++) for (const d of tabs) sync(d);
+        expect(tabs.map((d) => d.outline.pendingCount)).toEqual([0, 0]);
+        expect(shape(b.outline)).toEqual(shape(a.outline));
+        if (!both) expect(screen(a)).toEqual(before);
+        for (const [word, id] of typed) expect(a.outline.get(id)!.text.split(' ').filter((w) => w === word)).toEqual([word]);
+      }),
+      { numRuns: Number(process.env.FC_RUNS ?? 400) },
+    );
+  });
+
   it('sends edits that build on those of another tab after them', () => {
     const { a, b } = pair();
     const id = add(a, 'one');
