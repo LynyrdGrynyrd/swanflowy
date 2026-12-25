@@ -1,6 +1,6 @@
 import { applyToRow, isLive, newest, sameContent, writes } from './apply.ts';
 import { newId } from './id.ts';
-import { ROOT, type Node, type Op } from './types.ts';
+import { ROOT, type CreateOp, type Node, type Op } from './types.ts';
 
 type Rows = ReadonlyMap<string, Node | undefined>;
 
@@ -80,11 +80,12 @@ export function makeAgain(rows: Rows, was: Rows, sent: Op[], waiting: Op[]): Op[
     if (!isShown(mine.parent)) return [];
     return [{ op: newId(), t: 'move', id, ts: mine.st.move ?? mine.created, parent: mine.parent, order: mine.order }];
   });
-  return [...offers([...found.values()].filter((node) => node !== null && node !== rows.get(node.id)) as Node[]), ...moves];
+  const comeBack = [...found.values()].filter((node) => node !== null && node !== rows.get(node.id)) as Node[];
+  return [...offers(comeBack).map((op) => ({ ...op, ts: op.node.updated })), ...moves];
 }
 
 /** Edits that give the server bullets that it does not have, each after the one that it is in. */
-export function offers(nodes: Node[]): Op[] {
+export function offers(nodes: Node[]): CreateOp[] {
   const known = new Map(nodes.map((n) => [n.id, n]));
   const depth = (node: Node): number => {
     let d = 0;

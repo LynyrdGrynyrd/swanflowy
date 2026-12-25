@@ -1,11 +1,13 @@
-import { blankNode, isMadeAlike } from './id.ts';
-import { merge3 } from './merge.ts';
-import { NEWER, ROOT, type AddFileOp, type CreateOp, type Node, type Op, type ScalarField, type TextOp } from './types.ts';
+import { blankNode, isBlank, isMadeAlike } from './id.ts';
+import { compareTexts, merge3 } from './merge.ts';
+import { NEWER, ROOT, type AddFileOp, type CreateOp, type FileRef, type Node, type Op, type ScalarField, type TextOp } from './types.ts';
 
 /** These come back when something is put in them, even after they were deleted for good. */
 const returns = (row: Node | undefined) => row?.purged === true && isMadeAlike(row.id);
 /** And this one was made again by a device that knew that it was deleted for good, and was still working on it. */
 const madeAgain = (row: Node, op: CreateOp) => op.again === true && row.purged === true && op.node.updated > row.updated;
+/** One that a device offers because the server went back to an earlier state comes with the time when it was first made. */
+const isOffer = (op: CreateOp) => op.again === true && op.ts === op.node.created;
 
 /** Whether an edit has something in it that has to stay, also when it arrives after the bullet was deleted for good. */
 export const writes = (op: Op): op is TextOp | AddFileOp => op.t === 'file+' || (op.t === 'text' && op.v.trim() !== '' && op.v !== op.base);
@@ -14,7 +16,9 @@ export const writes = (op: Op): op is TextOp | AddFileOp => op.t === 'file+' || 
 const contentChanged = (row: Node, ts: number) => Math.max(row.updated + 1, ts);
 const stamped = (row: Node, field: ScalarField | 'move', ts: number) => ({ ...row.st, [field]: Math.max((row.st[field] ?? 0) + 1, ts) });
 
-export const sameContent = (a: Node, b: Node) => a.text === b.text && a.note === b.note && JSON.stringify(a.files) === JSON.stringify(b.files);
+/** What a bullet said at some time. */
+export type Content = Pick<Node, 'text' | 'note' | 'files' | 'updated'>;
+export const sameContent = (a: Content, b: Content) => a.text === b.text && a.note === b.note && JSON.stringify(a.files) === JSON.stringify(b.files);
 
 /** Of two states that one bullet has had, the newest of each part. */
 export function newest(a: Node, b: Node): Node {
@@ -83,6 +87,11 @@ export function applyToRow(row: Node | undefined, op: Op): Node | undefined {
   }
 }
 
+/** For a bullet of which nobody can tell what it said. */
+const UNKNOWN: Content = { text: '', note: '', files: [], updated: -1 };
+/** For `lost`, when they went on from more than one. */
+const SEVERAL = '?';
+
 export interface Store {
   get(id: string): Node | undefined;
   put(row: Node): void;
@@ -94,6 +103,16 @@ export interface Store {
   lastAhead?: number;
   /** The owner put an old backup back: what devices have that is newer must not replace it, but is kept in a list. */
   wentBack?: boolean;
+  /**
+   * Set when the server is at an earlier state than it was, whatever the reason: a name for that state, from which the devices
+   * went on. With a dot in it when nobody told the server, and it is not sure since when.
+   */
+  lost: string | null;
+  /** What a bullet said when they and the server last had the same, if it was edited here since. */
+  before(id: string): Content | undefined;
+  setBefore(id: string, was: Content | null): void;
+  /** Whether a bullet has ever said this here. */
+  hasSaid(id: string, text: string, note: string): boolean;
 }
 
 /**
@@ -137,9 +156,12 @@ export function applyOp(store: Store, op: Op): void {
   if (op.t === 'create') {
     if (op.id === ROOT) return;
     if (row && !returns(row) && !madeAgain(row, op)) {
-      if (op.again && !row.purged) compare(store, row, op.node);
+      if (isOffer(op)) compare(store, row, { ...op.node, id: op.id });
+      else if (op.again && !row.purged) change(store, row, placed(store, row, newest(row, op.node)));
       return;
     }
+    if (isOffer(op)) store.setBefore(op.id, null);
+    else if (row || isMadeAlike(op.id)) remember(store, op.id, row ?? UNKNOWN);
     const parent = standing(store, op.node.parent);
     store.put({ ...op.node, id: op.id, seq: 0, parent });
     // What a device offers again was already in the trash with the list around it.
@@ -156,31 +178,123 @@ export function applyOp(store: Store, op: Op): void {
 
   const next = applyToRow(row, op)!;
   if (next === row) return;
-  store.put(row.purged && !next.purged ? { ...next, parent: standing(store, next.parent) } : next);
+  change(store, row, row.purged && !next.purged ? { ...next, parent: standing(store, next.parent) } : next);
   if (op.t === 'text' || op.t === 'file+') revive(store, op.id, op.ts);
   else if (op.t === 'move' && next.deleted === null) revive(store, op.parent, op.ts);
 }
 
-/** A device still has a bullet as an earlier state of this server had it. */
+function change(store: Store, row: Node, next: Node): void {
+  if (next === row) return;
+  if (next.updated !== row.updated) remember(store, row.id, row);
+  store.put(next);
+  const was = next.purged && store.before(row.id);
+  // When it was last known stays, and nothing of what it said.
+  if (was) store.setBefore(row.id, { ...UNKNOWN, updated: was.updated });
+}
+
+function remember(store: Store, id: string, was: Content): void {
+  if (store.lost !== null && store.lost !== SEVERAL && !store.before(id)) store.setBefore(id, was);
+}
+
+/**
+ * A device comes that has seen more than the server, which is at an earlier state now: `lost`. `changed` are the bullets that
+ * may have been made or edited here since then.
+ */
+export function goBack(store: Store, lost: string, changed: string[]): void {
+  if (store.lost === null) for (const id of changed) store.setBefore(id, UNKNOWN);
+  store.lost = store.lost === null || store.lost === lost ? lost : SEVERAL;
+}
+
+/**
+ * After the server went back to an earlier state, a device offers a bullet as it had it. Both sides may have changed it since,
+ * so the later one need not have what the other says. While it is known what it said before that, they are merged, like the
+ * edits of two devices. If not, or if the owner went back on purpose, the one that loses goes to a list.
+ */
 function compare(store: Store, row: Node, theirs: Node): void {
-  if (!store.wentBack) {
-    let next = newest(row, theirs);
-    if (next.parent !== row.parent && !fits(store, row.id, next.parent)) next = { ...next, parent: row.parent, order: row.order };
-    if (next !== row) store.put(next);
+  let base = store.lost === SEVERAL ? UNKNOWN : store.before(row.id) ?? row;
+  if (store.lost?.includes('.')) {
+    // Only devices come that have seen more than the server had then. So what it never had is new, however old it is. And words
+    // that are replaced stay in the history, but attachments do not.
+    const isOlder = theirs.updated <= base.updated;
+    if (isOlder ? hasMoreFiles(theirs, base) || !store.hasSaid(row.id, theirs.text, theirs.note) : hasMoreFiles(base, theirs)) base = UNKNOWN;
+  }
+  const isKnown = base.updated >= 0;
+  const updated = Math.max(row.updated + 1, theirs.updated);
+
+  if (row.purged) {
+    // Who deleted it for good had not seen this. If nobody can tell, it goes back into the trash.
+    if (isBlank(theirs) || (isKnown && theirs.updated <= base.updated)) return;
+    if (isKnown && store.wentBack) setAside(store, theirs);
+    else {
+      const deleted = isKnown ? theirs.deleted : row.deleted;
+      store.put({ ...theirs, parent: standing(store, theirs.parent), deleted, updated, st: stamped(theirs, 'deleted', updated) });
+    }
+    store.setBefore(row.id, store.wentBack ? { ...UNKNOWN, updated: theirs.updated } : theirs);
     return;
   }
-  if (theirs.updated <= row.updated || (theirs.text === row.text && theirs.note === row.note && theirs.files.length <= row.files.length)) return;
+
+  const isNew = isKnown
+    ? theirs.updated > base.updated && !sameContent(theirs, base)
+    : hasMoreFiles(theirs, row) || (hasMoreWords(theirs, row) && !store.hasSaid(row.id, theirs.text, theirs.note));
+  if (store.wentBack) {
+    if (!isNew || (theirs.text === row.text && theirs.note === row.note && !hasMoreFiles(theirs, row))) return;
+    setAside(store, theirs);
+    store.setBefore(row.id, theirs);
+    return;
+  }
+
+  let next = newest(row, { ...theirs, updated: 0 });
+  if (isNew) {
+    const { text, note, files } = theirs;
+    if (isKnown ? sameContent(row, base) : !hasMoreWords(row, theirs) && !hasMoreFiles(row, theirs)) next = { ...next, text, note, files, updated };
+    else if (isKnown || isMadeAlike(row.id)) next = { ...next, ...merged(base, row, theirs), updated: updated + 1 };
+    else if (theirs.updated > row.updated) {
+      setAside(store, row);
+      next = { ...next, text, note, files, updated };
+    } else setAside(store, theirs);
+    if (store.before(row.id)) store.setBefore(row.id, theirs);
+  } else if (isKnown && theirs.updated > row.updated) next = { ...next, updated };
+  if (next !== row) store.put(placed(store, row, next));
+}
+
+/** A state of a bullet, where the bullet is, unless it can't be there. */
+function placed(store: Store, row: Node, next: Node): Node {
+  return next.parent !== row.parent && !fits(store, row.id, next.parent) ? { ...next, parent: row.parent, order: row.order } : next;
+}
+
+/** What both sides made of it. Where there was nothing before, they may both have written the same. */
+function merged(base: Content, ours: Content, theirs: Content): Pick<Node, 'text' | 'note' | 'files'> {
+  const text = (f: 'text' | 'note') => {
+    const common = compareTexts(ours[f], theirs[f]).map((part) => (part.gone ? '' : part.text)).join('');
+    return merge3(base[f] || common, ours[f], theirs[f]);
+  };
+  const has = (files: FileRef[], { id }: FileRef) => files.some((f) => f.id === id);
+  const files = [
+    ...ours.files.filter((f) => has(theirs.files, f) || !has(base.files, f)),
+    ...theirs.files.filter((f) => !has(ours.files, f) && !has(base.files, f)),
+  ];
+  return { text: text('text'), note: text('note'), files };
+}
+
+const wordsIn = (c: Content) => `${c.text} ${c.note}`.match(/\S+/g) ?? [];
+function hasMoreWords(a: Content, b: Content): boolean {
+  const known = new Set(wordsIn(b));
+  return wordsIn(a).some((word) => !known.has(word));
+}
+const hasMoreFiles = (a: Content, b: Content) => a.files.some((f) => !b.files.some(({ id }) => id === f.id));
+
+function setAside(store: Store, node: Node): void {
+  // Several devices may have the same version, and the owner may have deleted it by now.
+  const id = `${node.id}-${node.updated.toString(36)}`.slice(-64);
+  if (store.get(id)) return;
   const list = store.get(NEWER);
-  const plain = { deleted: null, mirrorOf: null, starred: null, st: {}, seq: 0 };
   if (!isLive(list)) {
     store.put(blankNode(NEWER, ROOT, 'Zz', {
       text: 'Newer versions',
       note: 'You went back to a backup. These are bullets as they were on your devices, changed after it was made. Delete this list when you do not need it.',
     }));
-  } else revive(store, NEWER, theirs.updated);
-  // Several devices may have the same version.
-  const id = `${row.id}-${theirs.updated.toString(36)}`.slice(-64);
-  if (!store.get(id)) store.put({ ...theirs, ...plain, id, parent: NEWER });
+  } else revive(store, NEWER, node.updated);
+  store.put({ ...node, deleted: null, mirrorOf: null, starred: null, st: {}, seq: 0, id, parent: NEWER });
 }
 
 /** A place, or what was around it if it was deleted for good: what was on the private page does not get out of there. */

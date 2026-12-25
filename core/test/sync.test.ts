@@ -408,6 +408,66 @@ describe('sync', () => {
     expect(b.outline.trash()).toEqual([]);
   });
 
+  it('does so too for words that arrive before the edit is sent that deletes them', () => {
+    const { a, b } = pair();
+    const [idea, plan] = [add(a, 'idea'), add(a, 'plan')];
+    settle(a, b);
+    type(b, idea, 'idea, with an example');
+    b.sync();
+    const forGood = (id: string) => {
+      a.outline.run(remove(a.outline, [id]));
+      a.outline.run(purge(a.outline, id), { undo: false });
+    };
+    // More than fits into one request, and then one that is made while the answer is on its way.
+    for (let i = 0; i < 8; i++) add(a, `made offline ${i}`);
+    const request = a.outline.nextRequest(5);
+    for (const id of [idea, plan]) forGood(id);
+    a.outline.receive(request, a.server.sync(structuredClone(request)));
+    expect(a.outline.trash().map((n) => n.text)).toEqual(['idea, with an example']);
+    settle(a, b);
+    expect(b.outline.trash().map((n) => n.text)).toEqual(['idea, with an example']);
+    forGood(idea);
+    settle(a, b);
+    expect(b.outline.trash()).toEqual([]);
+  });
+
+  it('deletes for good what only this device had changed, also when the answer to that was lost', () => {
+    const { a, b } = pair();
+    const list = add(a, 'trip');
+    const item = add(a, 'hotel', list);
+    settle(a, b);
+    type(a, item, 'hotel, too far away');
+    a.outline.run(remove(a.outline, [list]));
+    a.sync(true);
+    a.outline.run(purge(a.outline, list), { undo: false });
+    settle(a, b);
+    for (const d of [a, b]) expect(d.outline.all()).toEqual([]);
+    // Something that was put in there meanwhile still keeps it, and the device does not go on trying.
+    const other = add(a, 'party');
+    settle(a, b);
+    a.outline.run(remove(a.outline, [other]));
+    a.sync(true);
+    add(b, 'balloons', other);
+    b.sync();
+    a.outline.run(purge(a.outline, other), { undo: false });
+    settle(a, b);
+    for (const d of [a, b]) expect(d.outline.all().map((n) => n.text).sort()).toEqual(['balloons', 'party']);
+  });
+
+  it('does not do that once more with what another device made again', () => {
+    const { a, b } = pair();
+    const trip = add(a, 'trip');
+    const hotel = add(a, 'hotel', trip);
+    const pool = add(a, 'with a pool', hotel);
+    settle(a, b);
+    b.outline.run(mirror(b.outline, hotel, ROOT, null).drafts);
+    a.outline.run(remove(a.outline, [trip]));
+    a.outline.run(purge(a.outline, trip), { undo: false });
+    a.sync(true);
+    settle(b, a);
+    for (const d of [a, b]) expect(d.outline.get(pool)?.text).toBe('with a pool');
+  });
+
   it('shows no loop when a clashing move arrives while ours is still unsent', () => {
     const { a, b } = pair();
     const x = add(a, 'x');
@@ -682,6 +742,23 @@ describe('sync', () => {
     b.outline.adopt((tab) => tab === a.outline.tab);
     b.sync();
     expect(b.server.rows.get(id)!.text).toBe('one two three');
+  });
+
+  it('leaves an edit as it is that another tab has sent by now', () => {
+    const { server, a } = pair();
+    const id = add(a, 'one');
+    a.sync();
+    type(a, id, 'one two');
+    const other = new Outline({ now: a.now });
+    other.load(structuredClone(a.outline.snapshot()));
+    // The other tab takes this one for closed.
+    other.adopt(() => true);
+    const request = other.nextRequest();
+    server.sync(structuredClone(request));
+    a.outline.noteConfirmedElsewhere(request.ops.map((op) => op.op));
+    type(a, id, 'one two three');
+    a.sync();
+    expect(a.outline.get(id)!.text).toBe('one two three');
   });
 
   it('sends edits that build on those of another tab after them', () => {
@@ -1034,6 +1111,215 @@ describe('what one device still worked on when another deleted it for good', () 
   });
 });
 
+describe('a server that went back to an earlier state', () => {
+  /** Both devices know these. Then the phone goes on, the server goes back, and the laptop is the first one to come. */
+  function begin(goesOn: (phone: Device, ids: Record<'plan' | 'speech', string>) => void, wentBack = false) {
+    let clock = Date.now();
+    let server = new MemoryServer(() => clock);
+    const [phone, laptop] = [new Device(server, () => (clock += 10)), new Device(server, () => (clock += 10))];
+    const ids = { plan: add(phone, 'Plan'), speech: add(phone, 'Speech') };
+    note(phone, ids.speech, 'Dear all');
+    settle(phone, laptop);
+    const goBackTo = (backup: MemoryServer, on = wentBack) => {
+      server = backup.copy(on);
+      for (const d of [phone, laptop]) d.server = server;
+      return server;
+    };
+    // The backup has the name that the devices know.
+    const save = () => Object.assign(server.copy(), { epoch: server.epoch });
+    const backup = save();
+    goesOn(phone, ids);
+    phone.sync();
+    goBackTo(backup);
+    laptop.sync();
+    return { ...ids, phone, laptop, backup, goBackTo, save };
+  }
+  const add = (d: Device, text: string) => {
+    const made = create(ROOT, orderAfter(d.outline, ROOT, d.outline.children(ROOT).at(-1) ?? null), { text });
+    d.outline.run([made.draft]);
+    return made.id;
+  };
+  const write = (f: 'text' | 'note') => (d: Device, id: string, v: string) => d.outline.run([{ t: 'text', id, f, base: d.outline.get(id)![f], v }]);
+  const [type, note] = [write('text'), write('note')];
+  const settle = (...ds: Device[]) => { for (const d of [...ds, ...ds]) d.sync(); };
+  /** One request and its answer. The first one says that the server went back. */
+  const once = (d: Device) => {
+    const request = d.outline.nextRequest();
+    d.outline.receive(request, d.server.sync(structuredClone(request)));
+  };
+  const file = (name: string) => ({ id: name, hash: 'a'.repeat(64), name, type: 'text/plain', size: 5 });
+  const forGood = (d: Device, id: string) => {
+    d.outline.run(remove(d.outline, [id]));
+    d.outline.run(purge(d.outline, id), { undo: false });
+  };
+  const all = (d: Device) => [...d.outline.walk()].map((n) => [n.text, n.id === 'newer-versions' ? '' : n.note, ...n.files.map((f) => f.name)].filter(Boolean).join(' | '));
+  const end = (first: Device, second: Device) => {
+    settle(first, second);
+    expect(shape(first.outline)).toEqual(shape(second.outline));
+    return all(first);
+  };
+
+  const day = '2026-12-22';
+  const check = (d: Device, key: string) => d.outline.run(checkIn(d.outline, day, { key, kind: 'count' }, 2));
+
+  it('merges what was written on both sides since then', () => {
+    const { phone, laptop, plan, speech } = begin((d, ids) => {
+      note(d, ids.speech, 'Dear all, welcome');
+      type(d, ids.plan, 'Plan for the summer');
+      d.outline.run([{ t: 'file+', id: ids.plan, file: file('map') }]);
+      check(d, 'coffee');
+    });
+    note(laptop, speech, 'Oh, dear all');
+    // These are later than all that the phone did.
+    laptop.outline.run(toggleDone(laptop.outline, [plan]));
+    laptop.outline.run([{ t: 'file+', id: plan, file: file('tickets') }]);
+    check(laptop, 'walk');
+    laptop.sync();
+    expect(end(phone, laptop)).toEqual(['Plan for the summer | tickets | map', 'Speech | Oh, dear all, welcome', 'Journal', expect.stringMatching(/Dec.* \| #walk:2 #coffee:2$/)]);
+    expect(laptop.outline.get(plan)!.done).not.toBeNull();
+    // Both have offered it now. The rest is as always.
+    note(phone, speech, 'Oh, dear all, welcome to this');
+    expect(end(laptop, phone)).toContain('Speech | Oh, dear all, welcome to this');
+  });
+
+  it('puts what was written since then into a list when the owner went back on purpose', () => {
+    const { phone, laptop, plan, speech } = begin((d, ids) => {
+      note(d, ids.speech, 'Dear all, welcome');
+      type(d, ids.plan, 'Plan for the summer');
+      check(d, 'coffee');
+    }, true);
+    note(laptop, speech, 'Oh, dear all');
+    laptop.outline.run(toggleDone(laptop.outline, [plan]));
+    check(laptop, 'walk');
+    laptop.sync();
+    const [list, ...rest] = end(phone, laptop);
+    expect(list).toBe('Newer versions');
+    expect(rest.splice(0, 3).sort()).toEqual(['Plan for the summer', 'Speech | Dear all, welcome', expect.stringMatching(/Dec.* \| #coffee:2$/)]);
+    expect(rest).toEqual(['Plan', 'Speech | Oh, dear all', 'Journal', expect.stringMatching(/Dec.* \| #walk:2$/)]);
+  });
+
+  it('knows an attachment that took the place of another', () => {
+    const replace = (d: Device, ids: { plan: string }) => {
+      d.outline.run([{ t: 'file+', id: ids.plan, file: file('draft') }]);
+      d.sync();
+    };
+    let server = new MemoryServer();
+    const [phone, laptop] = [new Device(server, () => Date.now()), new Device(server, () => Date.now())];
+    const plan = add(phone, 'Plan');
+    replace(phone, { plan });
+    laptop.sync();
+    const backup = server.copy(true);
+    phone.outline.run([{ t: 'file-', id: plan, file: file('draft') }]);
+    phone.outline.run([{ t: 'file+', id: plan, file: file('contract') }]);
+    phone.sync();
+    phone.server = laptop.server = server = backup;
+    expect(end(phone, laptop)).toEqual(['Newer versions', 'Plan | contract', 'Plan | draft']);
+  });
+
+  it.each([[false, ['Speech | Dear all', 'Plan for the summer']], [true, ['Newer versions', 'Plan for the summer', 'Speech | Dear all']]])(
+    'brings back what was deleted for good before somebody saw the rest of it (on purpose: %s)', (wentBack, expected) => {
+      const { phone, laptop, plan, speech } = begin((d, ids) => type(d, ids.plan, 'Plan for the summer'), wentBack);
+      forGood(laptop, plan);
+      laptop.sync();
+      expect(end(phone, laptop).sort()).toEqual([...expected].sort());
+      // The phone had nothing to add to this one.
+      forGood(laptop, speech);
+      expect(end(laptop, phone).sort()).toEqual(expected.filter((x) => !x.startsWith('Speech')).sort());
+    });
+
+  it.each([[false], [true]])('takes old states for old, of a device that was offline for weeks (on purpose: %s)', (wentBack) => {
+    let clock = Date.now();
+    const server = new MemoryServer(() => clock);
+    const [phone, laptop, old] = Array.from({ length: 3 }, () => new Device(server, () => (clock += 10))) as [Device, Device, Device];
+    const ids = Array.from({ length: 20 }, (_, i) => add(laptop, `first draft of ${i}`));
+    settle(laptop, old, phone);
+    for (const [i, id] of ids.entries()) type(laptop, id, `chapter ${i}`);
+    forGood(laptop, ids.pop()!);
+    settle(laptop, phone);
+    // Twice, so that nobody can tell from which of them a device comes.
+    for (const times of [1, 2]) {
+      const backup = laptop.server.copy(wentBack);
+      for (const d of [phone, laptop, old]) d.server = backup;
+      phone.sync();
+      type(phone, ids[times]!, `${phone.outline.get(ids[times]!)!.text}, longer`);
+      settle(phone, old);
+      expect(all(old)).toEqual(ids.map((_, i) => `chapter ${i}${i === 1 || i === times ? ', longer' : ''}`));
+      expect(old.outline.trash()).toEqual([]);
+    }
+  });
+
+  it('loses nothing when that happens once more before all devices are back', () => {
+    const { phone, laptop, plan, speech, backup, goBackTo } = begin((d, ids) => type(d, ids.plan, 'Plan for the summer'));
+    type(laptop, plan, 'Plan for the winter');
+    laptop.sync();
+    goBackTo(backup);
+    // The later one stays, and the other one is not lost.
+    expect(end(phone, laptop)).toEqual(['Newer versions', 'Plan for the summer', 'Plan for the winter', 'Speech | Dear all']);
+    forGood(laptop, speech);
+    expect(end(laptop, phone)).toHaveLength(3);
+  });
+
+  it('keeps apart what is typed before a device has offered what it has', () => {
+    const { phone, laptop, plan } = begin(() => {});
+    type(laptop, plan, 'Plan for the winter');
+    laptop.sync();
+    once(phone);
+    type(phone, plan, 'Our Plan');
+    expect(end(phone, laptop)).toContain('Our Plan for the winter');
+  });
+
+  it('takes what is typed on after an edit of which the answer was lost, and that the backup has', () => {
+    const { phone, laptop, plan, goBackTo, save } = begin(() => {});
+    phone.sync();
+    type(phone, plan, 'Plan for');
+    phone.sync(true);
+    goBackTo(save());
+    once(phone);
+    type(phone, plan, 'Plan for the summer');
+    expect(end(phone, laptop)).toContain('Plan for the summer');
+  });
+
+  it('merges as well what a device was about to make again', () => {
+    const { phone, laptop, plan, speech, goBackTo, save } = begin(() => {});
+    phone.outline.run(moveTo(phone.outline, [plan], speech, null));
+    settle(phone, laptop);
+    const backup = save();
+    type(phone, plan, 'Our Plan');
+    settle(phone, laptop);
+    phone.outline.run(moveTo(phone.outline, [plan], ROOT, null));
+    forGood(laptop, speech);
+    laptop.sync();
+    once(phone);
+    goBackTo(backup);
+    laptop.sync();
+    type(laptop, plan, 'Plan for the winter');
+    laptop.sync();
+    expect(end(phone, laptop)).toContain('Our Plan for the winter');
+  });
+
+  it('does not delete for good what it has not seen again', () => {
+    const { phone, laptop, speech } = begin(() => {});
+    note(laptop, speech, 'Dear all, welcome');
+    laptop.sync();
+    forGood(phone, speech);
+    once(phone);
+    // An older server would do it.
+    expect(phone.outline.nextRequest().ops.map((op) => op.t)).not.toContain('purge');
+    settle(phone, laptop);
+    expect(phone.outline.trash().map((n) => n.note)).toEqual(['Dear all, welcome']);
+  });
+
+  it('only has that list for what devices offer because of that, and not for what comes back later', () => {
+    const { phone, laptop, plan } = begin(() => {}, true);
+    settle(phone, laptop);
+    note(phone, plan, 'with a map');
+    phone.outline.run(moveTo(phone.outline, [plan], ROOT, null));
+    forGood(laptop, plan);
+    laptop.sync();
+    expect(end(phone, laptop).sort()).toEqual(['Plan | with a map', 'Speech | Dear all']);
+  });
+});
+
 /** One device for a while, without a connection. Then it syncs, or it stays offline. After that something may happen to the server. */
 const session = fc.record({
   who: fc.nat(4),
@@ -1120,20 +1406,11 @@ function play(story: Story) {
 
 describe('weeks offline, undo, an emptied trash and a server that lost something', () => {
   const { FC_RUNS, FC_STORY } = process.env;
-  // Stories in which a word is lost today. To be taken off the list when that is repaired, never to be added to. Either somebody
-  // emptied the trash without having seen what another device had just written there, or the server lost an edit of a text, and a
-  // device that never saw it changes the same text, or makes the same list or day again, before the one that has it is back.
-  const LOSES = [
-    9, 20, 25, 27, 59, 69, 73, 77, 89, 105, 113, 118, 120, 125, 130, 150, 152, 157, 165, 188, 189, 193, 202, 204, 210, 215, 221, 231, 234, 241,
-    246, 247, 248,
-  ];
-
   // The same stories on every push. FC_RUNS=20000 plays more of them, and FC_STORY=9 only that one, which it makes as short as it can.
   it('come together without losing a word', async () => {
     if (FC_STORY) return fc.assert(fc.property(stories, play), { seed: 1, path: FC_STORY, numRuns: 1 });
     const failed: string[] = [];
     for (const [i, story] of (await fc.sample(stories, { seed: 1, numRuns: Number(FC_RUNS ?? 250) })).entries()) {
-      if (!FC_RUNS && LOSES.includes(i)) continue;
       try {
         play(story);
       } catch (error) {

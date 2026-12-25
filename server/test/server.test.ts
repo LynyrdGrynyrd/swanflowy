@@ -290,6 +290,14 @@ describe('attachments', () => {
     expect(r.headers.get('content-type')).toBe('application/octet-stream');
     expect(r.headers.get('content-disposition')).toBe('attachment');
   });
+  it('takes one again of which only a part is here', async () => {
+    const token = await setUp();
+    await call(`/api/files/${hash}`, { token, method: 'PUT', body });
+    const [path] = readdirSync(join(dir, 'data', 'files'), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name));
+    truncateSync(path!, 5);
+    expect((await call(`/api/files/${hash}`, { token, method: 'PUT', body })).status).toBe(201);
+    expect(await (await call(`/api/files/${hash}`, { token })).text()).toBe(body);
+  });
   it('refuses damaged and oversized uploads and leaves nothing behind', async () => {
     const token = await setUp();
     expect((await call(`/api/files/${'0'.repeat(64)}`, { token, method: 'PUT', body })).status).toBe(400);
@@ -640,6 +648,29 @@ describe('a backup that went wrong', () => {
   });
 });
 
+describe('going back to a backup that is damaged', () => {
+  it('is refused, and nothing changes', async () => {
+    const o = new Outline();
+    for (let i = 0; i < 30; i++) add(o, `Bullet ${i} `.repeat(20));
+    const token = await setUp();
+    await sync(o, token);
+    const file = makeBackup(db, '2026-01-02')!;
+    const bytes = readFileSync(file);
+    const page = bytes.indexOf('Bullet 7 ') & ~4095;
+    writeFileSync(file, bytes.fill(7, page, page + 4096));
+    add(o, 'written since');
+    await sync(o, token);
+    await stop();
+    const folder = readdirSync(join(dir, 'data', 'backups'));
+    for (const damaged of [file, join(dir, 'secret.txt')]) expect(() => restoreBackup(join(dir, 'data'), damaged)).toThrow(/damaged, or not a backup/);
+    expect(readdirSync(join(dir, 'data', 'backups'))).toEqual(folder);
+    await start();
+    const other = new Outline();
+    await sync(other, token);
+    expect(texts(other)).toEqual(texts(o));
+  });
+});
+
 describe('the daily clean-up', () => {
   it('forgets devices, programs and log entries after their time, and keeps the rest', async () => {
     const token = await setUp();
@@ -666,6 +697,7 @@ describe('the daily clean-up', () => {
 });
 
 describe('a server that went back in time', () => {
+  afterEach(() => void vi.useRealTimers());
   const edit = (o: Outline, id: string, v: string) => o.run([{ t: 'text', id, f: 'text', base: o.get(id)!.text, v }]);
 
   it('has the newest state again when an earlier copy of the data folder was put back', async () => {
@@ -723,6 +755,64 @@ describe('a server that went back in time', () => {
     edit(o, id, 'Plan v3');
     await sync(o, token);
     expect(o.get(id)!.text).toBe('Plan v3');
+  });
+
+  it.each<['restored' | 'restored, with what is newer' | 'copied back' | 'copied back, and started once more', string[]]>([
+    ['restored', ['Newer versions', 'Funny speech', 'speech for Ana']],
+    ['restored, with what is newer', ['Funny speech for Ana']],
+    // Nobody told the server, so it does not know what this said before.
+    ['copied back', ['Newer versions', 'Funny speech', 'speech for Ana']],
+    ['copied back, and started once more', ['Newer versions', 'Funny speech', 'speech for Ana']],
+  ])('loses nothing that was written on both sides since then: %s', async (how, expected) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const token = await setUp();
+    const [phone, laptop, tablet] = [new Outline(), new Outline(), new Outline()];
+    const speech = add(laptop, 'Notes for the speech');
+    await sync(laptop, token);
+    await sync(tablet, token);
+    edit(laptop, speech, 'speech');
+    for (const o of [laptop, phone]) await sync(o, token);
+    const file = makeBackup(db, '2026-01-02')!;
+    await stop();
+    cpSync(join(dir, 'data'), join(dir, 'copy'), { recursive: true });
+    await start();
+    edit(phone, speech, 'Funny speech');
+    await sync(phone, token);
+    await stop();
+    if (how.startsWith('restored')) restoreBackup(join(dir, 'data'), file, how !== 'restored');
+    else {
+      rmSync(join(dir, 'data'), { recursive: true });
+      cpSync(join(dir, 'copy'), join(dir, 'data'), { recursive: true });
+    }
+    await start();
+    // The laptop is there first, and the phone long after that.
+    await sync(laptop, token);
+    vi.setSystemTime(Date.now() + 400 * 86_400_000);
+    edit(laptop, speech, 'speech for Ana');
+    await sync(laptop, token);
+    db.clearOld();
+    if (how.endsWith('once more')) {
+      await stop();
+      await start();
+    }
+    for (const o of [phone, laptop, tablet, phone]) await sync(o, token);
+    for (const o of [phone, laptop, tablet]) expect(texts(o)).toEqual(expected);
+  });
+
+  it('has the words in the history that a newer version from a device replaced', async () => {
+    const token = await setUp();
+    const [phone, laptop] = [new Outline(), new Outline()];
+    const id = add(phone, 'Call the bank');
+    for (const o of [phone, laptop]) await sync(o, token);
+    const file = makeBackup(db, '2026-01-02')!;
+    edit(phone, id, 'Call the plumber');
+    await sync(phone, token);
+    await stop();
+    restoreBackup(join(dir, 'data'), file, true);
+    await start();
+    for (const o of [laptop, phone, laptop]) await sync(o, token);
+    expect(texts(laptop)).toEqual(['Call the plumber']);
+    expect(db.versions(id).map((v) => v.text)).toEqual(['Call the plumber', 'Call the bank']);
   });
 });
 
