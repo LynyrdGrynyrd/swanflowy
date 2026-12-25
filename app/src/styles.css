@@ -498,6 +498,7 @@ kbd { font: inherit; }
   /* On most phones the bar slides. Undo and More stay in sight. */
   .toolbar button:nth-last-child(-n+2) { position: sticky; right: 44px; background: var(--panel); }
   .toolbar button:last-child { right: 0; }
+  .toolbar button:nth-last-child(2) { box-shadow: -1px 0 var(--line); }
   .toolbar button:active { background: var(--hover); color: var(--ink); }
   .toolbar button[aria-pressed='true'] { color: var(--accent); }
   .toolbar [role=status] { flex: 3 0 auto; align-self: center; padding: 0 6px; font-weight: 550; }
@@ -790,7 +791,7 @@ small.asked { display: block; margin: 4px 0 0; color: var(--soft); font-size: 13
 .part > .banner { margin: 12px 0; max-width: none; }
 .part form details { margin: 0; }
 .settings .versions { margin: 28px 0 0; font-size: 13px; color: var(--soft); }
-.stack.banner input:not([type=radio]) { width: 100%; max-width: 380px; }
+.stack.banner input:not([type=radio], [type=checkbox]) { width: 100%; max-width: 380px; }
 .copy { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; margin-bottom: 10px; }
 .copy small { grid-column: 1 / -1; color: var(--soft); }
 .copy code { min-width: 0; padding: 7px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }

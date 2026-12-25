@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, Heart, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
+  ArrowDown, ArrowUp, CalendarDays, CloudAlert, CloudCheck, CloudOff, Heart, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
   Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
 } from 'lucide-react';
 import { agenda, isDay, INBOX, LISTS, MOMENTS, nodeLink, NOTES, ROOT, searchLink, searchOf, type Node } from '@swanflowy/core';
@@ -8,7 +8,7 @@ import { go, linkTo, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, useOutlineVersion, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
-import { indentRows, outdentRows, pickFiles, setKind, shiftRows, toggleDoneRows, undo } from '../outline/actions.ts';
+import { indentRows, outdentRows, pickFiles, setKind, shiftRows, undo } from '../outline/actions.ts';
 import { addDate, commandsFor, editNote } from '../outline/commands.ts';
 import { setQuiet } from '../outline/motion.ts';
 import { nameOf } from '../outline/names.ts';

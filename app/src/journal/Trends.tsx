@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  byWeekday, checkIns, describeGoal, formatDate, historyOf, isByWeek, isWeather, isYesOrNo, journal, keptIn, lately, parseDate, streak, trend, type CheckIn, type Day, type Goal, type Stretch,
+  byWeekday, checkIns, describeGoal, formatDate, historyOf, isByWeek, isWeather, isYesOrNo, journal, keptIn, lately, parseDate, streak, trend, type CheckIn, type Goal, type Stretch,
 } from '@swanflowy/core';
 import { go } from '../address.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';

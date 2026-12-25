@@ -230,6 +230,11 @@ test('select whole bullets and act on them together', async ({ app }) => {
     x C
     D
   `);
+  // Caps Lock makes no difference.
+  await caretIn(app, 'D');
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('Control+D');
+  await expect.poll(async () => (await outlineOf(app)).slice(-2).map((l) => l.trim().at(-1))).toEqual(['D', 'D']);
 });
 
 test('with a box open, keys are for the box and not for the bullets selected behind it', async ({ app }) => {

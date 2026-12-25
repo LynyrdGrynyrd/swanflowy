@@ -3,7 +3,7 @@ import { isBlank } from './id.ts';
 import { checkIns, readDay, type Day } from './journal.ts';
 import { YEARLY } from './lists.ts';
 import type { Outline } from './outline.ts';
-import { JOURNAL, MOMENTS, type Node } from './types.ts';
+import { JOURNAL, MOMENTS } from './types.ts';
 import { yearToEnd } from './years.ts';
 
 /** Something from this date in an earlier year: a day of the journal, or a moment. */

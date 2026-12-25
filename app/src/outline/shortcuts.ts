@@ -202,8 +202,10 @@ export function attachSelectionKeys({ root, signal }: Area) {
           removeRows(rows);
           return true;
         case 'd':
-          if (mod) duplicateRows(rows);
-          return mod;
+        case 'D': // with Caps Lock
+          if (!mod || e.shiftKey) return false;
+          duplicateRows(rows);
+          return true;
       }
       return false;
     };
