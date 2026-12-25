@@ -265,6 +265,10 @@ function readDue(input: string, now: Date): string | null {
   return due;
 }
 
+/** The rules for one bullet, before anything works on the text: that can take long. */
+function checkLength(...texts: unknown[]): void {
+  if (texts.some((t) => typeof t === 'string' && t.length > LIMIT.text)) throw new ToolError(`That is too long for one bullet: ${LIMIT.text} characters at most. Put it into several.`);
+}
 /** Where to put something. Lists and days are made when they are first needed. In the journal, everything belongs to a day. */
 function target(o: Outline, given: string, now: Date): string {
   const id = lookUp(o, given);
@@ -327,6 +331,7 @@ function addCheckIn(args: Args, { o, desk, agent, now = new Date() }: Context & 
   const wanted = fold((args.check_in as string).trim().replace(/^#/, ''));
   const c = all.find(({ key }) => key === wanted) ?? all.find(({ name }) => fold(name) === wanted);
   if (!c) throw new ToolError(`There is no check-in called “${args.check_in as string}”. There are: ${all.map(({ name, kind }) => `${name} (${kind})`).join(', ')}`);
+  checkLength(args.text);
   const text = withoutId(o, oneLine(args.text as string).trim());
   if (!text) throw new ToolError('There is nothing in "text"');
 
@@ -580,6 +585,7 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
       starred: { type: 'boolean', description: 'Whether it is in the sidebar for quick access' },
     }, ['id']),
     run(args, { o, desk, agent, address, now = new Date() }) {
+      checkLength(args.text, args.note);
       const node = original(o, args.id as string);
       const kind = args.kind === undefined ? node.kind : KINDS[args.kind as string]!;
       const next = { text: node.text, note: node.note };
@@ -592,7 +598,7 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
         const { field, v } = withDue(next, readDue(args.due as string, now));
         next[field] = v;
       }
-      if (next.text.length > LIMIT.text || next.note.length > LIMIT.text) throw new ToolError(`That is too long for one bullet: ${LIMIT.text} characters at most. Put it into several.`);
+      checkLength(next.text, next.note);
       const id = node.id;
       const drafts: Draft[] = [];
       for (const f of ['text', 'note'] as const) {

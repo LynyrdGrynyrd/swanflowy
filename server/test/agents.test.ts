@@ -564,6 +564,9 @@ describe('tools', () => {
     };
     const nested = (levels: number) => Array.from({ length: levels }, (_, i) => `${' '.repeat(i)}- x`).join('\n');
     expect(await ask('update', { id: me.id('Boat'), text: 'y'.repeat(60_001) })).toEqual([400, expect.stringContaining('too long')]);
+    // Before anything else is done with it, which could take long.
+    expect(await ask('update', { id: 'nope', text: '\r'.repeat(60_001) })).toEqual([400, expect.stringContaining('too long')]);
+    expect(await ask('update', { id: 'nope', note: ' '.repeat(60_001) })).toEqual([400, expect.stringContaining('too long')]);
     expect((await ask('add', { text: nested(150), to: me.id('Boat') }))[0]).toBe(200);
     expect(await ask('add', { text: nested(201) })).toEqual([400, expect.stringContaining('nested too deeply')]);
     await me.sync();
@@ -653,6 +656,7 @@ describe('checking in', () => {
     for (const bad of ['2', 'maybe']) expect(await problem('Walk', bad)).toMatch(/takes yes or no/);
     for (const bad of ['long', '7:99', '9'.repeat(400)]) expect(await problem('Sleep', bad)).toMatch(/takes a number/);
     expect(await problem('Mood', ' ')).toMatch(/nothing in "text"/);
+    expect(await problem('Mood', '\r'.repeat(60_001))).toMatch(/too long/);
     expect(await problem('Tea', '1')).toBe('There is no check-in called “Tea”. There are: Mood (faces), Coffee (count), Walk (yes), Sleep (number), Grateful for (words)');
     expect(await problem('Mood', '4', { to: 'inbox' })).toMatch(/is for a day/);
     expect(await problem('Mood', '4', { to: '2020-02-30' })).toMatch(/is for a day/);
