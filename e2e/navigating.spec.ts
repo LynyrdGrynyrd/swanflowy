@@ -50,8 +50,17 @@ test('links in the menu and the trail begin at the top, and open in another tab 
   await expect(app.locator('.title .text')).toHaveText('House');
   expect(await app.evaluate(() => scrollY)).toBe(0);
   const upcoming = app.locator('aside').getByRole('link', { name: 'Upcoming' });
-  const [tab] = await Promise.all([app.context().waitForEvent('page'), upcoming.click({ modifiers: ['ControlOrMeta'] })]);
-  await expect(tab.getByRole('heading', { name: 'Upcoming' })).toBeVisible();
+  // Asks the browser which tabs it has: a tab that begins in a process of its own is one that Playwright misses now and then.
+  const browser = await app.context().browser()!.newBrowserCDPSession();
+  const tabs = async () => (await browser.send('Target.getTargets')).targetInfos.filter((x) => x.type === 'page' && x.url.startsWith(new URL(app.url()).origin));
+  const before = (await tabs()).length;
+  await upcoming.hover();
+  await app.keyboard.down('ControlOrMeta');
+  await app.mouse.down();
+  await app.mouse.up();
+  await app.keyboard.up('ControlOrMeta');
+  await expect.poll(async () => (await tabs()).map((x) => [new URL(x.url).hash, x.title])).toContainEqual(['#/upcoming', expect.stringContaining('Upcoming')]);
+  expect(await tabs()).toHaveLength(before + 1);
   await expect(app.locator('.title .text')).toHaveText('House');
   await upcoming.click();
   await expect(app.getByRole('heading', { name: 'Upcoming' })).toBeVisible();
