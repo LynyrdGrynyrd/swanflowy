@@ -137,13 +137,14 @@ jobs:
     permissions:
       contents: write
       packages: write
-    # The signing key is at stake here, so these are exact versions, which nobody can replace.
+    # The signing key is at stake here, so these are exact versions, which nobody can replace. And nothing comes from a cache:
+    # the other jobs can write in those.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with: { node-version-file: .nvmrc, cache: npm }
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
-        with: { distribution: temurin, java-version: 21, cache: gradle }
+        with: { distribution: temurin, java-version: 21 }
       - run: npm ci
       - run: docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
         env: { GH_TOKEN: "${{ github.token }}" }
