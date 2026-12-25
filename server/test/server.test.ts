@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync, type statfsSync } from 'node:fs';
 import { request as rawRequest } from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -470,6 +471,7 @@ describe('what bullets have said', () => {
 });
 
 describe('a second backup folder', () => {
+  afterEach(() => void vi.useRealTimers());
   const content = Buffer.from('a holiday picture');
   const hash = createHash('sha256').update(content).digest('hex');
   const listed = (folder: string) => readdirSync(folder, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort();
@@ -543,12 +545,19 @@ describe('a second backup folder', () => {
     mkdirSync(second);
     writeFileSync(join(here, hash), content);
     const backups = new Backups(db, second);
+    const nextDay = () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 86_400_000 });
+      return backups.run();
+    };
     await backups.run();
     writeFileSync(join(copy, hash), '');
+    // It looks for these once a day. All that is there, every hour, would keep a disk from sleeping.
     await backups.run();
+    expect(readFileSync(join(copy, hash))).toHaveLength(0);
+    await nextDay();
     expect(readFileSync(join(copy, hash))).toEqual(content);
     writeFileSync(join(here, hash), 'half');
-    await backups.run();
+    await nextDay();
     expect(readFileSync(join(copy, hash))).toEqual(content);
     expect(listed(copy)).toEqual([hash]);
     expect(backups.status().problem).toBeNull();
@@ -570,6 +579,47 @@ describe('a second backup folder', () => {
     await backups.run();
     expect(backups.status().problem).toBeNull();
     log.mockRestore();
+  });
+
+  it('that does not answer any more holds up nothing else, and after a day the app says so', async () => {
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const backups = new Backups(db, second);
+    await backups.run();
+    vi.spyOn(backups, 'copy').mockReturnValue(new Promise(() => {}));
+    backups.start();
+    const hours = (n: number) => vi.advanceTimersByTime(n * 3_600_000);
+    hours(25);
+    expect(backups.status().problem).toBeNull();
+    hours(2);
+    expect(backups.status().problem).toMatch(/second folder fails: it was not finished/);
+    hours(5 * 24 - 27);
+    backups.stop();
+    expect(listed(join(dir, 'data', 'backups')).filter((f) => f.endsWith('.db'))).toHaveLength(6);
+  });
+
+  it('gets no half files, also when the disk says that all went well', async () => {
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    const real = fs.createWriteStream;
+    const disk = vi.spyOn(fs, 'createWriteStream').mockImplementation((path, options) => {
+      const stream = real(path, options as object);
+      stream.write = () => true;
+      return stream;
+    });
+    syncBuiltinESMExports();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const backups = new Backups(db, second);
+    await backups.run();
+    expect(backups.status().problem).toMatch(/was not copied completely/);
+    expect(listed(join(second, 'backups')).filter((f) => !f.endsWith('.partial'))).toEqual([]);
+    disk.mockRestore();
+    syncBuiltinESMExports();
+    log.mockRestore();
+    await backups.run();
+    expect(backups.status().problem).toBeNull();
+    expect(listed(join(second, 'backups'))).toEqual(listed(join(dir, 'data', 'backups')));
   });
 });
 
@@ -635,6 +685,57 @@ describe('backups', () => {
 });
 
 describe('a backup that went wrong', () => {
+  it('is one that is more than a day old, whatever the reason', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const backups = new Backups(db, null);
+    await backups.run();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const later = (hours: number) => vi.setSystemTime(Date.now() + hours * 3_600_000);
+    later(25);
+    expect(backups.status().problem).toBeNull();
+    later(2);
+    expect(backups.status().problem).toBe('The server cannot make backups: the last one is more than a day old');
+    const disk = vi.spyOn(db.sql, 'prepare').mockImplementation(() => { throw Object.assign(new Error('database or disk is full'), { errcode: 13 }); });
+    await backups.run();
+    expect(backups.status().problem).toBe('The server cannot make backups: its disk is full');
+    disk.mockRestore();
+    log.mockRestore();
+    await backups.run();
+    expect(backups.status().problem).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it('is not one of which only the .opml could not be written, and what is old goes then too', async () => {
+    const folder = join(dir, 'data', 'backups');
+    mkdirSync(folder);
+    for (let d = 1; d <= 28; d++) writeFileSync(join(folder, `swanflowy-2025-01-${String(d).padStart(2, '0')}.db`), '');
+    writeFileSync(join(folder, `swanflowy-${formatDate(new Date(Date.now() - 86_400_000))}.db`), '');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // As with an outline that is thousands of levels deep.
+    vi.spyOn(db, 'toOpml').mockImplementation(() => { throw new RangeError('Maximum call stack size exceeded'); });
+    const backups = new Backups(db, null);
+    await backups.run();
+    expect(backups.status()).toMatchObject({ made: expect.any(Number), problem: null });
+    expect(log.mock.calls.flat().join()).toMatch(/not the \.opml/);
+    log.mockRestore();
+    expect(readdirSync(folder)).toContain(`swanflowy-${formatDate(new Date())}.db`);
+    expect(readdirSync(folder)).toHaveLength(1 + 14);
+  });
+
+  it('is announced by a disk that is almost full', () => {
+    const backups = new Backups(db, null);
+    const disk = vi.spyOn(fs, 'statfsSync');
+    const room = (bytes: number) => {
+      disk.mockReturnValue({ blocks: 1e6, bavail: bytes / 4096, bsize: 4096 } as ReturnType<typeof statfsSync>);
+      syncBuiltinESMExports();
+      return backups.status().problem;
+    };
+    expect(room(5e9)).toBeNull();
+    expect(room(640e6)).toMatch(/^The disk of your server is almost full: 640 MB left/);
+    disk.mockRestore();
+    syncBuiltinESMExports();
+  });
+
   it.each<[string, RegExp, (file: string) => void]>([
     ['is damaged', /damaged/, (file) => { const bytes = readFileSync(file); const page = bytes.indexOf('Bullet 7 ') & ~4095; writeFileSync(file, bytes.fill(7, page, page + 4096)); }],
     ['is cut off', /damaged|malformed/, (file) => truncateSync(file, statSync(file).size / 2)],

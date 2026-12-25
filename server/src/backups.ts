@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { constants, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync, type Dirent } from 'node:fs';
+import { constants, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statfsSync, writeFileSync, type Dirent } from 'node:fs';
 import { access, mkdir, readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -7,11 +7,13 @@ import { pipeline } from 'node:stream/promises';
 import { DAY, formatDate, type BackupStatus } from '@swanflowy/core';
 import { Agents } from './agents.ts';
 import { Auth } from './auth.ts';
-import { goOnFrom, makeTables, type Database } from './db.ts';
+import { goOnFrom, isFull, makeTables, type Database } from './db.ts';
 import { Desk } from './desk.ts';
 import { Files, flush, putInPlace } from './files.ts';
 
 const HOUR = 3_600_000;
+/** With less room than this, it is time to say so: for many nights and photos it is still enough. */
+const LITTLE = 1e9;
 
 /** Makes the nightly backup and, when there is a second folder, keeps a copy of everything there. */
 export class Backups {
@@ -20,51 +22,69 @@ export class Backups {
   private made: number | null = null;
   private copied: number | null = null;
   private failed: { made?: string; second?: string } = {};
-  private running = false;
+  private copying = false;
+  /** Whether the copies are still to be compared with what is here: once after each backup, so that a disk can sleep in between. */
+  private unchecked = true;
   private readonly started = Date.now();
+  private timer: NodeJS.Timeout | undefined;
 
   constructor(db: Database, second: string | null) {
     this.db = db;
     this.second = second;
   }
 
-  /** Called every hour; most of the time there is little to do. */
+  /** Now, and then every hour; most of the time there is little to do. */
+  start(): void {
+    void this.run();
+    this.timer = setInterval(() => void this.run(), HOUR);
+  }
+
+  stop(): void {
+    clearInterval(this.timer);
+  }
+
   async run(): Promise<void> {
-    if (this.running) return;
-    this.running = true;
-    this.failed = {};
+    this.failed.made = undefined;
     try {
-      if (makeBackup(this.db)) cleanUp(this.db);
+      if (makeBackup(this.db)) {
+        this.unchecked = true;
+        cleanUp(this.db);
+      }
       this.made = Date.now();
     } catch (error) {
       console.error('The nightly backup failed:', error);
       this.failed.made = reason(error);
     }
-    if (this.second) {
-      try {
-        await this.copy();
-        this.copied = Date.now();
-      } catch (error) {
-        console.error(`Copying the backups to ${this.second} failed:`, error);
-        this.failed.second = reason(error);
-      }
+    // A disk that does not answer any more only holds up what goes there.
+    if (!this.second || this.copying) return;
+    this.copying = true;
+    try {
+      await this.copy(this.unchecked);
+      this.copied = Date.now();
+      this.failed.second = undefined;
+      this.unchecked = false;
+    } catch (error) {
+      console.error(`Copying the backups to ${this.second} failed:`, error);
+      this.failed.second = reason(error);
     }
-    this.running = false;
+    this.copying = false;
   }
 
   status(): BackupStatus {
-    const old = (at: number | null) => Date.now() - (at ?? this.started) > 26 * HOUR;
-    const problem = this.failed.made && (this.made === null || old(this.made)) ? `The server cannot make backups: ${this.failed.made}`
-      : this.failed.second && (this.copied === null || old(this.copied)) ? `The copy of your backups in the second folder fails: ${this.failed.second}`
+    const isMissing = (at: number | null, why?: string) => (at === null && why !== undefined) || Date.now() - (at ?? this.started) > 26 * HOUR;
+    const room = roomAt(this.db.dir);
+    const problem = isMissing(this.made, this.failed.made) ? `The server cannot make backups: ${this.failed.made ?? 'the last one is more than a day old'}`
+      : this.second && isMissing(this.copied, this.failed.second) ? `The copy of your backups in the second folder fails: ${this.failed.second ?? 'it was not finished for more than a day. Does that disk still answer?'}`
+      : room < LITTLE ? `The disk of your server is almost full: ${Math.floor(room / 1e6)} MB left. Once it is full, nothing can be saved or backed up there.`
       : null;
     return { made: this.made, second: this.second ? { copied: this.copied } : null, problem };
   }
 
   /**
    * Copies what is missing in the second folder, if there is one. Old backups go after the same time as here, but attachments are never removed:
-   * when this disk loses its files, the copy must not follow.
+   * when this disk loses its files, the copy must not follow. With `isThorough` it also looks for attachments that are damaged there.
    */
-  async copy(): Promise<void> {
+  async copy(isThorough = true): Promise<void> {
     const to = this.second;
     if (!to) return;
     // A disk that is not mounted must not look like an empty folder that can be filled.
@@ -86,7 +106,7 @@ export class Backups {
     };
     // A copy of another size is damaged, such as half of it after a power cut. The name says what has to be in it: only that takes its place.
     for (const folder of new Files(this.db.dir).folders()) {
-      await copyMissing(join('files', folder), async (name, file, copy) => !copy || (!(await isAsLarge(copy, file)) && (await hashOf(file)) === name));
+      await copyMissing(join('files', folder), async (name, file, copy) => !copy || (isThorough && !(await isAsLarge(copy, file)) && (await hashOf(file)) === name));
     }
     await copyMissing('backups', (name, _, copy) => !copy && nameOf(name) !== undefined);
     const there = await readdir(join(to, 'backups'));
@@ -101,7 +121,17 @@ async function hashOf(file: string): Promise<string> {
   return digest.digest('hex');
 }
 
-const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const reason = (error: unknown) => (isFull(error) ? 'its disk is full' : error instanceof Error ? error.message : String(error));
+
+/** How many bytes there is room for. Where that can't be told, nobody has to be warned. */
+function roomAt(dir: string): number {
+  try {
+    const { blocks, bavail, bsize } = statfsSync(dir);
+    return blocks ? bavail * bsize : Infinity;
+  } catch {
+    return Infinity;
+  }
+}
 
 /** "2026-12-25" for "swanflowy-2026-12-25.db", and nothing for other files. One made by hand has a longer name. */
 const nameOf = (file: string) => file.match(/^swanflowy-(.*)\.(?:db|opml)$/)?.[1];
@@ -125,11 +155,17 @@ export function makeBackup(db: Database, name = formatDate(new Date())): string 
     db.sql.prepare('VACUUM INTO ?').run(partial);
     checkBackup(partial, before);
     putInPlace(partial, file);
-    // Only to read without Swanflowy. If this one fails, the backup is there.
-    writeFileSync(file.replace(/\.db$/, '.opml'), db.toOpml());
   } catch (error) {
     rmSync(partial, { force: true });
     throw error;
+  }
+  // Only to read without Swanflowy. If this one fails, the backup is there.
+  const readable = file.replace(/\.db$/, '.opml');
+  try {
+    writeFileSync(readable, db.toOpml());
+  } catch (error) {
+    rmSync(readable, { force: true });
+    console.error(`${file} is made, but not the .opml that goes with it:`, reason(error));
   }
   return file;
 }

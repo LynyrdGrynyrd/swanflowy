@@ -138,11 +138,10 @@ function serve() {
   app.listen(port, process.env.HOST ?? '0.0.0.0', () => {
     console.log(`Swanflowy ${version} is running on port ${port}, data in ${dataDir}`);
     if (!auth.isSetUp) console.log(`\nNo password yet. Open Swanflowy and enter this setup code:\n\n    ${auth.setupCode()}\n`);
-    void backups.run();
+    backups.start();
   });
-  const timer = setInterval(() => void backups.run(), 60 * 60 * 1000);
   const stop = () => {
-    clearInterval(timer);
+    backups.stop();
     app.close(() => {
       db.close();
       process.exit(0);
