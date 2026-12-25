@@ -37,8 +37,7 @@ type Part = { test: Test; /** A word or a tag, and not something like is:todo. *
 
 export interface Query {
   parts: Part[];
-  test: (node: Node) => boolean;
-  /** The same for a bullet inside others, which have all but the `missing` parts. One part or more has to be its own. */
+  /** For a bullet inside others, which have all but the `missing` parts; with all `parts` it has to have them itself. One part or more has to be its own. */
   testInside: (node: Node, missing: Part[]) => boolean;
   /** What is still missing for the bullets inside this one: what a list is about is also true for what is in it. */
   missingInside: (node: Node, missing: Part[]) => Part[];
@@ -167,10 +166,6 @@ export function parseQuery(input: string, now = new Date()): Query | null {
     words,
     wantsDone,
     unread,
-    test: (node) => {
-      const ix = indexed(node);
-      return parts.every((part) => has(part, node, ix));
-    },
     testInside: (node, missing) => {
       const ix = indexed(node);
       return missing.every((part) => has(part, node, ix))

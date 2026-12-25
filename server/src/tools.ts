@@ -1,7 +1,7 @@
 import {
   addDays, addTo, agenda, blankNode, canMove, CHECK_INS, checkIn, checkIns, dueIn, FILTERS, finish, fold, formatDate, fromText, hasTime, hiddenFrom, INBOX, isAnswer, isDay, isId, isWithin, joinDue, JOURNAL, lineOf, LIST_FOR, LISTS, MOMENTS, moveTo,
   nameOfList, nodeLink, NEVER, oneLine, openList, parseDate, parseDue, parseInline, parseQuery, plainText, readCheckIn, readNumber, readTask, remove, respelling, ROOT, setDone, splitDue, titleOf, withDue, type Access, type Agent, type Capture, type CheckIn,
-  type CheckKind, type Draft, type FileRef, type Kind, type Node, type Outline, type Priority, type Task, type TextField, type Tree,
+  type CheckKind, type Draft, type FileRef, type Kind, type Node, type Outline, type Priority, type Query, type Task, type TextField, type Tree,
 } from '@swanflowy/core';
 import { allows } from './agents.ts';
 import type { Desk, Seen } from './desk.ts';
@@ -423,7 +423,7 @@ export const TOOLS: readonly Tool[] = [
   {
     name: 'search',
     title: 'Search',
-    description: `Find notes, to-dos and ideas. All words have to be in the bullet itself; to see what is in a list, fetch it. Also understands "exact phrase",
+    description: `Find notes, to-dos and ideas. A word may also be in the name of a list that the bullet is in, as in groceries is:todo; to see all that is in a list, fetch it. Also understands "exact phrase",
 -without, #tag, is:todo is:idea is:done is:starred is:repeating priority:1 has:date has:note has:file by:agent, the date in a bullet as date:today date:overdue date:week
 before:2026-12-31 after:tomorrow, and when it was edited or made as changed:7d created:24h. Completed items are left out without is:done.`.replace(/\n/g, ' '),
     needs: 'read',
@@ -444,7 +444,9 @@ before:2026-12-31 after:tomorrow, and when it was edited or made as changed:7d c
         const all = fold(texts.join('\n'));
         return words.filter((w) => all.includes(w)).length;
       };
-      let hits = best(nodes.filter(query.test), (n) => among(query.words, plainText(n.text)));
+      // As in the app: what the lists say that a bullet is in counts too, but one of the words or filters has to be about the bullet itself.
+      const finds = (q: Query) => (n: Node) => q.testInside(n, o.ancestors(n.id).reduce((missing, list) => q.missingInside(list, missing), q.parts));
+      let hits = best(nodes.filter(finds(query)), (n) => among(query.words, plainText(n.text)));
       const notes: string[] = [];
       for (const term of query.unread.slice(0, 3)) {
         // Somebody may have written just that.
@@ -455,7 +457,7 @@ before:2026-12-31 after:tomorrow, and when it was edited or made as changed:7d c
       if (!hits.length) {
         // Only words that this agent can read come from this.
         const meant = finish(respelling(o, text));
-        if (meant && nodes.some(parseQuery(`${meant} `, now)!.test)) notes.push(`Words have to be spelled as they are there. Did you mean “${meant}”?`);
+        if (meant && nodes.some(finds(parseQuery(`${meant} `, now)!))) notes.push(`Words have to be spelled as they are there. Did you mean “${meant}”?`);
         // Agents often ask in sentences. Something close is more use to them than nothing. What is not a word, such as has:file or -word, still counts.
         const words = query.words.filter((w) => w.length > 3);
         const rest = query.parts.filter((part) => !part.some((term) => term.word));

@@ -165,7 +165,10 @@ describe('days in the journal', () => {
     const o = device();
     o.run(checkIn(o, TODAY, sleep, 7.5));
     expect(tagsIn('#sleep:7.5. Then #a:1.b')).toEqual(['#sleep:7.5', '#a:1']);
-    for (const query of ['#sleep ', '#sleep:7.5 ']) expect(parseQuery(query, NOW)!.test(o.get(TODAY)!), query).toBe(true);
+    for (const text of ['#sleep ', '#sleep:7.5 ']) {
+      const query = parseQuery(text, NOW)!;
+      expect(query.testInside(o.get(TODAY)!, query.parts), text).toBe(true);
+    }
   });
 });
 
