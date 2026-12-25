@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { DAY, isDay, newId, type Appointment, type Appointments, type CalendarList } from '@swanflowy/core';
 import { HttpError, textOf } from './http.ts';
 import { appointmentsIn, readCalendar, type Event } from './ical.ts';
-import { keepSecret } from './secrets.ts';
+import { keepSecret, readAddress, readSecret } from './secrets.ts';
 import { bodyOf, open } from './webpage.ts';
 
 /** Many years of meetings, with everybody who was invited, are a few megabytes. */
@@ -38,16 +37,12 @@ class Problem extends Error {}
  */
 export class Calendars {
   readonly #file: string;
-  #sources: Source[] = [];
+  #sources: Source[];
   readonly #known = new Map<string, Known>();
 
   constructor(dir: string) {
     this.#file = join(dir, 'calendars.json');
-    try {
-      this.#sources = JSON.parse(readFileSync(this.#file, 'utf8')) as Source[];
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error(`Could not read ${this.#file}; add the calendars again.`);
-    }
+    this.#sources = readSecret<Source[]>(this.#file, 'add the calendars again') ?? [];
   }
 
   get list(): CalendarList {
@@ -63,8 +58,7 @@ export class Calendars {
       this.#known.delete(textOf(to.remove));
       return this.#keep(this.#sources.filter((s) => s.id !== to.remove));
     }
-    const url = URL.parse(textOf(to.address).trim().replace(/^webcals?:/i, 'https:'));
-    if (!url || !/^https?:$/.test(url.protocol) || url.username) throw new HttpError(400, 'The address has to start with https://, http:// or webcal://, and have no password in front');
+    const url = readAddress(textOf(to.address).trim().replace(/^webcals?:/i, 'https:'), 'The address has to start with https://, http:// or webcal://, and have no password in front');
     const source = { id: newId(6), name: textOf(to.name).trim().slice(0, 60) || url.host, url: url.href };
     const known = nothing();
     await read(source, known);
