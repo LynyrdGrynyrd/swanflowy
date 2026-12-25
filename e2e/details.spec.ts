@@ -250,6 +250,34 @@ test('on a phone the writing buttons do not come along to another page', async (
   await expect(phone.locator('.bubble')).toBeVisible();
 });
 
+test('on a narrow phone every button is large enough for a finger', async ({ device }) => {
+  const phone = await device({ ...PHONE, viewport: { width: 360, height: 640 } });
+  const large = async (button: Locator) => {
+    const { width, height } = (await button.boundingBox())!;
+    expect(Math.min(width, height), (await button.getAttribute('aria-label'))!).toBeGreaterThanOrEqual(44);
+  };
+  await write(phone, 'Milk');
+  const bar = phone.getByRole('toolbar');
+  for (const button of await bar.getByRole('button').all()) await large(button);
+  // They do not all fit, so they slide. The two that are needed most stay where they are.
+  const stay = async () => { for (const name of ['Undo', 'More']) await expect(bar.getByRole('button', { name })).toBeInViewport({ ratio: 1 }); };
+  await stay();
+  const { x, y, width, height } = (await bar.boundingBox())!;
+  await touch(phone, path({ x: x + width / 2, y: y + height / 2 }, { x, y: y + height / 2 }).map((p) => [p]));
+  await expect(bar.getByRole('button', { name: 'Attach' })).toBeInViewport({ ratio: 1 });
+  await stay();
+  await expect.poll(() => focusedText(phone)).toBe('Milk|');
+
+  await phone.evaluate(() => { location.hash = '#/journal'; });
+  await phone.getByRole('button', { name: 'Drinks' }).tap();
+  await phone.evaluate(() => { location.hash = '#/today'; });
+  await phone.getByRole('button', { name: 'One more: Drinks' }).tap();
+  await large(phone.getByRole('button', { name: 'One less: Drinks' }));
+  await phone.evaluate(() => { location.hash = '#/inbox'; });
+  await large(phone.locator('.title .more'));
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
 test('a row of Today can be tapped anywhere, and has room for large text', async ({ device }) => {
   const phone = await device(PHONE);
   await write(phone, `

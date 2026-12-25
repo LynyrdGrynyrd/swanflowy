@@ -493,7 +493,10 @@ kbd { font: inherit; }
     padding: 0 max(4px, env(safe-area-inset-left)) env(safe-area-inset-bottom); background: var(--panel); border-top: 1px solid var(--line);
   }
   .popup kbd { display: none; }
-  .toolbar button { flex: 1 0 35px; height: 46px; display: grid; place-items: center; color: var(--soft); }
+  .toolbar button { flex: 1 0 44px; height: 46px; display: grid; place-items: center; color: var(--soft); }
+  /* On most phones the bar slides. Undo and More stay in sight. */
+  .toolbar button:nth-last-child(-n+2) { position: sticky; right: 44px; background: var(--panel); }
+  .toolbar button:last-child { right: 0; }
   .toolbar button:active { background: var(--hover); color: var(--ink); }
   .toolbar button[aria-pressed='true'] { color: var(--accent); }
   .toolbar [role=status] { flex: 3 0 auto; align-self: center; padding: 0 6px; font-weight: 550; }
@@ -862,7 +865,7 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
   .entry .when { min-width: 44px; justify-content: flex-end; }
   :is(.start, .jot, .add, .grid button, .keep button, .kinds button, .trail > .home, .time select, .time input, .actions > button, .buttons > button, .choices > button) { min-height: 44px; }
   .chips button { min-height: 40px; padding-inline: 14px; }
-  .pill, .pill button { min-height: 40px; }
+  .pill, .pill button { min-width: 44px; min-height: 44px; justify-content: center; }
   /* Words that are buttons: there is room around them. */
   :is(.hint, .page header) button:not(.icon) { position: relative; }
   :is(.hint, .page header) button:not(.icon)::after { content: ''; position: absolute; inset: -12px -5px; }
