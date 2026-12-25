@@ -98,6 +98,19 @@ export function go(where: string) {
   if (isNew) scrollTo({ top: 0 });
 }
 
+/** Whether a link that is clicked like this is for the browser, which opens it in another tab or window. */
+export const isForBrowser = (e: Pick<MouseEvent, 'metaKey' | 'ctrlKey' | 'shiftKey'>) => e.metaKey || e.ctrlKey || e.shiftKey;
+
+/** For a link to another page of the app. */
+export const linkProps = (to: string) => ({
+  href: to,
+  onClick: (e: React.MouseEvent) => {
+    if (isForBrowser(e)) return;
+    e.preventDefault();
+    go(to);
+  },
+});
+
 /** With one part of the settings open. */
 export function openSettings(part: PartName) {
   ui.set({ part });

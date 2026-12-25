@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { formatDate, isDay, isEvening, nodeLink, toAsk, type Ask, type Past } from '@swanflowy/core';
-import { go } from '../address.ts';
+import { linkProps } from '../address.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { DayInWords, Written } from '../journal/CheckLine.tsx';
 import { nameOf } from '../outline/names.ts';
@@ -80,9 +80,8 @@ function Asked({ ask }: { ask: Ask }) {
 
 function Then({ id, day, written }: Past) {
   const years = new Date().getFullYear() - Number(day.slice(0, 4));
-  const link = nodeLink(id);
   return (
-    <a className="written" href={link} onClick={(e) => { e.preventDefault(); go(link); }}>
+    <a className="written" {...linkProps(nodeLink(id))}>
       <small className="asked">{[years > 1 ? `${years} years ago` : 'A year ago', !isDay(id) && nameOf(outline.get(id)!.parent)].filter(Boolean).join(' · ')}</small>
       {written.length ? <Written nodes={written} most={2} /> : <DayInWords day={day} />}
     </a>

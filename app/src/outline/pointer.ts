@@ -1,5 +1,5 @@
 import { isSearch, linkedId, type Row } from '@swanflowy/core';
-import { go, openBullet, setQuery } from '../address.ts';
+import { go, isForBrowser, openBullet, setQuery } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { isTitle, selectedRows, TITLE } from '../screen.ts';
 import { toast, ui } from '../ui.ts';
@@ -74,7 +74,7 @@ export function attachPointer({ root, on }: Area) {
       return;
     }
     if (act) {
-      if (act === 'open' && (e.metaKey || e.ctrlKey || e.shiftKey)) return; // let the browser open a new tab
+      if (act === 'open' && isForBrowser(e)) return;
       e.preventDefault();
       if (act === 'toggle') toggleCollapsed(row);
       if (act === 'open') openBullet(row.cid);

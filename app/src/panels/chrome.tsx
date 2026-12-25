@@ -4,7 +4,7 @@ import {
   Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
 } from 'lucide-react';
 import { agenda, isDay, INBOX, LISTS, MOMENTS, nodeLink, NOTES, ROOT, searchLink, searchOf, type Node } from '@swanflowy/core';
-import { go, linkTo, setQuery } from '../address.ts';
+import { linkProps, linkTo, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, useOutlineVersion, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
@@ -58,8 +58,8 @@ export function TopBar() {
       <nav className="trail" aria-label="Where you are">
         {page !== 'outline' ? <span>{PLACES[page].name}</span> : (
           <>
-            <a href="#/" aria-label="Home" className="home">{root === ROOT ? 'Home' : <House size={16} />}</a>
-            {trail.map((n) => <a key={n.id} href={linkTo(n.id)}>{nameOf(n.id)}</a>)}
+            <a {...linkProps('#/')} aria-label="Home" className="home">{root === ROOT ? 'Home' : <House size={16} />}</a>
+            {trail.map((n) => <a key={n.id} {...linkProps(linkTo(n.id))}>{nameOf(n.id)}</a>)}
           </>
         )}
       </nav>
@@ -115,11 +115,7 @@ export function Sidebar() {
   // Nobody sees the numbers while the sidebar is closed.
   const { overdue, today } = sidebar ? agenda(outline, new Date(), marked) : { overdue: [], today: [] };
   const link = (to: string, on: boolean, icon: React.ReactNode, text: string, count = 0) => (
-    <a key={to} href={to} aria-current={on ? 'page' : undefined} onClick={(e) => {
-      e.preventDefault();
-      if (innerWidth <= 900) setPreference({ sidebar: false });
-      go(to);
-    }}>{icon}<span>{text}</span>{count > 0 && <small>{count}</small>}</a>
+    <a key={to} {...linkProps(to)} aria-current={on ? 'page' : undefined}>{icon}<span>{text}</span>{count > 0 && <small>{count}</small>}</a>
   );
   const place = (at: Page, count = 0) => {
     const { name, to, icon: Icon } = PLACES[at];
