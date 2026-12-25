@@ -79,8 +79,12 @@ test('pages for goals, values and moments: only there for who adds them', async 
   await press(app, /^Values/);
   await expect(app.locator('.title .text')).toHaveText('Values');
   await expect.poll(async () => (await outlineOf(app)).map((l) => l.trim())).toEqual(['Mine', '', 'Ours', '']);
+  // Why there are two is said until something is written.
+  const why = app.getByText('Ours for you and someone close to you');
+  await expect(why).toBeVisible();
   await app.locator('.outline .row').nth(1).locator('.text').click();
   await app.keyboard.type('Curiosity');
+  await expect(why).toHaveCount(0);
   await synced(app);
   // They are in the menu, not between the lists on Home, and on every device.
   await go(app, '#/');

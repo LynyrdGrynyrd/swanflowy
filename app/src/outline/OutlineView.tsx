@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, SquareCheck } from 'lucide-react';
-import { isMoments, layout, parseQuery, respelling, ROOT, searching, type Query, type SearchResult, type Steps } from '@swanflowy/core';
+import { isMoments, layout, parseQuery, respelling, ROOT, searching, YEARLY, type Query, type SearchResult, type Steps } from '@swanflowy/core';
 import { reveal, searchIn } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
 import { FIXED } from '../places.ts';
 import { isApart, linger, live, peekFocus, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
+import { AboutHeadings } from '../panels/AddPage.tsx';
 import { AboutPage } from '../panels/AboutPage.tsx';
 import { KeepSearch } from '../panels/KeepSearch.tsx';
 import { useStore } from '../store.ts';
@@ -154,6 +155,7 @@ export function OutlineView() {
           <Plus size={16} />{nothing && 'Start writing'}
         </button>
       )}
+      {!query && YEARLY.includes(root) && <AboutHeadings id={root} />}
       {!query && nothing && root === ROOT && <Hints />}
       {!query && root !== ROOT && <LinkedFrom key={root} id={root} />}
     </div>

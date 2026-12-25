@@ -1,7 +1,7 @@
 import { Fuel, Heart, ListTodo } from 'lucide-react';
 import { addTo, agenda, cars, MOMENTS, nodeLink, openList, PRIVATE, remove, ROOT, type Tree } from '@swanflowy/core';
 import { go } from '../address.ts';
-import { outline } from '../data/engine.ts';
+import { outline, useOutlineVersion } from '../data/engine.ts';
 import { ADDED, FIXED, PLACES } from '../places.ts';
 import { run } from '../screen.ts';
 import { useStore } from '../store.ts';
@@ -13,7 +13,15 @@ import { READY } from './ready.ts';
 const close = () => ui.set({ addPage: false });
 
 /** One of yours and one of the two of you, each with a place to write. Both can be renamed or deleted. */
-const BEGINNING = ['Mine', 'Ours'].map((text) => ({ text, kind: 'h2' as const, children: [{ text: '', children: [] }] }));
+const HEADINGS = ['Mine', 'Ours'];
+const BEGINNING = HEADINGS.map((text) => ({ text, kind: 'h2' as const, children: [{ text: '', children: [] }] }));
+
+/** Says why they are there, until something is written. */
+export function AboutHeadings({ id }: { id: string }) {
+  useOutlineVersion();
+  const words = [...outline.walk(id)].flatMap((n) => n.text || []);
+  return words.join() === HEADINGS.join() && <p className="empty"><i>Mine</i> is for you alone, <i>Ours</i> for you and someone close to you.</p>;
+}
 
 function addList(id: string) {
   // One that was deleted comes back with what was in it.
