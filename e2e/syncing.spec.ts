@@ -179,6 +179,43 @@ test('two tabs of one browser stay the same, also without a connection', async (
   `);
 });
 
+test('a window that opens while another one sends its words does not wait for them for ever', async ({ app }) => {
+  await write(app, 'One');
+  await synced(app);
+  await app.route('**/api/**', (route) => route.abort());
+  await caretIn(app, 'One');
+  await app.keyboard.type(' two');
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /offline/i);
+  const tab = await app.context().newPage();
+  // It reads that these words wait, but only gets to know it a moment after the other window said that they arrived.
+  await tab.addInitScript(() => {
+    const arrived = new Promise<void>((done) => {
+      const other = new BroadcastChannel('swanflowy');
+      other.onmessage = ({ data }) => { if (data.confirmed?.length) setTimeout(done, 100); };
+      Object.assign(window, { other });
+    });
+    const listen = IDBRequest.prototype.addEventListener as EventTarget['addEventListener'];
+    IDBRequest.prototype.addEventListener = function (this: IDBRequest, type: string, fn: EventListener, options?: AddEventListenerOptions) {
+      const isWaiting = type === 'success' && this.source instanceof IDBObjectStore && this.source.name === 'ops';
+      listen.call(this, type, !isWaiting ? fn : (e) => {
+        document.documentElement.dataset.read = 'yes';
+        void arrived.then(() => fn(e));
+      }, options);
+    } as typeof listen;
+  });
+  await tab.goto(app.url());
+  await expect(tab.locator('html')).toHaveAttribute('data-read', 'yes');
+  await app.unroute('**/api/**');
+  await app.evaluate(() => dispatchEvent(new Event('online')));
+  await synced(app);
+  await expectOutline(tab, 'One two');
+  await synced(tab);
+  await caretIn(tab, 'One two');
+  for (let i = 0; i < 3; i++) await tab.keyboard.press('Backspace');
+  await tab.keyboard.type('three');
+  for (const page of [app, tab]) await expectOutline(page, 'One three');
+});
+
 /** Signed in at an address without https, where browsers have no locks with which tabs could tell that they are open. */
 async function overHttp(server: TestServer, browser: Browser, problems: string[]) {
   const { networkInterfaces } = await import('node:os');
