@@ -96,6 +96,16 @@ for (const [size, options] of Object.entries({ phone: { viewport, userAgent, dev
     await expect(page.getByRole('dialog', { name: 'Quick add' })).toBeVisible();
     await see('Quick add');
     await page.keyboard.press('Escape');
+    await page.locator('.entry').filter({ hasText: 'Call Ana' }).locator('.when').click();
+    await expect(page.getByRole('dialog', { name: 'Date' })).toBeVisible();
+    await see('A date');
+    await page.keyboard.press('Escape');
+    if (size === 'phone') {
+      await page.getByRole('button', { name: 'Menu', exact: true }).tap();
+      await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible();
+      await see('The menu');
+      await page.keyboard.press('Escape');
+    }
 
     await go(page, '#/');
     if (size === 'wide') await bullet(page, 'Call Ana').locator('.more').click();

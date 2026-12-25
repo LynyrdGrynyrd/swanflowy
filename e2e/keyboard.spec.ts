@@ -1,6 +1,6 @@
 import { devices, type Locator, type Page } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
-import { bullet, caretIn, expect, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, menu, test, write } from './fixtures.ts';
 
 const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
 const PHONE = { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch };
@@ -51,20 +51,20 @@ for (const [size, options] of Object.entries({ phone: PHONE, wide: {} })) {
 
 test('the menu on a phone is a box like the others: the focus goes in, stays in and comes back', async ({ device }) => {
   const phone = await device(PHONE);
-  const [button, menu] = [phone.getByRole('button', { name: 'Menu', exact: true }), phone.getByRole('dialog', { name: 'Menu' })];
+  const [button, box] = [phone.getByRole('button', { name: 'Menu', exact: true }), phone.getByRole('dialog', { name: 'Menu' })];
   await expect(button).toHaveAttribute('aria-expanded', 'false');
   await button.tap();
-  await expect(menu).toHaveAttribute('aria-modal', 'true');
-  await expect(menu).toBeFocused();
+  await expect(box).toHaveAttribute('aria-modal', 'true');
+  await expect(box).toBeFocused();
   await phone.keyboard.press('Shift+Tab');
-  await expect(menu.getByRole('button', { name: /mode$/ })).toBeFocused();
+  await expect(box.getByRole('button', { name: /mode$/ })).toBeFocused();
   await phone.keyboard.press('Tab');
-  await expect(menu.getByRole('link', { name: 'Home' })).toBeFocused();
+  await expect(box.getByRole('link', { name: 'Home' })).toBeFocused();
   await phone.keyboard.press('Escape');
-  await expect(menu).toHaveCount(0);
+  await expect(box).toHaveCount(0);
   await expect(button).toBeFocused();
   await button.tap();
-  await menu.getByRole('link', { name: 'Today' }).tap();
+  await box.getByRole('link', { name: 'Today' }).tap();
   await expect(phone.getByRole('heading', { name: 'Today', level: 1 })).toBeFocused();
 });
 
@@ -114,13 +114,20 @@ test('a check-in and a day of the calendar keep the focus', async ({ app }) => {
   await expect(app.locator('main')).toContainText('7.5 h sleep');
 });
 
-test('in the colors of a contrast theme, what is chosen still stands out', async ({ app }) => {
-  await app.emulateMedia({ forcedColors: 'active' });
+test('a higher priority is drawn heavier, and in the colors of a contrast theme what is chosen still stands out', async ({ app }) => {
   await write(app, `
     House
     Books
     Garden
   `);
+  const heavy = [];
+  for (const [i, name] of ['House', 'Books', 'Garden'].entries()) {
+    await menu(app, name, 'To-do');
+    await menu(app, name, `Priority ${i + 1}`);
+    heavy.push(await bullet(app, name).locator('.check').evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth)));
+  }
+  expect(heavy).toEqual([3, 2, 1]);
+  await app.emulateMedia({ forcedColors: 'active' });
   const color = (it: Locator) => it.evaluate((el) => getComputedStyle(el).backgroundColor);
   await caretIn(app, 'House');
   await app.keyboard.press('Escape');
