@@ -197,3 +197,23 @@ test('more than three that matter most: it says so, and one goes behind the othe
   await press(app, 'Next');
   await expect(box(app)).toContainText('Tomorrow begins with Bread, Cake and Tea.');
 });
+
+test('what is still in the field when the third is chosen is kept for tomorrow, behind the three', async ({ app }) => {
+  await app.clock.setFixedTime(new Date(`${TODAY}T17:30:00`));
+  await todos(app, ...['Bread', 'Cake', 'Soup'].map((t) => `${t} @${TOMORROW}`));
+  await go(app, '#/today');
+  await line(app).click();
+  await expect(step(app)).toHaveText('Three for tomorrow');
+  await press(app, /^Bread/);
+  await press(app, /^Cake/);
+  await box(app).getByRole('textbox').fill('Write to Kim');
+  await press(app, /^Soup/);
+  // It can still be changed, and it is not one of the three.
+  await box(app).getByRole('textbox').press('End');
+  await app.keyboard.type(' and Sam');
+  await press(app, 'Next');
+  await expect(box(app)).toContainText('Tomorrow begins with Bread, Cake and Soup.');
+  await go(app, '#/inbox');
+  await expect.poll(() => outlineOf(app)).toEqual([`Write to Kim and Sam @${TOMORROW}`]);
+  await expect(app.locator('.outline .p1')).toHaveCount(0);
+});
