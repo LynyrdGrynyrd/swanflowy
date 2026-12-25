@@ -11,6 +11,11 @@ const build = (trees: Tree[]) => {
   return o;
 };
 const find = (o: Outline, text: string) => [...o.walk()].find((n) => n.text.startsWith(text))!;
+/** The bullets that match a search by themselves, wherever they are. */
+const itself = (o: Outline, text: string) => {
+  const query = parseQuery(text, NOW)!;
+  return [...o.walk()].filter((n) => query.testInside(n, query.parts));
+};
 
 describe('repeating dates', () => {
   it.each([
@@ -172,7 +177,7 @@ describe('repeating dates', () => {
       const { overdue, today, later, undated } = agenda(o, NOW);
       expect([...overdue, ...today, ...undated].map((t) => t.node.text)).toEqual(['Buy one']);
       expect(later.flatMap((d) => d.tasks)).toHaveLength(1);
-      expect([...o.walk()].filter((n) => parseQuery('date:today OR is:repeating', NOW)!.test(n)).map((n) => n.text)).toEqual(['Filter @2027-01-20 every month']);
+      expect(itself(o, 'date:today OR is:repeating').map((n) => n.text)).toEqual(['Filter @2027-01-20 every month']);
     });
     it('has one line for a day, also after it was opened again, and keeps what was written behind the date', () => {
       const o = build(fromText(FILTER));
@@ -332,7 +337,7 @@ describe('what is due', () => {
     expect(describeDue('2026-12-23 every! month', NOW)).toBe('Today, a month after it is done');
   });
   it('is found by searching', () => {
-    const hits = (q: string) => [...o.walk()].filter(parseQuery(q, NOW)!.test).map((n) => n.text.replace(/ @.*/, ''));
+    const hits = (q: string) => itself(o, q).map((n) => n.text.replace(/ @.*/, ''));
     expect(hits('priority:1')).toEqual(['later but urgent']);
     expect(hits('p:any is:todo')).toEqual(['later but urgent', 'urgent']);
     expect(hits('is:idea')).toEqual(['an idea']);

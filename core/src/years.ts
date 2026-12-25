@@ -1,5 +1,6 @@
 import { insertTrees, moveTo, type Tree } from './commands.ts';
 import { isBlank, newId } from './id.ts';
+import { inList } from './lists.ts';
 import type { Outline } from './outline.ts';
 import { dueIn, withDue } from './text.ts';
 import type { Draft, Node } from './types.ts';
@@ -15,7 +16,7 @@ const isHeading = (n: Node) => /^h\d$/.test(n.kind);
 const yearOf = (n: Node) => Number((isHeading(n) ? /\b20\d\d\b/ : /^20\d\d$/).exec(n.text)?.[0]);
 
 /** What stands on the page now, without the years before this one. */
-const standing = (o: Outline, page: string, year: number) => (o.isDeleted(page) ? [] : o.children(page).filter((id) => !(yearOf(o.get(id)!) < year)));
+const standing = (o: Outline, page: string, year: number) => inList(o, page).filter((id) => !(yearOf(o.get(id)!) < year));
 
 /** What was written there. A heading by itself is only a beginning. */
 const written = (o: Outline, page: string, year: number) =>

@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
-  byWeekday, checkIns, describeGoal, formatDate, historyOf, isByWeek, isWeather, isYesOrNo, journal, keptIn, lately, parseDate, streak, trend, type CheckIn, type Goal, type Stretch,
+  byWeekday, checkIns, describeGoal, formatDate, historyOf, isByWeek, isWeather, isYesOrNo, keptIn, lately, parseDate, streak, trend, type CheckIn, type Goal, type Stretch,
 } from '@swanflowy/core';
 import { go } from '../address.ts';
-import { outline, useOutlineVersion } from '../data/engine.ts';
+import { outline, useJournal } from '../data/engine.ts';
 import { Empty } from '../Empty.tsx';
 import { firstDayOfWeek } from '../locale.ts';
 import { PLACES } from '../places.ts';
@@ -24,10 +24,9 @@ const onAverage = (c: CheckIn, v: number) => `${amount(c, v)} ${isByWeek(c) ? 'a
 
 /** Every check-in over the last weeks or months. */
 export function Trends() {
-  const version = useOutlineVersion();
   const [by, setBy] = useState<By>('week');
   const today = formatDate(new Date());
-  const days = useMemo(() => journal(outline), [version]);
+  const days = useJournal();
   const all = checkIns(outline);
   // The weather is not something to do better at. It is in what goes along with a mood.
   const used = all.filter((c) => !isWeather(c)).map((c) => ({ c, history: historyOf(days, c, today) })).filter(({ history }) => history.size > 0);

@@ -1,8 +1,7 @@
-import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { HttpError, textOf } from './http.ts';
-import { esc, page, proofFields, proofIn, readForm, type Proof } from './oauth.ts';
-import { sha256 } from './webauthn.ts';
+import { challengeOf, CODE_MS, esc, page, proofFields, proofIn, readForm, type Proof } from './oauth.ts';
+import { Once } from './once.ts';
 
 /**
  * Signs the Android app in through the phone's browser, where passkeys work. The app opens our page there with the hash
@@ -10,12 +9,9 @@ import { sha256 } from './webauthn.ts';
  * does for agents, but apart from it: a code from here is of no use there, nor the other way round.
  */
 
-const CODE_MS = 120_000;
-const hash = (s: string) => sha256(s).toString('base64url');
-
 export class PhoneSignIn {
   private options: { proof: Proof; isSetUp: () => boolean; passwordMark: () => string };
-  private codes = new Map<string, { challenge: string; expires: number; passwordMark: string }>();
+  private codes = new Once<{ challenge: string; passwordMark: string }>(CODE_MS);
 
   constructor(options: PhoneSignIn['options']) {
     this.options = options;
@@ -51,9 +47,7 @@ ${this.options.proof.ways(req).password ? '<div><button>Sign in</button></div>' 
       if (!(error instanceof HttpError)) throw error;
       return this.ask(req, res, form, error);
     }
-    const code = randomBytes(32).toString('base64url');
-    for (const [key, { expires }] of this.codes) if (expires < Date.now()) this.codes.delete(key);
-    this.codes.set(hash(code), { challenge: asked.challenge, expires: Date.now() + CODE_MS, passwordMark: this.options.passwordMark() });
+    const code = this.codes.give({ challenge: asked.challenge, passwordMark: this.options.passwordMark() });
     // Any app can say that it opens such addresses. Browsers give this one only to the app with our name, which no other on the phone can have.
     const link = `intent://signed-in?${new URLSearchParams({ code, state: asked.state })}#Intent;scheme=app.swanflowy;package=app.swanflowy;end`;
     page(res, 200, `<h1>You are signed in</h1><p>Go back to the app within two minutes to finish.</p><a class="button" href="${esc(link)}">Open Swanflowy</a>`);
@@ -61,11 +55,8 @@ ${this.options.proof.ways(req).password ? '<div><button>Sign in</button></div>' 
 
   /** Whether the app that asked is back with its code. */
   redeem(code: unknown, verifier: unknown): boolean {
-    const key = hash(textOf(code));
-    const found = this.codes.get(key);
-    // One try only, right or wrong.
-    this.codes.delete(key);
-    return found !== undefined && found.expires >= Date.now() && found.passwordMark === this.options.passwordMark() && hash(textOf(verifier)) === found.challenge;
+    const found = this.codes.take(textOf(code));
+    return found !== undefined && found.passwordMark === this.options.passwordMark() && challengeOf(textOf(verifier)) === found.challenge;
   }
 }
 

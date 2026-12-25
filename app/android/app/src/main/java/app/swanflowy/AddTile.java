@@ -18,7 +18,7 @@ public class AddTile extends TileService {
 
     @SuppressLint("StartActivityAndCollapseDeprecated")
     private void open() {
-        Intent intent = Incoming.add(this, "todo", false);
+        Intent intent = Incoming.add(this, false);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startActivityAndCollapse(PendingIntent.getActivity(this, 10, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         } else {

@@ -2,13 +2,14 @@ import { describeDue, dueIn, joinDue, linksWritten, type Row } from '@swanflowy/
 import { outline } from '../data/engine.ts';
 import { isCard, isColumn, isTitle } from '../screen.ts';
 import { ui } from '../ui.ts';
+import { isBroken } from './actions.ts';
 import { kindName } from './commands.ts';
 import { activeSpot, spotOf, type Area } from './spot.ts';
 
 const count = (n: number, what: string) => n > 0 && `${n} ${what}${n > 1 ? 's' : ''}`;
 
 /** What can be seen of a bullet besides its text, in words. A plain one at the top level has nothing to say. */
-export function describe(row: Row): string {
+function describe(row: Row): string {
   const node = outline.get(row.cid);
   if (!node) return '';
   const inside = outline.children(row.cid).length;
@@ -22,7 +23,7 @@ export function describe(row: Row): string {
     due && describeDue(joinDue(due.date, due.repeat)),
     node.starred !== null && 'starred',
     node.priority && `priority ${node.priority}`,
-    row.id !== row.cid && (outline.isDeleted(row.cid) ? 'mirror, the original is in the trash' : 'mirror'),
+    isBroken(row) ? 'mirror, the original is in the trash' : row.id !== row.cid && 'mirror',
     node.view === 'board' && 'board',
     row.hasChildren && !row.open && !isOnBoard && 'collapsed',
     inside > 0 && (!row.open || isOnBoard) && `${inside} inside`,

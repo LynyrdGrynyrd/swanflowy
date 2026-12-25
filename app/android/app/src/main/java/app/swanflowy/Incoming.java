@@ -21,8 +21,8 @@ record Incoming(String as, boolean voice, String text, List<Uri> streams) {
 
     record Copy(String path, String name, String type) {}
 
-    static Intent add(Context context, String as, boolean voice) {
-        return new Intent(ADD).setClass(context, MainActivity.class).putExtra("as", as).putExtra("voice", String.valueOf(voice))
+    static Intent add(Context context, boolean voice) {
+        return new Intent(ADD).setClass(context, MainActivity.class).putExtra("voice", String.valueOf(voice))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
 

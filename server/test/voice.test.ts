@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Keys } from '../src/keys.ts';
 import { transcribe } from '../src/voice.ts';
-import { listen } from './helpers.ts';
+import { listen, problem } from './helpers.ts';
 
 let dir: string;
 let provider: Server;
@@ -37,7 +37,6 @@ afterEach(() => {
   provider.close();
   rmSync(dir, { recursive: true, force: true });
 });
-const problem = (work: Promise<unknown>) => work.then(() => 'none', (e: { status: number; message: string }) => `${e.status} ${e.message}`);
 const audio = Buffer.from('sound');
 
 describe('voice notes', () => {

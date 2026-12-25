@@ -6,7 +6,7 @@ import type { Capture } from './tasks.ts';
 import { CHECK_INS, JOURNAL, MOMENTS, NOTES, OWN, ROOT, type Draft } from './types.ts';
 
 /** The app's own lists of which this is true. */
-export const ownLists = (is: (list: (typeof OWN)[string]) => unknown) => Object.keys(OWN).filter((id) => is(OWN[id]!));
+const ownLists = (is: (list: (typeof OWN)[string]) => unknown) => Object.keys(OWN).filter((id) => is(OWN[id]!));
 /** The lists that have a name before there is anything in them. */
 export const LISTS: Record<string, string> = Object.assign(Object.create(null), Object.fromEntries(ownLists((l) => l.name).map((id) => [id, OWN[id]!.name!])));
 /** What no agent sees: these, and all that is in them. After a restore, the newer versions can come from the private page or the journal. */
@@ -16,15 +16,22 @@ const ON_REQUEST: readonly string[] = ownLists((l) => l.agents === 'ask');
 /** The pages that an agent does not see. Without the journal, it is also what goes to no other service. */
 export const hiddenFrom = ({ journal }: { journal: boolean }): readonly string[] => (journal ? NEVER : [...NEVER, ...ON_REQUEST]);
 
-/** Whether it is one of these pages, or in one of them. A day belongs to the journal, also where the owner has moved it out of there. */
-export const isWithin = (o: Outline, id: string, pages: readonly string[]): boolean =>
-  pages.some((p) => o.isInside(id, p)) || (pages.includes(JOURNAL) && (isDay(id) || o.ancestors(id).some((n) => isDay(n.id))));
+/** Whether an id is that of one of these pages. A day belongs to the journal, also where the owner has moved it out of there. */
+export const isPage = (id: string, pages: readonly string[]) => pages.includes(id) || (pages.includes(JOURNAL) && isDay(id));
+/** The same, or in one of them. */
+export function isWithin(o: Outline, id: string, pages: readonly string[]): boolean {
+  for (let at: string | undefined = id; at !== undefined && at !== ROOT; at = o.get(at)?.parent) if (isPage(at, pages)) return true;
+  return false;
+}
+
+/** What is in a list of the app, which is nothing while that is in the trash. */
+export const inList = (o: Outline, id: string): readonly string[] => (o.isDeleted(id) ? [] : o.children(id));
 
 /** Whether a bullet is a page of moments with someone. */
 export const isMoments = (o: Outline, id: string) => o.get(id)?.parent === MOMENTS;
 /** Pages that can begin again every year. What was there is then in a bullet with the old year. */
 export const YEARLY: readonly string[] = ownLists((l) => l.yearly);
-export const isPastYear = (o: Outline, id: string) => YEARLY.includes(o.get(id)?.parent ?? '') && /^20\d\d$/.test(o.get(id)!.text);
+const isPastYear = (o: Outline, id: string) => YEARLY.includes(o.get(id)?.parent ?? '') && /^20\d\d$/.test(o.get(id)!.text);
 /** Where the newest comes first. */
 const goesFirst = (o: Outline, id: string) => OWN[id]?.takes !== undefined || isMoments(o, id);
 /** Where something goes when nobody says where. */

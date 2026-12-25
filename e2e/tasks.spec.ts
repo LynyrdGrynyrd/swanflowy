@@ -1,10 +1,8 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { devices, type Page } from '@playwright/test';
-import { formatDate } from '@swanflowy/core';
-import { bullet, expect, expectOutline, focusedText, inMenu, menu, outlineOf, part, PASSWORD, paste, synced, test, write } from './fixtures.ts';
+import { bullet, day, expect, expectOutline, focusedText, inMenu, menu, outlineOf, part, PASSWORD, paste, synced, test, write } from './fixtures.ts';
 
-const day = (n: number) => { const d = new Date(); return formatDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
 const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
 const field = (page: Page) => box(page).getByRole('textbox');
 const sheet = (page: Page) => page.getByRole('dialog', { name: 'To-do' });
@@ -414,8 +412,7 @@ test('a phone starts on Today, and says what to tap', async ({ device, server })
 });
 
 test('on a phone', async ({ device }) => {
-  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
-  const phone = await device({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
+  const phone = await device(devices['Pixel 7']);
   await phone.getByRole('button', { name: 'Quick add' }).tap();
   await phone.keyboard.type('buy milk today');
   await box(phone).getByRole('button', { name: 'Add', exact: true }).tap();

@@ -134,3 +134,48 @@ not certain.
 - 1: a real power cut.
 - 7, 13: a real LubeLogger and a real OpenAI. The tests have stand-ins for them.
 - 8, 9: a real phone. The tests have a browser that says it is one.
+
+## Run 4, December 2026 (starting from `a65d2fe`, which is 0.14.0)
+
+Four readers went over everything: one for copies of what is there already, one for more than is needed, one for repairs in the wrong
+place, and one for work that is done for nothing. The pages look the same: 76 pictures of them, light and dark, on a phone and a laptop, showed no
+difference to 0.14.0.
+
+**Fixed: what was behind something that went wrong**
+
+1. The box to jump to a bullet built a pattern from each word, and stopped the whole app at `don't`, `co-op` or `#read` → `findBullets` builds them once,
+   and escapes only the characters that need it.
+2. When one device wrote next to a word that another one changed, both versions stayed: a to-do with two dates → `around` in `core/src/merge.ts`.
+   In 600,000 made-up pairs of edits nothing was lost, and a word was there twice in 0.08 % instead of 0.48 %.
+3. Without https there are no locks, and a tab that stood still could add words to an edit that another tab had already sent for it. They were lost → after
+   a pause in which that can have happened, the next edit is one of its own (`closesAfter` in `core/src/outline.ts`). It no longer matters which messages arrive.
+4. A link to a bullet that this device did not have yet stayed on Home → it opens as soon as the bullet arrives (`address.ts`).
+5. What is in one of the app's lists was asked without looking whether that list is in the trash → `inList` in `lists.ts`. The to-dos of a deleted Inbox were
+   still in *Close the day*.
+6. Whether an agent may put something in a place was asked in two ways → `Desk.hides`. One without the journal could add to a list that lies in a day which
+   the owner had moved out of the journal.
+
+**Fixed: copies and leftovers**
+
+- Three lists of keys that work once → `Once` in `server/src/once.ts`. `isObject`, `sha256`, `hasSomething` and `isPage` are there once, too.
+- What is stored knows by itself when files have to be sent again (`disk.ts`).
+- The browser tests share how to choose a file, wait for the server, name a day, and be a phone (`fixtures.ts`).
+- Gone: files of the Android template that nothing used, parameters that were always the same, checks for what can't be.
+
+**Fixed: work for nothing** (measured by the reader with 30,000 bullets, in a browser on a computer, once each)
+
+- A letter in the box of a to-do on *Today*: 62 → 24 ms. Each date made its own formatter, completed to-dos were sorted, and the closed menu was drawn.
+- A letter in a list with the menu closed: 13.5 → 9.5 ms. A letter in the box to jump: 61 → 34 ms.
+- What an agent may not see is found in one climb: a search by an agent takes about half as long. For 29,600 made-up questions the answer was the same as before.
+
+**Left out on purpose**
+
+- One constant for the *Undo* of a message (17 places), and splitting `Agents.tsx`, `createApp` or the date box: more names, not less code.
+- A Journal that is deleted for good and made again right then, while another tab takes over, can end differently: one in 30,000 made-up stories. The repair
+  would change how edits are put together.
+- A mirror whose original is in the trash still offers *Date* and *Attach file…*. Found by reading, not yet seen.
+- Emptying the trash saves once per bullet: 0.6 s for 2,000. All in one go is a risk that this is not worth.
+
+**Could not be checked here**
+
+- A real phone, and Safari. The times are from Chromium on a computer.

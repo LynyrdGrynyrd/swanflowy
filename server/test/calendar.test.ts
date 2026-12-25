@@ -9,7 +9,7 @@ import { Auth } from '../src/auth.ts';
 import { makeBackup, restoreBackup } from '../src/backups.ts';
 import { Calendars } from '../src/calendar.ts';
 import { Database } from '../src/db.ts';
-import { listen, OPTIONS, PASSWORD, shut } from './helpers.ts';
+import { listen, OPTIONS, PASSWORD, problem, shut } from './helpers.ts';
 
 const SECRET = 'private-0123456789abcdef';
 const MINUTE = 60_000;
@@ -39,7 +39,6 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
-const problem = (work: Promise<unknown>) => work.then(() => 'none', (e: { status: number; message: string }) => `${e.status} ${e.message}`);
 const titles = async (calendars: Calendars) => (await calendars.appointments('2026-12-25', '2026-12-25')).appointments.map((a) => a.title);
 
 describe('the calendars of the owner', () => {

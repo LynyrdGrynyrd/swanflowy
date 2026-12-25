@@ -59,13 +59,15 @@ describe('closing the day', () => {
   });
 
   it('looks at what is in the inbox without a day, and not at what was let go just now', () => {
-    const { write, closing, find, run } = outline();
+    const { o, write, closing, find, run } = outline();
     write(INBOX, '- [ ] New lamp\n- A number: 12\n- [ ] Dentist @2026-06-20\n- [x] Bread\n- [ ] Library @2026-06-11');
     expect(closing().inbox).toEqual(['New lamp', 'A number: 12']);
     run((n) => letGo(n, NOW), 'Library');
     expect(closing().inbox).toContain('Library');
     const later = closing(NOW, new Set([find('Library').id]));
     expect([later.inbox, later.tomorrow]).toEqual([['New lamp', 'A number: 12'], ['New lamp']]);
+    o.run(remove(o, [INBOX]));
+    expect(closing().inbox).toEqual([]);
   });
 
   it('offers all of tomorrow to begin with, and then what is important or recent, only as long as the list is short', () => {

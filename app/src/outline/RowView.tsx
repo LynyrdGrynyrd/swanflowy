@@ -7,6 +7,7 @@ import { DayInWords } from '../journal/CheckLine.tsx';
 import { run } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { fail, toast, ui } from '../ui.ts';
+import { isBroken } from './actions.ts';
 import { Editable } from './Editable.tsx';
 import { rowAt } from './spot.ts';
 
@@ -42,7 +43,7 @@ export function RowParts({ row, count }: { row: Row; count?: boolean }) {
   const node = useNode(row.cid);
   if (!node) return null;
   const mirrored = row.id !== row.cid;
-  const broken = mirrored && outline.isDeleted(row.cid);
+  const broken = isBroken(row);
   const state = [
     node.done !== null && 'done', `kind-${node.kind}`, mirrored && 'mirror', broken && 'broken',
     row.hasChildren && !row.open && 'closed', node.starred !== null && 'starred', node.priority && `p${node.priority}`,
@@ -79,11 +80,11 @@ export function Texts({ row, node, readOnly, title }: { row: Row; node: Node; re
   return (
     <>
       {isMoments(outline, node.parent) && <small className="written-on">{describeDate(formatDate(new Date(node.created)))}</small>}
-      <Editable field="text" value={node.text} kind={node.kind} className="text" readOnly={readOnly} day={day} placeholder={title ? 'Untitled' : undefined} />
+      <Editable field="text" value={node.text} kind={node.kind} readOnly={readOnly} day={day} placeholder={title ? 'Untitled' : undefined} />
       {node.parent === NOTES && !title && !row.open && row.hasChildren && <FirstLine of={row.cid} />}
       {isChecks && !title && !editingNote && <DayInWords day={node.id} />}
       {((node.note && !isChecks) || editingNote) && (
-        <Editable field="note" value={node.note} kind="bullet" className="note" readOnly={readOnly} day={day} placeholder="Note" />
+        <Editable field="note" value={node.note} kind="bullet" readOnly={readOnly} day={day} placeholder="Note" />
       )}
     </>
   );
@@ -107,33 +108,38 @@ export function Files({ node }: { node: Node }) {
   );
 }
 
-const removeFile = (id: string, file: FileRef, e: React.MouseEvent) => {
-  const row = rowAt(e.currentTarget);
-  // With the keyboard, the focus would go away together with the file.
-  run([{ t: 'file-', id, file }], row && !e.detail ? { id: row.id, key: row.key, at: 'end' } : undefined);
-  toast(`Removed ${file.name}`, { label: 'Undo', run: () => run([{ t: 'file+', id, file }]) });
-};
+interface OfBullet { file: FileRef; id: string }
+
+function Remove({ file, id }: OfBullet) {
+  const remove = (e: React.MouseEvent) => {
+    const row = rowAt(e.currentTarget);
+    // With the keyboard, the focus would go away together with the file.
+    run([{ t: 'file-', id, file }], row && !e.detail ? { id: row.id, key: row.key, at: 'end' } : undefined);
+    toast(`Removed ${file.name}`, { label: 'Undo', run: () => run([{ t: 'file+', id, file }]) });
+  };
+  return <button tabIndex={-1} onClick={remove} aria-label={`Remove ${file.name}`}><X size={14} /></button>;
+}
 const open = (file: FileRef) => void openFile(file).catch((e: unknown) => fail(e, 'Could not open the file'));
 
-function Picture({ file, id }: { file: FileRef; id: string }) {
+function Picture({ file, id }: OfBullet) {
   const { url, error } = useFileUrl(file);
   const ratio = file.w && file.h ? { aspectRatio: `${file.w} / ${file.h}`, width: Math.min(file.w, (320 * file.w) / file.h) } : { width: 240 };
   return (
     <figure className="picture" style={ratio}>
       {url ? <img src={url} alt={file.name} role="button" aria-label={`Enlarge ${file.name}`} tabIndex={0} draggable={false} onClick={() => ui.set({ picture: file })} /> : <span>{error ?? 'Loading…'}</span>}
-      <button tabIndex={-1} onClick={(e) => removeFile(id, file, e)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
+      <Remove file={file} id={id} />
     </figure>
   );
 }
 
 /** Something to listen to. It is only fetched when someone wants to hear it. */
-function Recording({ file, id }: { file: FileRef; id: string }) {
+function Recording({ file, id }: OfBullet) {
   const [on, setOn] = useState(false);
   return (
     <span className="attachment">
       {on ? <Player file={file} /> : <button onClick={() => setOn(true)} aria-label={`Play ${file.name}`}><Play size={15} />{file.name}<small>{sizeOf(file.size)}</small></button>}
       {on && <button onClick={() => open(file)} aria-label={`Save ${file.name}`} title="Save"><Download size={15} /></button>}
-      <button tabIndex={-1} onClick={(e) => removeFile(id, file, e)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
+      <Remove file={file} id={id} />
     </span>
   );
 }
@@ -145,11 +151,11 @@ function Player({ file }: { file: FileRef }) {
 
 const sizeOf = (n: number) => (n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1000)} KB` : `${(n / 1e6).toFixed(1)} MB`);
 
-function Attachment({ file, id }: { file: FileRef; id: string }) {
+function Attachment({ file, id }: OfBullet) {
   return (
     <span className="attachment">
       <button onClick={() => open(file)}><FileIcon size={15} />{file.name}<small>{sizeOf(file.size)}</small></button>
-      <button tabIndex={-1} onClick={(e) => removeFile(id, file, e)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
+      <Remove file={file} id={id} />
     </span>
   );
 }

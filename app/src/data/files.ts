@@ -53,8 +53,8 @@ async function withPicture<T>(file: Blob, use: (img: HTMLImageElement) => T | Pr
 const measure = (file: Blob) => withPicture(file, (img) => ({ w: img.naturalWidth, h: img.naturalHeight }));
 
 /** A picture to give away: not larger than a screen shows, and without what cameras add to it, such as the place. */
-export const lighter = (file: Blob, most = 1600) => withPicture(file, async (img) => {
-  const scale = Math.min(1, most / Math.max(img.naturalWidth, img.naturalHeight));
+export const lighter = (file: Blob) => withPicture(file, async (img) => {
+  const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
   canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));

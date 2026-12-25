@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { ChartColumn, Pencil, Plus } from 'lucide-react';
 import {
-  checkIns, clearest, describeDate, describeGoal, formatDate, historyOf, isAnswer, isWeather, journal, keptIn, nodeLink, soFar, type CheckIn, type Day,
+  checkIns, clearest, describeDate, describeGoal, formatDate, historyOf, isAnswer, isWeather, keptIn, nodeLink, soFar, type CheckIn, type Day,
 } from '@swanflowy/core';
 import { go, linkProps } from '../address.ts';
-import { outline, useOutlineVersion } from '../data/engine.ts';
+import { outline, useJournal } from '../data/engine.ts';
 import { Empty } from '../Empty.tsx';
 import { firstDayOfWeek } from '../locale.ts';
 import { PLACES } from '../places.ts';
@@ -17,12 +17,11 @@ import { STARTERS } from './starters.ts';
 import { WeatherSource } from './WeatherSource.tsx';
 
 export function JournalPage() {
-  const version = useOutlineVersion();
   const [chosen, choose] = useState<string | null>(null);
   const [most, setMost] = useState(30);
   const today = formatDate(new Date());
   const [period, show] = useState<Period>({ at: today, year: false });
-  const days = useMemo(() => journal(outline), [version]);
+  const days = useJournal();
   const all = checkIns(outline);
   const mine = all.filter((c) => !isWeather(c));
   const shown = mine.find((c) => c.id === chosen) ?? mine.find((c) => c.kind !== 'words') ?? mine[0];

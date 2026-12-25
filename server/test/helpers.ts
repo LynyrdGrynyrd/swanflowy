@@ -12,6 +12,9 @@ export async function listen(server: Server): Promise<string> {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
+/** What went wrong with it, or that nothing did. */
+export const problem = (work: Promise<unknown>) => work.then(() => 'none', (e: { status: number; message: string }) => `${e.status} ${e.message}`);
+
 export const shut = (server: Server) => new Promise<void>((r) => {
   server.close(() => r());
   server.closeAllConnections();

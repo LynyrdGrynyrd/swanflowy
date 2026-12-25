@@ -1,10 +1,10 @@
 import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  checkIn, create, indent, insertTrees, JOURNAL, link, mirror, moveTo, newId, nodeLink, openList, orderAfter, Outline, outdent, plainText, PRIVATE, purge, remove, restore, ROOT, shift,
+  checkIn, create, indent, insertTrees, JOURNAL, link, merge3, mirror, moveTo, newId, nodeLink, openList, orderAfter, Outline, outdent, plainText, PRIVATE, purge, remove, restore, ROOT, shift,
   toggleDone, type Change, type Node, type Op, type Pending, type Snapshot, type SyncRequest,
 } from '../src/index.ts';
-import { MemoryServer } from './memory-server.ts';
+import { MemoryServer, settle as settleOne } from './memory-server.ts';
 
 /** A device with a simulated disk, so that tests can also kill and reopen the app. */
 class Device {
@@ -338,6 +338,15 @@ describe('sync', () => {
     type(b, id, 'call roofer');
     settle(a, b);
     expect(a.outline.get(id)!.text).toBe('call electrician roofer');
+  });
+
+  it.each([
+    ['call Ana', 'call Ana tomorrow', 'call Anna', 'call Anna tomorrow'],
+    ['milk', 'oat milk and bread', 'milks', 'oat milks and bread'],
+    ['pay @2026-01-01', 'pay @2026-01-01 at the bank', 'pay @2026-01-08', 'pay @2026-01-08 at the bank'],
+  ])('has nothing twice when one wrote next to a word that the other changed: %s, %s, %s', (base, one, two, merged) => {
+    expect(merge3(base, one, two)).toBe(merged);
+    expect(merge3(base, two, one)).toBe(merged);
   });
 
   it('does not make loops when two devices move bullets into each other', () => {
@@ -966,6 +975,27 @@ describe('sync', () => {
     sync(two);
     expect(sync(two)).toBe(1);
     expect(server.rows.get(id)!.text).toBe('Milk and bread');
+  });
+
+  it('keeps what a tab that stood still goes on typing, also when it never hears that another one sent the rest', () => {
+    const server = new MemoryServer();
+    let clock = 1_000_000;
+    const [still, other] = [1, 2].map(() => new Outline({ now: () => clock, closesAfter: 250 })) as [Outline, Outline];
+    const { draft, id } = create(ROOT, orderAfter(still, ROOT, null), { text: 'milk' });
+    const type = (text: string) => { clock += 100; still.run([{ t: 'text', id, f: 'text', base: still.get(id)!.text, v: text }]); };
+    still.run([draft]);
+    type('milk b');
+    type('milk bread');
+    expect(still.pendingCount).toBe(1);
+    other.load(structuredClone(still.snapshot()));
+    clock += 300;
+    other.adopt(() => true);
+    settleOne(other, server);
+    type('milk bread e');
+    type('milk bread eggs');
+    expect(still.pendingCount).toBe(2);
+    for (const o of [still, other]) settleOne(o, server);
+    expect([server.rows.get(id)!.text, still.get(id)!.text, other.get(id)!.text]).toEqual(Array(3).fill('milk bread eggs'));
   });
 
   it('has a word once when two tabs take turns in a new bullet while there is no server', () => {

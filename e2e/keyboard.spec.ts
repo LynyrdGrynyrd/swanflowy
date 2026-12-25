@@ -2,8 +2,7 @@ import { devices, type Locator, type Page } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
 import { bullet, caretIn, expect, expectOutline, focusedText, menu, test, write } from './fixtures.ts';
 
-const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
-const PHONE = { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch };
+const PHONE = devices['Pixel 7'];
 const TODAY = formatDate(new Date());
 const go = (page: Page, where: string) => page.evaluate((to) => { location.hash = to; }, where);
 const press = async (it: Locator, key = 'Enter') => {

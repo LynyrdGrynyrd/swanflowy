@@ -259,6 +259,11 @@ describe('rows and search', () => {
     expect(findBullets(j, 'work').map((n) => n.text)[0]).toBe('Work');
     expect(findBullets(j, 'work').at(-1)!.text).toBe('homework');
   });
+  it('jumps to words with any sign in them', () => {
+    const titles = ['Read #book', 'The co-op', 'Please don’t', "Why don't we", 'At 9:00', 'Salt & pepper', 'What is 1+1?', 'See (a.b)', 'C:\\temp [x] {y} a|b ^ $5 *'];
+    const j = build(titles.map((text) => ({ text, children: [] })));
+    for (const text of titles) for (const word of text.split(' ')) expect(findBullets(j, word).map((n) => n.text), word).toContain(text);
+  });
 });
 
 describe('a search with a typo', () => {

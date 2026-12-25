@@ -2,15 +2,9 @@ import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, rmSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { bullet, caretIn, expect, expectOutline, HERE, menu, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
+import { attach, bullet, caretIn, expect, expectOutline, HERE, menu, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
 
-const attach = async (app: Page, text: string, buffer = Buffer.from('hello')) => {
-  const row = bullet(app, text);
-  await row.hover();
-  await row.locator('.more').click();
-  const [chooser] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('menuitem', { name: 'Attach' }).click()]);
-  await chooser.setFiles([{ name: 'notes.txt', mimeType: 'text/plain', buffer }]);
-};
+const attachNotes = (app: Page, text: string, buffer = Buffer.from('hello')) => attach(app, text, { name: 'notes.txt', mimeType: 'text/plain', buffer });
 /** Starts again from what is stored on the device, without help from the server. */
 const restartOffline = async (app: Page) => {
   await app.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -73,7 +67,7 @@ test('attachments get back to a server that lost them, also when the app is clos
   await server.stop();
   cpSync(data, copy, { recursive: true });
   await server.start();
-  await attach(app, 'Photos');
+  await attachNotes(app, 'Photos');
   await expect.poll(uploaded, { timeout: 20_000 }).toBe(1);
   await synced(app);
   await server.stop();
@@ -88,7 +82,7 @@ test('attachments get back to a server that lost them, also when the app is clos
   });
   await expect(app.locator('.sync')).toHaveClass(/offline/);
   await server.start();
-  await expect(app.locator('.sync')).toHaveAttribute('aria-label', 'Everything is synced', { timeout: 20_000 });
+  await synced(app);
   expect(uploaded()).toBe(0);
   await app.reload();
   await expect.poll(uploaded).toBe(1);
@@ -122,7 +116,7 @@ test('nothing is missing on the device after writing to it failed for a while', 
   `;
   await expectOutline(app, all);
   await app.evaluate(() => (window as unknown as { mend: () => void }).mend());
-  await expect(app.locator('.sync')).toHaveAttribute('aria-label', 'Everything is synced', { timeout: 15_000 });
+  await synced(app);
   await restartOffline(app);
   await expectOutline(app, all);
   expect(problems).toEqual([]);
@@ -208,7 +202,7 @@ test('an attachment that the server did not take is not lost by signing out unaw
   await write(app, 'Photos');
   await synced(app);
   await app.route('**/api/files/*', (r) => r.fulfill({ status: 413, json: { error: 'Files can be up to 1 MB' } }));
-  await attach(app, 'Photos');
+  await attachNotes(app, 'Photos');
   await expect(app.locator('.attachment')).toContainText('notes.txt');
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 attachment is only on this device so far\. It is too large/);
   await app.locator('aside').getByText('Settings').click();
@@ -228,9 +222,9 @@ test('an attachment that the server refuses does not hold up the others', async 
   await synced(app);
   let first = '';
   await app.route('**/api/files/*', (r) => (r.request().url() === (first ||= r.request().url()) ? r.fulfill({ status: 403, json: { error: 'Not today' } }) : r.fallback()));
-  await attach(app, 'Photos');
+  await attachNotes(app, 'Photos');
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 attachment/);
-  const others = Promise.all([app.waitForResponse((r) => r.url().includes('/api/files/') && r.ok()), attach(app, 'Photos', Buffer.from('another'))]);
+  const others = Promise.all([app.waitForResponse((r) => r.url().includes('/api/files/') && r.ok()), attachNotes(app, 'Photos', Buffer.from('another'))]);
   await others;
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 attachment is only on this device so far\. Your server did not accept it\. Not today/);
   await expect(app.locator('.sync')).toHaveClass(/error/);
@@ -241,7 +235,7 @@ test('cutting and pasting a bullet moves its attachments too', async ({ app }) =
     Invoice
     Archive
   `);
-  await attach(app, 'Invoice');
+  await attachNotes(app, 'Invoice');
   await expect(app.locator('.attachment')).toContainText('notes.txt');
   await caretIn(app, 'Invoice');
   await app.keyboard.press('Escape');

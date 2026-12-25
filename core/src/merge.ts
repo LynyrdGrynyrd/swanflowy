@@ -17,6 +17,13 @@ export function compareTexts(text: string, other: string): { text: string; gone:
 const goesOn = (longer: string[], shorter: string[]) =>
   shorter.every((word, i) => word === longer[i]) || shorter.every((word, i) => word === longer[longer.length - shorter.length + i]);
 
+/** Of words that only one side changed, while the other one wrote something around them: both, and none of them twice. */
+function around(old: string[], added: string[], changed: string[]): string[] | null {
+  if (!changed.length || !old.some((word) => word.trim())) return null;
+  const at = added.findIndex((_, i) => old.every((word, j) => word === added[i + j]));
+  return at < 0 ? null : [...added.slice(0, at), ...changed, ...added.slice(at + old.length)];
+}
+
 /**
  * Three-way text merge, word by word. Both sides' changes are kept; where they
  * changed the same words differently, both versions stay, one after the other,
@@ -47,6 +54,12 @@ export function merge3(base: string, current: string, incoming: string): string 
     const [longer, shorter] = part.conflict.a.length > part.conflict.b.length ? [part.conflict.a, part.conflict.b] : [part.conflict.b, part.conflict.a];
     if (goesOn(longer, shorter)) {
       out += longer.join('');
+      continue;
+    }
+    const { a: ours, o: old, b: theirs } = part.conflict;
+    const both = around(old, ours, theirs) ?? around(old, theirs, ours);
+    if (both) {
+      out += both.join('');
       continue;
     }
     const needsSpace = a !== '' && b !== '' && !/\s$/.test(a) && !/^\s/.test(b);

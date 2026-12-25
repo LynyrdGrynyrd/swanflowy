@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { blankNode, ROOT } from '@swanflowy/core';
 import { makeZip } from '../app/test/make-zip.ts';
-import { bullet, expect, expectOutline, outlineOf, part, PASSWORD, PNG, synced, test, TestServer, write } from './fixtures.ts';
+import { attach, bullet, choose, expect, expectOutline, outlineOf, part, PASSWORD, PNG, synced, test, TestServer, write } from './fixtures.ts';
 
 test('import a Google Keep export as it is, pictures included', async ({ app, server }) => {
   const note = (n: object) => JSON.stringify({ isTrashed: false, isArchived: false, isPinned: false, userEditedTimestampUsec: 1.7e15, createdTimestampUsec: 1.6e15, ...n });
@@ -14,8 +14,7 @@ test('import a Google Keep export as it is, pictures included', async ({ app, se
   await app.goto(`${server.url}/#/settings`);
   await part(app, 'Bring things over');
   await app.getByText('From Google Keep').click();
-  const [chooser] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('button', { name: 'Choose the export' }).click()]);
-  await chooser.setFiles({ name: 'takeout.zip', mimeType: 'application/zip', buffer: zip });
+  await choose(app, () => app.getByRole('button', { name: 'Choose the export' }).click(), { name: 'takeout.zip', mimeType: 'application/zip', buffer: zip });
   await expect(app.locator('.toast')).toContainText('Imported 2 notes');
   await expectOutline(app, `
     + Shop
@@ -66,8 +65,7 @@ test('import a journal from a spreadsheet, into the days that are there', async 
     if ((await over.getAttribute('open')) === null) await part(app, 'Bring things over');
     const kind = over.locator('details', { hasText: 'A journal, from a spreadsheet' });
     if ((await kind.getAttribute('open')) === null) await kind.locator('summary').click();
-    const [chooser] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('button', { name: 'Import a journal' }).click()]);
-    await chooser.setFiles({ name: 'journal.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+    await choose(app, () => app.getByRole('button', { name: 'Import a journal' }).click(), { name: 'journal.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
   };
   await load('name,text\nx,y');
   await expect(app.locator('.toast')).toContainText('one has to be “date”');
@@ -117,10 +115,7 @@ test('a copy of everything brings back what was lost, photos too', async ({ app,
     Trip
       Pack
     House`);
-  await bullet(app, 'Pack').hover();
-  await bullet(app, 'Pack').locator('.more').click();
-  const [picture] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('menuitem', { name: 'Attach' }).click()]);
-  await picture.setFiles({ name: 'red: one.png', mimeType: 'image/png', buffer: PNG });
+  await attach(app, 'Pack', { name: 'red: one.png', mimeType: 'image/png', buffer: PNG });
   await expect(bullet(app, 'Pack').locator('img')).toBeVisible();
   await synced(app);
   await app.goto(`${server.url}/#/settings`);
@@ -144,8 +139,7 @@ test('a copy of everything brings back what was lost, photos too', async ({ app,
       await other.goto(`${empty.url}/#/settings`);
       await part(other, 'Bring things over');
       await other.getByText('From a copy of Swanflowy').click();
-      const [chooser] = await Promise.all([other.waitForEvent('filechooser'), other.getByRole('button', { name: 'Choose the copy' }).click()]);
-      await chooser.setFiles(copy);
+      await choose(other, () => other.getByRole('button', { name: 'Choose the copy' }).click(), copy);
     };
     await bring();
     await expect(other.locator('.toast')).toContainText('Brought back 3 bullets');
@@ -170,10 +164,19 @@ test('a damaged file in a copy is left out, and it says so', async ({ app, serve
   await app.goto(`${server.url}/#/settings`);
   await part(app, 'Bring things over');
   await app.getByText('From a copy of Swanflowy').click();
-  const [chooser] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('button', { name: 'Choose the copy' }).click()]);
-  await chooser.setFiles({ name: 'copy.zip', mimeType: 'application/zip', buffer: zip });
+  await choose(app, () => app.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'copy.zip', mimeType: 'application/zip', buffer: zip });
   await expect(app.locator('.toast')).toContainText('Brought back 3 bullets. 2 damaged files left out');
   await synced(app);
   const statuses = await Promise.all(files.map(async ({ hash }) => (await app.request.get(`${server.url}/api/files/${hash}`)).status()));
   expect(statuses).toEqual([404, 404, 200]);
+
+  // A second copy, in which one of them is whole. Its bullet is here by now.
+  await app.goto(`${server.url}/#/settings`);
+  await part(app, 'Bring things over');
+  await app.getByText('From a copy of Swanflowy').click();
+  const [again] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('button', { name: 'Choose the copy' }).click()]);
+  const whole = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }), [contract]: 'a contract', [letter]: 'A letter', [recipe]: 'a recipe' });
+  await again.setFiles({ name: 'copy.zip', mimeType: 'application/zip', buffer: whole });
+  await expect(app.locator('.toast')).toHaveText(/^Brought back 1 file of bullets that are here\. 1 damaged file left out/);
+  await expect.poll(async () => (await app.request.get(`${server.url}/api/files/${files[0]!.hash}`)).text()).toBe('a contract');
 });

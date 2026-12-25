@@ -4,6 +4,8 @@ import { without } from './private.ts';
 
 /** An agent that did nothing for this long has begun something new. */
 const PAUSE = 10 * 60_000;
+/** So many stretches of work are shown of each agent, and so many changes of each. */
+const RUNS = 100;
 
 /** What an agent was last shown of a bullet. */
 export type Seen = Map<string, Partial<Record<TextField, string>>>;
@@ -42,6 +44,11 @@ export class Desk {
   readFor(agent: Pick<Agent, 'journal'>): Outline {
     this.sync();
     return agent.journal ? this.withJournal : this.withoutJournal;
+  }
+
+  /** Whether this is in a page that the agent does not see. The outline that it gets can't tell. */
+  hides(agent: Pick<Agent, 'journal'>, id: string): boolean {
+    return isWithin(this.outline, id, hiddenFrom(agent));
   }
 
   /**
@@ -90,21 +97,21 @@ export class Desk {
    * The same by stretches of work, so that a hundred changes can be undone at once. All of them count, the latest are named.
    * What an agent did before its latest stretches is in the last one, so that nothing is ever out of reach.
    */
-  runs(limit = 100, named = 100): AgentRun[] {
+  runs(): AgentRun[] {
     const runs: AgentRun[] = [];
     const current = new Map<string, AgentRun>();
     const begun = new Map<string, number>();
     for (const entry of this.log(-1)) {
       let run = current.get(entry.agent);
       const n = begun.get(entry.agent) ?? 0;
-      if (!run || (n < limit && run.since - entry.at > PAUSE)) {
+      if (!run || (n < RUNS && run.since - entry.at > PAUSE)) {
         begun.set(entry.agent, n + 1);
         run = { agent: entry.agent, from: entry.n, to: entry.n, since: entry.at, at: entry.at, count: 0, left: 0, log: [] };
         runs.push(run);
         current.set(entry.agent, run);
       }
       Object.assign(run, { from: entry.n, since: entry.at, count: run.count + 1, left: run.left + (entry.canUndo ? 1 : 0) });
-      if (run.log.length < named) run.log.push(entry);
+      if (run.log.length < RUNS) run.log.push(entry);
     }
     return runs;
   }

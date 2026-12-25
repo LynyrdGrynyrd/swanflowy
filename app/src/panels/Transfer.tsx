@@ -23,6 +23,10 @@ function put(name: string, trees: Tree[], message: (bullets: number) => string) 
 
 export function BringOver({ hasServer }: { hasServer: boolean }) {
   const [busy, setBusy] = useState('');
+  const during = (text: string, work: () => Promise<void>) => {
+    setBusy(text);
+    void work().catch(fail).finally(() => setBusy(''));
+  };
   const load = async (file: File) => {
     const text = await file.text();
     const trees = /<opml[\s>]/i.test(text.slice(0, 2000)) ? fromOpml(text) : fromText(text, true);
@@ -30,30 +34,21 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
     put(`Imported from ${file.name}`, trees, (n) => `Imported ${n} bullets`);
   };
   const keep = async (files: File[]) => {
-    setBusy('Reading…');
-    try {
-      const { trees, tasks } = await readKeep(files, (n, all) => n % 20 === 0 && setBusy(`Reading ${n} of ${all}…`));
-      if (!tasks) return toast('There are no Keep notes in there. Choose the .zip that Google Takeout made.');
-      put('Google Keep', trees, () => `Imported ${tasks} ${tasks === 1 ? 'note' : 'notes'}`);
-    } finally {
-      setBusy('');
-    }
+    const { trees, tasks } = await readKeep(files, (n, all) => n % 20 === 0 && setBusy(`Reading ${n} of ${all}…`));
+    if (!tasks) return toast('There are no Keep notes in there. Choose the .zip that Google Takeout made.');
+    put('Google Keep', trees, () => `Imported ${tasks} ${tasks === 1 ? 'note' : 'notes'}`);
   };
   const copy = async (file: File) => {
-    setBusy('Reading…');
-    try {
-      const { bullets, damaged, damagedFiles, missing } = await bringBack(file, setBusy);
-      if (bullets) go(START);
-      const left = [
-        damaged && `${damaged} damaged ${damaged === 1 ? 'bullet' : 'bullets'} left out`,
-        damagedFiles && `${damagedFiles} damaged ${damagedFiles === 1 ? 'file' : 'files'} left out`,
-        missing && `${missing} ${missing === 1 ? 'file was' : 'files were'} not in it`,
-      ].filter(Boolean);
-      const what = bullets ? `Brought back ${bullets} ${bullets === 1 ? 'bullet' : 'bullets'}` : 'All of that copy is here already, or in the trash';
-      toast([what, ...left].join('. '), bullets ? { label: 'Undo', run: undo } : undefined, 12_000);
-    } finally {
-      setBusy('');
-    }
+    const { bullets, files, damaged, damagedFiles, missing } = await bringBack(file, setBusy);
+    if (bullets) go(START);
+    const left = [
+      damaged && `${damaged} damaged ${damaged === 1 ? 'bullet' : 'bullets'} left out`,
+      damagedFiles && `${damagedFiles} damaged ${damagedFiles === 1 ? 'file' : 'files'} left out`,
+      missing && `${missing} ${missing === 1 ? 'file was' : 'files were'} not in it`,
+    ].filter(Boolean);
+    const back = [bullets && `${bullets} ${bullets === 1 ? 'bullet' : 'bullets'}`, files && `${files} ${files === 1 ? 'file' : 'files'} of bullets that are here`].filter(Boolean);
+    const what = back.length ? `Brought back ${back.join(' and ')}` : 'All of that copy is here already, or in the trash';
+    toast([what, ...left].join('. '), bullets ? { label: 'Undo', run: undo } : undefined, 12_000);
   };
   const journal = async (file: File) => {
     const { drafts, days, skipped } = fromJournalTable(outline, await file.text());
@@ -69,18 +64,10 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
     };
     toast(`Imported ${days} ${days === 1 ? 'day' : 'days'}${left}`, { label: 'Undo', run: takeBack }, 12_000);
   };
-  const todoist = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setBusy('Asking Todoist…');
-    try {
-      const data = await api.json<TodoistData>('/api/import/todoist', { json: { token: new FormData(e.currentTarget).get('token') }, timeout: 130_000 });
-      const { trees, tasks, unread } = fromTodoist(data);
-      put('Todoist', trees, () => `Imported ${tasks} ${tasks === 1 ? 'task' : 'tasks'}${unread ? `. For ${unread} that repeat, set how yourself: search “Repeats:”` : ''}`);
-    } catch (error) {
-      fail(error);
-    } finally {
-      setBusy('');
-    }
+  const todoist = async (token: FormDataEntryValue | null) => {
+    const data = await api.json<TodoistData>('/api/import/todoist', { json: { token }, timeout: 130_000 });
+    const { trees, tasks, unread } = fromTodoist(data);
+    put('Todoist', trees, () => `Imported ${tasks} ${tasks === 1 ? 'task' : 'tasks'}${unread ? `. For ${unread} that repeat, set how yourself: search “Repeats:”` : ''}`);
   };
   return (
     <div className="transfer">
@@ -88,12 +75,16 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
       <details name="import">
         <summary>From a copy of Swanflowy</summary>
         <p>The .zip from <i>Save a copy</i>. Everything goes back to where it was. What you have here stays as it is.</p>
-        <button className="primary" disabled={busy !== ''} onClick={() => chooseFiles(([file]) => void copy(file!).catch(fail), { accept: '.zip,application/zip', multiple: false })}>{busy || 'Choose the copy'}</button>
+        <button className="primary" disabled={busy !== ''} onClick={() => chooseFiles(([file]) => during('Reading…', () => copy(file!)), { accept: '.zip,application/zip', multiple: false })}>{busy || 'Choose the copy'}</button>
       </details>
       <details name="import">
         <summary>From Todoist</summary>
         {!hasServer ? <p>Connect this phone to your server first.</p> : (
-          <form className="stack" onSubmit={(e) => void todoist(e)}>
+          <form className="stack" onSubmit={(e) => {
+            e.preventDefault();
+            const token = new FormData(e.currentTarget).get('token');
+            during('Asking Todoist…', () => todoist(token));
+          }}>
             <p>Brings all open tasks with their projects, sections, subtasks, dates, repeats, priorities, labels and comments. Completed tasks and extra reminders stay behind.</p>
             <label>API token<input name="token" type="password" autoComplete="off" required /></label>
             <p>In Todoist: Settings, Integrations, Developer, “Copy API token”. It is used once and not kept.</p>
@@ -104,7 +95,7 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
       <details name="import">
         <summary>From Google Keep</summary>
         <p>At takeout.google.com, deselect everything, select only Keep and create an export. Google sends you a .zip; choose it here as it is. Labels become tags, and pinned notes get a star. Reminders are not part of what Google exports.</p>
-        <button className="primary" disabled={busy !== ''} onClick={() => chooseFiles((files) => void keep(files).catch(fail), { accept: '.zip,.json,image/*' })}>{busy || 'Choose the export'}</button>
+        <button className="primary" disabled={busy !== ''} onClick={() => chooseFiles((files) => during('Reading…', () => keep(files)), { accept: '.zip,.json,image/*' })}>{busy || 'Choose the export'}</button>
       </details>
       <details name="import">
         <summary>From WorkFlowy, or a file</summary>

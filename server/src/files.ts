@@ -1,5 +1,5 @@
 import { DAY, type FileRef } from '@swanflowy/core';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   closeSync, createReadStream, createWriteStream, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, utimesSync,
 } from 'node:fs';
@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { HttpError, json } from './http.ts';
+import { Once } from './once.ts';
 
 /** Has a file, or the names in a folder, written to the disk now. Without that a power cut can undo a rename. */
 export function flush(path: string): void {
@@ -36,7 +37,7 @@ const LENT = 10 * 60_000;
 /** The attachments. Each is stored once under its hash, in a folder named after the first two characters. */
 export class Files {
   private readonly root: string;
-  private readonly lent = new Map<string, { file: FileRef; until: number; mayHave: () => boolean }>();
+  private readonly lent = new Once<{ file: FileRef; mayHave: () => boolean }>(LENT);
 
   constructor(dataDir: string) {
     this.root = join(dataDir, 'files');
@@ -76,17 +77,13 @@ export class Files {
 
   /** A key with which anyone can fetch this file, once and soon, if the agent may still have it then. For one that can't be handed the file itself. */
   lend(file: FileRef, mayHave: () => boolean): string {
-    for (const [key, { until }] of this.lent) if (until < Date.now()) this.lent.delete(key);
-    const key = randomBytes(32).toString('base64url');
-    this.lent.set(key, { file, until: Date.now() + LENT, mayHave });
-    return key;
+    return this.lent.give({ file, mayHave });
   }
 
   /** What was lent with this key, which does not work again after that. */
   collect(key: string): FileRef {
-    const lent = this.lent.get(key);
-    this.lent.delete(key);
-    if (!lent || lent.until < Date.now() || !lent.mayHave()) throw new HttpError(404, 'This link was used already, or it is too old. Ask for a new one.');
+    const lent = this.lent.take(key);
+    if (!lent?.mayHave()) throw new HttpError(404, 'This link was used already, or it is too old. Ask for a new one.');
     return lent.file;
   }
 

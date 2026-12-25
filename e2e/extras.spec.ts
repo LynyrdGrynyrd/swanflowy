@@ -1,4 +1,4 @@
-import { bullet, caretIn, expect, expectOutline, focusedText, menu, outlineOf, part, PASSWORD, PNG, test, write } from './fixtures.ts';
+import { attach, bullet, caretIn, choose, expect, expectOutline, focusedText, menu, outlineOf, part, PASSWORD, PNG, test, write } from './fixtures.ts';
 
 test('boards: columns, cards, dragging', async ({ app }) => {
   await write(app, `
@@ -72,16 +72,9 @@ test('dates: type, pick, find', async ({ app }) => {
 
 test('attach a picture and a file; another device sees them', async ({ app, device }) => {
   await write(app, 'Photos');
-  const attach = async (name: string, mimeType: string, buffer: Buffer) => {
-    const row = bullet(app, 'Photos');
-    await row.hover();
-    await row.locator('.more').click();
-    const [chooser] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('menuitem', { name: 'Attach' }).click()]);
-    await chooser.setFiles([{ name, mimeType, buffer }]);
-  };
-  await attach('red.png', 'image/png', PNG);
+  await attach(app, 'Photos', { name: 'red.png', mimeType: 'image/png', buffer: PNG });
   await expect(app.locator('.picture img')).toBeVisible();
-  await attach('notes.txt', 'text/plain', Buffer.from('hello'));
+  await attach(app, 'Photos', { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
   await expect(app.locator('.attachment')).toContainText('notes.txt');
 
   const other = await device();
@@ -109,8 +102,7 @@ test('export and import', async ({ app }) => {
   const path = await saved.path();
   await part(app, 'Bring things over');
   await app.getByText('From WorkFlowy').click();
-  const [chooser] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('button', { name: 'Import OPML' }).first().click()]);
-  await chooser.setFiles({ name: 'w.opml', mimeType: 'text/xml', buffer: (await import('node:fs')).readFileSync(path) });
+  await choose(app, () => app.getByRole('button', { name: 'Import OPML' }).first().click(), { name: 'w.opml', mimeType: 'text/xml', buffer: (await import('node:fs')).readFileSync(path) });
   await expect(app.locator('.toast')).toBeVisible();
   await app.locator('aside').getByText('Home').click();
   await expect.poll(async () => (await outlineOf(app)).filter((l) => /Trip|Pack|Book/.test(l)).map((l) => l.trim())).toEqual([

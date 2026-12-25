@@ -142,6 +142,12 @@ describe('tools', () => {
     expect(await close('kitchen furniture has:file')).toEqual([]);
     expect(await close('thing furniture')).toEqual([]);
     expect(await close('thing furniture is:done')).toEqual(['old thing']);
+    // As in the app, a list that it is in counts for some of the words, but not for all: then the list itself was meant.
+    expect(await close('projects is:todo')).toEqual(['Kitchen #home']);
+    expect(await close('kitchen tiles')).toEqual(['tiles']);
+    expect(await close('projects home')).toEqual(['Kitchen #home']);
+    expect(await close('projects')).toEqual(['Projects']);
+    expect(await close('projects -kitchen garden')).toEqual(['Garden']);
     expect((await act('search', { query: 'x '.repeat(300) })).error).toMatch(/500 characters at most/);
     const short = (t: string) => me.id(t).slice(0, 7);
     const read = await act('fetch', { id: short('Kitchen') });
@@ -531,6 +537,16 @@ describe('tools', () => {
     await me.sync();
     expect((await act('add', { text: 'x', to: 'inbox' })).status).toBe(403);
     me.o.run([{ t: 'set', id: INBOX, f: 'deleted', v: null }]);
+    expect(await me.text()).toBe(before);
+  });
+
+  it('put nothing into a list that is in a day, when they may not see the journal', async () => {
+    const me = await new Device().write('- Trip');
+    for (const list of [INBOX, '2026-01-02']) me.o.run(addTo(me.o, list, fromText('first')).drafts);
+    me.o.run(moveTo(me.o, ['2026-01-02'], me.id('Trip'), null));
+    me.o.run(moveTo(me.o, [INBOX], '2026-01-02', null));
+    const before = await me.text();
+    expect(await use(await newKey('write'))('add', { text: '[ ] x' })).toMatchObject({ status: 403, error: expect.stringMatching(/in a page that is private/) });
     expect(await me.text()).toBe(before);
   });
 

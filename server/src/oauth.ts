@@ -1,8 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Access } from '@swanflowy/core';
 import { isAccess, type Agents, type Tokens } from './agents.ts';
 import { HttpError, json, readBody, readJson, textOf } from './http.ts';
+import { Once } from './once.ts';
 
 /**
  * Lets programs such as Claude and ChatGPT connect without copying a key: they
@@ -19,7 +20,6 @@ interface Grant {
   redirect: string;
   challenge: string;
   access: Access;
-  expires: number;
   passwordMark: string;
 }
 
@@ -31,8 +31,10 @@ interface Asked {
   challenge: string;
 }
 
-const CODE_MS = 120_000;
-const hash = (s: string) => createHash('sha256').update(s).digest('base64url');
+/** For how long a code can be used. */
+export const CODE_MS = 120_000;
+/** As a program sends the hash of its secret. */
+export const challengeOf = (s: string) => createHash('sha256').update(s).digest('base64url');
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
 /** Schemes that a browser acts on itself, instead of handing them to a program. */
 const NEVER = /^(javascript|data|file|blob|vbscript|about|view-source|filesystem|ws|wss|ftp|intent|content):$/;
@@ -81,7 +83,7 @@ export interface Proof {
 
 export class OAuth {
   private options: OAuthOptions;
-  private grants = new Map<string, Grant>();
+  private grants = new Once<Grant>(CODE_MS);
 
   constructor(options: OAuthOptions) {
     this.options = options;
@@ -198,11 +200,9 @@ ${proofFields(req, this.options.proof, purposeOf(asked), problem?.message)}
       if (!(error instanceof HttpError)) throw error;
       return this.ask(req, res, form, address, { status: error.status, message: error.message, access });
     }
-    const code = randomBytes(32).toString('base64url');
-    for (const [key, grant] of this.grants) if (grant.expires < Date.now()) this.grants.delete(key);
-    this.grants.set(hash(code), {
+    const code = this.grants.give({
       clientId: asked.clientId, client: describe(asked.redirect), name: asked.name, redirect: asked.redirect, challenge: asked.challenge, access,
-      expires: Date.now() + CODE_MS, passwordMark: this.options.passwordMark(),
+      passwordMark: this.options.passwordMark(),
     });
     this.sendBack(res, asked, address, { code });
   }
@@ -224,14 +224,11 @@ ${proofFields(req, this.options.proof, purposeOf(asked), problem?.message)}
     if (!isOurs(form.getAll('resource'), address)) return refuse('invalid_target', `The resource here is ${address}/mcp`);
     switch (form.get('grant_type')) {
       case 'authorization_code': {
-        const key = hash(form.get('code') ?? '');
-        const grant = this.grants.get(key);
-        // One try only, right or wrong.
-        this.grants.delete(key);
-        if (!grant || grant.expires < Date.now() || grant.passwordMark !== this.options.passwordMark()) return refuse('invalid_grant', 'This code is not valid any more');
+        const grant = this.grants.take(form.get('code') ?? '');
+        if (!grant || grant.passwordMark !== this.options.passwordMark()) return refuse('invalid_grant', 'This code is not valid any more');
         if (form.get('client_id') !== grant.clientId) return refuse('invalid_grant', 'This code is for another program');
         if ((form.get('redirect_uri') ?? grant.redirect) !== grant.redirect) return refuse('invalid_grant', 'redirect_uri is not the same as before');
-        if (hash(form.get('code_verifier') ?? '') !== grant.challenge) return refuse('invalid_grant', 'code_verifier does not match');
+        if (challengeOf(form.get('code_verifier') ?? '') !== grant.challenge) return refuse('invalid_grant', 'code_verifier does not match');
         return give(this.options.agents.connect(grant.name, grant.access, grant.client, grant.clientId));
       }
       case 'refresh_token': {

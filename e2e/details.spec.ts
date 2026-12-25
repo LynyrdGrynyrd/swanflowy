@@ -2,8 +2,7 @@ import { devices, type Locator, type Page } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
 import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, outlineOf, part, pasteFiles, test, write } from './fixtures.ts';
 
-const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
-const PHONE = { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch };
+const PHONE = devices['Pixel 7'];
 
 type Point = { x: number; y: number };
 /** Fingers that move over the glass: for each step, where they are. */

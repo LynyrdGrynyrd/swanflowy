@@ -14,7 +14,7 @@ import { join, pressEnter, removeDate } from './typing.ts';
 function moveCaret(root: HTMLElement, spot: Spot, dir: -1 | 1, x: number) {
   const { row, field } = spot;
   const own = (f: TextField) => editableOf(root, row.key, f);
-  const beside = () => rowBeside(root, spot.row.key, dir);
+  const beside = () => rowBeside(root, row.key, dir);
   let to: HTMLElement | null;
   if (dir > 0) to = (field === 'text' ? own('note') : null) ?? beside()?.el ?? null;
   else if (field === 'note') to = own('text');
@@ -33,7 +33,6 @@ function moveCaret(root: HTMLElement, spot: Spot, dir: -1 | 1, x: number) {
 
 /** Keys pressed while the caret is in a text. */
 export function attachTextKeys({ root, on }: Area) {
-  const select = (anchor: string, head: string) => selectBetween(root, anchor, head);
   on('keydown', (e) => {
     const spot = spotOf(e.target);
     if (!spot || e.isComposing || e.keyCode === 229) return;
@@ -60,11 +59,11 @@ export function attachTextKeys({ root, on }: Area) {
       // On a quiet page it ends that, and the caret stays.
       if (e.key === 'Escape' && !ui.get().quiet) {
         el.blur();
-        select(row.key, row.key);
+        selectBetween(root, row.key, row.key);
         return true;
       }
       if (e.key === 'Backspace' && mod && e.shiftKey) {
-        removeRows([row], rowBeside(root, spot.row.key, -1)?.row ?? rowOf(TITLE));
+        removeRows([row], rowBeside(root, row.key, -1)?.row ?? rowOf(TITLE));
         return true;
       }
       if (e.key === 'Backspace' && caret && !mod && !e.altKey && caret.start === 0 && caret.end === 0) return join(root, spot, false);
@@ -85,7 +84,7 @@ export function attachTextKeys({ root, on }: Area) {
           if (isTitle(row) || !caret) return false;
           // First reach the end of the text, then start selecting whole bullets.
           if (field === 'note' || (dir < 0 ? caret.start > 0 : caret.end < end)) return false;
-          select(row.key, row.key);
+          selectBetween(root, row.key, row.key);
           return true;
         }
         moveCaret(root, spot, dir, caretRect(el, dir < 0 ? caret?.start : caret?.end).left);
@@ -93,7 +92,7 @@ export function attachTextKeys({ root, on }: Area) {
       }
       if (caret && caret.start === caret.end && !e.shiftKey && !mod && !e.altKey) {
         if (e.key === 'ArrowLeft' && caret.start === 0) {
-          const to = field === 'note' ? editableOf(root, row.key, 'text') : rowBeside(root, spot.row.key, -1)?.el;
+          const to = field === 'note' ? editableOf(root, row.key, 'text') : rowBeside(root, row.key, -1)?.el;
           if (to) {
             to.focus();
             setCaret(to, endIn(to));
@@ -101,7 +100,7 @@ export function attachTextKeys({ root, on }: Area) {
           return true;
         }
         if (e.key === 'ArrowRight' && caret.start >= end) {
-          const to = (field === 'text' && editableOf(root, row.key, 'note')) || rowBeside(root, spot.row.key, 1)?.el;
+          const to = (field === 'text' && editableOf(root, row.key, 'note')) || rowBeside(root, row.key, 1)?.el;
           if (to) {
             to.focus();
             setCaret(to, 0);
@@ -118,7 +117,7 @@ export function attachTextKeys({ root, on }: Area) {
         if (e.key.toLowerCase() === 'a' && !e.shiftKey) {
           // First all of the text, with its dates; then the bullet.
           if (caret.start > 0 || caret.end < length) selectAll(el);
-          else if (!isTitle(row)) select(row.key, row.key);
+          else if (!isTitle(row)) selectBetween(root, row.key, row.key);
           return true;
         }
         if (e.key.toLowerCase() === 'd' && !e.shiftKey) {

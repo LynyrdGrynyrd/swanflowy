@@ -1,8 +1,8 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import { Star } from 'lucide-react';
 import { addTo, link, ROOT, searchLink, searchOf } from '@swanflowy/core';
 import { reveal } from '../address.ts';
-import { outline } from '../data/engine.ts';
+import { outline, useOutlineVersion } from '../data/engine.ts';
 import { undo } from '../outline/actions.ts';
 import { nameOf } from '../outline/names.ts';
 import { toast } from '../ui.ts';
@@ -10,7 +10,7 @@ import { toast } from '../ui.ts';
 /** Makes an ordinary bullet with a star that is a link to this search. From the menu, that opens the search. */
 export function KeepSearch({ query, root, isEmpty }: { query: string; root: string; isEmpty: boolean }) {
   const [isNaming, setNaming] = useState(false);
-  useSyncExternalStore(outline.subscribe, () => outline.version);
+  useOutlineVersion();
   const to = searchLink(query, root);
   // To give it another name, or to let it go.
   const kept = [...outline.walkMarked()].find((n) => n.starred !== null && searchOf(n.text) === to);

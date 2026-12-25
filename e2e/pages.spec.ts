@@ -1,6 +1,6 @@
 import { addDays, formatDate } from '@swanflowy/core';
 import { devices, type Page } from '@playwright/test';
-import { bullet, expect, expectOutline, menu, outlineOf, PNG, synced, test, write } from './fixtures.ts';
+import { attach, bullet, expect, expectOutline, menu, outlineOf, PNG, synced, test, write } from './fixtures.ts';
 
 const go = (page: Page, where: string) => page.evaluate((to) => { location.hash = to; }, where);
 const press = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true }).click();
@@ -254,8 +254,7 @@ test('a page as one file, for somebody without Swanflowy', async ({ app, browser
         Tent
       See [the site](https://example.com/camp)`);
   await menu(app, 'Pack', 'To-do');
-  const [chooser] = await Promise.all([app.waitForEvent('filechooser'), menu(app, 'Pack', 'Attach file…')]);
-  await chooser.setFiles([
+  await attach(app, 'Pack', [
     { name: 'map.png', mimeType: 'image/png', buffer: PNG }, { name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 plan') },
   ]);
   await expect(bullet(app, 'Pack').locator('img')).toBeVisible();

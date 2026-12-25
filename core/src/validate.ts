@@ -5,7 +5,7 @@ import { isKind, type FileRef, type Node, type Op, type ScalarField, type Scalar
 
 /** Checks what comes from outside, edits for the server and copies for the app, so that nothing is stored that breaks the rest. */
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const isTimeOrNull = (v: unknown): v is number | null => v === null || isTime(v);

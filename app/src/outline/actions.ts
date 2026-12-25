@@ -1,10 +1,10 @@
 import {
   childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, isBlank, moveTo, orderAfter, outdent, remove, restore, ROOT, shift,
-  toggleDone, toText, toTree, unfold, type Draft, type FileRef, type Kind, type Node, type Priority, type Row, type Tree,
+  toggleDone, toText, toTree, unfold, type Draft, type FileRef, type Kind, type Priority, type Row, type TextField, type Tree,
 } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { chooseFiles, storeFile } from '../data/files.ts';
-import { focusLater, isCard, isTitle, linger, live, outermost, run, visible } from '../screen.ts';
+import { focusLater, isCard, isTitle, linger, live, outermost, run, visible, type FocusTarget } from '../screen.ts';
 import { fail, redraw, say, toast, ui, UNSELECTED } from '../ui.ts';
 import { unfolded } from './motion.ts';
 import { nameOf } from './names.ts';
@@ -19,9 +19,9 @@ const parentId = (row: Row) => outline.get(row.id)!.parent;
 
 const lastVisible = (cid: string) => outline.children(cid).filter(visible()).at(-1);
 
-export function addChild(row: Row | null, cid: string, where: 'first' | 'last', init: Partial<Node> = {}) {
+export function addChild(row: Row | null, cid: string, where: 'first' | 'last') {
   const after = where === 'first' ? null : (outline.children(cid).at(-1) ?? null);
-  const made = create(cid, orderAfter(outline, cid, after), init);
+  const made = create(cid, orderAfter(outline, cid, after));
   const drafts: Draft[] = [made.draft];
   if (row && !isTitle(row)) drafts.push(...unfold(outline, row.id));
   run(drafts, newRowFocus(made.id, row && isTitle(row) ? null : row));
@@ -105,9 +105,8 @@ export function joinUp(row: Row, above: Row | undefined): boolean {
 const ids = (rows: Row[]) => rows.map((r) => r.id);
 const keepFocus = (rows: Row[]) => {
   const { editing, selection } = ui.get();
-  if (selection) return;
-  const row = rows[0]!;
-  if (editing) focusLater({ id: row.id, key: row.key, field: editing.field });
+  const { id, key } = rows[0]!;
+  if (editing && !selection) focusLater({ id, key, field: editing.field });
 };
 
 export function indentRows(rows: Row[]) {
@@ -255,13 +254,13 @@ export function redo() {
 function restoreFocus(result: { focus: unknown } | undefined, what: string) {
   if (!result) return;
   say(what);
-  const focus = result.focus as { id: string; key: string; field: 'text' | 'note'; at: number } | null;
+  const focus = result.focus as FocusTarget | null;
   // On a phone, undo from the toolbar should not make the keyboard jump up.
   if (focus && (ui.get().editing || !matchMedia('(pointer: coarse)').matches)) focusLater(focus);
 }
 
 /** Wrap or unwrap the selected text in a formatting mark. */
-export function toggleMark(row: Row, field: 'text' | 'note', start: number, end: number, mark: string) {
+export function toggleMark(row: Row, field: TextField, start: number, end: number, mark: string) {
   const node = nodeOf(row);
   const text = node[field];
   const n = mark.length;
@@ -283,7 +282,7 @@ export function toggleMark(row: Row, field: 'text' | 'note', start: number, end:
 }
 
 /** Replace part of the text, for example with a chosen date or tag. */
-export function replaceText(row: Row, field: 'text' | 'note', start: number, end: number, insert: string, spaced = true, text = nodeOf(row)[field]) {
+export function replaceText(row: Row, field: TextField, start: number, end: number, insert: string, spaced = true, text = nodeOf(row)[field]) {
   const after = text.slice(end);
   const gap = spaced && !/^\s/.test(after) ? ' ' : '';
   run([{ t: 'text', id: row.cid, f: field, base: text, v: text.slice(0, start) + insert + gap + after }], {

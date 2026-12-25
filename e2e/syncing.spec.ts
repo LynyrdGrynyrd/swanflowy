@@ -134,6 +134,24 @@ test('what was moved out of a list offline stays when another device deletes tha
   }
 });
 
+test('a link to a bullet that this device does not have yet opens it when it arrives', async ({ app, device }) => {
+  const other = await device();
+  await other.context().setOffline(true);
+  await write(app, `
+    Trip
+      Hotel
+  `);
+  await caretIn(app, 'Trip');
+  await app.keyboard.press('Alt+ArrowRight');
+  await synced(app);
+  const link = new URL(app.url()).hash;
+  await other.evaluate((to) => { location.hash = to; }, link);
+  await expect(other.locator('.row')).toHaveCount(0);
+  await other.context().setOffline(false);
+  await expect(other.locator('h1')).toHaveText('Trip');
+  await expectOutline(other, 'Hotel');
+});
+
 test('two tabs of one browser stay the same, also without a connection', async ({ app }) => {
   await write(app, 'One');
   await synced(app);
@@ -259,8 +277,7 @@ test('over plain http, what is typed while the page is busy is kept when another
 });
 
 test('a phone: touch, toolbar, long texts fit', async ({ device }) => {
-  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
-  const phone = await device({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
+  const phone = await device(devices['Pixel 7']);
   await write(phone, `
     Groceries
       Milk
@@ -289,8 +306,7 @@ test('a phone: touch, toolbar, long texts fit', async ({ device }) => {
 });
 
 test('phone keyboards that build words letter by letter', async ({ device }) => {
-  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
-  const phone = await device({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
+  const phone = await device(devices['Pixel 7']);
   const other = await device();
   await write(phone, `
     Buy

@@ -10,7 +10,6 @@ export type Source = Pick<Outline, 'get' | 'children'>;
 export const escapeXml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
     .replace(/\n/g, '&#10;').replace(/\t/g, '&#9;')
-    // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u0008\u000b-\u001f]/g, '');
 
 /** OPML that other outliners can read, with extra attributes so that nothing is lost when read back here. */

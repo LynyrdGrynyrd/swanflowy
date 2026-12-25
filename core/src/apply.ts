@@ -150,7 +150,7 @@ export function receiveOp(store: Store, op: Op, now = Date.now()): void {
  *  - an edit beats a deletion it did not know about: work done inside a list
  *    that another device deleted brings the list back instead of vanishing.
  */
-export function applyOp(store: Store, op: Op): void {
+function applyOp(store: Store, op: Op): void {
   const row = store.get(op.id);
 
   if (op.t === 'create') {

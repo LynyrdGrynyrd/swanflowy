@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { addDays, addTo, CHECK_INS, checkIn, formatDate, Outline, WEATHER, type Place } from '@swanflowy/core';
-import { expect, part, test } from './fixtures.ts';
+import { exchange, expect, part, test } from './fixtures.ts';
 
 const PLACES: Place[] = [
   { name: 'Springfield, Illinois, United States', latitude: 39.8, longitude: -89.64, timezone: 'America/Chicago' },
@@ -38,8 +38,7 @@ test('the weather is on the days that have it, and there is nothing to tap on th
     o.run(addTo(o, CHECK_INS, [{ text, note, children: [] }]).drafts.map((d) => (d.t === 'create' && d.node.parent === CHECK_INS ? { ...d, id, node: { ...d.node, id } } : d)));
   }
   for (const [key, kind, value] of [['walk', 'yes', 1], ['rain', 'yes', 1], ['daily-high', 'number', 48]] as const) o.run(checkIn(o, yesterday, { key, kind }, value));
-  const sent = await app.request.post(`${server.url}/api/sync`, { data: o.nextRequest(), headers: { 'x-swanflowy': '1' } });
-  expect(sent.ok(), await sent.text()).toBe(true);
+  await exchange(o, app, server);
 
   await go(app, `#/${yesterday}`);
   await expect(app.locator('.title .check-line')).toHaveText('WalkRain48 °F daily highWeather data by Open-Meteo.com');

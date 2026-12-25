@@ -1,5 +1,6 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { DAY, type Access, type Agent, type NewAgent } from '@swanflowy/core';
+import { sha256 } from './auth.ts';
 import type { Database } from './db.ts';
 
 const LEVELS: Access[] = ['read', 'add', 'write'];
@@ -16,7 +17,6 @@ export interface Tokens {
 const COLUMNS = 'id, name, access, journal, client, created, seen';
 const readAgent = (row: object) => ({ ...row, journal: (row as { journal: number }).journal === 1 }) as Agent;
 const MINUTE = 60_000;
-const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 /** The prefix lets people, and tools that scan for leaked secrets, recognise it. */
 const newToken = () => `swan_${randomBytes(32).toString('base64url')}`;
 
@@ -49,13 +49,13 @@ export class Agents {
     const token = newToken();
     const id = randomBytes(8).toString('hex');
     this.db.query('INSERT INTO agents (id, name, access, token_hash, created) VALUES (?, ?, ?, ?, ?)')
-      .run(id, this.freeName(name), access, hash(token), Date.now());
+      .run(id, this.freeName(name), access, sha256(token), Date.now());
     return { agent: readAgent(this.db.query(`SELECT ${COLUMNS} FROM agents WHERE id = ?`).get(id)!), token };
   }
 
   find(token: string | undefined): Agent | null {
     if (!token) return null;
-    const row = this.db.query(`SELECT ${COLUMNS}, expires, last_refresh_hash FROM agents WHERE token_hash = ?`).get(hash(token));
+    const row = this.db.query(`SELECT ${COLUMNS}, expires, last_refresh_hash FROM agents WHERE token_hash = ?`).get(sha256(token));
     if (!row || (row.expires !== null && Number(row.expires) < Date.now())) return null;
     const { expires: _e, last_refresh_hash: last, ...columns } = row;
     const agent = readAgent(columns);
@@ -93,7 +93,7 @@ export class Agents {
     const id = randomBytes(8).toString('hex');
     const tokens = this.newTokens(id);
     this.db.query('INSERT INTO agents (id, name, access, token_hash, expires, client, client_hash, refresh_hash, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, this.freeName(name), access, hash(tokens.token), Date.now() + DAY, client, hash(clientId), hash(tokens.refresh), Date.now());
+      .run(id, this.freeName(name), access, sha256(tokens.token), Date.now() + DAY, client, sha256(clientId), sha256(tokens.refresh), Date.now());
     return tokens;
   }
 
@@ -104,8 +104,8 @@ export class Agents {
   renew(refresh: string, clientId: string | null): Tokens | null {
     const id = this.idIn(refresh);
     const row = id && this.db.query('SELECT name, client_hash, expires, refresh_hash, last_refresh_hash FROM agents WHERE id = ?').get(id);
-    if (!row || (clientId !== null && hash(clientId) !== row.client_hash)) return null;
-    const used = hash(refresh);
+    if (!row || (clientId !== null && sha256(clientId) !== row.client_hash)) return null;
+    const used = sha256(refresh);
     if (used !== row.refresh_hash && used !== row.last_refresh_hash) {
       // We made this one, and it was traded in before: somebody has a copy, and there is no telling who is the thief.
       // Two windows of one program can also do this, but then within moments of each other.
@@ -117,7 +117,7 @@ export class Agents {
     }
     const tokens = this.newTokens(id);
     this.db.query('UPDATE agents SET token_hash = ?, expires = ?, refresh_hash = ?, last_refresh_hash = ? WHERE id = ?')
-      .run(hash(tokens.token), Date.now() + DAY, hash(tokens.refresh), used, id);
+      .run(sha256(tokens.token), Date.now() + DAY, sha256(tokens.refresh), used, id);
     return tokens;
   }
 

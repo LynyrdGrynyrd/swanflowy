@@ -1,5 +1,6 @@
 import { createHash, createPublicKey, verify, type KeyObject } from 'node:crypto';
-import { isObject, type Json } from './http.ts';
+import { isObject } from '@swanflowy/core';
+import { type Json } from './http.ts';
 
 /**
  * What a passkey's answer has to pass, step by step after https://www.w3.org/TR/webauthn-3/#sctn-rp-operations. All of
