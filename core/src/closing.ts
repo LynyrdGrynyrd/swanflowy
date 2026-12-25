@@ -1,5 +1,5 @@
 import { postpone, redate, type Tree } from './commands.ts';
-import { addDays, DAY, dayOf, formatDate, joinDue, moveDue, nextDue, splitDue } from './dates.ts';
+import { addDays, DAY, dayOf, formatDate, joinDue, nextDue, splitDue } from './dates.ts';
 import { isBlank } from './id.ts';
 import { checkIns, readDay } from './journal.ts';
 import type { Outline } from './outline.ts';
@@ -81,6 +81,7 @@ export function newFirst(typed: string, now = new Date()): Tree {
   const { text } = readTask(typed, now);
   const due = dueIn({ text, note: '' });
   const isLater = due !== null && dayOf(due.date) > tomorrow;
-  const to = due && !isLater ? moveDue(joinDue(due.date, due.repeat), joinDue(tomorrow, splitDue(due.date).time)) : tomorrow;
+  // It is new, so it was not put off: what repeats counts from tomorrow.
+  const to = due && !isLater ? joinDue(tomorrow, splitDue(due.date).time, due.repeat) : tomorrow;
   return { text: withDue({ text: isLater ? typed : text, note: '' }, to).v, kind: 'todo', priority: 1, children: [] };
 }
