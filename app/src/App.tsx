@@ -1,4 +1,5 @@
 import { Component, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { App as NativeApp } from '@capacitor/app';
 import { formatDate, isDay, isMoments, ROOT } from '@swanflowy/core';
 import { closeTop, endSearch, go, linkTo, openBullet, reveal, setQuery, START } from './address.ts';
@@ -28,7 +29,7 @@ import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
 import { SettingsPage } from './panels/Settings.tsx';
 import { Sheet } from './panels/Sheet.tsx';
 import { PLACES, type Page } from './places.ts';
-import { isApart, isTitle, selectedRows } from './screen.ts';
+import { caretNow, focusLater, isApart, isTitle, selectedRows } from './screen.ts';
 import { useStore } from './store.ts';
 import { CLOSED, openBox, openCapture, setPreference, ui, UNSELECTED } from './ui.ts';
 import { isCovered } from './Veil.tsx';
@@ -199,9 +200,18 @@ function WindowTitle() {
 function useToday(): string {
   const [day, setDay] = useState(() => formatDate(new Date()));
   useEffect(() => {
-    const timer = setInterval(() => setDay(formatDate(new Date())), 60_000);
+    const timer = setInterval(() => {
+      const now = formatDate(new Date());
+      if (now === day) return;
+      // The page begins again, but whoever is writing goes on where the caret was.
+      const caret = caretNow();
+      flushSync(() => {
+        setDay(now);
+        if (caret) focusLater(caret);
+      });
+    }, 60_000);
     return () => clearInterval(timer);
-  }, []);
+  }, [day]);
   return day;
 }
 
