@@ -91,7 +91,6 @@ export async function openEngine(onEdit: () => void): Promise<void> {
   document.addEventListener('visibilitychange', () => {
     // Out of sight, a tab may miss that another one took it for closed: Safari tells a page behind the Back button nothing.
     outline.closePending();
-    if (isLeft()) listening?.abort();
     if (document.visibilityState !== 'visible') return;
     outline.retryRefused();
     void syncNow();
@@ -133,12 +132,6 @@ const afterSync = new Set<() => void>();
 export function onSynced(fn: () => void) {
   afterSync.add(fn);
 }
-
-/**
- * The Android app, while something else is in front of it. Then it only sends what it still has: to go on asking takes from
- * the battery, and RefreshWorker looks after the reminders. In a browser, the page itself has to know of those.
- */
-const isLeft = () => isNative && document.visibilityState !== 'visible';
 
 /** Whether there is a server to sync with, reachable or not. */
 export const connected = () => sync.get().state !== 'local' && sync.get().state !== 'signed-out';
@@ -220,7 +213,6 @@ async function exchange() {
     const unreachable = error instanceof ApiError && error.status === 0;
     if (!unreachable && !(error instanceof ApiError && error.status === 426)) console.error(error);
     sync.set({ state: unreachable ? 'offline' : 'error', message: messageOf(error) });
-    if (isLeft() && !outline.hasUnsent) return;
     timer = setTimeout(() => void syncNow(), Math.min(60_000, 1500 * 2 ** failures));
   }
 }
@@ -228,7 +220,7 @@ async function exchange() {
 /** Keeps a request open that the server answers as soon as another device changes something. */
 async function listen() {
   const mine = (listening = new AbortController());
-  while (!mine.signal.aborted && connected() && !isLeft()) {
+  while (!mine.signal.aborted && connected()) {
     try {
       const { changed } = await api.json<{ changed: boolean }>(`/api/wait?cursor=${outline.cursor}`, { signal: mine.signal, timeout: 60_000 });
       if (changed && !mine.signal.aborted) return void syncNow();
