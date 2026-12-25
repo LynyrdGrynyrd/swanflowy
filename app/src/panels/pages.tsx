@@ -1,55 +1,60 @@
 import { memo, useEffect, useState } from 'react';
-import { CalendarDays, ExternalLink, Lightbulb, Plus, Repeat } from 'lucide-react';
+import { CalendarDays, ExternalLink, Lightbulb, Plus, Repeat, StickyNote } from 'lucide-react';
 import {
-  addressesIn, agenda, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
-  openList, plainText, postpone, purge, redate, setDone, splitDue, tagsIn, titleOf, type Node, type Task,
+  addressesIn, agenda, appointmentsOn, dateInside, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
+  openList, plainText, postpone, purge, redate, setDone, splitDue, tagsIn, titleOf, withAppointments, type Node, type Task,
 } from '@swanflowy/core';
 import { openBullet, openSettings, reveal } from '../address.ts';
-import { outline } from '../data/engine.ts';
+import { useAppointments } from '../appointments.ts';
+import { outline, useOutlineVersion } from '../data/engine.ts';
+import { Empty } from '../Empty.tsx';
 import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
 import { Fold } from '../outline/Fold.tsx';
 import { leave } from '../outline/motion.ts';
-import { nameOf, pathOf } from '../outline/names.ts';
+import { labelOf, nameOf, pathOf } from '../outline/names.ts';
 import { CheckMark } from '../outline/RowView.tsx';
-import { AboutToday, inside } from '../journal/CheckLine.tsx';
-import { askPermission, declineReminders, reminderProblem } from '../reminders.ts';
+import { AboutToday } from '../journal/CheckLine.tsx';
+import { askPermission, declineReminders, permissionState, reminderProblem } from '../reminders.ts';
 import { rowOf, run } from '../screen.ts';
 import { openCapture, toast, ui } from '../ui.ts';
-import { useOutlineVersion } from './chrome.tsx';
-import { Empty } from './Empty.tsx';
+import { AppointmentList, AppointmentsToday } from './Appointments.tsx';
+import { OneThing } from './OneThing.tsx';
 import { swipe } from './swipe.ts';
+
+/** What can be done with one of them at once. The others close the gap. */
+export function complete(node: Node, entry: HTMLElement) {
+  leave(entry);
+  toggleDoneRows([rowOf(node.id)!]);
+}
+export function later(node: Node, entry: HTMLElement, now?: Date) {
+  leave(entry, false);
+  run([postpone(node, now)]);
+  toast(`Moved to ${dateInside(dayOf(dueIn(outline.get(node.id)!)!.date), now)}`, { label: 'Undo', run: undo });
+}
 
 /** One bullet outside the outline: check it off, change its date, or go to where it is. */
 const Entry = memo(function Entry({ node, when, repeat, detail, path, done = false }: { node: Node; when?: string; repeat?: string | null; detail?: string; path: string; done?: boolean }) {
-  const title = titleOf(node.text) || 'Untitled';
+  const title = labelOf(node.id);
   const canSwipe = node.kind !== 'idea' && !done;
   const isLater = dayOf(dueIn(node)?.date ?? '') > formatDate(new Date());
   const menu = (x: number, y: number) => ui.set({ menu: { key: node.id, x, y } });
-  const complete = (entry: HTMLElement) => {
-    leave(entry);
-    toggleDoneRows([rowOf(node.id)!]);
-  };
-  const later = (entry: HTMLElement) => {
-    leave(entry, false);
-    run([postpone(node)]);
-    toast(`Moved to ${inside(describeDate(dayOf(dueIn(outline.get(node.id)!)!.date)))}`, { label: 'Undo', run: undo });
-  };
   const page = node.kind === 'idea' && !done ? addressesIn(node.text)[0] : undefined;
   const small = [page && page !== title && new URL(page).hostname.replace(/^www\./, ''), detail, path, node.by && `added by ${node.by}`].filter(Boolean).join('  ·  ');
   return (
-    <div className={`entry${node.priority ? ` p${node.priority}` : ''}${done ? ' done' : ''}`} data-id={node.id} data-later={isLater ? 'A day later' : 'Tomorrow'} onPointerDown={canSwipe ? (e) => { const el = e.currentTarget; swipe(e, () => complete(el), () => later(el)); } : undefined} onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
+    <div className={`entry${node.priority ? ` p${node.priority}` : ''}${done ? ' done' : ''}`} data-id={node.id} data-later={isLater ? 'A day later' : 'Tomorrow'} onPointerDown={canSwipe ? (e) => { const el = e.currentTarget; swipe(e, () => complete(node, el), () => later(node, el)); } : undefined} onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
       {node.kind === 'idea' ? <Lightbulb className="idea" size={17} aria-label="Idea" /> : (
         <button className="check" role="checkbox" aria-checked={done} aria-label={`${done ? 'Reopen' : 'Complete'} ${title}`}
           onClick={(e) => {
             if (done) return void run(setDone(outline, [node.id], false));
-            complete(e.currentTarget.parentElement!);
+            complete(node, e.currentTarget.parentElement!);
           }}>
           <CheckMark />
         </button>
       )}
       <button className="what" onClick={() => (node.kind === 'idea' ? openBullet(node.id) : ui.set({ sheet: node.id }))}>
-        <span>{title}</span>
+        {/* An idea has the first line of its note below. */}
+        <span>{title}{node.kind !== 'idea' && titleOf(node.note) && <i>&nbsp;<StickyNote size={13} aria-label="Has a note" /></i>}</span>
         {small && <small>{small}</small>}
       </button>
       {node.kind !== 'idea' && !done && (
@@ -64,18 +69,18 @@ const Entry = memo(function Entry({ node, when, repeat, detail, path, done = fal
 });
 
 /** Where a to-do is, unless it is still where all of them begin. */
-const listOf = (n: Node) => (n.parent === INBOX ? '' : pathOf(n.id));
+export const listOf = (n: Node) => (n.parent === INBOX ? '' : pathOf(n.id));
 const timeOf = (t: Task) => (t.due ? describeTime(t.due.date) : '');
 const entries = (tasks: Task[], when: (t: Task) => string = timeOf) =>
   tasks.map((t) => <Entry key={t.node.id + (t.due?.date ?? '')} node={t.node} path={listOf(t.node)} when={when(t)} repeat={t.due?.repeat} />);
 /** Something that repeats is done for now. */
-const again = (n: Node) => (n.done === null ? `next ${describeDate(dueIn(n)?.date ?? formatDate(new Date()))}` : undefined);
+const again = (n: Node) => (n.done === null ? `next ${dateInside(dueIn(n)?.date ?? formatDate(new Date()))}` : undefined);
 const AddButton = ({ label }: { label: string }) => <button className="start" onClick={() => openCapture()}><Plus size={16} />{label}</button>;
 
 function RemindersOff() {
   const version = useOutlineVersion();
-  const [problem, setProblem] = useState<'ask' | 'denied' | null>(null);
-  const look = () => void reminderProblem().then(setProblem);
+  const [problem, setProblem] = useState(reminderProblem);
+  const look = () => void permissionState().then(() => setProblem(reminderProblem()));
   useEffect(look, [version]);
   if (!problem) return null;
   return (
@@ -91,6 +96,7 @@ export function Today() {
   const marked = [...outline.walkMarked()].sort((a, b) => outline.compare(a.id, b.id));
   const { overdue, today } = agenda(outline, new Date(), marked);
   const finished = finishedToday(outline);
+  const appointments = appointmentsOn(useAppointments()?.appointments ?? [], formatDate(new Date()));
   const catchUp = () => {
     const day = formatDate(new Date());
     run(overdue.map(({ node, due }) => redate(node, moveDue(joinDue(due!.date, due!.repeat), joinDue(day, splitDue(due!.date).time)))));
@@ -108,15 +114,17 @@ export function Today() {
       )}
       <section>
         <h2>{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
+        <AppointmentsToday day={formatDate(new Date())} shown={appointments} />
         {entries(today)}
         {!today.length && (
-          overdue.length ? <p>Nothing else for today.</p>
+          overdue.length + appointments.length ? <p>Nothing else for today.</p>
           : finished.length ? <Empty title="All done for today">{finished.length === 1 ? 'One thing finished.' : `${finished.length} things finished.`} The rest of the day is yours.</Empty>
           : <Empty title="Nothing is due today">Write the day into a to-do, like “Call Ana friday 3pm”, and it shows up here when it is time.</Empty>
         )}
       </section>
       <AddButton label="Add to-do" />
       <AboutToday day={formatDate(new Date())} />
+      <OneThing />
       {finished.length > 0 && (
         <Fold title={`Done today (${finished.length})`}>{() => finished.map((n) => <Entry key={n.id} node={n} done detail={again(n)} path={listOf(n)} />)}</Fold>
       )}
@@ -126,14 +134,19 @@ export function Today() {
 
 export function Upcoming() {
   useOutlineVersion();
-  const { later, undated } = agenda(outline);
+  const { overdue, today, later, undated: all } = agenda(outline);
+  // The steps of something that is on a list itself are found there.
+  const listed = new Set([...overdue, ...today, ...later.flatMap(({ tasks }) => tasks)].map(({ node }) => node.id));
+  const undated = all.filter(({ node }) => !outline.ancestors(node.id).some((n) => listed.has(n.id)));
+  const days = withAppointments(later, useAppointments()?.appointments ?? []);
   return (
     <div className="page">
       <h1>Upcoming</h1>
-      {!later.length && <Empty title="Nothing planned">What has a day shows up here, like “Dentist tomorrow 5pm” or “Water the plants every monday”.</Empty>}
-      {later.map(({ day, tasks }) => (
+      {!days.length && <Empty title="Nothing planned">What has a day shows up here, like “Dentist tomorrow 5pm” or “Water the plants every monday”.</Empty>}
+      {days.map(({ day, tasks, shown }) => (
         <section key={day}>
           <h2>{describeDate(day)}</h2>
+          <AppointmentList day={day} shown={shown} />
           {entries(tasks)}
         </section>
       ))}
@@ -212,25 +225,26 @@ export function Trash() {
     for (const id of ids) if (outline.get(id)) outline.run(purge(outline, id), { undo: false });
     setSure(null);
   };
-  const ask = (key: string, label: string, act: () => void) => sure === key
-    ? <button className="danger" onClick={act} onBlur={() => setSure(null)}>Really delete forever</button>
-    : <button onClick={() => setSure(key)}>{label}</button>;
+  const ask = (key: string, label: string, act: () => void, name = '') => sure === key
+    ? <button className="danger" aria-label={`Really delete${name}`} onClick={act} onBlur={() => setSure(null)}>Really delete</button>
+    : <button aria-label={`${label}${name}`} onClick={() => setSure(key)}>{label}</button>;
   return (
     <div className="page">
       <h1>Trash</h1>
-      {items.length === 0 ? <Empty title="The trash is empty">Deleted bullets wait here until you restore them or delete them for good.</Empty>
+      {items.length === 0 ? <Empty title="The trash is empty">Deleted bullets wait here until you restore them or delete them forever.</Empty>
         : <div className="page-actions">{ask('all', 'Empty trash', () => forever(outline.trash(true).map((n) => n.id)))}</div>}
       {items.map((n) => {
         const shown = outline.content(n.id) ?? n;
         const inside = n.mirrorOf ? 0 : [...outline.walk(n.id)].length;
+        const name = nameOf(shown.id);
         return (
           <div className="entry" key={n.id}>
             <div className="what">
-              <span>{nameOf(shown.id)}{n.mirrorOf && ' (mirror)'}</span>
+              <span>{name}{n.mirrorOf && ' (mirror)'}</span>
               <small>{[inside && `${inside} inside`, describeMoment(n.deleted!)].filter(Boolean).join('  ·  ')}</small>
             </div>
-            <button onClick={() => { restoreFromTrash(n.id); toast('Restored', { label: 'Show', run: () => reveal(n.id) }); }}>Restore</button>
-            {ask(n.id, 'Delete forever', () => forever([n.id]))}
+            <button aria-label={`Restore: ${name}`} onClick={() => { restoreFromTrash(n.id); toast('Restored', { label: 'Show', run: () => reveal(n.id) }); }}>Restore</button>
+            {ask(n.id, 'Delete forever', () => forever([n.id]), `: ${name}`)}
           </div>
         );
       })}

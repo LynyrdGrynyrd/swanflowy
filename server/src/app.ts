@@ -1,25 +1,28 @@
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { extname, join, normalize, sep } from 'node:path';
-import { gzipSync } from 'node:zlib';
 import {
-  finishReminder, MIN_PASSWORD, parseDate, readAnswered, readOp, SYNC_VERSION, waitsFor, type AgentList, type BackupStatus, type Op, type ServerStatus, type Session, type SessionList,
+  finishReminder, MIN_PASSWORD, parseDate, readAnswered, readOp, SYNC_VERSION, waitsFor, type AgentList, type BackupStatus, type Op, type ServerStatus, type Services, type Session, type SessionList,
 } from '@swanflowy/core';
 import { Agents, isAccess } from './agents.ts';
 import { Auth } from './auth.ts';
 import type { Backups } from './backups.ts';
-import type { Database } from './db.ts';
+import { Calendars } from './calendar.ts';
+import { FULL, isFull, type Database } from './db.ts';
 import { Desk } from './desk.ts';
 import { Files } from './files.ts';
-import { bearerOf, HttpError, isSecure, json, readBody, readJson, takesGzip } from './http.ts';
+import { bearerOf, HttpError, isSecure, json, readBody, readJson, textOf } from './http.ts';
+import { Keys } from './keys.ts';
 import { Links, type LinkOptions } from './links.ts';
+import { LubeLogger, type LubeLoggerOptions } from './lubelogger.ts';
 import { answer } from './mcp.ts';
-import { OAuth } from './oauth.ts';
+import { OAuth, type Proof } from './oauth.ts';
 import { openApi } from './openapi.ts';
+import { Passkeys } from './passkeys.ts';
+import { PhoneSignIn } from './phone.ts';
+import { Static } from './static.ts';
 import { readTodoist } from './todoist.ts';
 import { runTool, ToolError } from './tools.ts';
-import { MAX_AUDIO, Voice } from './voice.ts';
+import { MAX_AUDIO, transcribe } from './voice.ts';
+import { Weather, type WeatherOptions } from './weather.ts';
 
 export interface AppOptions {
   db: Database;
@@ -36,6 +39,8 @@ export interface AppOptions {
   /** For tests. */
   todoist?: string;
   links?: LinkOptions;
+  weather?: WeatherOptions;
+  lubelogger?: LubeLoggerOptions;
 }
 
 /** Where the Android app's pages run. They sign in with a token, never with cookies. */
@@ -44,48 +49,222 @@ const COOKIE = 'swanflowy';
 const COOKIE_DAYS = 180;
 const MAX_JSON = 32 * 1024 * 1024;
 
-const TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png',
-  '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
-};
+/** What a request brings to its route. `id` is what the address has in place of the parentheses. */
+interface Visit<S> { req: IncomingMessage; res: ServerResponse; url: URL; session: S; id: string }
+/** By method and address, as a pattern. What a route returns is sent as JSON; one that has answered by itself returns nothing. */
+type Routes<S> = Record<string, (visit: Visit<S>) => unknown>;
 
-const CSP = [
-  "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' blob: data:", "media-src 'self' blob:", "font-src 'self'",
-  "connect-src 'self'", "manifest-src 'self'", "worker-src 'self'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
-].join('; ');
+/** Has the route for this request answer it, if there is one. */
+async function answered<S>(routes: Routes<S>, visit: Omit<Visit<S>, 'id'>): Promise<boolean> {
+  const { req, res, url } = visit;
+  const asked = `${req.method} ${url.pathname}`;
+  for (const [pattern, route] of Object.entries(routes)) {
+    const found = asked.match(`^(?:${pattern})$`);
+    if (!found) continue;
+    const answer = await route({ ...visit, id: found[1] ?? '' });
+    if (answer !== undefined) json(req, res, 200, answer);
+    return true;
+  }
+  return false;
+}
 
 export function createApp(options: AppOptions): Server {
   const { db } = options;
+  const web = new Static(options.staticDir);
   const auth = new Auth(db);
   const agents = new Agents(db);
   const desk = new Desk(db);
   const files = new Files(db.dir);
-  const voice = new Voice(db.dir);
-  const links = new Links(db, desk, voice, options.links);
-  const oauth = new OAuth({
-    agents, isSetUp: () => auth.isSetUp, passwordMark: () => auth.passwordMark,
-    checkPassword: (req, password) => guard(req, () => auth.checkPassword(password.slice(0, 1000)), 'Wrong password'),
-  });
+  const keys = new Keys(db.dir);
+  const calendars = new Calendars(db.dir);
+  const links = new Links(db, desk, keys, options.links);
+  const passkeys = new Passkeys(db);
+  const proof: Proof = {
+    ways: (req) => ({ passkey: passkeys.isAt(addressAsked(req)), password: !passkeys.only }), challenge: (purpose) => passkeys.challenge(purpose), check: checkOwner,
+  };
+  const signIns = { proof, isSetUp: () => auth.isSetUp, passwordMark: () => auth.passwordMark };
+  const oauth = new OAuth({ agents, ...signIns });
+  const phone = new PhoneSignIn(signIns);
+  const weather = new Weather(db, desk, options.weather);
+  const lubelogger = new LubeLogger(db, desk, options.lubelogger);
+  const services = (): Services => ({ ...links.settings, weather: weather.settings, lubelogger: lubelogger.settings });
   let toldAboutProxy = false;
-  const statics = new Map<string, { mtime: number; body: Buffer; zipped: Buffer | null; etag: string }>();
+
+  /** What everybody may ask. A new route belongs in `signedIn`, where it is only for the owner. */
+  const open: Routes<Session | null> = {
+    // An app sends its edits only to a server with the same or a higher "sync".
+    'GET /api/status': ({ req, session }) => ({
+      app: 'swanflowy', version: options.version, sync: SYNC_VERSION, setUp: auth.isSetUp, signedIn: session !== null,
+      passkey: passkeys.isAt(addressAsked(req)), onlyPasskeys: passkeys.only,
+    } satisfies ServerStatus),
+    'POST /api/setup': async ({ req, res }) => {
+      const body = await readJson(req);
+      if (auth.isSetUp) throw new HttpError(409, 'This server already has a password');
+      const password = goodPassword(body.password);
+      await guard(req, () => auth.checkSetupCode(textOf(body.code)), 'That setup code is not right');
+      if (auth.isSetUp) throw new HttpError(409, 'This server already has a password');
+      await auth.setPassword(password);
+      // The `reset-password` of an older server leaves them.
+      passkeys.removeAll();
+      return signIn(req, res, body);
+    },
+    'GET /api/login/challenge': () => ({ challenge: passkeys.challenge('sign-in') }),
+    'POST /api/login': async ({ req, res }) => {
+      const body = await readJson(req);
+      if (!auth.isSetUp) throw new HttpError(409, 'This server has no password yet');
+      if (body.verifier === undefined) await checkOwner(req, body, 'sign-in');
+      else await guard(req, () => phone.redeem(body.code, body.verifier), 'That took too long. Sign in again.');
+      return signIn(req, res, body);
+    },
+  };
+
+  /** What the owner's devices may ask. */
+  const signedIn: Routes<Session> = {
+    'POST /api/sync': async ({ req, session }) => {
+      const body = await readJson(req, MAX_JSON);
+      const list = Array.isArray(body.ops) ? body.ops : [];
+      const ops: Op[] = [];
+      const refused: string[] = [];
+      const missing = new Set<string>();
+      for (const raw of list as (Op | null)[]) {
+        const op = readOp(raw);
+        // Only what kind it is and what it is about: the words in it are nobody's business, and the log goes to more places.
+        if (!op) console.error(`Did not accept an edit from "${session.name}":`, JSON.stringify(raw, ['t', 'f', 'id', 'op'])?.slice(0, 200));
+        if (typeof raw?.op === 'string' && waitsFor(op ?? raw, missing, !op)) refused.push(raw.op);
+        else if (op) ops.push(op);
+      }
+      const cursor = Number.isSafeInteger(body.cursor) ? (body.cursor as number) : 0;
+      const epoch = typeof body.epoch === 'string' ? body.epoch : null;
+      return db.sync({ epoch, cursor }, ops, refused);
+    },
+    'GET /api/wait': async ({ res, url }) => {
+      const abort = new AbortController();
+      res.on('close', () => abort.abort());
+      const changed = await db.waitForChange(Number(url.searchParams.get('cursor')), options.waitMs ?? 25_000, abort.signal);
+      return abort.signal.aborted ? undefined : { changed };
+    },
+    'GET /api/backups': () => (options.backups?.status() ?? null) satisfies BackupStatus | null,
+    'GET /api/versions/([^/]+)': ({ id }) => db.versions(id),
+    'GET /api/reminders': () => db.reminders(),
+    'POST /api/reminders': async ({ req }) => {
+      const body = await readJson(req, 100_000);
+      for (const d of readAnswered(body.done)) desk.edit((o) => finishReminder(o, d, parseDate(d.now), d.time));
+      return db.reminders();
+    },
+    '(?:GET|HEAD) /api/files/([0-9a-f]{64})': ({ req, res, id }) => files.send(req, res, id),
+    'PUT /api/files/([0-9a-f]{64})': ({ req, res, id }) => files.receive(req, res, id, options.maxUpload),
+
+    'POST /api/logout': ({ req, res, session }) => {
+      auth.endSession(session.id);
+      res.setHeader('Set-Cookie', cookie(req, '', 0));
+      return {};
+    },
+    'GET /api/sessions': ({ session }) => auth.sessions().map((s) => ({ ...s, current: s.id === session.id })) satisfies SessionList,
+    'DELETE /api/sessions/([0-9a-f]+)': ({ id }) => {
+      auth.endSession(id);
+      return {};
+    },
+    'POST /api/password': async ({ req, session }) => {
+      const body = await readJson(req);
+      const password = goodPassword(body.password);
+      await checkOwner(req, { password: body.current, passkey: body.passkey }, confirming(session), 403);
+      await auth.setPassword(password);
+      auth.endOtherSessions(session.id);
+      if (body.keepAgents !== true) agents.removeAll();
+      return {};
+    },
+    'GET /api/passkeys': () => passkeys.list(),
+    'GET /api/passkeys/challenge': ({ session }) => ({ challenge: passkeys.challenge(confirming(session)) }),
+    'POST /api/passkeys/new': async ({ req, session }) => {
+      await checkOwner(req, await readJson(req), confirming(session), 403);
+      return passkeys.invite(addressAsked(req), `add ${session.id}`);
+    },
+    'POST /api/passkeys': async ({ req, res, session }) => {
+      const body = await readJson(req, 20_000);
+      return json(req, res, 201, passkeys.add(textOf(body.name), body.passkey, addressAsked(req), `add ${session.id}`));
+    },
+    'POST /api/passkeys/only': async ({ req, session }) => {
+      const { only, passkey = null } = await readJson(req);
+      if (typeof only !== 'boolean') throw new HttpError(400, 'Say whether only passkeys are allowed');
+      if (only && !passkeys.hasWorked()) throw new HttpError(409, 'Sign in with a passkey once first');
+      await checkOwner(req, { passkey }, confirming(session), 403);
+      passkeys.setOnly(only);
+      return passkeys.list();
+    },
+    'DELETE /api/passkeys/([\\w-]+)': ({ id }) => passkeys.remove(id),
+
+    'GET /api/agents': () => ({ agents: agents.list(), log: desk.log(), runs: desk.runs() }) satisfies AgentList,
+    'POST /api/agents': async ({ req, res }) => {
+      const body = await readJson(req);
+      if (!isAccess(body.access)) throw new HttpError(400, 'Choose what it may do');
+      return json(req, res, 201, agents.create(textOf(body.name), body.access));
+    },
+    'POST /api/agents/([0-9a-f]{16})': async ({ req, id }) => {
+      const body = await readJson(req);
+      if (body.access !== undefined && !isAccess(body.access)) throw new HttpError(400, 'Choose what it may do');
+      if (body.access !== undefined) agents.setAccess(id, body.access);
+      if (typeof body.journal === 'boolean') agents.showJournal(id, body.journal);
+      return {};
+    },
+    'DELETE /api/agents/([0-9a-f]{16})': ({ id }) => {
+      agents.remove(id);
+      return {};
+    },
+    'POST /api/agents/undo': async ({ req }) => {
+      const { agent, from, to } = await readJson(req);
+      if (typeof agent !== 'string' || !Number.isInteger(from) || !Number.isInteger(to)) throw new HttpError(400, 'Say what to undo');
+      return { undone: desk.undoRun({ agent, from: from as number, to: to as number }) };
+    },
+    'POST /api/agents/log/(\\d+)/undo': ({ id }) => {
+      if (!desk.undo(Number(id))) throw new HttpError(409, 'That was undone already');
+      return {};
+    },
+
+    'GET /api/voice': () => keys.settings,
+    'POST /api/voice': async ({ req }) => {
+      keys.change(await readJson(req));
+      links.again();
+      return keys.settings;
+    },
+    'POST /api/transcribe': async ({ req }) => ({ text: await transcribe(keys, await readBody(req, MAX_AUDIO), req.headers['content-type'] ?? '') }),
+    'GET /api/services': services,
+    'POST /api/services': async ({ req }) => {
+      const body = await readJson(req);
+      if (body.titles !== undefined || body.tags !== undefined) links.change(body);
+      if (body.weather !== undefined) weather.change(body.weather);
+      if (body.lubelogger !== undefined) await lubelogger.change(body.lubelogger);
+      return services();
+    },
+    'GET /api/services/places': ({ url }) => weather.places(url.searchParams.get('name') ?? ''),
+    'GET /api/calendars': () => calendars.list,
+    'POST /api/calendars': async ({ req }) => calendars.change(await readJson(req)),
+    'GET /api/appointments': ({ url }) => calendars.appointments(url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''),
+    'POST /api/import/todoist': async ({ req }) => readTodoist(textOf((await readJson(req)).token).trim(), options.todoist),
+  };
 
   const server = createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
       if (res.headersSent) return res.destroy();
       if (error instanceof HttpError) return json(req, res, error.status, { error: error.message }, error.headers);
+      if (isFull(error)) {
+        console.error(`${req.method} ${req.url} failed: the disk is full. Make room where ${db.dir} is.`);
+        return json(req, res, 507, { error: FULL });
+      }
       console.error(`${req.method} ${req.url} failed:`, error);
       json(req, res, 500, { error: 'Something went wrong on the server. Its log has the details.' });
     });
   });
   // Slow uploads over a phone connection are fine; the default would cut them off after 5 minutes.
   server.requestTimeout = 60 * 60 * 1000;
-  server.on('listening', () => void links.run().catch((error: unknown) => console.error('Looking up links stopped:', error)));
-  server.on('close', () => links.stop());
+  for (const [job, what] of [[links, 'Looking up links'], [weather, 'Looking up the weather'], [lubelogger, 'Handing on fill-ups']] as const) {
+    server.on('listening', () => void job.run().catch((error: unknown) => console.error(`${what} stopped:`, error)));
+    server.on('close', () => job.stop());
+  }
   return server;
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const url = new URL(req.url ?? '/', 'http://x');
+    const url = URL.parse(req.url ?? '/', 'http://x');
+    if (!url) throw new HttpError(400, 'Bad address');
     const path = url.pathname;
     const method = req.method ?? 'GET';
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -93,7 +272,8 @@ export function createApp(options: AppOptions): Server {
     if (path === '/healthz') return json(req, res, 200, { ok: true });
     if (path === '/mcp' || path.startsWith('/api/v1/')) return handleAgent(req, res, method, path);
     if (await oauth.handle(req, res, method, url, publicAddress(req))) return;
-    if (!path.startsWith('/api/')) return serveStatic(req, res, path);
+    if (await phone.handle(req, res, method, url, addressAsked(req))) return;
+    if (!path.startsWith('/api/')) return web.send(req, res, path);
 
     res.setHeader('Cache-Control', 'no-store');
     const origin = req.headers.origin;
@@ -116,43 +296,27 @@ export function createApp(options: AppOptions): Server {
     }
     const session = auth.session(tokenOf(req));
 
-    switch (`${method} ${path}`) {
-      case 'GET /api/status':
-        // An app sends its edits only to a server with the same or a higher "sync".
-        return json(req, res, 200, {
-          app: 'swanflowy', version: options.version, sync: SYNC_VERSION, setUp: auth.isSetUp, signedIn: session !== null,
-        } satisfies ServerStatus);
-      case 'POST /api/setup': {
-        const body = await readJson(req, 10_000);
-        if (auth.isSetUp) throw new HttpError(409, 'This server already has a password');
-        const password = goodPassword(body.password);
-        await guard(req, () => auth.checkSetupCode(String(body.code ?? '')), 'That setup code is not right');
-        if (auth.isSetUp) throw new HttpError(409, 'This server already has a password');
-        await auth.setPassword(password);
-        return signIn(req, res, body);
-      }
-      case 'POST /api/login': {
-        const body = await readJson(req, 10_000);
-        if (!auth.isSetUp) throw new HttpError(409, 'This server has no password yet');
-        await guard(req, () => auth.checkPassword(String(body.password ?? '').slice(0, 1000)), 'Wrong password');
-        return signIn(req, res, body);
-      }
-    }
-
+    if (await answered(open, { req, res, url, session })) return;
     if (!session) throw new HttpError(401, 'Not signed in');
     auth.sawOwner(addressOf(req));
-    return handleSignedIn(req, res, method, path, url, session);
+    if (!await answered(signedIn, { req, res, url, session })) throw new HttpError(404, 'Not found');
   }
 
   /** Programs that work with the outline. They always bring their own token; a browser's cookie does not count. */
   async function handleAgent(req: IncomingMessage, res: ServerResponse, method: string, path: string): Promise<void> {
     res.setHeader('Cache-Control', 'no-store');
     const address = publicAddress(req);
-    if (method === 'GET' && path === '/api/v1/openapi.json') return json(req, res, 200, openApi(address, options.version));
+    const whoAsks = () => agents.find(bearerOf(req) ?? (typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'] : undefined));
+    if (method === 'GET' && path === '/api/v1/openapi.json') return json(req, res, 200, openApi(address, options.version, whoAsks()));
+    const lent = path.match(/^\/api\/v1\/files\/([\w-]+)$/)?.[1];
+    if (lent && method === 'GET') {
+      const { hash, name } = files.collect(lent);
+      return files.send(req, res, hash, name);
+    }
     // Another website has no business here. Some programs on a computer send an origin of their own, such as "vscode-file://…".
     const { origin } = req.headers;
     if (origin !== undefined && /^(https?:|null$)/i.test(origin) && origin !== address) throw new HttpError(403, 'Requests from other websites are not allowed');
-    const agent = agents.find(bearerOf(req) ?? (typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'] : undefined));
+    const agent = whoAsks();
     if (!agent) {
       const invalid = req.headers.authorization === undefined ? '' : 'error="invalid_token", ';
       throw new HttpError(401, 'A valid key is needed. Create one in Swanflowy under Settings, Agents.', {
@@ -160,131 +324,21 @@ export function createApp(options: AppOptions): Server {
       });
     }
     if (method !== 'POST') throw new HttpError(405, 'Use POST', { Allow: 'POST' });
-    const ctx = { desk, agent, address };
-    const body = await readJson(req, 2 * 1024 * 1024);
+    const ctx = { desk, files, agent, address, agentNow: () => agents.list().find((a) => a.id === agent.id) };
+    const body = await readJson(req, 2 * 1024 * 1024, '{}');
     if (path === '/mcp') {
       const { status, body: reply } = answer(body, req.headers, ctx, options.version);
       if (reply === undefined) return void res.writeHead(status).end();
       return json(req, res, status, reply);
     }
     try {
-      const { text, data } = runTool(path.slice('/api/v1/'.length), body, ctx);
+      const { text, data, file } = runTool(path.slice('/api/v1/'.length), body, ctx);
+      if (file) return await files.send(req, res, file.hash, file.name);
       return json(req, res, 200, { ...data, text: 'text' in data ? data.text : text });
     } catch (error) {
       if (error instanceof ToolError) throw new HttpError(error.status, error.message);
       throw error;
     }
-  }
-
-  async function handleSignedIn(
-    req: IncomingMessage, res: ServerResponse, method: string, path: string, url: URL, session: Session,
-  ): Promise<void> {
-    switch (`${method} ${path}`) {
-      case 'POST /api/sync': {
-        const body = await readJson(req, MAX_JSON);
-        const list = Array.isArray(body.ops) ? body.ops : [];
-        const ops: Op[] = [];
-        const refused: string[] = [];
-        const missing = new Set<string>();
-        for (const raw of list as (Op | null)[]) {
-          const op = readOp(raw);
-          if (!op) console.error(`Did not accept an edit from "${session.name}":`, JSON.stringify(raw)?.slice(0, 2000));
-          if (typeof raw?.op === 'string' && waitsFor(op ?? raw, missing, !op)) refused.push(raw.op);
-          else if (op) ops.push(op);
-        }
-        const cursor = Number.isSafeInteger(body.cursor) ? (body.cursor as number) : 0;
-        const epoch = typeof body.epoch === 'string' ? body.epoch : null;
-        return json(req, res, 200, db.sync({ epoch, cursor }, ops, refused));
-      }
-      case 'GET /api/wait': {
-        const abort = new AbortController();
-        res.on('close', () => abort.abort());
-        const changed = await db.waitForChange(Number(url.searchParams.get('cursor')), options.waitMs ?? 25_000, abort.signal);
-        if (!abort.signal.aborted) json(req, res, 200, { changed });
-        return;
-      }
-      case 'GET /api/backups':
-        return json(req, res, 200, (options.backups?.status() ?? null) satisfies BackupStatus | null);
-      case 'GET /api/reminders':
-        return json(req, res, 200, db.reminders());
-      case 'POST /api/reminders': {
-        const body = await readJson(req, 100_000);
-        for (const d of readAnswered(body.done)) desk.edit((o) => finishReminder(o, d, parseDate(d.now), d.time));
-        return json(req, res, 200, db.reminders());
-      }
-      case 'POST /api/logout':
-        auth.endSession(session.id);
-        res.setHeader('Set-Cookie', cookie(req, '', 0));
-        return json(req, res, 200, {});
-      case 'POST /api/password': {
-        const body = await readJson(req, 10_000);
-        const password = goodPassword(body.password);
-        await guard(req, () => auth.checkPassword(String(body.current ?? '').slice(0, 1000)), 'Wrong password', 403);
-        await auth.setPassword(password);
-        auth.endOtherSessions(session.id);
-        if (body.keepAgents !== true) agents.removeAll();
-        return json(req, res, 200, {});
-      }
-      case 'GET /api/voice':
-        return json(req, res, 200, voice.settings);
-      case 'POST /api/voice':
-        voice.change(await readJson(req, 10_000));
-        links.again();
-        return json(req, res, 200, voice.settings);
-      case 'GET /api/services':
-        return json(req, res, 200, links.settings);
-      case 'POST /api/services':
-        return json(req, res, 200, links.change(await readJson(req, 10_000)));
-      case 'POST /api/transcribe':
-        return json(req, res, 200, { text: await voice.transcribe(await readBody(req, MAX_AUDIO), req.headers['content-type'] ?? '') });
-      case 'POST /api/import/todoist':
-        return json(req, res, 200, await readTodoist(String((await readJson(req, 10_000)).token ?? '').trim(), options.todoist));
-      case 'GET /api/sessions':
-        return json(req, res, 200, auth.sessions().map((s) => ({ ...s, current: s.id === session.id })) satisfies SessionList);
-    }
-    if (path === '/api/agents') {
-      if (method === 'GET') return json(req, res, 200, { agents: agents.list(), log: desk.log(), runs: desk.runs() } satisfies AgentList);
-      if (method === 'POST') {
-        const body = await readJson(req, 10_000);
-        if (!isAccess(body.access)) throw new HttpError(400, 'Choose what it may do');
-        return json(req, res, 201, agents.create(String(body.name ?? ''), body.access));
-      }
-    }
-    if (path === '/api/agents/undo' && method === 'POST') {
-      const { agent, from, to } = await readJson(req, 10_000);
-      if (typeof agent !== 'string' || !Number.isInteger(from) || !Number.isInteger(to)) throw new HttpError(400, 'Say what to undo');
-      return json(req, res, 200, { undone: desk.undoRun({ agent, from: from as number, to: to as number }) });
-    }
-    const agent = path.match(/^\/api\/agents\/([0-9a-f]{16})$/)?.[1];
-    if (agent && method === 'POST') {
-      const body = await readJson(req, 10_000);
-      if (body.access !== undefined && !isAccess(body.access)) throw new HttpError(400, 'Choose what it may do');
-      if (body.access !== undefined) agents.setAccess(agent, body.access);
-      if (typeof body.journal === 'boolean') agents.showJournal(agent, body.journal);
-      return json(req, res, 200, {});
-    }
-    if (agent && method === 'DELETE') {
-      agents.remove(agent);
-      return json(req, res, 200, {});
-    }
-    const logged = path.match(/^\/api\/agents\/log\/(\d+)\/undo$/)?.[1];
-    if (logged && method === 'POST') {
-      if (!desk.undo(Number(logged))) throw new HttpError(409, 'That was undone already');
-      return json(req, res, 200, {});
-    }
-    const ended = path.match(/^\/api\/sessions\/([0-9a-f]+)$/);
-    if (ended && method === 'DELETE') {
-      auth.endSession(ended[1]!);
-      return json(req, res, 200, {});
-    }
-    const bullet = path.match(/^\/api\/versions\/([^/]+)$/)?.[1];
-    if (bullet && method === 'GET') return json(req, res, 200, db.versions(bullet));
-    const file = path.match(/^\/api\/files\/([0-9a-f]{64})$/);
-    if (file) {
-      if (method === 'GET' || method === 'HEAD') return files.send(req, res, file[1]!);
-      if (method === 'PUT') return files.receive(req, res, file[1]!, options.maxUpload);
-    }
-    throw new HttpError(404, 'Not found');
   }
 
   // ---- signing in -------------------------------------------------------------
@@ -296,8 +350,20 @@ export function createApp(options: AppOptions): Server {
     throw new HttpError(429, `Too many tries. Wait ${result.wait} seconds.`, { 'Retry-After': String(result.wait) });
   }
 
+  /** The one place that decides who is the owner: with a passkey that answered a challenge for this purpose, or with the password. */
+  async function checkOwner(req: IncomingMessage, given: { password?: unknown; passkey?: unknown }, purpose: string, status = 401) {
+    if (given.passkey !== undefined) return guard(req, () => passkeys.check(given.passkey, purpose), 'That passkey did not work. It may be for another address, or removed here.', status);
+    if (passkeys.only) throw new HttpError(403, 'Only passkeys are allowed. In the Android app, that needs the newest version of it.');
+    await guard(req, () => auth.checkPassword(textOf(given.password).slice(0, 1000)), 'Wrong password', status);
+  }
+
+  /** What a passkey is asked for in place of the password by somebody who is signed in. */
+  function confirming(session: Session): string {
+    return `confirm ${session.id}`;
+  }
+
   function signIn(req: IncomingMessage, res: ServerResponse, body: Record<string, unknown>) {
-    const token = auth.createSession(String(body.device ?? ''));
+    const token = auth.createSession(textOf(body.device));
     if (body.token === true) return json(req, res, 200, { token });
     res.setHeader('Set-Cookie', cookie(req, token, COOKIE_DAYS));
     return json(req, res, 200, {});
@@ -319,12 +385,16 @@ export function createApp(options: AppOptions): Server {
     return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${days * 86400}${secure}`;
   }
 
-  /**
-   * The address this request came to, for links and for signing in agents. The
-   * headers can be made up, but only by whoever gets the answer.
-   */
+  /** The address for links and for signing in agents. */
   function publicAddress(req: IncomingMessage): string {
-    if (options.publicUrl) return options.publicUrl;
+    return options.publicUrl ?? addressAsked(req);
+  }
+
+  /**
+   * The address this request came to. The headers can be made up, but only by whoever gets the answer. A passkey keeps the
+   * address that its maker's browser signed, and what it signs later is compared with that one.
+   */
+  function addressAsked(req: IncomingMessage): string {
     return URL.parse(`${isSecure(req) ? 'https' : 'http'}://${req.headers.host}`)?.origin ?? 'http://localhost';
   }
 
@@ -336,45 +406,5 @@ export function createApp(options: AppOptions): Server {
     // The last entry is the one our own proxy added; earlier ones can be made up by the sender.
     const forwarded = options.trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)?.trim() : '';
     return forwarded || (req.socket.remoteAddress ?? '');
-  }
-
-  // ---- plumbing -------------------------------------------------------------------
-
-  function serveStatic(req: IncomingMessage, res: ServerResponse, path: string) {
-    if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Not allowed');
-    let wanted: string;
-    try {
-      wanted = decodeURIComponent(path);
-    } catch {
-      throw new HttpError(400, 'Bad address');
-    }
-    let file = normalize(join(options.staticDir, wanted));
-    if (!file.startsWith(options.staticDir + sep) || wanted.includes('\0') || !existsSync(file) || !statSync(file).isFile()) {
-      if (extname(wanted)) throw new HttpError(404, 'Not found');
-      file = join(options.staticDir, 'index.html');
-      if (!existsSync(file)) throw new HttpError(503, 'The web app has not been built. Run: npm run build');
-    }
-    const mtime = statSync(file).mtimeMs;
-    let hit = statics.get(file);
-    if (!hit || hit.mtime !== mtime) {
-      const body = readFileSync(file);
-      const type = TYPES[extname(file)] ?? '';
-      hit = {
-        mtime, body, zipped: /text|javascript|json|svg/.test(type) ? gzipSync(body) : null,
-        etag: `"${createHash('sha256').update(body).digest('base64url').slice(0, 20)}"`,
-      };
-      statics.set(file, hit);
-    }
-    const zip = hit.zipped !== null && takesGzip(req);
-    const headers: Record<string, string | number> = {
-      'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream',
-      'Cache-Control': wanted.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
-      'Content-Security-Policy': CSP, 'X-Frame-Options': 'DENY', 'Cross-Origin-Opener-Policy': 'same-origin',
-      ETag: hit.etag, Vary: 'Accept-Encoding',
-    };
-    if (req.headers['if-none-match'] === hit.etag) return void res.writeHead(304, headers).end();
-    const body = zip ? hit.zipped! : hit.body;
-    res.writeHead(200, { ...headers, 'Content-Length': body.length, ...(zip ? { 'Content-Encoding': 'gzip' } : {}) });
-    res.end(req.method === 'HEAD' ? undefined : body);
   }
 }

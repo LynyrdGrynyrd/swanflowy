@@ -5,8 +5,9 @@ import {
 import { outline } from '../data/engine.ts';
 import { chooseFiles, storeFile } from '../data/files.ts';
 import { focusLater, isCard, isTitle, linger, live, outermost, run, visible } from '../screen.ts';
-import { fail, redraw, toast, ui, UNSELECTED } from '../ui.ts';
+import { fail, redraw, say, toast, ui, UNSELECTED } from '../ui.ts';
 import { unfolded } from './motion.ts';
+import { nameOf } from './names.ts';
 
 const nodeOf = (row: Row) => outline.get(row.cid)!;
 const newRowFocus = (id: string, near: Row | null) => ({ id, key: near ? childKey(near, id) : id, at: 0 });
@@ -16,7 +17,7 @@ export const isBroken = (row: Row) => row.id !== row.cid && outline.isDeleted(ro
 /** The real parent and position of a row; for the page title, the inside of the opened bullet. */
 const parentId = (row: Row) => outline.get(row.id)!.parent;
 
-const lastVisible = (cid: string) => outline.children(cid).filter(visible).at(-1);
+const lastVisible = (cid: string) => outline.children(cid).filter(visible()).at(-1);
 
 export function addChild(row: Row | null, cid: string, where: 'first' | 'last', init: Partial<Node> = {}) {
   const after = where === 'first' ? null : (outline.children(cid).at(-1) ?? null);
@@ -66,7 +67,12 @@ export function enter(row: Row, offset: number) {
 export function joinUp(row: Row, above: Row | undefined): boolean {
   const node = nodeOf(row);
   if (isTitle(row)) return false;
-  if (node.kind !== 'bullet' && !isBroken(row)) return run([{ t: 'set', id: row.cid, f: 'kind', v: 'bullet' }], { id: row.id, key: row.key, at: 0 });
+  if (node.kind !== 'bullet' && !isBroken(row)) {
+    const plain: Draft[] = [{ t: 'set', id: row.cid, f: 'kind', v: 'bullet' }];
+    // Without its box it would only look crossed out.
+    if (node.kind === 'todo' && node.done !== null) plain.push({ t: 'set', id: row.cid, f: 'done', v: null });
+    return run(plain, { id: row.id, key: row.key, at: 0 });
+  }
   const bare = isBlank(node) && !outline.children(row.cid).length;
   if (bare || row.id !== row.cid) {
     if (row.id !== row.cid && node.text) return false; // a mirror is removed through the menu, not by accident
@@ -106,39 +112,49 @@ const keepFocus = (rows: Row[]) => {
 
 export function indentRows(rows: Row[]) {
   if (rows.some(isTitle)) return;
-  if (run(indent(outline, ids(rows), visible))) keepFocus(rows);
+  if (!run(indent(outline, ids(rows), visible()))) return;
+  keepFocus(rows);
+  say(`Moved into ${nameOf(parentId(rows[0]!))}`);
 }
 
 export function outdentRows(rows: Row[]) {
   const parent = rows[0]!.parent;
   if (!parent) return;
-  if (run(outdent(outline, ids(rows), parent.id))) keepFocus(rows);
+  if (!run(outdent(outline, ids(rows), parent.id))) return;
+  keepFocus(rows);
+  say('Moved out');
 }
 
 export function shiftRows(rows: Row[], dir: -1 | 1) {
   if (rows.some(isTitle)) return;
-  if (run(shift(outline, ids(rows), dir, rows[0]!.parent?.id ?? null, visible))) keepFocus(rows);
+  const from = parentId(rows[0]!);
+  if (!run(shift(outline, ids(rows), dir, rows[0]!.parent?.id ?? null, visible()))) return;
+  keepFocus(rows);
+  // At the end of a list, or of a column, it goes on in the next one.
+  const to = parentId(rows[0]!);
+  say(to !== from ? `Moved to ${nameOf(to)}` : dir < 0 ? 'Moved up' : 'Moved down');
 }
 
 export function toggleDoneRows(rows: Row[]) {
   const real = rows.filter((r) => r.cid !== ROOT);
-  const drafts = toggleDone(outline, ids(real));
-  const finishing = drafts.some((d) => d.t === 'set' && d.f === 'done' && d.v !== null);
-  const next = drafts.filter((d) => d.t === 'text').map((d) => d.id);
-  if (finishing && !ui.get().showDone) {
-    const done = real.map((r) => r.cid);
-    for (const id of done) linger.add(id);
+  // With one open among them, all are completed. Otherwise they are opened again.
+  const open = real.filter((r) => nodeOf(r).done === null);
+  if (open.length && !ui.get().showDone) {
+    for (const r of open) linger.add(r.cid);
     setTimeout(() => {
-      for (const id of done) linger.delete(id);
+      for (const r of open) linger.delete(r.cid);
       redraw();
     }, 1400);
   }
-  run(drafts);
+  run(toggleDone(outline, ids(real)));
   ui.set({ picked: null });
-  if (finishing || next.length) navigator.vibrate?.(12);
-  const due = next.length ? dueIn(outline.get(next[0]!)!) : null;
-  if (due) toast(`Done. Next: ${describeDate(due.date)}`, { label: 'Undo', run: undo });
-  else if (finishing && ui.get().page !== 'outline') toast('Completed', { label: 'Undo', run: undo });
+  if (!open.length) return say('Reopened');
+  navigator.vibrate?.(12);
+  // What repeats is still open, with its next date.
+  const again = open.map(nodeOf).find((n) => n.done === null && dueIn(n)?.repeat);
+  if (again) toast(`Done. Next: ${describeDate(dueIn(again)!.date)}`, { label: 'Undo', run: undo });
+  else if (ui.get().page !== 'outline') toast('Completed', { label: 'Undo', run: undo });
+  else say('Completed');
 }
 
 export function removeRows(selected: Row[], focus?: Row) {
@@ -147,8 +163,8 @@ export function removeRows(selected: Row[], focus?: Row) {
   const count = rows.reduce((n, r) => n + 1 + (r.id === r.cid ? [...outline.walk(r.id)].length : 0), 0);
   run(remove(outline, ids(rows)), focus && { id: focus.id, key: focus.key, at: 'end' });
   if (!focus) ui.set(UNSELECTED);
-  // On a page like Today nothing shows where it was.
-  if (count > 1 || ui.get().page !== 'outline') toast(count > 1 ? `Deleted ${count} bullets` : 'Deleted', { label: 'Undo', run: undo });
+  // An empty bullet is no loss.
+  if (count > 1 || rows.some(({ cid }) => !isBlank(outline.get(cid)!))) toast(count > 1 ? `Deleted ${count} bullets` : 'Deleted', { label: 'Undo', run: undo });
 }
 
 export function duplicateRows(selected: Row[]) {
@@ -166,11 +182,12 @@ export function toggleCollapsed(row: Row, open = !row.open) {
     if (open) live.search.expanded.add(row.key);
     else live.search.expanded.delete(row.key);
     redraw();
-    return;
+    return say(open ? 'Expanded' : 'Collapsed');
   }
   const collapsed = outline.get(row.id)!.collapsed;
   if (!row.hasChildren || collapsed !== open) return;
   outline.run([{ t: 'set', id: row.id, f: 'collapsed', v: !open }], { undo: false });
+  say(open ? 'Expanded' : 'Collapsed');
   if (open) unfolded(row);
 }
 
@@ -220,6 +237,7 @@ export async function attachFiles(row: Pick<Row, 'cid'>, files: Iterable<File>) 
     try {
       const ref: FileRef = await storeFile(file);
       run([{ t: 'file+', id: row.cid, file: ref }]);
+      say(`Attached ${file.name}`);
     } catch (error) {
       fail(error, 'Could not attach the file');
     }
@@ -229,13 +247,14 @@ export async function attachFiles(row: Pick<Row, 'cid'>, files: Iterable<File>) 
 export const pickFiles = (row: Row) => chooseFiles((files) => void attachFiles(row, files));
 
 export function undo() {
-  restoreFocus(outline.undo());
+  restoreFocus(outline.undo(), 'Undone');
 }
 export function redo() {
-  restoreFocus(outline.redo());
+  restoreFocus(outline.redo(), 'Redone');
 }
-function restoreFocus(result: { focus: unknown } | undefined) {
+function restoreFocus(result: { focus: unknown } | undefined, what: string) {
   if (!result) return;
+  say(what);
   const focus = result.focus as { id: string; key: string; field: 'text' | 'note'; at: number } | null;
   // On a phone, undo from the toolbar should not make the keyboard jump up.
   if (focus && (ui.get().editing || !matchMedia('(pointer: coarse)').matches)) focusLater(focus);

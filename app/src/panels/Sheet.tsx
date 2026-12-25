@@ -1,16 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { CalendarDays, CornerDownRight, Trash2, X } from 'lucide-react';
-import { describeDue, dueIn, joinDue, oneLine, setDone, withDue, type Node, type TextField } from '@swanflowy/core';
+import { describeDue, dueIn, joinDue, oneLine, withDue, withWords, type Node, type TextField } from '@swanflowy/core';
 import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, toggleDoneRows } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
 import { nameOf } from '../outline/names.ts';
 import { CheckMark, useNode } from '../outline/RowView.tsx';
-import { rowOf, run } from '../screen.ts';
+import { rowOf } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { ui } from '../ui.ts';
-import { Veil } from './overlays.tsx';
+import { Veil } from '../Veil.tsx';
 
 /** Makes a text field as high as what is in it. */
 export function useHeight(field: RefObject<HTMLTextAreaElement | null>, text: string) {
@@ -25,8 +25,10 @@ export function useHeight(field: RefObject<HTMLTextAreaElement | null>, text: st
 export function Sheet() {
   const id = useStore(ui, (s) => s.sheet);
   const node = useNode(id ?? '');
-  // It can be deleted on another device meanwhile.
-  return id && node && !outline.isDeleted(id) ? <Open key={id} node={node} /> : null;
+  // It can be deleted on another device meanwhile. Undo and Back would still be for this box then.
+  const isGone = id !== null && (!node || outline.isDeleted(id));
+  useEffect(() => { if (isGone) close(); }, [isGone]);
+  return id && node && !isGone ? <Open key={id} node={node} /> : null;
 }
 
 const close = () => ui.set({ sheet: null });
@@ -41,8 +43,7 @@ function Open({ node }: { node: Node }) {
         <div className={`first${node.priority ? ` p${node.priority}` : ''}`}>
           <button className="check" role="checkbox" aria-checked={isDone} aria-label={isDone ? 'Reopen' : 'Complete'}
             onClick={() => {
-              if (isDone) return void run(setDone(outline, [node.id], false));
-              close();
+              if (!isDone) close();
               toggleDoneRows([row]);
             }}>
             <CheckMark />
@@ -72,8 +73,7 @@ function Words({ node, field, label }: { node: Node; field: TextField; label: st
     const v = field === 'text' ? oneLine(typed) : typed;
     setText(v);
     const now = outline.get(node.id)!;
-    const due = dueIn(now);
-    const next = due?.field === field ? `${v.trimEnd()} @${joinDue(due.date, due.repeat)}`.trimStart() : v;
+    const next = withWords(now[field], text, v);
     if (next !== now[field]) outline.run([{ t: 'text', id: node.id, f: field, base: now[field], v: next }], { typing: true });
   };
   return (

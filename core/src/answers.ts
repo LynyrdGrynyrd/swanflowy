@@ -16,6 +16,10 @@ export interface ServerStatus {
   sync?: number;
   setUp: boolean;
   signedIn: boolean;
+  /** Whether a passkey belongs to the address that was asked. An older server does not say. */
+  passkey?: boolean;
+  /** Whether the password is not taken any more. */
+  onlyPasskeys?: boolean;
 }
 
 /** A signed-in device. */
@@ -27,6 +31,32 @@ export interface Session {
 }
 /** GET /api/sessions */
 export type SessionList = (Session & { current: boolean })[];
+
+/** A passkey, which signs in at the address where it was made. */
+export interface Passkey {
+  id: string;
+  name: string;
+  /** Such as "https://notes.example.com". */
+  address: string;
+  created: number;
+  /** When it last signed in. */
+  seen: number | null;
+}
+/** GET /api/passkeys, and what changing them answers. */
+export interface PasskeyList {
+  passkeys: Passkey[];
+  /** Whether only passkeys are allowed. */
+  only: boolean;
+}
+/** POST /api/passkeys/new: what the browser needs to make one. Bytes are in base64url. */
+export interface PasskeyInvite {
+  challenge: string;
+  user: string;
+  /** Numbers from the COSE registry, the best one first. */
+  algorithms: number[];
+  /** Those that are there already for this address. */
+  exclude: string[];
+}
 
 /** What an agent may do. Each level includes the ones before it. */
 export type Access = 'read' | 'add' | 'write';
@@ -120,6 +150,67 @@ export interface Services {
   canTag?: boolean;
   /** What went wrong with that the last time. */
   problem?: string;
+  weather?: WeatherSettings;
+  /** POST takes `{ url, key }`, or null to forget it. Without a key the one that is there stays. */
+  lubelogger?: LubeLoggerSettings;
+}
+
+/** The LubeLogger that fill-ups are handed on to. */
+export interface LubeLoggerSettings {
+  /** Empty when there is none. */
+  url: string;
+  hasKey: boolean;
+  /** The cars there. */
+  vehicles: { id: number; name: string }[];
+  /** What went wrong the last time. */
+  problem?: string;
+}
+
+export interface WeatherSettings {
+  /** The place of which the journal gets the weather; null while that is off. */
+  place: string | null;
+  /** What went wrong the last time. */
+  problem?: string;
+}
+
+/** GET /api/services/places?name=… has a list of these, and POST /api/services takes one as `weather`, or null to turn it off. */
+export interface Place {
+  /** "Springfield, Illinois, United States" */
+  name: string;
+  latitude: number;
+  longitude: number;
+  /** "America/Chicago" */
+  timezone: string;
+}
+
+/** A calendar that is read, without its address: whoever has that sees all of it. */
+export interface CalendarSource {
+  id: string;
+  name: string;
+  /** Where it is. */
+  host: string;
+  /** When it was read last; null when it was not since the server started. */
+  read: number | null;
+  /** What went wrong the last time. */
+  problem?: string;
+}
+/** GET and POST /api/calendars: `{ name, address }` adds one, `{ remove }` takes one away. */
+export type CalendarList = CalendarSource[];
+
+export interface Appointment {
+  /** The calendar it is in. */
+  calendar: string;
+  title: string;
+  place?: string;
+  /** A moment, or a day like "2026-12-25" when it has no time. One like "2026-12-25 09:00" is at that time wherever you are. */
+  start: number | string;
+  /** The first moment, or the first day, on which it is over. */
+  end: number | string;
+}
+/** GET /api/appointments?from=2026-12-25&to=2027-01-22: at least what is on from one day to the other, in any time zone, and in no order. */
+export interface Appointments {
+  calendars: CalendarList;
+  appointments: Appointment[];
 }
 
 /** "Done" on a notification, while the app was closed. */

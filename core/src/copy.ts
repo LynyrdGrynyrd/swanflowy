@@ -1,4 +1,4 @@
-import { isShared, newId } from './id.ts';
+import { isMadeAlike, isShared, lineId, newId } from './id.ts';
 import type { Outline } from './outline.ts';
 import { isId, relink } from './text.ts';
 import { ROOT, type Draft, type Node } from './types.ts';
@@ -30,6 +30,7 @@ export function fromCopy(o: Outline, json: string): { drafts: Draft[]; bullets: 
 
   const nodes = new Map<string, Node>();
   const renamed = new Map<string, string>();
+  const now = (id: string) => renamed.get(id) ?? id;
   let damaged = 0;
   for (const raw of copy.nodes as { id?: unknown }[]) {
     const node = isId(raw?.id) ? readNode(raw, raw.id) : null;
@@ -38,14 +39,15 @@ export function fromCopy(o: Outline, json: string): { drafts: Draft[]; bullets: 
       continue;
     }
     nodes.set(node.id, node);
-    if (o.isPurged(node.id) && !isShared(node.id)) renamed.set(node.id, nextId(o, node.id));
+    if (o.isPurged(node.id) && !isMadeAlike(node.id)) renamed.set(node.id, nextId(o, node.id));
   }
+  // The line of a day in a log is found by the id of that log, which may have another one now.
+  for (const id of nodes.keys()) if (o.isPurged(id) && isMadeAlike(id) && !isShared(id)) renamed.set(id, lineId(now(id.slice(0, -11)), id.slice(-10)));
   for (const node of nodes.values()) {
     if (!node.mirrorOf || nodes.has(node.mirrorOf) || o.get(node.mirrorOf)) continue;
     nodes.delete(node.id); // it would show nothing
     damaged++;
   }
-  const now = (id: string) => renamed.get(id) ?? id;
 
   const inside = new Map<string, Node[]>();
   for (const node of nodes.values()) {

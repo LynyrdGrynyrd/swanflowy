@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agenda, fromKeep, fromTodoist, insertTrees, isKeepNote, Outline, ROOT, toText, type KeepNote, type TodoistData, type Tree } from '../src/index.ts';
+import { agenda, formatDate, fromKeep, fromTodoist, insertTrees, isKeepNote, Outline, ROOT, toText, type KeepNote, type TodoistData, type Tree } from '../src/index.ts';
 
 const NOW = new Date(2026, 11, 23, 10, 0);
 const show = (trees: Tree[]) => {
@@ -54,9 +54,10 @@ describe('from Todoist', () => {
         item('10', 'words', due('2026-12-25', 'tomorrow', false)), item('11', 'limit', { deadline: { date: '2026-12-31' }, duration: { amount: 1, unit: 'minute' } }),
       ].map((x, i) => ({ ...x, child_order: i })),
     }));
-    const local = `${String(moment.getHours()).padStart(2, '0')}:00`;
+    // In the far east it is the next day.
+    const local = `${formatDate(moment)} ${String(moment.getHours()).padStart(2, '0')}:00`;
     expect(trees[0]!.children.map((t) => t.text)).toEqual([
-      'day @2026-12-25', 'time @2026-12-25 09:30', `zone @2026-12-28 ${local}`, 'week @2026-12-28 every mon', 'daily @2026-12-25 14:00 every day', 'after @2026-12-30 every! 3 days',
+      'day @2026-12-25', 'time @2026-12-25 09:30', `zone @${local}`, 'week @2026-12-28 every mon', 'daily @2026-12-25 14:00 every day', 'after @2026-12-30 every! 3 days',
       'month @2027-01-31 every 31st', 'third @2027-01-15 every 3rd fri', 'odd @2026-12-28', 'words @2026-12-25', 'limit',
     ]);
     expect(unread).toBe(1);

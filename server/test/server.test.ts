@@ -1,12 +1,13 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync, type statfsSync } from 'node:fs';
 import { request as rawRequest } from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { create, formatDate, insertTrees, orderAfter, Outline, purge, remove, ROOT, type SyncResponse, type Version } from '@swanflowy/core';
+import { create, formatDate, insertTrees, moveTo, orderAfter, Outline, purge, remove, ROOT, type SyncResponse, type Version } from '@swanflowy/core';
 import { Agents } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
@@ -103,12 +104,16 @@ describe('signing in', () => {
   });
 
   it('refuses everything else without signing in', async () => {
-    await setUp();
-    for (const path of ['/api/reminders', '/api/sessions', '/api/wait?cursor=0', `/api/files/${'a'.repeat(64)}`]) {
+    const token = await setUp();
+    for (const path of ['/api/reminders', '/api/sessions', '/api/wait?cursor=0', `/api/files/${'a'.repeat(64)}`, '/api/nothing']) {
       expect((await call(path)).status).toBe(401);
       expect((await call(path, { token: 'made-up' })).status).toBe(401);
     }
     expect((await call('/api/sync', { json: { ops: [] } })).status).toBe(401);
+    // Only the owner hears what is not there: another address, or another method.
+    for (const [path, method] of [['/api/nothing', 'GET'], ['/api/reminders', 'HEAD'], ['/api/status', 'DELETE'], ['/api/agents/0123', 'DELETE']] as const) {
+      expect((await call(path, { token, method })).status).toBe(404);
+    }
   });
 
   it('slows down guessing, even for the right password', async () => {
@@ -138,6 +143,18 @@ describe('signing in', () => {
     expect(await (await call('/api/services', { token })).json()).toMatchObject({ titles: true, tags: false, canTag: false });
     expect(await (await call('/api/services', { token, json: { titles: false } })).json()).toMatchObject({ titles: false });
     expect(await (await call('/api/services', { token })).json()).toMatchObject({ titles: false });
+  });
+
+  it('looks up the weather only of a place that the owner chose, next to what else it looks up', async () => {
+    const token = await setUp();
+    const place = { name: 'Springfield', latitude: 39.8, longitude: -89.6, timezone: 'America/Chicago' };
+    expect((await call('/api/services/places?name=springfield')).status).toBe(401);
+    expect(await (await call('/api/services/places?name=', { token })).json()).toEqual([]);
+    expect(await (await call('/api/services', { token })).json()).toMatchObject({ titles: true, weather: { place: null } });
+    expect((await call('/api/services', { token, json: { weather: 'Springfield' } })).status).toBe(400);
+    expect(await (await call('/api/services', { token, json: { weather: place } })).json()).toMatchObject({ titles: true, weather: { place: 'Springfield' } });
+    expect(await (await call('/api/services', { token, json: { titles: false } })).json()).toMatchObject({ titles: false, weather: { place: 'Springfield' } });
+    expect(await (await call('/api/services', { token, json: { weather: null } })).json()).toMatchObject({ titles: false, weather: { place: null } });
   });
 
   it('stores no usable password or token', async () => {
@@ -199,6 +216,47 @@ describe('syncing over http', () => {
     expect(texts(b)).toEqual(texts(a));
   });
 
+  it('keeps a bullet that one device moved out of a list which another deleted for good', async () => {
+    const token = await setUp();
+    const [phone, laptop] = [new Outline(), new Outline()];
+    const list = add(phone, 'Trip');
+    const id = add(phone, 'Photos', list);
+    const file = { id: 'f', hash: 'a'.repeat(64), name: 'beach.jpg', type: 'image/jpeg', size: 5 };
+    phone.run([{ t: 'file+', id, file }]);
+    // More than what fits into one request, or into one answer.
+    phone.run(insertTrees(phone, Array.from({ length: 2500 }, (_, i) => ({ text: `n${i}`, children: [] })), id, null).drafts);
+    add(phone, 'Hotel', list);
+    await sync(phone, token);
+    await sync(laptop, token);
+    phone.run(moveTo(phone, [id], ROOT, null));
+    laptop.run(remove(laptop, [list]));
+    laptop.run(purge(laptop, list));
+    await sync(laptop, token);
+    await sync(phone, token);
+    await sync(laptop, token);
+    const kept = ['Photos', ...Array.from({ length: 2500 }, (_, i) => `n${i}`)];
+    expect(texts(phone)).toEqual(kept);
+    expect(texts(laptop)).toEqual(kept);
+    expect(laptop.get(id)!.files).toEqual([file]);
+    expect(db.filesInUse()).toContain(file.hash);
+  });
+
+  it('leaves in the trash what a device deletes for good without having seen the last of it', async () => {
+    const token = await setUp();
+    const [phone, laptop] = [new Outline(), new Outline()];
+    const id = add(phone, 'Hotel', add(phone, 'Trip'));
+    await sync(phone, token);
+    await sync(laptop, token);
+    phone.run([{ t: 'text', id, f: 'text', base: 'Hotel', v: 'Hotel, booked' }]);
+    await sync(phone, token);
+    const list = laptop.get(id)!.parent;
+    laptop.run(remove(laptop, [list]));
+    laptop.run(purge(laptop, list));
+    await sync(laptop, token);
+    expect(laptop.trash().map((n) => n.id)).toEqual([list]);
+    expect(laptop.get(id)!.text).toBe('Hotel, booked');
+  });
+
   it('ignores malformed edits without getting stuck on them', async () => {
     const token = await setUp();
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -207,7 +265,7 @@ describe('syncing over http', () => {
     const request = a.nextRequest();
     const bad = [
       { op: 'b1', t: 'create', id: 'x', ts: 1, node: { text: 5 } }, { op: 'b2', t: 'set', id: 'x', ts: 1, f: 'text', v: 'x' },
-      { op: 'b3', t: 'set', id: 'x', ts: 1, f: '__proto__', v: true }, { op: 'b4', t: 'nonsense', id: 'x', ts: 1 }, null, 7,
+      { op: 'b3', t: 'set', id: 'x', ts: 1, f: '__proto__', v: true }, { op: 'b4', t: 'nonsense', id: 'x', ts: 1, f: 'text', v: 'a secret' }, null, 7,
       // Nothing could ever be put next to a bullet with this place in the order.
       { op: 'b5', t: 'move', id: 'x', ts: 1, parent: 'root', order: 'a0000' },
     ];
@@ -216,6 +274,8 @@ describe('syncing over http', () => {
     expect(r.refused).toEqual(['b1', 'b2', 'b3', 'b4', 'b5']);
     expect(r.rows.map((n) => n.text)).toEqual(['good']);
     expect(log).toHaveBeenCalledTimes(7);
+    // Enough to look into it, and nothing that somebody wrote.
+    expect(log.mock.calls[3]![1]).toBe('{"t":"nonsense","f":"text","id":"x","op":"b4"}');
     log.mockRestore();
   });
 });
@@ -232,6 +292,14 @@ describe('attachments', () => {
     expect(await r.text()).toBe(body);
     expect(r.headers.get('content-type')).toBe('application/octet-stream');
     expect(r.headers.get('content-disposition')).toBe('attachment');
+  });
+  it('takes one again of which only a part is here', async () => {
+    const token = await setUp();
+    await call(`/api/files/${hash}`, { token, method: 'PUT', body });
+    const [path] = readdirSync(join(dir, 'data', 'files'), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name));
+    truncateSync(path!, 5);
+    expect((await call(`/api/files/${hash}`, { token, method: 'PUT', body })).status).toBe(201);
+    expect(await (await call(`/api/files/${hash}`, { token })).text()).toBe(body);
   });
   it('refuses damaged and oversized uploads and leaves nothing behind', async () => {
     const token = await setUp();
@@ -293,6 +361,7 @@ describe('reminders', () => {
     const token = await setUp();
     const o = new Outline();
     const id = add(o, 'water @2026-12-23 23:30 every day');
+    const log = add(o, 'Log', id);
     const once = add(o, 'call @2026-12-23 09:00');
     const other = add(o, 'moved @2026-12-24 09:00');
     await sync(o, token);
@@ -304,6 +373,7 @@ describe('reminders', () => {
     expect(await (await call('/api/reminders', { token, json: {} })).json()).toEqual(db.reminders());
     await sync(o, token);
     expect(o.get(id)).toMatchObject({ text: 'water @2026-12-24 23:30 every day', done: null, lastDone: time });
+    expect(o.children(log).map((k) => o.get(k)!.text)).toEqual(['Wed, Dec 23, 2026']);
     expect(o.get(once)!.done).toBe(time);
     expect(o.get(other)!.done).toBeNull();
     expect(new Desk(db).log()).toEqual([]);
@@ -403,6 +473,7 @@ describe('what bullets have said', () => {
 });
 
 describe('a second backup folder', () => {
+  afterEach(() => void vi.useRealTimers());
   const content = Buffer.from('a holiday picture');
   const hash = createHash('sha256').update(content).digest('hex');
   const listed = (folder: string) => readdirSync(folder, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort();
@@ -425,7 +496,7 @@ describe('a second backup folder', () => {
     rmSync(join(dir, 'data'), { recursive: true });
     cpSync(second, join(dir, 'data'), { recursive: true });
     const file = readdirSync(join(dir, 'data', 'backups')).find((f) => f.endsWith('.db'))!;
-    expect(restoreBackup(join(dir, 'data'), join(dir, 'data', 'backups', file), true)).toBeNull();
+    expect(restoreBackup(join(dir, 'data'), join(dir, 'data', 'backups', file), true)).toEqual({ aside: null, wasDamaged: false });
     await start();
     const fresh = new Outline();
     await sync(fresh, token);
@@ -468,6 +539,25 @@ describe('a second backup folder', () => {
     expect(existsSync(join(second, 'my own file.txt'))).toBe(true);
   });
 
+  it('replaces a damaged attachment there, but never by one that is damaged here', async () => {
+    await setUp();
+    const second = join(dir, 'second');
+    const [here, copy] = [join(dir, 'data', 'files', hash.slice(0, 2)), join(second, 'files', hash.slice(0, 2))];
+    mkdirSync(here, { recursive: true });
+    mkdirSync(second);
+    writeFileSync(join(here, hash), content);
+    const backups = new Backups(db, second);
+    await backups.run();
+    writeFileSync(join(copy, hash), '');
+    await backups.run();
+    expect(readFileSync(join(copy, hash))).toEqual(content);
+    writeFileSync(join(here, hash), 'half');
+    await backups.run();
+    expect(readFileSync(join(copy, hash))).toEqual(content);
+    expect(listed(copy)).toEqual([hash]);
+    expect(backups.status().problem).toBeNull();
+  });
+
   it('says so when the folder is not there, instead of filling an empty place', async () => {
     const second = join(dir, 'not mounted');
     const backups = new Backups(db, second);
@@ -484,6 +574,70 @@ describe('a second backup folder', () => {
     await backups.run();
     expect(backups.status().problem).toBeNull();
     log.mockRestore();
+  });
+
+  it('that does not answer any more holds up nothing else, and after a day the app says so', async () => {
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const backups = new Backups(db, second);
+    await backups.run();
+    vi.spyOn(backups, 'copy').mockReturnValue(new Promise(() => {}));
+    backups.start();
+    const hours = (n: number) => vi.advanceTimersByTime(n * 3_600_000);
+    hours(25);
+    expect(backups.status().problem).toBeNull();
+    hours(2);
+    expect(backups.status().problem).toMatch(/second folder fails: it was not finished/);
+    hours(5 * 24 - 27);
+    backups.stop();
+    expect(listed(join(dir, 'data', 'backups')).filter((f) => f.endsWith('.db'))).toHaveLength(6);
+  });
+
+  it('gets everything else when one file here cannot be read', async () => {
+    await setUp();
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    const at = (h: string) => join(dir, 'data', 'files', h.slice(0, 2));
+    for (const h of ['00'.repeat(32), hash]) mkdirSync(at(h), { recursive: true });
+    writeFileSync(join(at(hash), hash), content);
+    const bad = join(at('00'), '00'.repeat(32));
+    writeFileSync(bad, 'x');
+    const real = fs.createReadStream;
+    const disk = vi.spyOn(fs, 'createReadStream').mockImplementation((path, options) => real(path === bad ? join(dir, 'a bad sector') : path, options as object));
+    syncBuiltinESMExports();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const backups = new Backups(db, second);
+    await backups.run();
+    disk.mockRestore();
+    syncBuiltinESMExports();
+    log.mockRestore();
+    expect(backups.status().problem).toMatch(/second folder fails/);
+    expect(listed(join(second, 'files')).filter((f) => !f.endsWith('.partial'))).toEqual([hash]);
+    expect(listed(join(second, 'backups'))).toEqual(listed(join(dir, 'data', 'backups')));
+  });
+
+  it('gets no half files, also when the disk says that all went well', async () => {
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    const real = fs.createWriteStream;
+    const disk = vi.spyOn(fs, 'createWriteStream').mockImplementation((path, options) => {
+      const stream = real(path, options as object);
+      stream.write = () => true;
+      return stream;
+    });
+    syncBuiltinESMExports();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const backups = new Backups(db, second);
+    await backups.run();
+    expect(backups.status().problem).toMatch(/was not copied completely/);
+    expect(listed(join(second, 'backups')).filter((f) => !f.endsWith('.partial'))).toEqual([]);
+    disk.mockRestore();
+    syncBuiltinESMExports();
+    log.mockRestore();
+    await backups.run();
+    expect(backups.status().problem).toBeNull();
+    expect(listed(join(second, 'backups'))).toEqual(listed(join(dir, 'data', 'backups')));
   });
 });
 
@@ -509,6 +663,7 @@ describe('backups', () => {
     await sync(o, token);
     new Agents(db).remove(lost.agent.id);
     const newer = new Agents(db).create('Newer', 'read');
+    const browser = new Agents(db).connect('Through a browser', 'read', 'claude.ai', 'its id');
     // A server that is still running would write on into the replaced file.
     expect(() => restoreBackup(join(dir, 'data'), file)).toThrow(/still running/);
     await sync(o, token);
@@ -518,6 +673,7 @@ describe('backups', () => {
     // Going back does not let anyone in who was removed since.
     expect(new Agents(db).find(lost.token)).toBeNull();
     expect(new Agents(db).find(newer.token)).toMatchObject({ name: 'Newer' });
+    expect(new Agents(db).renew(browser.refresh, 'its id')).not.toBeNull();
     // A device that is ahead of the restored server adds what is missing and takes the restored text.
     await sync(o, token);
     expect(o.get(id)!.text).toBe('precious');
@@ -537,12 +693,278 @@ describe('backups', () => {
 
     await stop();
     writeFileSync(join(dir, 'data', 'swanflowy.db'), 'not a database any more, '.repeat(500));
-    const aside = restoreBackup(join(dir, 'data'), file);
+    const { aside, wasDamaged } = restoreBackup(join(dir, 'data'), file);
+    expect(wasDamaged).toBe(true);
     await start();
     expect(readFileSync(aside!, 'utf8')).toContain('not a database any more');
     const fresh = new Outline();
     await sync(fresh, token);
     expect(fresh.get(id)!.text).toBe('precious');
+  });
+
+  it('bring back who may get in after the server started once in an empty folder', async () => {
+    const token = await setUp();
+    const file = makeBackup(db, 'manual')!;
+    copyFileSync(file, join(dir, 'kept.db'));
+    await stop();
+    rmSync(join(dir, 'data'), { recursive: true });
+    await start();
+    expect(db.meta('password')).toBeUndefined();
+    await stop();
+    restoreBackup(join(dir, 'data'), join(dir, 'kept.db'));
+    await start();
+    expect((await call('/api/backups', { token })).status).toBe(200);
+  });
+
+  it('can be the database of a copy of the folder, with its newest words still next to it', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    add(o, 'Plan');
+    await sync(o, token);
+    // As a snapshot of the disk has it: in the middle of the work, and only to read.
+    const snapshot = join(dir, 'snapshot');
+    cpSync(join(dir, 'data'), snapshot, { recursive: true });
+    expect(statSync(join(snapshot, 'swanflowy.db-wal')).size).toBeGreaterThan(0);
+    chmodSync(join(snapshot, 'swanflowy.db'), 0o444);
+    await stop();
+    rmSync(join(dir, 'data'), { recursive: true });
+    mkdirSync(join(dir, 'data'));
+    restoreBackup(join(dir, 'data'), join(snapshot, 'swanflowy.db'));
+    expect(statSync(join(dir, 'data', 'swanflowy.db')).mode & 0o200).toBeTruthy();
+    await start();
+    const other = new Outline();
+    await sync(other, token);
+    expect(texts(other)).toEqual(['Plan']);
+  });
+});
+
+describe('a backup that went wrong', () => {
+  it('is one that is more than a day old, whatever the reason', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const backups = new Backups(db, null);
+    await backups.run();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const later = (hours: number) => vi.setSystemTime(Date.now() + hours * 3_600_000);
+    later(25);
+    expect(backups.status().problem).toBeNull();
+    later(2);
+    expect(backups.status().problem).toBe('The server cannot make backups: the last one is more than a day old');
+    const disk = vi.spyOn(db.sql, 'prepare').mockImplementation(() => { throw Object.assign(new Error('database or disk is full'), { errcode: 13 }); });
+    await backups.run();
+    expect(backups.status().problem).toBe('The server cannot make backups: its disk is full');
+    disk.mockRestore();
+    log.mockRestore();
+    await backups.run();
+    expect(backups.status().problem).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it('is not one of which only the .opml could not be written, and what is old goes then too', async () => {
+    const folder = join(dir, 'data', 'backups');
+    mkdirSync(folder);
+    for (let d = 1; d <= 28; d++) writeFileSync(join(folder, `swanflowy-2025-01-${String(d).padStart(2, '0')}.db`), '');
+    writeFileSync(join(folder, `swanflowy-${formatDate(new Date(Date.now() - 86_400_000))}.db`), '');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // As with an outline that is thousands of levels deep.
+    vi.spyOn(db, 'toOpml').mockImplementation(() => { throw new RangeError('Maximum call stack size exceeded'); });
+    const backups = new Backups(db, null);
+    await backups.run();
+    expect(backups.status()).toMatchObject({ made: expect.any(Number), problem: null });
+    expect(log.mock.calls.flat().join()).toMatch(/not the \.opml/);
+    log.mockRestore();
+    expect(readdirSync(folder)).toContain(`swanflowy-${formatDate(new Date())}.db`);
+    expect(readdirSync(folder)).toHaveLength(1 + 14);
+  });
+
+  it('is announced by a disk that is almost full', () => {
+    const backups = new Backups(db, null);
+    const disk = vi.spyOn(fs, 'statfsSync');
+    const room = (bytes: number) => {
+      disk.mockReturnValue({ blocks: 1e6, bavail: bytes / 4096, bsize: 4096 } as ReturnType<typeof statfsSync>);
+      syncBuiltinESMExports();
+      return backups.status().problem;
+    };
+    expect(room(5e9)).toBeNull();
+    expect(room(640e6)).toMatch(/^The disk of your server is almost full: 640 MB left/);
+    disk.mockRestore();
+    syncBuiltinESMExports();
+  });
+
+  it.each<[string, RegExp, (file: string) => void]>([
+    ['is damaged', /damaged/, (file) => { const bytes = readFileSync(file); const page = bytes.indexOf('Bullet 7 ') & ~4095; writeFileSync(file, bytes.fill(7, page, page + 4096)); }],
+    ['is cut off', /damaged|malformed/, (file) => truncateSync(file, statSync(file).size / 2)],
+    ['lacks a bullet', /not complete \(29 of 30 bullets\)/, (file) => { const sql = new DatabaseSync(file); sql.exec('DELETE FROM nodes WHERE seq = 3'); sql.close(); }],
+  ])('%s: it is not kept, the older ones are, the app says so, and it is made again', async (_, problem, harm) => {
+    const token = await setUp();
+    const o = new Outline();
+    for (let i = 0; i < 30; i++) add(o, `Bullet ${i} `.repeat(20));
+    await sync(o, token);
+    const folder = join(dir, 'data', 'backups');
+    makeBackup(db, '2026-01-02');
+    const good = readdirSync(folder);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const prepare = db.sql.prepare.bind(db.sql);
+    const disk = vi.spyOn(db.sql, 'prepare').mockImplementation((text) => {
+      const statement = prepare(text);
+      return text.startsWith('VACUUM') ? { run: (file: string) => { statement.run(file); harm(file); } } as unknown as typeof statement : statement;
+    });
+    const backups = new Backups(db, null);
+    await backups.run();
+    expect(backups.status()).toMatchObject({ made: null, problem: expect.stringMatching(problem) });
+    expect(readdirSync(folder)).toEqual(good);
+    expect(() => makeBackup(db, 'manual')).toThrow(problem);
+    expect(readdirSync(folder)).toEqual(good);
+    disk.mockRestore();
+    log.mockRestore();
+    await backups.run();
+    expect(backups.status()).toMatchObject({ made: expect.any(Number), problem: null });
+    expect(readdirSync(folder)).toHaveLength(good.length + 2);
+  });
+});
+
+describe('going back to a backup that is damaged', () => {
+  it('is refused, and nothing changes', async () => {
+    const o = new Outline();
+    for (let i = 0; i < 30; i++) add(o, `Bullet ${i} `.repeat(20));
+    const token = await setUp();
+    await sync(o, token);
+    const file = makeBackup(db, '2026-01-02')!;
+    const bytes = readFileSync(file);
+    const page = bytes.indexOf('Bullet 7 ') & ~4095;
+    writeFileSync(file, bytes.fill(7, page, page + 4096));
+    add(o, 'written since');
+    await sync(o, token);
+    await stop();
+    const folder = readdirSync(join(dir, 'data', 'backups'));
+    for (const damaged of [file, join(dir, 'secret.txt')]) expect(() => restoreBackup(join(dir, 'data'), damaged)).toThrow(/damaged, or not a backup/);
+    expect(readdirSync(join(dir, 'data', 'backups'))).toEqual(folder);
+    await start();
+    const other = new Outline();
+    await sync(other, token);
+    expect(texts(other)).toEqual(texts(o));
+  });
+});
+
+describe('going back to a backup, when that is cut short', () => {
+  /** What a folder with data has when the server starts there. */
+  const look = (at: string) => {
+    const found = new Database(at);
+    const { note } = [...found.query('SELECT data FROM nodes').all()].map((row) => JSON.parse(row.data as string) as { note: string })[0]!;
+    const is = { note, password: found.meta('password'), devices: new Auth(found).sessions().map((s) => s.name), again: found.meta('lost') !== undefined };
+    found.close();
+    return is;
+  };
+
+  it.each([['a plain one', false], ['with what is newer', true]])('is all of it or nothing, and lets nobody in who was signed out: %s', async (_, keepNewer) => {
+    const token = await setUp();
+    const o = new Outline();
+    const id = add(o, 'Plan');
+    await sync(o, token);
+    const auth = new Auth(db);
+    auth.createSession('stolen');
+    const file = makeBackup(db, 'manual')!.slice(join(dir, 'data').length);
+    auth.endSession(auth.sessions().find((s) => s.name === 'stolen')!.id);
+    await auth.setPassword('a new and better one');
+    o.run([{ t: 'text', id, f: 'note', base: '', v: 'since then' }]);
+    await sync(o, token);
+    await stop();
+    const before = look(join(dir, 'data'));
+    expect(before).toMatchObject({ note: 'since then', devices: ['first'], again: false });
+
+    // The power goes before each step, and when only half of a file is copied.
+    const cuts: string[] = [];
+    let busy = false;
+    const cut = (half?: string) => {
+      if (busy) return;
+      busy = true;
+      const at = join(dir, `cut ${cuts.length}`);
+      cpSync(join(dir, 'data'), at, { recursive: true });
+      if (half) truncateSync(join(at, half.slice(join(dir, 'data').length)), statSync(half).size / 2);
+      cuts.push(at);
+      busy = false;
+    };
+    const { exec, prepare } = DatabaseSync.prototype;
+    const { renameSync, rmSync: remove } = fs;
+    const spies = [
+      vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql) { cut(); exec.call(this, sql); }),
+      vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (this: DatabaseSync, sql) {
+        cut();
+        const statement = prepare.call(this, sql);
+        if (sql !== 'VACUUM INTO ?') return statement;
+        return { run: (to: string) => { statement.run(to); cut(to); } } as unknown as StatementSync;
+      }),
+      vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => { cut(); renameSync(from, to); }),
+      vi.spyOn(fs, 'rmSync').mockImplementation((path, options) => { cut(); remove(path, options); }),
+    ];
+    syncBuiltinESMExports();
+    restoreBackup(join(dir, 'data'), join(dir, 'data', file), keepNewer);
+    for (const spy of spies) spy.mockRestore();
+    syncBuiltinESMExports();
+
+    const after = look(join(dir, 'data'));
+    expect(after).toEqual({ note: '', password: before.password, devices: ['first'], again: true });
+    expect(cuts.length).toBeGreaterThan(15);
+    for (const at of cuts) {
+      expect([before, after]).toContainEqual(look(at));
+      // Those that are there under their name are whole.
+      for (const name of readdirSync(join(at, 'backups')).filter((f) => f.endsWith('.db'))) {
+        const sql = new DatabaseSync(join(at, 'backups', name), { readOnly: true });
+        expect(sql.prepare('PRAGMA quick_check(1)').get()!.quick_check, name).toBe('ok');
+        sql.close();
+      }
+      restoreBackup(at, join(at, file), keepNewer);
+      expect(look(at)).toEqual(after);
+      expect(readdirSync(at).filter((f) => f.startsWith('swanflowy.db'))).toEqual(['swanflowy.db']);
+    }
+    await start();
+  });
+
+  it('tells who has the name wrong which ones there are, and not to stop the server', async () => {
+    const restore = (...args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, '../src/main.ts'), 'restore', ...args],
+      { env: { ...process.env, DATA_DIR: join(dir, 'data') }, encoding: 'utf8' });
+    expect(restore('/nas/a.db')).toMatchObject({ status: 1, stderr: `There is no /nas/a.db. There are none in ${join(dir, 'data')} either.\n` });
+    const folder = join(dir, 'data', 'backups');
+    const files = [1, 2, 3, 4, 5, 6].map((n) => join(folder, `swanflowy-2026-12-0${n}.db`));
+    for (const [n, file] of files.entries()) {
+      writeFileSync(file, '');
+      utimesSync(file, n, n);
+    }
+    const said = restore('--keep-newer', '/nas/a.db');
+    expect(said).toMatchObject({ status: 1, stdout: '', stderr: expect.stringMatching(/^There is no \/nas\/a\.db\. These are the newest/) });
+    expect(said.stderr.match(/\S+\.db$/gm)).toEqual(files.slice(1).reverse());
+    expect(restore().stderr).toMatch(/^Stop the server first/);
+  });
+
+  it('changes nothing when there is no room for it', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    add(o, 'Plan');
+    await sync(o, token);
+    const file = makeBackup(db, 'manual')!;
+    add(o, 'Later');
+    await sync(o, token);
+    await stop();
+    const there = () => readdirSync(join(dir, 'data'), { recursive: true }).filter((f) => f !== 'swanflowy.db-wal' && f !== 'swanflowy.db-shm').sort();
+    const before = there();
+    const { prepare } = DatabaseSync.prototype;
+    const disk = vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (this: DatabaseSync, sql) {
+      const statement = prepare.call(this, sql);
+      if (sql !== 'VACUUM INTO ?') return statement;
+      return {
+        run: (to: string) => {
+          if (!to.endsWith('.new')) return statement.run(to);
+          writeFileSync(to, 'half');
+          throw Object.assign(new Error('database or disk is full'), { errcode: 13 });
+        },
+      } as unknown as StatementSync;
+    });
+    expect(() => restoreBackup(join(dir, 'data'), file)).toThrow('There is not enough room on the disk. Nothing was changed.');
+    disk.mockRestore();
+    expect(there()).toEqual(before);
+    await start();
+    const other = new Outline();
+    await sync(other, token);
+    expect(texts(other)).toEqual(['Plan', 'Later']);
   });
 });
 
@@ -569,9 +991,30 @@ describe('the daily clean-up', () => {
     expect(agents.find(key.token)).not.toBeNull();
     expect(new Desk(db).log().map((l) => l.what)).toEqual(['lately']);
   });
+
+  it('waits when the clock is suddenly years ahead', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    const id = add(o, 'A long first version');
+    await sync(o, token);
+    o.run([{ t: 'text', id, f: 'text', base: 'A long first version', v: 'Short' }]);
+    await sync(o, token);
+    const backups = new Backups(db, null);
+    await backups.run();
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 800 * 86_400_000 });
+    await backups.run();
+    expect(db.versions(id).map((v) => v.text)).toEqual(['Short', 'A long first version']);
+    expect(new Auth(db).sessions()).toHaveLength(1);
+    // It was right after all.
+    vi.setSystemTime(Date.now() + 86_400_000);
+    await backups.run();
+    expect(new Auth(db).sessions()).toHaveLength(0);
+    vi.useRealTimers();
+  });
 });
 
 describe('a server that went back in time', () => {
+  afterEach(() => void vi.useRealTimers());
   const edit = (o: Outline, id: string, v: string) => o.run([{ t: 'text', id, f: 'text', base: o.get(id)!.text, v }]);
 
   it('has the newest state again when an earlier copy of the data folder was put back', async () => {
@@ -630,6 +1073,111 @@ describe('a server that went back in time', () => {
     await sync(o, token);
     expect(o.get(id)!.text).toBe('Plan v3');
   });
+
+  it.each<['restored' | 'restored, with what is newer' | 'copied back' | 'copied back, and started once more', string[]]>([
+    ['restored', ['Newer versions', 'Funny speech', 'speech for Ana']],
+    ['restored, with what is newer', ['Funny speech for Ana']],
+    // Nobody told the server, so it does not know what this said before.
+    ['copied back', ['Newer versions', 'Funny speech', 'speech for Ana']],
+    ['copied back, and started once more', ['Newer versions', 'Funny speech', 'speech for Ana']],
+  ])('loses nothing that was written on both sides since then: %s', async (how, expected) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const token = await setUp();
+    const [phone, laptop, tablet] = [new Outline(), new Outline(), new Outline()];
+    const speech = add(laptop, 'Notes for the speech');
+    await sync(laptop, token);
+    await sync(tablet, token);
+    edit(laptop, speech, 'speech');
+    for (const o of [laptop, phone]) await sync(o, token);
+    const file = makeBackup(db, '2026-01-02')!;
+    await stop();
+    cpSync(join(dir, 'data'), join(dir, 'copy'), { recursive: true });
+    await start();
+    edit(phone, speech, 'Funny speech');
+    await sync(phone, token);
+    await stop();
+    if (how.startsWith('restored')) restoreBackup(join(dir, 'data'), file, how !== 'restored');
+    else {
+      rmSync(join(dir, 'data'), { recursive: true });
+      cpSync(join(dir, 'copy'), join(dir, 'data'), { recursive: true });
+    }
+    await start();
+    // The laptop is there first, and the phone long after that.
+    await sync(laptop, token);
+    vi.setSystemTime(Date.now() + 400 * 86_400_000);
+    edit(laptop, speech, 'speech for Ana');
+    await sync(laptop, token);
+    db.clearOld();
+    if (how.endsWith('once more')) {
+      await stop();
+      await start();
+    }
+    for (const o of [phone, laptop, tablet, phone]) await sync(o, token);
+    for (const o of [phone, laptop, tablet]) expect(texts(o)).toEqual(expected);
+  });
+
+  it('has the words in the history that a newer version from a device replaced', async () => {
+    const token = await setUp();
+    const [phone, laptop] = [new Outline(), new Outline()];
+    const id = add(phone, 'Call the bank');
+    for (const o of [phone, laptop]) await sync(o, token);
+    const file = makeBackup(db, '2026-01-02')!;
+    edit(phone, id, 'Call the plumber');
+    await sync(phone, token);
+    await stop();
+    restoreBackup(join(dir, 'data'), file, true);
+    await start();
+    for (const o of [laptop, phone, laptop]) await sync(o, token);
+    expect(texts(laptop)).toEqual(['Call the plumber']);
+    expect(db.versions(id).map((v) => v.text)).toEqual(['Call the plumber', 'Call the bank']);
+  });
+});
+
+describe('a full disk', () => {
+  // The limit of SQLite itself gives the same error.
+  const limit = (pages: number) => db.sql.exec(`PRAGMA max_page_count = ${pages}`);
+
+  it('is called that by the app and in the log, and when there is room again it is as if nothing had been', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    add(o, 'before');
+    await sync(o, token);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    limit(1);
+    add(o, 'written meanwhile '.repeat(1000));
+    for (let i = 0; i < 3; i++) {
+      const r = await call('/api/sync', { json: o.nextRequest(), token });
+      expect([r.status, await r.json()]).toEqual([507, { error: 'The disk of your server is full' }]);
+    }
+    expect(log.mock.calls.flat().join()).toMatch(/^POST \/api\/sync failed: the disk is full/);
+    log.mockRestore();
+    expect(db.latest).toBe(db.query('SELECT MAX(seq) AS n FROM nodes').get()!.n);
+    limit(100_000);
+    await sync(o, token);
+    await stop();
+    await start();
+    expect(await (await call('/api/sync', { json: o.nextRequest(), token })).json()).not.toHaveProperty('reset');
+    expect(texts(o)).toHaveLength(2);
+  });
+
+  it('when the server starts is no reason to compare everything after the next start', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    add(o, 'one');
+    await sync(o, token);
+    await stop();
+    await start();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.sql.exec(`CREATE TEMP TRIGGER no_room BEFORE INSERT ON starts BEGIN SELECT RAISE(ABORT, 'no room'); END`);
+    expect((await call('/api/sync', { json: o.nextRequest(), token })).status).toBe(500);
+    log.mockRestore();
+    db.sql.exec('DROP TRIGGER no_room');
+    add(o, 'two');
+    await sync(o, token);
+    await stop();
+    await start();
+    expect(await (await call('/api/sync', { json: o.nextRequest(), token })).json()).not.toHaveProperty('reset');
+  });
 });
 
 describe('the web app', () => {
@@ -646,5 +1194,12 @@ describe('the web app', () => {
       });
       expect(body).not.toBe('secret');
     }
+  });
+
+  it('takes an address that is none for what it is, and not for a failure of its own', async () => {
+    const status = await new Promise((resolve, reject) => {
+      rawRequest(base, { path: '//' }, (r) => resolve(r.resume().statusCode)).on('error', reject).end();
+    });
+    expect(status).toBe(400);
   });
 });

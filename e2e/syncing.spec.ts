@@ -1,5 +1,5 @@
-import { devices } from '@playwright/test';
-import { caretIn, expect, expectOutline, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
+import { devices, type Browser } from '@playwright/test';
+import { caretIn, expect, expectOutline, menu, outlineOf, part, PASSWORD, synced, test, write, type TestServer } from './fixtures.ts';
 
 test('first visit: setup code, password, and signing in again', async ({ page, server }) => {
   await page.goto(server.url);
@@ -99,6 +99,41 @@ test('works offline, starts offline, and catches up', async ({ app, device, serv
   await expect.poll(async () => (await outlineOf(other))[0], { timeout: 20_000 }).toBe('List x');
 });
 
+test('what was moved out of a list offline stays when another device deletes that list for good', async ({ app, device }) => {
+  const other = await device();
+  await write(app, `
+    Trip
+      Hotel
+      Flight
+        Seat 12A
+  `);
+  await synced(app);
+  await expect.poll(() => outlineOf(other)).toHaveLength(4);
+  await app.context().setOffline(true);
+  await caretIn(app, 'Flight');
+  await app.keyboard.press('Shift+Tab');
+  await expectOutline(app, `
+    Trip
+      Hotel
+    Flight
+      Seat 12A
+  `);
+  await menu(other, 'Trip', 'Delete');
+  await other.locator('aside').getByRole('link', { name: 'Trash' }).click();
+  await other.getByRole('button', { name: 'Empty trash' }).click();
+  await other.getByRole('button', { name: 'Really delete' }).click();
+  await synced(other);
+  await other.goto(app.url());
+  await expectOutline(other, '');
+  await app.context().setOffline(false);
+  for (const page of [app, other]) {
+    await expectOutline(page, `
+      Flight
+        Seat 12A
+    `);
+  }
+});
+
 test('two tabs of one browser stay the same, also without a connection', async ({ app }) => {
   await write(app, 'One');
   await synced(app);
@@ -126,7 +161,8 @@ test('two tabs of one browser stay the same, also without a connection', async (
   `);
 });
 
-test('over plain http on the home network, two open tabs lose nothing', async ({ server, browser, problems }) => {
+/** Signed in at an address without https, where browsers have no locks with which tabs could tell that they are open. */
+async function overHttp(server: TestServer, browser: Browser, problems: string[]) {
   const { networkInterfaces } = await import('node:os');
   const address = Object.values(networkInterfaces()).flat().find((i) => i!.family === 'IPv4' && !i!.internal)!.address;
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
@@ -139,7 +175,12 @@ test('over plain http on the home network, two open tabs lose nothing', async ({
   await page.getByRole('button', { name: 'Start' }).click();
   await write(page, 'One');
   await synced(page);
-  const tab = await context.newPage();
+  return page;
+}
+
+test('over plain http on the home network, two open tabs lose nothing', async ({ server, browser, problems }) => {
+  const page = await overHttp(server, browser, problems);
+  const tab = await page.context().newPage();
   await tab.goto(page.url());
   await expectOutline(tab, 'One');
   await caretIn(page, 'One');
@@ -150,7 +191,71 @@ test('over plain http on the home network, two open tabs lose nothing', async ({
   }
   const last = 'xxxxOne0 1 2 3 4 5 6 7 8 9 10 11';
   for (const p of [page, tab]) await expect.poll(async () => (await outlineOf(p))[0]?.trim()).toBe(last);
-  await context.close();
+  await page.context().close();
+});
+
+for (const how of ['stands still', 'is behind the Back button']) {
+  test(`over plain http, a tab that ${how} while another one sends its words loses none after that`, async ({ server, browser, problems }) => {
+    const page = await overHttp(server, browser, problems);
+    await page.route('**/api/**', (route) => route.abort());
+    await caretIn(page, 'One');
+    await page.keyboard.type(' two');
+    // What it tried to send is closed already. This is about what comes after that.
+    await expect(page.locator('.sync')).toHaveAttribute('aria-label', /offline/i);
+    await page.keyboard.type(' three');
+    const debug = await page.context().newCDPSession(page);
+    if (how === 'stands still') {
+      // It stops at the question who is there. What the other tab says after that is lost.
+      await debug.send('Debugger.enable');
+      await debug.send('Debugger.pause');
+    } else {
+      // Safari keeps such a page, but tells it nothing. Chrome would load it again.
+      await page.evaluate(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        Object.defineProperty(MessageEvent.prototype, 'data', { value: { ops: [], confirmed: [] } });
+      });
+    }
+    const tab = await page.context().newPage();
+    await tab.goto(page.url());
+    await expectOutline(tab, 'One two three');
+    await synced(tab);
+    if (how === 'stands still') await debug.send('Debugger.disable');
+    await caretIn(page, 'One two three');
+    await page.keyboard.type(' four');
+    await page.unroute('**/api/**');
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await synced(page);
+    for (const p of [page, tab]) await expectOutline(p, 'One two three four');
+    await page.context().close();
+  });
+}
+
+test('over plain http, what is typed while the page is busy is kept when another tab sends its words', async ({ server, browser, problems }) => {
+  const page = await overHttp(server, browser, problems);
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+  await expectOutline(tab, 'One');
+  await page.route('**/api/**', (route) => route.abort());
+  await caretIn(page, 'One');
+  await page.keyboard.type(' two');
+  await expect(page.locator('.sync')).toHaveAttribute('aria-label', /offline/i);
+  await page.keyboard.type(' three');
+  await expectOutline(tab, 'One two three');
+  // The other tab asks who is there, and is answered too late. The keys that waited come even before that question.
+  const busy = page.evaluate(() => new Promise<void>((done) => setTimeout(() => {
+    for (const until = Date.now() + 1500; Date.now() < until;);
+    done();
+  })));
+  const sent = tab.waitForResponse('**/api/sync');
+  await tab.evaluate(() => dispatchEvent(new Event('online')));
+  const typed = page.keyboard.type(' four');
+  await sent;
+  await Promise.all([busy, typed]);
+  await page.unroute('**/api/**');
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await synced(page);
+  for (const p of [page, tab]) await expectOutline(p, 'One two three four');
+  await page.context().close();
 });
 
 test('a phone: touch, toolbar, long texts fit', async ({ device }) => {

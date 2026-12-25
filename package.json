@@ -1,7 +1,7 @@
 {
   "name": "swanflowy",
   "private": true,
-  "version": "0.13.0",
+  "version": "0.14.0",
   "type": "module",
   "workspaces": [
     "core",
@@ -17,12 +17,14 @@
     "start": "node server/dist/server.js",
     "apk": "./scripts/build-apk.sh",
     "test": "vitest run",
+    "test:days": "vitest run --config scripts/other-days.ts",
     "typecheck": "tsc -p core && tsc -p server && tsc -p app && tsc -p e2e",
     "e2e": "playwright test --config e2e/playwright.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
     "@types/node": "^26.6.12",
+    "axe-core": "4.14.1",
     "concurrently": "^10.1.0",
     "esbuild": "^0.28.2",
     "fast-check": "^5.0.1",

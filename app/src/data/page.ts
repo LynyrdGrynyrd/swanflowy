@@ -1,6 +1,6 @@
 import { nodesOnPage, titleOf, toPage } from '@swanflowy/core';
 import { outline } from './engine.ts';
-import { base64, fileName, lighter, loadFile, saveFile, showsInline } from './files.ts';
+import { base64, lighter, loadFile, saveFile, showsInline } from './files.ts';
 
 /** What still goes with a mail, all files together. */
 const MOST = 18 * 1024 * 1024;

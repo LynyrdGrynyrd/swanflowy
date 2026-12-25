@@ -8,8 +8,8 @@ import * as fc from 'fast-check';
 import { addTo, fromText, IDEAS, JOURNAL, NOTES, parseInline, PRIVATE, remove, setDone } from '@swanflowy/core';
 import { Database } from '../src/db.ts';
 import { Desk } from '../src/desk.ts';
+import { Keys } from '../src/keys.ts';
 import { Links, readAnswer, type LinkOptions } from '../src/links.ts';
-import { Voice } from '../src/voice.ts';
 import { isPublic, readPage, textIn, titleIn } from '../src/webpage.ts';
 import { listen, shut } from './helpers.ts';
 
@@ -22,6 +22,8 @@ describe('the title of a page', () => {
     expect(title('<meta property="og:title" content="The A"><title>The A: news for you</title>', 'the-a.com')).toBe('The A');
     expect(title('<meta property="og:title" content="A"><title>A: news for you</title>')).toBe('A: news for you');
     expect(title(`<title>${'long '.repeat(100)}</title>`)).toHaveLength(200);
+    // What can't be seen would show the letters in another order, or say something only to agents. Emoji are joined with some of it.
+    expect(title('<title>Pay \u2066evil\u2069\u202e &#x2067;b\u061can\u00adk\u{e0041} \u{1f468}\u200d\u{1f467}</title>')).toBe('Pay evil bank \u{1f468}\u200d\u{1f467}');
   });
   it('is not there when the page says no more than its address', () => {
     for (const html of ['', '<p>hello</p>', '<title></title>', '<title>  </title>', '<title>A.com</title>', '<title>a</title>', '<title>never ends']) expect(title(html), html).toBeNull();
@@ -75,6 +77,8 @@ describe('reading a page', () => {
   let site: Server;
   let url: string;
   let seen: Record<string, unknown>[];
+  // Packing it takes a while, and the clock of who reads it is not to run meanwhile.
+  const bomb = gzipSync(Buffer.alloc(200 * 1024 * 1024));
   /** Everything is at home in a test, so what may be opened is not asked. */
   const readAll = (path: string, withText: boolean, wait = 3000) => readPage(url + path, withText, AbortSignal.timeout(wait), () => true);
   const read = async (path: string, wait?: number) => (await readAll(path, false, wait))?.title ?? null;
@@ -101,7 +105,7 @@ describe('reading a page', () => {
         '/endless': () => { res.writeHead(200, { 'content-type': 'text/html' }); res.write(page); },
         '/long': () => { res.writeHead(200, { 'content-type': 'text/html' }); res.write(page); setTimeout(() => res.end('<body><p>All about it'), 30); },
         '/silent': () => {},
-        '/bomb': () => html(gzipSync(Buffer.alloc(200 * 1024 * 1024)), { 'content-encoding': 'gzip' }),
+        '/bomb': () => html(bomb, { 'content-encoding': 'gzip' }),
       };
       (paths[req.url!] ?? (() => res.writeHead(404).end()))();
     });
@@ -130,7 +134,7 @@ describe('ideas that are a link', () => {
   let dir: string;
   let db: Database;
   let desk: Desk;
-  let voice: Voice;
+  let keys: Keys;
   let links: Links;
   let asked: string[];
   let answer: (address: string) => Promise<string>;
@@ -143,7 +147,7 @@ describe('ideas that are a link', () => {
       asked.push(address);
       return { title: await answer(address), text: withText ? 'Words of the page' : '' };
     };
-    links = new Links(db, desk, voice, { quiet: 30, read });
+    links = new Links(db, desk, keys, { quiet: 30, read });
     void links.run();
   };
   const add = (parent: string, text: string) => {
@@ -159,7 +163,7 @@ describe('ideas that are a link', () => {
     dir = mkdtempSync(join(tmpdir(), 'swanflowy-'));
     db = new Database(dir);
     desk = new Desk(db);
-    voice = new Voice(dir);
+    keys = new Keys(dir);
     asked = [];
     sent = [];
     openai = () => says(['home', 'heating'], 'How they work.');
@@ -222,6 +226,29 @@ describe('ideas that are a link', () => {
     expect(textOf(other!)).toBe('https://b.org');
   });
 
+  it('stay deleted when that happens while the page is read, or while it is described', async () => {
+    keys.change({ key: 'k-1' });
+    db.setMeta('tags', 'on');
+    let finish = () => {};
+    answer = () => new Promise((r) => { finish = () => r('A page'); });
+    start();
+    const [one] = add(IDEAS, '- [?] https://a.com/1');
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    desk.edit((o) => remove(o, [one!]));
+    finish();
+    await settled();
+    expect(sent).toHaveLength(0);
+    openai = () => new Promise((r) => { finish = () => r(says(['home'], 'How they work.')); });
+    answer = async () => 'A page';
+    const [two] = add(IDEAS, '- [?] https://a.com/2');
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    desk.edit((o) => remove(o, [two!]));
+    finish();
+    await settled();
+    expect(desk.readFor({ journal: true }).children(IDEAS)).toEqual([]);
+    expect([textOf(one!), textOf(two!), noteOf(two!)]).toEqual(['https://a.com/1', '[A page](https://a.com/2)', '']);
+  });
+
   it('are left alone while it is switched off, and get their turn after', async () => {
     start();
     expect(links.settings).toMatchObject({ titles: true, tags: false, canTag: false });
@@ -230,14 +257,14 @@ describe('ideas that are a link', () => {
     await settled();
     expect(asked).toEqual([]);
     expect(links.change({ titles: 'yes' })).toMatchObject({ titles: false });
-    expect(new Links(db, desk, voice).settings).toMatchObject({ titles: false });
+    expect(new Links(db, desk, keys).settings).toMatchObject({ titles: false });
     links.change({ titles: true });
     await vi.waitFor(() => expect(textOf(id!)).toBe('[About /1](https://a.com/1)'));
   });
 
   describe('with tags and a line about the page', () => {
     beforeEach(() => {
-      voice.change({ key: 'k-1' });
+      keys.change({ key: 'k-1' });
       db.setMeta('tags', 'on');
     });
 
@@ -303,12 +330,12 @@ describe('ideas that are a link', () => {
     });
 
     it('get nothing when that is off, or there is no key from OpenAI', async () => {
-      voice.change({ url: 'http://nas.local/v1', key: 'k-2' });
+      keys.change({ url: 'http://nas.local/v1', key: 'k-2' });
       start();
       const [id] = add(IDEAS, '- [?] https://a.com/1');
       await vi.waitFor(() => expect(textOf(id!)).toBe('[About /1](https://a.com/1)'));
       expect(links.settings).toMatchObject({ tags: true, canTag: false });
-      voice.change({ id: 'new', key: 'k-3' });
+      keys.change({ id: 'new', key: 'k-3' });
       links.change({ tags: false });
       await settled();
       expect(sent).toEqual([]);
@@ -327,11 +354,12 @@ describe('what is written about a page', () => {
     expect(read(['two words', '', '](x', '#ok', 7], '').tags).toEqual(['#ok']);
     expect(read('home', '').tags).toEqual([]);
   });
-  it('does nothing by itself, whatever the page made it say', () => {
+  it('does nothing by itself, whatever the page made it say', async () => {
     expect(read([], 'See [this](https://evil.example/x) **now** @2027-01-01 #1 @kim\n`rm` C# a@b.com ==x==').about).toBe('See this (evil.example/x) now 2027-01-01 1 kim rm C# a@b.com x');
+    expect(read([], '\u2067a\u2069 ht\u00adtps://b.example #\u200bc').about).toBe('a b.example c');
     expect(read([], 'long '.repeat(100)).about).toHaveLength(200);
     for (const odd of ['', 'null', '[]', '{"topics":null,"about":{}}', 'Sure! Here']) expect(readAnswer(odd, new Map())).toEqual({ tags: [], about: '' });
-    const bits = fc.constantFrom('[', ']', '(', ')', '](', 'https://', 'a.b', '@', '#', '2027-01-01', '=', '~', '*', '`', ' ', '_', '&', '/', 'word', '<', '>');
-    fc.assert(fc.property(fc.array(bits, { maxLength: 14 }), (parts) => parseInline(read([], parts.join('')).about).every((s) => !s.syntax && !s.href && !s.date && !s.tag && !s.mention)), { numRuns: 3000 });
+    const bits = fc.constantFrom('[', ']', '(', ')', '](', 'https://', 'a.b', '@', '#', '2027-01-01', '=', '~', '*', '`', ' ', '_', '&', '/', 'word', '<', '>', '\u00ad', '\u2066');
+    await fc.assert(fc.property(fc.array(bits, { maxLength: 14 }), (parts) => parseInline(read([], parts.join('')).about).every((s) => !s.syntax && !s.href && !s.date && !s.tag && !s.mention)), { numRuns: 3000 });
   });
 });

@@ -1,33 +1,40 @@
-import { Component, useEffect, useState } from 'react';
+import { Component, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { App as NativeApp } from '@capacitor/app';
-import { formatDate, isDay, isMoments, nodeLink, ROOT } from '@swanflowy/core';
-import { closeTop, go, linkTo, openBullet, reveal, setQuery, START } from './address.ts';
+import { formatDate, isDay, isMoments, ROOT } from '@swanflowy/core';
+import { closeTop, endSearch, go, linkTo, openBullet, reveal, setQuery, START } from './address.ts';
 import { isNative } from './data/api.ts';
-import { askServer, disk, outline, sync, syncNow } from './data/engine.ts';
+import { askServer, disk, outline, sync, syncNow, useOutlineVersion } from './data/engine.ts';
+import { isLost, keepGoing } from './focus.ts';
 import { CheckInDialog } from './journal/CheckInDialog.tsx';
 import { JournalPage } from './journal/JournalPage.tsx';
 import { Trends } from './journal/Trends.tsx';
-import { hasMod } from './keys.ts';
+import { hasMod, isTyping } from './keys.ts';
 import { redo, undo } from './outline/actions.ts';
+import { setQuiet } from './outline/motion.ts';
 import { nameOf } from './outline/names.ts';
 import { OutlineView } from './outline/OutlineView.tsx';
 import { activeSpot } from './outline/spot.ts';
 import { AddPage } from './panels/AddPage.tsx';
 import { CaptureBox } from './panels/Capture.tsx';
-import { AddBubble, liftAboveKeyboard, PickBar, Sidebar, Toolbar, TopBar, useOutlineVersion } from './panels/chrome.tsx';
-import { ConnectForm, Welcome } from './panels/Connect.tsx';
+import { AddBubble, liftAboveKeyboard, PickBar, Sidebar, Toolbar, TopBar } from './panels/chrome.tsx';
+import { CloseDay } from './panels/CloseDay.tsx';
+import { ConnectForm, Welcome, type Ways } from './panels/Connect.tsx';
 import { ContextMenu, DatePicker, Enlarged, Help, History, Picker, SuggestList, Toast } from './panels/overlays.tsx';
+import { NewYear } from './panels/NewYear.tsx';
+import { FillUpBox } from './panels/FillUp.tsx';
 import { NotSynced } from './panels/NotSynced.tsx';
 import { OnlyHere } from './panels/OnlyHere.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
-import { PLACES } from './panels/places.ts';
 import { SettingsPage } from './panels/Settings.tsx';
 import { Sheet } from './panels/Sheet.tsx';
-import { isApart, isTitle, selectedRows } from './screen.ts';
+import { PLACES, type Page } from './places.ts';
+import { caretNow, focusLater, isApart, isTitle, selectedRows } from './screen.ts';
 import { useStore } from './store.ts';
 import { CLOSED, openBox, openCapture, setPreference, ui, UNSELECTED } from './ui.ts';
+import { isCovered } from './Veil.tsx';
 
-type Gate = 'checking' | 'sign-in' | 'set-up' | 'welcome' | 'open';
+type Gate = 'checking' | 'sign-in' | 'welcome' | 'open';
 
 /** If drawing the page ever fails, say so instead of showing nothing. Edits are already stored by then. */
 export class Safety extends Component<{ children: React.ReactNode }, { error: Error | null }> {
@@ -54,6 +61,8 @@ export class Safety extends Component<{ children: React.ReactNode }, { error: Er
 
 export function App() {
   const [gate, setGate] = useState<Gate>('checking');
+  const [ways, setWays] = useState<Ways>();
+  const isLocal = useStore(sync, (s) => s.state === 'local');
   useEffect(() => {
     void (async () => {
       const hasData = outline.size > 0 || outline.epoch !== null;
@@ -71,7 +80,8 @@ export function App() {
           void syncNow();
         } else {
           sync.set({ state: 'signed-out', message: 'Sign in again to keep syncing' });
-          if (!hasData) setGate(status.setUp ? 'sign-in' : 'set-up');
+          setWays(status);
+          if (!hasData) setGate('sign-in');
         }
       } catch {
         if (hasData) void syncNow();
@@ -80,25 +90,57 @@ export function App() {
     })();
   }, []);
 
-  if (gate === 'checking') return null;
-  if (gate === 'open') return <Main />;
+  if (gate === 'checking') return <img className="starting" src="/icon.svg" alt="Swanflowy is starting" />;
+  // The phone's browser can have signed it in, also after Android closed the app meanwhile.
+  if (gate === 'open' || (gate === 'welcome' && !isLocal)) return <Main />;
   const skip = async () => {
     await disk.setMeta('skipped', true);
     setGate('open');
   };
-  return <Welcome setUp={gate !== 'set-up'} onDone={() => setGate('open')} onSkip={gate === 'welcome' ? skip : undefined} />;
+  return <><Welcome ways={ways} onDone={() => setGate('open')} onSkip={gate === 'welcome' ? skip : undefined} /><Toast /></>;
 }
+
+/** With only a keyboard: from the start of the window to what the page is about. */
+const skipToPage = () => document.querySelector<HTMLElement>('main :is(button, a[href], input, select, summary, [data-field]):not([tabindex="-1"])')?.focus();
+
+/** What is on each page. Those with a key begin again at midnight. */
+const PAGES: Record<Page, (day: string) => React.ReactNode> = {
+  outline: (day) => <OutlineView key={day} />,
+  today: (day) => <Today key={day} />,
+  upcoming: (day) => <Upcoming key={day} />,
+  ideas: (day) => <Ideas key={day} />,
+  journal: (day) => <JournalPage key={day} />,
+  trends: (day) => <Trends key={day} />,
+  trash: () => <Trash />,
+  settings: () => <SettingsPage />,
+};
 
 function Main() {
   const page = useStore(ui, (s) => s.page);
+  const root = useStore(ui, (s) => s.root);
   const sidebar = useStore(ui, (s) => s.sidebar);
+  const quiet = useStore(ui, (s) => s.quiet);
   const state = useStore(sync, (s) => s.state);
   const day = useToday();
   useEffect(globalKeys, []);
   useEffect(backButton, []);
   useEffect(liftAboveKeyboard, []);
+  useEffect(keepGoing, []);
+  // A bullet that goes away with its page does not say that the writing in it is over.
+  useEffect(() => { if (!activeSpot()) ui.set({ editing: null }); }, [page, root]);
+  // The link that was followed is gone too. A keyboard and a screen reader go on from the title of the new page.
+  const isFirst = useRef(true);
+  useEffect(() => {
+    const title = document.querySelector<HTMLElement>('main h1');
+    if (!isFirst.current && title && isLost()) {
+      title.tabIndex = -1;
+      title.focus({ preventScroll: true });
+    }
+    isFirst.current = false;
+  }, [page, root]);
   return (
-    <div className={`shell${sidebar ? ' with-side' : ''}`}>
+    <div className={`shell${quiet ? ' quiet' : sidebar ? ' with-side' : ''}`}>
+      <button className="skip primary" onClick={skipToPage}>Skip to the page</button>
       <Sidebar />
       <TopBar />
       <main>
@@ -111,20 +153,14 @@ function Main() {
         )}
         <NotSynced day={day} />
         {page !== 'settings' && <OnlyHere />}
-        {page === 'outline' && <OutlineView key={day} />}
-        {page === 'today' && <Today key={day} />}
-        {page === 'upcoming' && <Upcoming key={day} />}
-        {page === 'ideas' && <Ideas key={day} />}
-        {page === 'journal' && <JournalPage key={day} />}
-        {page === 'trends' && <Trends key={day} />}
-        {page === 'trash' && <Trash />}
-        {page === 'settings' && <SettingsPage />}
+        {PAGES[page](day)}
       </main>
       <Toolbar />
       <PickBar />
       <SuggestList />
       <AddBubble />
       <ContextMenu />
+      <CloseDay />
       <CaptureBox />
       <Sheet />
       <Picker />
@@ -132,7 +168,9 @@ function Main() {
       <Enlarged />
       <History />
       <CheckInDialog />
+      <FillUpBox />
       <AddPage />
+      <NewYear />
       <Help />
       <Toast />
     </div>
@@ -141,11 +179,11 @@ function Main() {
 
 /** The server may want a new password instead: after `reset-password`, or when it is a new one after a broken disk. */
 function SignInAgain() {
-  const [setUp, setSetUp] = useState<boolean | null>(isNative ? true : null);
+  const [ways, setWays] = useState<Ways | null>(isNative ? { setUp: true } : null);
   useEffect(() => {
-    if (setUp === null) void askServer().then((s) => setSetUp(s.setUp), () => setSetUp(true));
+    if (ways === null) void askServer().then(setWays, () => setWays({ setUp: true }));
   }, []);
-  return setUp !== null && <ConnectForm setUp={setUp} />;
+  return ways !== null && <ConnectForm ways={ways} />;
 }
 
 function WindowTitle() {
@@ -162,9 +200,18 @@ function WindowTitle() {
 function useToday(): string {
   const [day, setDay] = useState(() => formatDate(new Date()));
   useEffect(() => {
-    const timer = setInterval(() => setDay(formatDate(new Date())), 60_000);
+    const timer = setInterval(() => {
+      const now = formatDate(new Date());
+      if (now === day) return;
+      // The page begins again, but whoever is writing goes on where the caret was.
+      const caret = caretNow();
+      flushSync(() => {
+        setDay(now);
+        if (caret) focusLater(caret);
+      });
+    }, 60_000);
     return () => clearInterval(timer);
-  }, []);
+  }, [day]);
   return day;
 }
 
@@ -180,8 +227,13 @@ function globalKeys() {
     const mod = hasMod(e);
     const key = e.key.toLowerCase();
     const spot = activeSpot();
-    const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+    const typing = isTyping(e.target);
     const act = ((): (() => void) | null => {
+      const radio = e.target instanceof HTMLElement && e.target.closest<HTMLElement>('[role=radio]');
+      if (radio && /^arrow/.test(key) && !mod && !e.altKey) return () => {
+        const all = [...radio.closest('[role=radiogroup]')!.querySelectorAll<HTMLElement>('[role=radio]')];
+        all.at((all.indexOf(radio) + (/right|down/.test(key) ? 1 : -1)) % all.length)!.focus();
+      };
       if (mod && !e.altKey) {
         if (key === 'z' && !typing && !openBox()) return e.shiftKey ? redo : undo;
         if (key === 'y' && !typing && !openBox()) return redo;
@@ -207,8 +259,13 @@ function globalKeys() {
           return root === ROOT ? () => {} : isDay(root) || isApart(root) || isMoments(outline, root) ? goUp : () => reveal(root);
         }
       }
-      if (e.key === 'Escape' && !typing && !openBox() && ui.get().picked) return () => ui.set(UNSELECTED);
-      if (e.key === 'Escape' && !typing && !openBox() && ui.get().query && !ui.get().selection) return () => setQuery('');
+      // It ends one thing at a time: a box has had it by now.
+      if (e.key === 'Escape' && !typing && !e.defaultPrevented && !e.isComposing && !isCovered()) {
+        const { picked, query, selection, quiet } = ui.get();
+        if (picked) return () => ui.set(UNSELECTED);
+        if (query && !selection) return endSearch;
+        if (quiet) return () => setQuiet(false);
+      }
       return null;
     })();
     if (!act) return;

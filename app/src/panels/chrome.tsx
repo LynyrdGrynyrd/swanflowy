@@ -1,22 +1,24 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import {
-  ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, Heart, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
+  ArrowDown, ArrowUp, CalendarDays, CloudAlert, CloudCheck, CloudOff, Heart, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
   Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
 } from 'lucide-react';
-import { agenda, checkIns, isDay, INBOX, LISTS, MOMENTS, nodeLink, NOTES, ROOT, type Node } from '@swanflowy/core';
-import { go, linkTo, setQuery } from '../address.ts';
+import { agenda, isDay, INBOX, LISTS, MOMENTS, nodeLink, NOTES, ROOT, searchLink, searchOf, type Node } from '@swanflowy/core';
+import { comesFrom, endSearch, linkProps, linkTo, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
-import { outline, sync, syncNow, type SyncState } from '../data/engine.ts';
+import { outline, sync, syncNow, useOutlineVersion, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
-import { indentRows, outdentRows, pickFiles, setKind, shiftRows, toggleDoneRows, undo } from '../outline/actions.ts';
+import { indentRows, outdentRows, pickFiles, setKind, shiftRows, undo } from '../outline/actions.ts';
 import { addDate, commandsFor, editNote } from '../outline/commands.ts';
+import { setQuiet } from '../outline/motion.ts';
 import { nameOf } from '../outline/names.ts';
-import { isTitle, live, rowOf, selectedRows } from '../screen.ts';
+import { spotOf } from '../outline/spot.ts';
+import { ADDED, FIXED, PLACES, type Page } from '../places.ts';
+import { caretNow, focusLater, isTitle, live, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
-import { openCapture, setPreference, toast, ui, UNSELECTED, type Page } from '../ui.ts';
-import { ADDED, FIXED, PLACES } from './places.ts';
-
-export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
+import { NARROW, openCapture, say, setPreference, toast, ui, UNSELECTED } from '../ui.ts';
+import { useFocusIn } from '../Veil.tsx';
+import { keepCaret, Music } from './Music.tsx';
 
 const SYNC: Record<SyncState, [typeof CloudCheck, string]> = {
   local: [Smartphone, 'Kept on this phone only'], syncing: [RefreshCw, 'Syncing…'], synced: [CloudCheck, 'Everything is synced'],
@@ -27,6 +29,13 @@ function SyncBadge() {
   const { state, message, diskProblem, files, fileProblem } = useStore(sync, (s) => s);
   const waiting = useSyncExternalStore(outline.subscribe, () => outline.pendingCount);
   const refused = useSyncExternalStore(outline.subscribe, () => outline.refusedCount);
+  // Once when the network goes, and once when it is back. In between it is tried again all the time.
+  const last = useRef<SyncState>(null);
+  useEffect(() => {
+    if (state === last.current || (state !== 'synced' && !(state === 'offline' && last.current))) return;
+    if (last.current) say(SYNC[state][1]);
+    last.current = state;
+  }, [state]);
   // The last keystrokes are on their way for a moment.
   const sending = state === 'synced' && waiting > refused;
   const stuck = state === 'synced' && (refused > 0 || fileProblem !== '');
@@ -45,7 +54,7 @@ function SyncBadge() {
 }
 
 export function TopBar() {
-  const { page, root, query } = useStore(ui, (s) => s);
+  const { page, root, query, quiet, sidebar } = useStore(ui, (s) => s);
   useOutlineVersion();
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -54,26 +63,28 @@ export function TopBar() {
   const trail = root === ROOT ? [] : outline.ancestors(root);
   return (
     <header className="topbar">
-      <button className="icon" aria-label="Menu" title="Menu" onClick={() => setPreference({ sidebar: !ui.get().sidebar })}><Menu size={19} /></button>
+      <button className="icon" aria-label="Menu" title="Menu" aria-expanded={sidebar} onClick={() => setPreference({ sidebar: !ui.get().sidebar })}><Menu size={19} /></button>
       <nav className="trail" aria-label="Where you are">
         {page !== 'outline' ? <span>{PLACES[page].name}</span> : (
           <>
-            <a href="#/" aria-label="Home" className="home">{root === ROOT ? 'Home' : <House size={16} />}</a>
-            {trail.map((n) => <a key={n.id} href={linkTo(n.id)}>{nameOf(n.id)}</a>)}
+            <a {...linkProps('#/')} aria-label="Home" className="home">{root === ROOT ? 'Home' : <House size={16} />}</a>
+            {trail.map((n) => <a key={n.id} {...linkProps(linkTo(n.id))}>{nameOf(n.id)}</a>)}
           </>
         )}
       </nav>
+      <Music />
       <button className="icon add-top" aria-label="Quick add" title={`Quick add (${MOD}J)`} onClick={() => openCapture()}><Plus size={20} /></button>
       <label className={`search${query ? ' active' : ''}`}>
         <Search size={16} />
         <input
           ref={field} type="search" placeholder="Search" aria-label="Search" defaultValue={query} enterKeyHint="search" autoCapitalize="none"
           onChange={(e) => setQuery(e.target.value)}
+          onFocus={(e) => comesFrom(spotOf(e.relatedTarget)?.row ?? null)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               e.currentTarget.value = '';
-              setQuery('');
               e.currentTarget.blur();
+              endSearch();
             } else if (e.key === 'Enter' || e.key === 'ArrowDown') {
               e.preventDefault();
               document.querySelector<HTMLElement>('.rows [data-field=text]')?.focus();
@@ -83,24 +94,41 @@ export function TopBar() {
         {query && <button aria-label="Clear search" onClick={() => { field.current!.value = ''; setQuery(''); }}><X size={15} /></button>}
       </label>
       <SyncBadge />
+      {quiet && <button className="icon focus" aria-label="End Focus" title="End Focus (Esc)" onPointerDown={keepCaret} onClick={() => setQuiet(false)}><X size={19} /></button>}
     </header>
   );
 }
 
-const DARK = matchMedia('(prefers-color-scheme: dark)');
-const onDark = (tell: () => void) => {
-  DARK.addEventListener('change', tell);
-  return () => DARK.removeEventListener('change', tell);
+const media = (list: MediaQueryList) => {
+  const onChange = (tell: () => void) => {
+    list.addEventListener('change', tell);
+    return () => list.removeEventListener('change', tell);
+  };
+  return () => useSyncExternalStore(onChange, () => list.matches);
 };
+const useDark = media(matchMedia('(prefers-color-scheme: dark)'));
+const useNarrow = media(NARROW);
+
+const closeMenu = () => setPreference({ sidebar: false });
+
+/** Behind the menu where that lies over the page: then it is a box like the others. */
+function BehindMenu({ menu }: { menu: RefObject<HTMLElement | null> }) {
+  useFocusIn(menu, closeMenu);
+  return <div className="veil side" onClick={closeMenu} />;
+}
 
 export function Sidebar() {
-  const { page, root, showDone, sidebar, theme } = useStore(ui, (s) => s);
-  const deviceIsDark = useSyncExternalStore(onDark, () => DARK.matches);
+  const { page, root, query, showDone, sidebar, theme, quiet } = useStore(ui, (s) => s);
+  const menu = useRef<HTMLElement>(null);
+  const isOver = useNarrow() && sidebar && !quiet;
+  const deviceIsDark = useDark();
   const isDark = theme === 'auto' ? deviceIsDark : theme === 'dark';
   const look = isDark ? 'Light mode' : 'Dark mode';
   useOutlineVersion();
   const marked = [...outline.walkMarked()];
   const starred = marked.filter((n) => n.starred !== null && !n.mirrorOf).sort((a, b) => a.starred! - b.starred! || outline.compare(a.id, b.id));
+  const search = page === 'outline' && query && searchLink(query, root);
+  const kept = search && starred.find((n) => searchOf(n.text) === search);
   const has = (id: string) => outline.children(ROOT).includes(id);
   const lists: Node[] = [];
   for (const id of outline.children(ROOT)) {
@@ -111,15 +139,11 @@ export function Sidebar() {
   // Nobody sees the numbers while the sidebar is closed.
   const { overdue, today } = sidebar ? agenda(outline, new Date(), marked) : { overdue: [], today: [] };
   const link = (to: string, on: boolean, icon: React.ReactNode, text: string, count = 0) => (
-    <a key={to} href={to} aria-current={on ? 'page' : undefined} onClick={(e) => {
-      e.preventDefault();
-      if (innerWidth <= 900) setPreference({ sidebar: false });
-      go(to);
-    }}>{icon}<span>{text}</span>{count > 0 && <small>{count}</small>}</a>
+    <a key={to} {...linkProps(to)} aria-current={on ? 'page' : undefined}>{icon}<span>{text}</span>{count > 0 && <small>{count}</small>}</a>
   );
   const place = (at: Page, count = 0) => {
     const { name, to, icon: Icon } = PLACES[at];
-    const isHere = page === 'outline' && isDay(root) ? at === 'journal' : page === at && (at !== 'outline' || root === ROOT);
+    const isHere = page === 'trends' || (page === 'outline' && isDay(root)) ? at === 'journal' : page === at && (at !== 'outline' || (root === ROOT && !kept));
     return link(to, isHere, <Icon size={17} />, name, count);
   };
   const waiting = outline.children(INBOX).filter((id) => outline.content(id)?.done === null).length;
@@ -129,8 +153,8 @@ export function Sidebar() {
   };
   return (
     <>
-      {sidebar && <div className="veil side" onClick={() => setPreference({ sidebar: false })} />}
-      <aside className={sidebar ? 'open' : ''} inert={!sidebar}>
+      {isOver && <BehindMenu menu={menu} />}
+      <aside ref={menu} className={sidebar ? 'open' : ''} inert={!sidebar} aria-label="Menu" role={isOver ? 'dialog' : undefined} aria-modal={isOver || undefined}>
         {place('outline')}
         {place('today', overdue.length + today.length)}
         {place('upcoming')}
@@ -138,12 +162,14 @@ export function Sidebar() {
         {list(NOTES)}
         {place('ideas')}
         {place('journal')}
-        {checkIns(outline).length > 0 && place('trends')}
         {ADDED.filter(has).map((id) => list(id))}
         {has(MOMENTS) && outline.children(MOMENTS).map((id) => link(nodeLink(id), page === 'outline' && root === id, <Heart size={17} />, nameOf(id)))}
         <button onClick={() => ui.set({ addPage: true })}><Plus size={17} /><span>Add a page…</span></button>
         {starred.length > 0 && <h2>Starred</h2>}
-        {starred.map((n) => link(nodeLink(n.id), root === n.id, <Star size={15} />, nameOf(n.id)))}
+        {starred.map((n) => {
+          const to = searchOf(n.text);
+          return to ? link(to, n === kept, <Search size={15} />, nameOf(n.id)) : link(nodeLink(n.id), root === n.id, <Star size={15} />, nameOf(n.id));
+        })}
         {lists.length > 0 && <h2>Lists</h2>}
         {lists.map((n) => link(nodeLink(n.id), page === 'outline' && root === n.id, <i className="dot" />, nameOf(n.id)))}
         <div className="foot">
@@ -165,8 +191,25 @@ export function Sidebar() {
 
 /** On a phone, writing something down is one tap away on every page. */
 export function AddBubble() {
-  const busy = useStore(ui, (s) => s.editing !== null || s.selection !== null || s.picked !== null || s.sidebar || s.page === 'settings' || s.page === 'trash');
-  return busy ? null : <button className="bubble" aria-label="Quick add" onClick={() => openCapture()}><Plus size={26} /></button>;
+  const busy = useStore(ui, (s) => s.editing !== null || s.selection !== null || s.picked !== null || s.sidebar || s.quiet || s.page === 'settings' || s.page === 'trash');
+  const isAway = useScrollsDown();
+  return busy ? null : <button className="bubble" data-away={isAway || undefined} aria-label="Quick add" onClick={() => openCapture()}><Plus size={26} /></button>;
+}
+
+/** Whoever scrolls down is looking for something, and the button would lie on it. It is back with the first move up. */
+function useScrollsDown() {
+  const [isDown, setDown] = useState(false);
+  useEffect(() => {
+    let last = scrollY;
+    const look = () => {
+      if (Math.abs(scrollY - last) < 12 && scrollY > 0) return;
+      setDown(scrollY > last && scrollY > 0);
+      last = scrollY;
+    };
+    addEventListener('scroll', look, { passive: true });
+    return () => removeEventListener('scroll', look);
+  }, []);
+  return isDown;
 }
 
 /** Where the page does not shrink for the keyboard of a phone, what is at the bottom is lifted by what the keyboard covers. */
@@ -182,7 +225,10 @@ export function liftAboveKeyboard() {
 const button = (label: string, icon: React.ReactNode, act: () => void, off = false, pressed?: boolean) => (
   <button key={label} aria-label={label} title={label} disabled={off} aria-pressed={pressed} onClick={act}>{icon}</button>
 );
-const openMenu = (key: string) => ui.set({ menu: { key, x: innerWidth, y: (visualViewport?.height ?? innerHeight) - 60 } });
+const openMenu = (key: string) => {
+  const caret = caretNow();
+  ui.set({ menu: { key, x: innerWidth, y: (visualViewport?.height ?? innerHeight) - 60, back: () => caret && focusLater(caret) } });
+};
 
 /** Editing buttons above a phone's keyboard, for what a hardware keyboard has shortcuts for. */
 export function Toolbar() {
@@ -201,8 +247,8 @@ export function Toolbar() {
       {button('Move up', <ArrowUp size={20} />, () => shiftRows([row], -1), title)}
       {button('Move down', <ArrowDown size={20} />, () => shiftRows([row], 1), title)}
       {button('To-do', <SquareCheck size={20} />, () => setKind(row, todo ? 'bullet' : 'todo'), false, todo)}
-      {button('Note', <StickyNote size={19} />, () => editNote(row))}
       {button('Date', <CalendarDays size={19} />, () => addDate(row))}
+      {button('Note', <StickyNote size={19} />, () => editNote(row))}
       {button('Attach', <Paperclip size={19} />, () => pickFiles(row))}
       {button('Undo', <Undo2 size={20} />, undo)}
       {button('More', <MoreVertical size={20} />, () => openMenu(row.key))}

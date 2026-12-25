@@ -49,7 +49,10 @@ test('questions of the journal: asked on Today, answered in a line, and read tog
 
 test('a check-in that is in use only offers what its numbers still mean something in', async ({ app }) => {
   await go(app, '#/journal');
-  for (const name of ['Drinks', 'Mood', 'Exercise']) await press(app, name);
+  for (const name of ['Drinks', 'Mood']) await press(app, name);
+  await press(app, 'New check-in');
+  await press(app, 'Exercise');
+  await press(app, 'Add');
   const kinds = async (name: string) => {
     if (await app.getByRole('button', { name, exact: true }).and(app.locator('.chips button')).count()) await app.locator('.chips').getByRole('button', { name, exact: true }).click();
     await press(app, `${name}, change it`);
@@ -76,8 +79,12 @@ test('pages for goals, values and moments: only there for who adds them', async 
   await press(app, /^Values/);
   await expect(app.locator('.title .text')).toHaveText('Values');
   await expect.poll(async () => (await outlineOf(app)).map((l) => l.trim())).toEqual(['Mine', '', 'Ours', '']);
+  // Why there are two is said until something is written.
+  const why = app.getByText('Ours for you and someone close to you');
+  await expect(why).toBeVisible();
   await app.locator('.outline .row').nth(1).locator('.text').click();
   await app.keyboard.type('Curiosity');
+  await expect(why).toHaveCount(0);
   await synced(app);
   // They are in the menu, not between the lists on Home, and on every device.
   await go(app, '#/');
@@ -213,6 +220,16 @@ test('the private page: hidden from agents that see everything else, with pages 
   expect(await total('spare key')).toBe(0);
   expect(await total('allergies')).toBe(0);
 
+  // A page that was only looked at leaves the menu again.
+  await press(app, 'Add a page…');
+  await press(app, /^Goals/);
+  await expect(app.locator('.title .text')).toHaveText('Goals');
+  await expect(inMenu(app, 'Goals')).toBeVisible();
+  await app.locator('.toast', { hasText: 'Goals is in the menu now' }).getByRole('button', { name: 'Undo' }).click();
+  await expect(inMenu(app, 'Goals')).toHaveCount(0);
+  await expect(app.locator('.page h1')).toHaveText('Today');
+  await synced(app);
+
   // The dialog fits a phone, and does not offer the page that is there.
   const phone = await device(devices['Pixel 7']);
   await phone.getByRole('button', { name: 'Menu' }).click();
@@ -224,6 +241,7 @@ test('the private page: hidden from agents that see everything else, with pages 
   await expect(dialog.getByRole('button', { name: /^Goals/ })).toBeVisible();
   await expect(dialog.getByRole('button', { name: /^Private/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'House' }).tap();
+  await expect(phone.locator('.toast')).toContainText('6 to-dos of it have dates');
   await expect(phone.locator('.outline')).toContainText('Change the furnace filter');
   await synced(phone);
 });

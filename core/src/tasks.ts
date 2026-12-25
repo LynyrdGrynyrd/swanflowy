@@ -1,6 +1,6 @@
 import { finishedOn, type Tree } from './commands.ts';
 import { DAY, dayOf, formatDate, parseDate, parseDue, splitDue } from './dates.ts';
-import { fromText } from './formats.ts';
+import { DASHES, fromText } from './formats.ts';
 import type { Outline } from './outline.ts';
 import { addressesIn, addressOf, dueIn, duesIn, isAddress, link, parseInline, type Due } from './text.ts';
 import type { Node, Priority } from './types.ts';
@@ -109,6 +109,9 @@ const LONGEST = 9;
 /** Dates in shorthand that is more often something else in a sentence: a name, a quantity, a fraction. */
 const DOUBTFUL = /^(tom|tod|tmr|sat|sun|night|morning|afternoon|evening|noon|midnight)$|^\d+ ?[a-z]+$|^\d{1,2}[/:]\d{1,2}$|^(the )?\d+(st|nd|rd|th)$/;
 
+/** "Cut the sugar by 1/2 cup". */
+const FRACTION = /^by (1\/[2348]|2\/3|3\/4) (?!at )[a-z]/i;
+
 /**
  * Finds a date and a priority in something typed or spoken: "call Ana friday
  * at 3pm p1". Phrases in `keep` are left alone; the user said they are words.
@@ -148,7 +151,7 @@ function findDue(text: string, now: Date, keep: readonly string[]) {
       const from = words[i]!.from;
       const phrase = text.slice(from, words[i + n - 1]!.to).replace(/(?<![ap]\.m)[.,;:!?)]+$/i, '');
       const bare = phrase.toLowerCase().replace(/^(?:due |by |on |due by |due on )/, '');
-      if (!bare || (DOUBTFUL.test(bare) && !/^\d{1,2} ?[ap]m$/.test(bare) && !(phrase !== bare && /^sat|^sun|\/|th|st|nd|rd/.test(bare)))) continue;
+      if (!bare || FRACTION.test(text.slice(from)) || (DOUBTFUL.test(bare) && !/^\d{1,2} ?[ap]m$/.test(bare) && !(phrase !== bare && /^sat|^sun|\/|th|st|nd|rd/.test(bare)))) continue;
       const due = parseDue(bare, now);
       if (due && !keep.some((k) => k.includes(phrase))) return { from, to: from + phrase.length, phrase, due };
     }
@@ -158,9 +161,10 @@ function findDue(text: string, now: Date, keep: readonly string[]) {
 
 export type Capture = 'todo' | 'note' | 'idea';
 
+const IN_FRONT = new RegExp(`^(\\d+[.)]|[${DASHES}])\\s+`);
 /** The addresses, when there is nothing else in it. Chrome shares several tabs as "1. https://…", one to a line. */
 function onlyAddresses(input: string): string[] | null {
-  const lines = input.split('\n').map((l) => l.trim().replace(/^(\d+[.)]|[-*•])\s+/, '')).filter(Boolean);
+  const lines = input.split('\n').map((l) => l.trim().replace(IN_FRONT, '')).filter(Boolean);
   return lines.length && lines.every(isAddress) ? [...new Set(lines)] : null;
 }
 

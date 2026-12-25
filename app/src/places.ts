@@ -1,6 +1,5 @@
 import { GOALS, INBOX, NOTES, PRIVATE, VALUES } from '@swanflowy/core';
 import { Book, CalendarRange, ChartColumn, Compass, House, Inbox, Lightbulb, LockKeyhole, NotebookText, Settings, Sun, Target, Trash2, type LucideIcon } from 'lucide-react';
-import type { Page } from '../ui.ts';
 
 export interface Place {
   name: string;
@@ -9,7 +8,7 @@ export interface Place {
 }
 
 /** The pages there are, by the name in their address. */
-export const PLACES: Record<Page, Place> = {
+export const PLACES = {
   outline: { name: 'Home', to: '#/', icon: House },
   today: { name: 'Today', to: '#/today', icon: Sun },
   upcoming: { name: 'Upcoming', to: '#/upcoming', icon: CalendarRange },
@@ -18,7 +17,8 @@ export const PLACES: Record<Page, Place> = {
   trends: { name: 'Trends', to: '#/trends', icon: ChartColumn },
   trash: { name: 'Trash', to: '#/trash', icon: Trash2 },
   settings: { name: 'Settings', to: '#/settings', icon: Settings },
-};
+} satisfies Record<string, Place>;
+export type Page = keyof typeof PLACES;
 
 /** Lists with a place in the menu, and what they are for. The last ones are only there for who adds them. */
 export const FIXED: Record<string, { icon: LucideIcon; about: string }> = {

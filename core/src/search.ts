@@ -29,6 +29,8 @@ function indexed(node: Node): Indexed {
 }
 
 type Test = (node: Node, ix: Indexed) => boolean;
+/** What is completed can be hidden. Who asks for it with this gets it all the same. */
+const isDone: Test = (n) => n.done !== null;
 
 /** One of the things that are asked for: any of its terms will do. */
 type Part = { test: Test; /** A word or a tag, and not something like is:todo. */ word: boolean; minus: boolean }[];
@@ -44,17 +46,27 @@ export interface Query {
   words: string[];
   /** Asks about completed bullets explicitly, so they should be shown. */
   wantsDone: boolean;
+  /** What looks like a filter and is none, such as is:foo. It is looked for as a word. */
+  unread: string[];
 }
 
 /** The day in "next_week" or "2026-12-25". */
 const dayIn = (value: string, now: Date) => splitDue(parseWhen(value.replaceAll('_', ' '), now) ?? '').day;
+
+const A_DAY = 'a day such as 2026-12-25 or next_friday';
+const AN_AGE = 'an age such as 24h, 7d or 2w; -created:2w is what is older';
+/** What each filter takes, for those who get one wrong. */
+export const FILTERS: Record<string, string> = {
+  is: 'todo, idea, open, done, starred, repeating or board', priority: '1, 2, 3, any or none', has: 'note, file, image, date, reminder, tag or link',
+  date: `today, overdue, week or ${A_DAY}`, before: A_DAY, after: A_DAY, changed: AN_AGE, created: AN_AGE, by: 'agent or a name',
+};
 
 function operator(name: string, value: string, now: Date): Test | null {
   const v = fold(value);
   const today = formatDate(now);
   switch (name) {
     case 'is':
-      if (/^(done|complete|completed)$/.test(v)) return (n) => n.done !== null;
+      if (/^(done|complete|completed)$/.test(v)) return isDone;
       if (/^(open|incomplete|active)$/.test(v)) return (n) => n.done === null;
       if (/^(todo|task)s?$/.test(v)) return (n) => n.kind === 'todo';
       if (/^ideas?$/.test(v)) return (n) => n.kind === 'idea';
@@ -114,6 +126,7 @@ function operator(name: string, value: string, now: Date): Test | null {
 export function parseQuery(input: string, now = new Date()): Query | null {
   const words: string[] = [];
   const parts: Part[] = [];
+  const unread: string[] = [];
   let wantsDone = false;
   let joinNext = false;
   const tokens = [...input.matchAll(/(-?)(?:"([^"]*)"?|(\S+))/g)];
@@ -125,12 +138,10 @@ export function parseQuery(input: string, now = new Date()): Query | null {
     }
     const raw = phrase ?? bare;
     if (!raw) return;
-    let test: Test | null = null;
-    const op = phrase === undefined ? bare.match(/^([a-z]+):(.+)$/) : null;
-    if (op) {
-      test = operator(op[1]!, op[2]!, now);
-      if (test && op[1] === 'is' && /^(done|complete)/.test(op[2]!)) wantsDone = true;
-    }
+    const op = phrase === undefined ? bare.toLowerCase().match(/^([a-z]+):(.+)$/) : null;
+    let test = op && operator(op[1]!, op[2]!, now);
+    if (test === isDone && !minus) wantsDone = true;
+    if (op && !test && !op[2]!.startsWith('//')) unread.push(bare);
     const word = !test;
     if (!test && phrase === undefined && /^[#@]./.test(bare)) {
       const tag = fold(bare);
@@ -155,6 +166,7 @@ export function parseQuery(input: string, now = new Date()): Query | null {
     parts,
     words,
     wantsDone,
+    unread,
     test: (node) => {
       const ix = indexed(node);
       return parts.every((part) => has(part, node, ix));
@@ -178,6 +190,8 @@ export interface SearchResult {
   expanded: Set<string>;
   /** Bullets created or edited since searching; they stay even if they no longer match. */
   keep: Set<string>;
+  /** How many bullets match, without those that only lead to them. */
+  hits: number;
 }
 
 /**
@@ -202,6 +216,7 @@ export function* searching(o: Outline, rootCid: string, query: Query, showDone: 
   // Content reached through several mirrors is listed once. If it did not match in one place, it may in another, where less is missing.
   const seen = new Map<string, number>([[rootCid, 0]]);
   let n = 0;
+  let hits = 0;
   const visit = function* (cid: string, under: string, missing: Part[]): Steps<boolean> {
     let any = false;
     // A copy, because edits can come in during a pause.
@@ -213,6 +228,7 @@ export function* searching(o: Outline, rootCid: string, query: Query, showDone: 
       if (++n % STEP === 0) yield;
       const key = under + id;
       const hit = query.testInside(node, missing);
+      if (hit) hits++;
       seen.set(own, hit ? 0 : missing.length);
       const below = o.children(own).length > 0 && (yield* visit(own, keysUnder({ key, id, cid: own }), query.missingInside(node, missing)));
       if (hit || below) {
@@ -225,7 +241,7 @@ export function* searching(o: Outline, rootCid: string, query: Query, showDone: 
   // The opened bullet and those above it are not in the results, but say what these are about.
   const above = [...o.ancestors(rootCid), o.get(rootCid)].filter((node) => node !== undefined);
   yield* visit(rootCid, '', above.reduce((missing, node) => query.missingInside(node, missing), query.parts));
-  return { shown, expanded: new Set(), keep: new Set() };
+  return { shown, expanded: new Set(), keep: new Set(), hits };
 }
 
 /** Reads every bullet once, so that the first letter of a search does not have to wait for it. */

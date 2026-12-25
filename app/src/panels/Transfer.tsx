@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bookmark } from 'lucide-react';
-import { formatDate, fromJournalTable, fromOpml, fromText, fromTodoist, insertTrees, isDay, remove, ROOT, toOpml, toText, type TodoistData, type Tree } from '@swanflowy/core';
+import { formatDate, fromJournalTable, fromOpml, fromText, fromTodoist, insertTrees, isDay, remove, ROOT, toJournalTable, toOpml, toText, type TodoistData, type Tree } from '@swanflowy/core';
 import { go, openBullet, START } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { bringBack } from '../data/copy.ts';
@@ -8,9 +8,10 @@ import { api, outline } from '../data/engine.ts';
 import { chooseFiles, saveFile } from '../data/files.ts';
 import { readKeep } from '../data/keep.ts';
 import { undo } from '../outline/actions.ts';
+import { write } from '../outline/commands.ts';
+import { PLACES } from '../places.ts';
 import { fail, toast } from '../ui.ts';
 import { useCopy } from './OnlyHere.tsx';
-import { PLACES } from './places.ts';
 
 /** Everything that is imported goes into one new bullet, to sort out from there. */
 function put(name: string, trees: Tree[], message: (bullets: number) => string) {
@@ -41,9 +42,13 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
   const copy = async (file: File) => {
     setBusy('Reading…');
     try {
-      const { bullets, damaged, missing } = await bringBack(file, setBusy);
+      const { bullets, damaged, damagedFiles, missing } = await bringBack(file, setBusy);
       if (bullets) go(START);
-      const left = [damaged && `${damaged} damaged ${damaged === 1 ? 'bullet' : 'bullets'} left out`, missing && `${missing} ${missing === 1 ? 'file was' : 'files were'} not in it`].filter(Boolean);
+      const left = [
+        damaged && `${damaged} damaged ${damaged === 1 ? 'bullet' : 'bullets'} left out`,
+        damagedFiles && `${damagedFiles} damaged ${damagedFiles === 1 ? 'file' : 'files'} left out`,
+        missing && `${missing} ${missing === 1 ? 'file was' : 'files were'} not in it`,
+      ].filter(Boolean);
       const what = bullets ? `Brought back ${bullets} ${bullets === 1 ? 'bullet' : 'bullets'}` : 'All of that copy is here already, or in the trash';
       toast([what, ...left].join('. '), bullets ? { label: 'Undo', run: undo } : undefined, 12_000);
     } finally {
@@ -130,6 +135,10 @@ export function Export() {
         <button onClick={() => void saveFile(`swanflowy-${day()}.opml`, new Blob([toOpml(outline, top())], { type: 'text/x-opml' })).catch(fail)}>Export OPML</button>
         <button onClick={() => void saveFile(`swanflowy-${day()}.txt`, new Blob([toText(outline, top())], { type: 'text/plain' })).catch(fail)}>Export text</button>
       </div>
+      <p>For a spreadsheet, there is the journal, with a line for each day. Swanflowy can read that file again. Photos, files, voice notes and stars are not in it.</p>
+      <div className="buttons">
+        <button onClick={() => void saveFile(`swanflowy-journal-${day()}.csv`, new Blob([toJournalTable(outline)], { type: 'text/csv' })).catch(fail)}>Export the journal</button>
+      </div>
     </>
   );
 }
@@ -158,12 +167,12 @@ export function Clipper() {
   return (
     <>
       <p>
-        {inBrowser ? 'Drag this to your bookmarks bar.' : 'Open Swanflowy in a tab of your browser. This place then has a button to drag to your bookmarks bar.'}
+        {inBrowser ? 'Drag this to your bookmarks bar. Or press it, and paste what it copies as the address of a new bookmark.' : 'Open Swanflowy in a tab of your browser. This place then has a button to drag to your bookmarks bar.'}
         {' '}On any page, it opens quick add with the title, the link, and the text you selected.
       </p>
       {inBrowser && (
         <div className="buttons">
-          <a ref={link} className="bookmark" onClick={(e) => { e.preventDefault(); toast('Drag it to your bookmarks bar'); }}><Bookmark size={16} />Save to Swanflowy</a>
+          <a ref={link} className="bookmark" onClick={(e) => { e.preventDefault(); void write(bookmark(), 'Copied. Paste it as the address of a new bookmark.'); }}><Bookmark size={16} />Save to Swanflowy</a>
         </div>
       )}
     </>

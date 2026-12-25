@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
-import { checkedOn, checkIn, checkIns, isAnswer, nodeLink, readDay, readNumber, titleOf, type CheckIn, type Node } from '@swanflowy/core';
-import { go } from '../address.ts';
-import { outline } from '../data/engine.ts';
-import { useOutlineVersion } from '../panels/chrome.tsx';
+import { checkedOn, checkIn, checkIns, isAnswer, isWeather, isYesOrNo, nodeLink, questions, readDay, readNumber, titleOf, toFace, type CheckIn, type Node } from '@swanflowy/core';
+import { linkProps } from '../address.ts';
+import { outline, useOutlineVersion } from '../data/engine.ts';
 import { run } from '../screen.ts';
 import { openCapture } from '../ui.ts';
+import { WeatherSource } from './WeatherSource.tsx';
 
 const FACES = ['awful', 'bad', 'okay', 'good', 'great'];
 const MOUTHS = ['M8 16.5q4-4 8 0', 'M8.5 15.8q3.5-2 7 0', 'M8.5 15h7', 'M8.5 14.2q3.5 2 7 0', 'M8 13.5q4 4.5 8 0'];
@@ -18,7 +18,6 @@ export const Face = ({ value, size = 22, filled }: { value: number; size?: numbe
     <path d="M9 9.5h.01M15 9.5h.01" strokeWidth="2.4" />
   </svg>
 );
-const toFace = (value: number) => Math.min(5, Math.max(1, Math.round(value)));
 export const faceOf = (value: number) => FACES[toFace(value) - 1]!;
 
 /** A name in the middle of a sentence. One like "TV" stays as it is. */
@@ -27,7 +26,7 @@ export const inside = (name: string) => (/^\p{Lu}(?!\p{Lu})/u.test(name) ? name[
 /** What was checked in, in words: "good", "walk", "2 coffee", "7.5 h sleep". */
 export function inWords({ name, kind, unit }: CheckIn, value: number): string {
   if (kind === 'faces') return faceOf(value);
-  if (kind === 'yes' || kind === 'words') return value ? inside(name) : `no ${inside(name)}`;
+  if (isYesOrNo(kind)) return value ? inside(name) : `no ${inside(name)}`;
   return [value, unit, inside(name)].filter((part) => part !== '').join(' ');
 }
 
@@ -41,7 +40,8 @@ export function DayInWords({ day }: { day: string }) {
 /** Everything that can be checked in, for one day. */
 export function CheckLine({ day }: { day: string }) {
   useOutlineVersion();
-  const all = checkIns(outline).filter((c) => c.kind !== 'words');
+  // The server adds the weather when the day is over. Until then there is nothing to tap.
+  const all = checkIns(outline).filter((c) => c.kind !== 'words' && (!isWeather(c) || checkedOn(outline, day, c) !== null));
   if (!all.length) return null;
   return (
     <div className="check-line" role="group" aria-label="Check-ins">
@@ -49,6 +49,7 @@ export function CheckLine({ day }: { day: string }) {
         const Control = CONTROLS[c.kind as keyof typeof CONTROLS];
         return <Control key={c.id} c={c} value={checkedOn(outline, day, c)} set={(v) => run(checkIn(outline, day, c, v))} />;
       })}
+      {all.some(isWeather) && <WeatherSource />}
     </div>
   );
 }
@@ -70,24 +71,29 @@ const Faces = ({ c, value, set }: Control) => (
 
 const YesOrNo = ({ c, value, set }: Control) => <button className="pill" aria-pressed={!!value} onClick={() => set(value ? null : 1)}>{c.name}</button>;
 
-const Count = ({ c, value, set }: Control) => (
-  <span className={`pill${value ? ' on' : ''}`}>
-    {!!value && <button aria-label={`One less: ${c.name}`} onClick={() => set(value > 1 ? value - 1 : null)}><Minus size={15} /></button>}
-    <button aria-label={`One more: ${c.name}, now ${value ?? 0}`} onClick={() => set((value ?? 0) + 1)}>
-      {c.goal?.per === 'day' ? <span><b>{value ?? 0}</b> of {c.goal.n} {inside(c.name)}</span> : value ? <span><b>{value}</b> {inside(c.name)}</span> : c.name}
-      <Plus size={15} />
-    </button>
-  </span>
-);
+const Count = ({ c, value, set }: Control) => {
+  const [n, of] = c.goal?.per === 'day' ? [value ?? 0, `of ${c.goal.n} `] : [value || null, ''];
+  return (
+    <span className={`pill${value ? ' on' : ''}`}>
+      {!!value && <button aria-label={`One less: ${c.name}`} onClick={() => set(value > 1 ? value - 1 : null)}><Minus size={15} /></button>}
+      <button aria-label={`One more: ${n === null ? c.name : `${n} ${of}${inside(c.name)}`}`} onClick={() => set((value ?? 0) + 1)}>
+        {n === null ? c.name : <span><b>{n}</b> {of}{inside(c.name)}</span>}
+        <Plus size={15} />
+      </button>
+    </span>
+  );
+};
 
 function Amount({ c, value, set }: Control) {
   const [editing, setEditing] = useState(false);
+  /** It was ended with a key, and the focus goes back to the button. */
+  const byKey = useRef(false);
   const what = `${c.unit ? `${c.unit} ` : ''}${inside(c.name)}`;
-  if (!editing) return <button className="pill" aria-pressed={value !== null} onClick={() => setEditing(true)}>{value === null ? c.name : <span><b>{value}</b> {what}</span>}</button>;
+  if (!editing) return <button className="pill" autoFocus={byKey.current} aria-pressed={value !== null} onClick={() => setEditing(true)}>{value === null ? c.name : <span><b>{value}</b> {what}</span>}</button>;
   return (
     <label className="pill">
       <input
-        autoFocus inputMode="decimal" size={4} defaultValue={value ?? ''} aria-label={c.unit ? `${c.name} in ${c.unit}` : c.name} onFocus={(e) => e.target.select()}
+        autoFocus inputMode="decimal" size={4} defaultValue={value ?? ''} aria-label={c.unit ? `${c.name} in ${c.unit}` : c.name} onFocus={(e) => { byKey.current = false; e.target.select(); }}
         onBlur={(e) => {
           const v = readNumber(e.target.value);
           if (v !== undefined) set(v);
@@ -95,7 +101,11 @@ function Amount({ c, value, set }: Control) {
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape') e.currentTarget.value = String(value ?? '');
-          if (e.key === 'Escape' || e.key === 'Enter') e.currentTarget.blur();
+          if (e.key !== 'Escape' && e.key !== 'Enter') return;
+          // Or the same Enter would press the button.
+          e.preventDefault();
+          byKey.current = true;
+          e.currentTarget.blur();
         }}
       />
       {what}
@@ -105,12 +115,9 @@ function Amount({ c, value, set }: Control) {
 
 const CONTROLS = { faces: Faces, yes: YesOrNo, count: Count, number: Amount };
 
-/** What is asked every day. */
-const questions = () => checkIns(outline).filter((c) => c.kind === 'words');
-
 /** What was written on a day, as plain lines. An answer has the name of its question above it. */
 export function Written({ nodes, most }: { nodes: readonly Node[]; most: number }) {
-  const asked = questions();
+  const asked = questions(outline);
   const names = nodes.map((n) => asked.find((c) => isAnswer(n, c))?.name);
   return (
     <>
@@ -126,7 +133,7 @@ export function Written({ nodes, most }: { nodes: readonly Node[]; most: number 
 export function Questions({ day }: { day: string }) {
   useOutlineVersion();
   const { written } = readDay(outline, day);
-  return questions().filter((c) => !written.some((n) => isAnswer(n, c)))
+  return questions(outline).filter((c) => !written.some((n) => isAnswer(n, c)))
     .map((c) => <button key={c.id} className="jot" onClick={() => openCapture({ as: 'note', to: day, answers: c })}>{c.question || c.name}</button>);
 }
 
@@ -134,11 +141,10 @@ export function Questions({ day }: { day: string }) {
 export function AboutToday({ day }: { day: string }) {
   useOutlineVersion();
   const { written } = readDay(outline, day);
-  const link = nodeLink(day);
   return (
     <div className="about">
       <CheckLine day={day} />
-      {written.length > 0 && <a className="written" href={link} onClick={(e) => { e.preventDefault(); go(link); }}><Written nodes={written} most={3} /></a>}
+      {written.length > 0 && <a className="written" {...linkProps(nodeLink(day))}><Written nodes={written} most={3} /></a>}
       <Jot day={day} more={written.length > 0} />
     </div>
   );

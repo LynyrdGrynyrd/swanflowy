@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, SquareCheck } from 'lucide-react';
-import { isMoments, layout, parseQuery, respelling, ROOT, searching, type Query, type SearchResult, type Steps } from '@swanflowy/core';
+import { isMoments, layout, parseQuery, respelling, ROOT, searching, YEARLY, type Query, type SearchResult, type Steps } from '@swanflowy/core';
 import { reveal, searchIn } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
+import { FIXED } from '../places.ts';
 import { isApart, linger, live, peekFocus, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
+import { AboutHeadings } from '../panels/AddPage.tsx';
 import { AboutPage } from '../panels/AboutPage.tsx';
-import { FIXED } from '../panels/places.ts';
+import { KeepSearch } from '../panels/KeepSearch.tsx';
 import { useStore } from '../store.ts';
-import { ui, UNSELECTED } from '../ui.ts';
+import { say, setPreference, ui, UNSELECTED } from '../ui.ts';
 import { addChild } from './actions.ts';
 import { Board } from './Board.tsx';
 import { endIn, setCaret } from './caret.ts';
@@ -64,6 +66,13 @@ export function OutlineView() {
     return inPieces(finding(root, query, q, showDone), setLatest);
   }, [query, root, showDone]);
   const found = query && latest?.root === root ? latest : null;
+
+  // Once the typing is over.
+  useEffect(() => {
+    if (!found) return;
+    const timer = setTimeout(() => say(`${found.result.hits || 'Nothing'} found${found.instead ? ` for “${found.instead.trim()}”` : ''}`), 1000);
+    return () => clearTimeout(timer);
+  }, [found]);
 
   const view = useMemo(() => {
     live.search = found?.result ?? null;
@@ -129,12 +138,16 @@ export function OutlineView() {
   return (
     <div className={`outline${picked ? ' picking' : ''}`} ref={container}>
       {root !== ROOT && <Title id={root} />}
-      {query && from !== ROOT && (
-        <div className="chips"><button aria-pressed={root !== ROOT} onClick={() => searchIn(root === ROOT ? from : ROOT)}>Only in {nameOf(from)}</button></div>
+      {query.trim() && (
+        <div className="chips">
+          {from !== ROOT && <button aria-pressed={root !== ROOT} onClick={() => searchIn(root === ROOT ? from : ROOT)}>Only in {nameOf(from)}</button>}
+          <KeepSearch key={query} query={query} root={root} isEmpty={!found?.result.shown.size || !!found.instead} />
+        </div>
       )}
       {found?.instead && <p className="hint instead">Nothing matches “{found.query.trim()}”. This is for “{found.instead.trim()}”.</p>}
       {boardRoot ? <Board row={null} cid={root} selected={selected} /> : (
-        <div className={`rows${selected.size ? ' selecting' : ''}`}>
+        // A list with levels, and not a tree: in a tree the arrows open and close, here they move the caret.
+        <div className={`rows${selected.size ? ' selecting' : ''}`} role="list">
           {view.rows.slice(0, drawn).flatMap((row) => {
             const line = <RowView key={row.key} row={row} selected={selected.has(row.key)} />;
             return row.board ? [line, <Board key={`${row.key} board`} row={row} cid={row.cid} selected={selected} />] : [line];
@@ -142,15 +155,17 @@ export function OutlineView() {
           {drawn < view.rows.length && <div ref={sentinel} className="sentinel" />}
         </div>
       )}
-      {nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && ' Completed bullets are hidden.'}</p>}
+      {nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && <> Completed bullets are hidden. <button onClick={() => setPreference({ showDone: true })}>Show them</button></>}</p>}
       {!query && nothing && root in FIXED && <p className="empty">{FIXED[root]!.about}</p>}
       {!query && !boardRoot && !isMoments(outline, root) && (
         <button className={nothing ? 'start' : 'add-row'} aria-label={nothing ? undefined : 'Add bullet'} onClick={() => addChild(null, root, 'last')}>
           <Plus size={16} />{nothing && 'Start writing'}
         </button>
       )}
+      {!query && YEARLY.includes(root) && <AboutHeadings id={root} />}
       {!query && nothing && root === ROOT && <Hints />}
       {!query && root !== ROOT && <LinkedFrom key={root} id={root} />}
+      <p id="about-bullet" hidden />
     </div>
   );
 }

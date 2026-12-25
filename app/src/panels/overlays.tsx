@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Ellipsis, X } from 'lucide-react';
-import { blankNode, CHECK_INS, compareTexts, describeDue, describeMoment, describeRepeat, findBullets, finish, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, MOMENTS, moveDue, parseDate, parseDue, respelling, ROOT, splitDue, titleOf, type FileRef, type Node, type Version } from '@swanflowy/core';
+import { addDays, blankNode, CHECK_INS, compareTexts, describeDue, describeMoment, describeRepeat, findBullets, finish, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, MOMENTS, moveDue, parseDate, parseDue, respelling, ROOT, searchOf, splitDue, type FileRef, type Node, type Version } from '@swanflowy/core';
 import { go, openBullet, placeFor, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { api, outline, syncNow } from '../data/engine.ts';
@@ -8,17 +9,18 @@ import { useFileUrl } from '../data/files.ts';
 import { ALT, MOD, MOVE } from '../keys.ts';
 import { firstDayOfWeek } from '../locale.ts';
 import { replaceText, undo } from '../outline/actions.ts';
-import { keepPlace } from '../outline/caret.ts';
 import { commandsFor, FIRST, type Command } from '../outline/commands.ts';
-import { nameOf, pathOf } from '../outline/names.ts';
+import { labelOf, nameOf, pathOf } from '../outline/names.ts';
 import { mirrorTo, moveInto } from '../outline/place.ts';
-import { suggest } from '../outline/suggest.ts';
+import { pointTo } from '../outline/suggest.ts';
 import { inPieces } from '../pieces.ts';
+import { PLACES, type Place } from '../places.ts';
 import { permissionState, type Permission } from '../reminders.ts';
-import { focusLater, isTitle, rowOf, selectedRows } from '../screen.ts';
+import { focusLater, isTitle, rowOf, selectedRows, suggest } from '../screen.ts';
 import { useStore } from '../store.ts';
-import { toast, ui } from '../ui.ts';
-import { PLACES, type Place } from './places.ts';
+import { said, say, toast, ui } from '../ui.ts';
+import { Veil } from '../Veil.tsx';
+import { pinch } from './pinch.ts';
 
 /**
  * Keeps a floating box inside the part of the screen that the keyboard leaves free. With `cover` it may lie over the
@@ -41,62 +43,17 @@ function usePlacement(x: number, top: number, bottom: number, deps: unknown[], c
   return ref;
 }
 
-/** The boxes that are open, the top one last. */
-const veils: { box: HTMLElement; goBack: () => void }[] = [];
-const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select, textarea';
-
-/**
- * Covers the page behind a dialog or menu. It closes on the click, not on the press before it: otherwise the click of a
- * tap would land on whatever is underneath.
- */
-export function Veil({ close, escape = close, clear, children }: { close: () => void; escape?: () => void; clear?: boolean; children: React.ReactNode }) {
-  const pressed = useRef(false);
-  const latest = useRef(escape);
-  latest.current = escape;
-  const box = useRef<HTMLDivElement>(null);
-  // Before anything inside takes the focus. When this one takes the place of another, that one knows where to go back to.
-  const [goBack] = useState(() => keepPlace(veils.at(-1)?.goBack));
-  // Wherever the focus is. What is inside may want the key first.
-  useEffect(() => {
-    const me = { box: box.current!, goBack };
-    veils.push(me);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || veils.at(-1) !== me) return;
-      if (e.key === 'Escape') latest.current();
-      else if (e.key === 'Tab') {
-        const inside = [...me.box.querySelectorAll<HTMLElement>(FOCUSABLE)];
-        const [end, start] = e.shiftKey ? [inside[0], inside.at(-1)] : [inside.at(-1), inside[0]];
-        if (me.box.contains(document.activeElement) && document.activeElement !== end) return;
-        start?.focus();
-      } else return;
-      e.preventDefault();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      veils.splice(veils.indexOf(me), 1);
-      goBack();
-      document.removeEventListener('keydown', onKey);
-    };
-  }, []);
-  return (
-    <div className={`veil${clear ? ' clear' : ''}`} ref={box} onPointerDown={(e) => { pressed.current = e.target === e.currentTarget; }}
-      onClick={(e) => { if (pressed.current && e.target === e.currentTarget) close(); }}
-      onContextMenu={clear ? (e) => { e.preventDefault(); close(); } : undefined}>
-      {children}
-    </div>
-  );
-}
-
 export function SuggestList() {
   const { items, index, x, y, top } = useStore(suggest, (s) => s);
   const ref = usePlacement(x, top, y, [items, x, y]);
   useEffect(() => void ref.current?.children[index]?.scrollIntoView({ block: 'nearest' }), [index]);
+  useLayoutEffect(() => (items.length ? pointTo(index) : undefined), [items, index]);
   if (!items.length) return null;
   return (
-    <div className="popup suggest" ref={ref} role="listbox" aria-label="Suggestions">
+    <div className="popup suggest" ref={ref} id="suggestions" role="listbox" aria-label="Suggestions">
       {items.map((item, i) => (
         <button
-          key={i} role="option" aria-selected={i === index}
+          key={i} id={`suggestion-${i}`} role="option" tabIndex={-1} aria-selected={i === index}
           // Without this the bullet would lose the caret before the choice is applied.
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => { suggest.set({ items: [] }); item.pick(); }}
@@ -123,11 +80,13 @@ export function ContextMenu() {
   const commands = commandsFor(rows);
   const short = rows.length === 1 && !menu.all;
   const more: Command = { id: 'more', icon: Ellipsis, group: 3, label: 'More…', run: () => ui.set({ menu: { ...menu, all: true } }) };
-  const plain = short ? FIRST.flatMap((id) => [...commands, more].filter((c) => c.id === id && !c.current && (id !== 'share' || isTitle(row)))) : commands.filter((c) => !c.strip);
+  const plain = short ? FIRST.flatMap((id) => [...commands, more].filter((c) => c.id === id && !c.current && (isTitle(row) || (id !== 'share' && id !== 'quiet')))) : commands.filter((c) => !c.strip);
   const close = () => ui.set({ menu: null });
   const choose = (c: Command) => {
     close();
-    c.run(rows);
+    if (!c.current) c.run(rows);
+    // The menu took the keyboard of a phone away. After a priority or a kind, the writing goes on.
+    if (c.strip) menu.back?.();
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
     const buttons = [...ref.current!.querySelectorAll('button')];
@@ -148,15 +107,14 @@ export function ContextMenu() {
   const strip = (name: Command['strip'], label: string) => (
     <div className="strip" role="group" aria-label={label}>
       {commands.filter((c) => c.strip === name).map((c) => (
-        <button key={c.id} role="menuitemradio" aria-checked={c.current} className={c.id} data-command={c.id} 
-          onClick={() => (c.current ? close() : choose(c))}><c.icon size={18} /><small>{c.label}</small></button>
+        <button key={c.id} role="menuitemradio" aria-checked={c.current} className={c.id} data-command={c.id} onClick={() => choose(c)}><c.icon size={18} /><small>{c.label}</small></button>
       ))}
     </div>
   );
   return (
     <Veil close={close} clear>
       <div className="popup menu" ref={ref} role="menu" aria-label="Actions" onKeyDown={onKeyDown}>
-        <strong>{rows.length > 1 ? `${rows.length} bullets` : titleOf(node.text) || nameOf(row.cid)}</strong>
+        <strong>{rows.length > 1 ? `${rows.length} bullets` : labelOf(row.cid)}</strong>
         {strip('priority', 'Priority')}
         {menu.all && strip('kind', 'Kind')}
         <div className="list">
@@ -212,6 +170,7 @@ export function Picker() {
     else if (request.mode === 'move') moveInto(request.ids, id);
     else if (request.mode === 'mirror') mirrorTo(request.ids, id);
     else if ('to' in to) go(to.to);
+    else if (searchOf(to.text)) go(searchOf(to.text)!);
     else if (outline.children(id).length) openBullet(id);
     else reveal(id);
   };
@@ -246,7 +205,7 @@ export function Picker() {
   );
 }
 
-/** A picture over the whole screen. A tap anywhere closes it. */
+/** A picture over the whole screen. Two fingers make it larger, and a tap anywhere closes it. */
 export function Enlarged() {
   const file = useStore(ui, (s) => s.picture);
   return file && <Large file={file} />;
@@ -257,7 +216,7 @@ function Large({ file }: { file: FileRef }) {
   const close = () => ui.set({ picture: null });
   return (
     <Veil close={close}>
-      <figure className="enlarged" role="dialog" aria-label={file.name} onClick={close}>
+      <figure className="enlarged" ref={pinch} role="dialog" aria-label={file.name} onClick={close}>
         {url ? <img src={url} alt={file.name} /> : <span>{error ?? 'Loading…'}</span>}
         <button aria-label="Close" autoFocus><X size={20} /></button>
       </figure>
@@ -276,6 +235,8 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   const [repeat, setRepeat] = useState(target.repeat ?? '');
   const [typed, setTyped] = useState('');
   const [month, setMonth] = useState(() => { const d = parseDate(value); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  /** The day in the grid that Tab stops at. The arrow keys go on from there. */
+  const [at, setAt] = useState(splitDue(value).day);
   const row = rowOf(target.key);
   if (!row) return null;
   const close = () => {
@@ -286,7 +247,10 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
     const read = splitDue(due);
     setValue(read.date);
     setRepeat(read.repeat ?? '');
-    const d = parseDate(read.date);
+    look(parseDate(read.date));
+  };
+  const look = (d: Date) => {
+    setAt(formatDate(d));
     setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
   };
   const dueOn = (date: string) => {
@@ -303,6 +267,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
     replaceText(row, target.field, target.start, target.end, `${lead}@${v}`, true, text);
     // On the other pages the bullet may go out of sight.
     if (ui.get().page !== 'outline') toast(describeDue(v, now), { label: 'Undo', run: undo });
+    else say(describeDue(v, now));
   };
   const clear = () => {
     ui.set({ datePicker: null });
@@ -311,6 +276,15 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   const { day, time } = splitDue(value);
   const offset = (month.getDay() - firstDayOfWeek() + 7) % 7;
   const days = Array.from({ length: 42 }, (_, i) => new Date(month.getFullYear(), month.getMonth(), 1 - offset + i));
+  const stop = days.some((d) => formatDate(d) === at) ? at : formatDate(month);
+  const move = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    const grid = e.currentTarget;
+    flushSync(() => look(addDays(parseDate(stop), by)));
+    grid.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+  };
   const guess = parseDue(typed, now);
   const soon = [['Today', 'today'], ['Tomorrow', 'tomorrow'], ['Weekend', 'saturday'], ['Next week', 'next week']].map(([name, when]) => [name!, parseDue(when!, now)!] as const);
   const repeats = ['every day', 'every weekday', 'every week', 'every 2 weeks', 'every month', 'every year'];
@@ -332,13 +306,13 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
           <strong>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</strong>
           <button type="button" aria-label="Next month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>›</button>
         </div>
-        <div className="grid">
-          {days.slice(0, 7).map((d) => <span key={d.getDay()}>{d.toLocaleDateString(undefined, { weekday: 'narrow' })}</span>)}
+        <div className="grid" onKeyDown={move}>
+          {days.slice(0, 7).map((d) => <span key={d.getDay()} aria-hidden>{d.toLocaleDateString(undefined, { weekday: 'narrow' })}</span>)}
           {days.map((d) => {
             const v = formatDate(d);
             return (
-              <button type="button" key={v} aria-pressed={v === day} className={`${d.getMonth() === month.getMonth() ? '' : 'other'}${v === formatDate(now) ? ' today' : ''}`}
-                onClick={() => setValue(joinDue(v, time))}>{d.getDate()}</button>
+              <button type="button" key={v} aria-label={d.toLocaleDateString(undefined, { dateStyle: 'full' })} aria-pressed={v === day} aria-current={v === formatDate(now) ? 'date' : undefined}
+                className={d.getMonth() === month.getMonth() ? '' : 'other'} tabIndex={v === stop ? 0 : -1} onClick={() => { setValue(joinDue(v, time)); setAt(v); }}>{d.getDate()}</button>
             );
           })}
         </div>
@@ -351,7 +325,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
             {repeats.map((r) => <option key={r} value={r}>{describeRepeat(r).replace(/^e/, 'E')}</option>)}
           </select>
         </label>
-        <p className="chosen">{describeDue(guess ?? due, now)}{splitDue(guess ?? due).time && <Silent />}</p>
+        <p className="chosen" role="status">{describeDue(guess ?? due, now)}{splitDue(guess ?? due).time && <Silent />}</p>
         <div className="actions">
           {target.date && <button type="button" onClick={clear}>Remove</button>}
           <button type="button" onClick={close}>Cancel</button>
@@ -380,7 +354,7 @@ function HistoryDialog({ id }: { id: string }) {
   const [problem, setProblem] = useState('');
   useEffect(() => {
     // What was typed just now is not on the server yet.
-    void syncNow().then(() => api.json<Version[]>(`/api/versions/${id}`)).then(setVersions, (error) => setProblem(messageOf(error)));
+    void syncNow().then(() => api.json<Version[]>(`/api/versions/${id}`)).then(setVersions, (error) => setProblem(`${messageOf(error)}. That is where the history is kept.`));
   }, []);
   const node = outline.get(id);
   if (!node) return null;
@@ -394,7 +368,7 @@ function HistoryDialog({ id }: { id: string }) {
   const marked = (text: string, now: string) => compareTexts(text, now).map((part, i) => (part.gone ? <mark key={i}>{part.text}</mark> : part.text));
   return (
     <Veil close={close}>
-      <div className="dialog history" role="dialog" aria-label="History" tabIndex={-1} ref={(el) => el?.focus()}>
+      <div className="dialog history" role="dialog" aria-label="History">
         <h2>History</h2>
         {earlier?.map((v, i) => (
           <section key={i}>
@@ -414,8 +388,8 @@ const KEYS: [string, [string, string][]][] = (() => {
   return [
     ['Write', [['Enter', 'New bullet'], ['Shift Enter', 'Note'], ['Tab / Shift Tab', 'Indent / outdent'], [`${MOVE} ↑ ↓`, 'Move bullet'],
       [`${M} J`, 'Quick add'], [`${M} Enter`, 'Complete'], [`${M} D`, 'Duplicate'], [`${M} Shift M`, 'Move to…'], [`${M} Shift Backspace`, 'Delete'], [`${M} Z / ${M} Shift Z`, 'Undo / redo']]],
-    ['Look around', [[`${M} ↑ ↓`, 'Collapse / expand'], [`${A} → ←`, 'Open bullet / go up'], [`${M} K`, 'Go to a bullet or page'], [`${M} F`, 'Search'],
-      ['Shift ↑ ↓', 'Select bullets'], [`${M} Shift O`, 'Show or hide completed']]],
+    ['Look around', [[`${M} ↑ ↓`, 'Collapse / expand'], [`${A} → ←`, 'Open bullet / go up'], [`${M} K`, 'Go to a bullet or page'], [`${M} F`, 'Search'], [`${A} Enter`, 'Open the link'],
+      ['Shift ↑ ↓', 'Select bullets'], ['Esc Esc Tab', 'To its files, then out of the list'], [`${M} Shift O`, 'Show or hide completed']]],
     ['Format', [[`${M} B / I / E`, 'Bold / italic / code'], [`${M} Shift X / H`, 'Strike / highlight'], ['# @', 'Tag, person or date'],
       ['[[', 'Link to a bullet'], ['((', 'Mirror a bullet'], ['/', 'All actions']]],
     ['Search for', [['#tag  -word  "a phrase"', 'Tags, exclusions, phrases'], ['this OR that', 'Either'], ['is:done  is:todo  is:idea  is:starred', 'State'], ['priority:1  by:agent', 'Priority, author'],
@@ -429,7 +403,7 @@ export function Help() {
   const close = () => ui.set({ help: false });
   return (
     <Veil close={close}>
-      <div className="dialog help" role="dialog" aria-label="Keyboard and search help" tabIndex={-1} ref={(el) => el?.focus()}>
+      <div className="dialog help" role="dialog" aria-label="Keyboard and search help">
         {KEYS.map(([name, keys]) => (
           <section key={name}>
             <h2>{name}</h2>
@@ -443,11 +417,17 @@ export function Help() {
 
 export function Toast() {
   const toast = useStore(ui, (s) => s.toast);
-  if (!toast) return null;
+  const { text, n } = useStore(said, (s) => s);
   return (
-    <div className="toast" role="status" key={toast.text}>
-      <span>{toast.text}</span>
-      {toast.action && <button onPointerDown={(e) => e.preventDefault()} onClick={() => { ui.set({ toast: null }); toast.action!.run(); }}>{toast.action.label}</button>}
+    // It is here all the time, because what comes together with its region is often not read out. Only what is new in it is said.
+    <div role="status" aria-atomic="false">
+      {n > 0 && <span className="unseen" key={n}>{text}</span>}
+      {toast && (
+        <div className="toast" key={toast.text}>
+          <span>{toast.text}</span>
+          {toast.action && <button onPointerDown={(e) => e.preventDefault()} onClick={() => { ui.set({ toast: null }); toast.action!.run(); }}>{toast.action.label}</button>}
+        </div>
+      )}
     </div>
   );
 }

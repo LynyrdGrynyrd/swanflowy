@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { addTo, CHECK_INS, checkIns, newKey, noteOf, remove, type CheckIn, type CheckKind, type Draft, type Goal } from '@swanflowy/core';
+import { addTo, CHECK_INS, checkIns, isYesOrNo, newKey, noteOf, remove, type CheckIn, type CheckKind, type Draft, type Goal } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { undo } from '../outline/actions.ts';
-import { Veil } from '../panels/overlays.tsx';
 import { run } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { toast, ui } from '../ui.ts';
+import { Veil } from '../Veil.tsx';
 import { STARTERS, type Starter } from './starters.ts';
 
 const KINDS: { kind: CheckKind; label: string; about: string; such: string }[] = [
@@ -60,7 +60,7 @@ function Form({ from, old }: { from?: Starter; old?: CheckIn }) {
   const kinds = !old ? KINDS : MEASURES.includes(old.kind) ? KINDS.filter((k) => MEASURES.includes(k.kind)) : [];
   const { about, such } = KINDS.find((k) => k.kind === kind)!;
   /** How often something was done is only known by the week. */
-  const isDone = kind === 'yes' || kind === 'words';
+  const isDone = isYesOrNo(kind);
   const save = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const data = new FormData(e.currentTarget);

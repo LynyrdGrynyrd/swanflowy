@@ -17,6 +17,25 @@ export const PRIVATE = 'private';
 /** Where the newer versions of bullets go when the owner puts an old backup back. */
 export const NEWER = 'newer-versions';
 
+/**
+ * The app's own lists, and all that is different about them. The `name` is there before there is anything in the list;
+ * without one it is a list like any other, once it is made. It `takes` what is written down without saying where, the
+ * newest first. A `yearly` one can begin again every year. What agents see goes for all that is in it, and
+ * `ask` is only when the owner lets them.
+ */
+export const OWN: Record<string, { name?: string; takes?: 'todo' | 'note' | 'idea'; yearly?: true; agents: 'see' | 'ask' | 'never' }> = {
+  [INBOX]: { name: 'Inbox', takes: 'todo', agents: 'see' },
+  [NOTES]: { name: 'Notes', takes: 'note', agents: 'see' },
+  [IDEAS]: { name: 'Ideas', takes: 'idea', agents: 'see' },
+  [JOURNAL]: { name: 'Journal', agents: 'ask' },
+  [CHECK_INS]: { name: 'Check-ins', agents: 'ask' },
+  [GOALS]: { name: 'Goals', yearly: true, agents: 'see' },
+  [VALUES]: { name: 'Values', yearly: true, agents: 'see' },
+  [MOMENTS]: { name: 'Moments', agents: 'ask' },
+  [PRIVATE]: { name: 'Private', agents: 'never' },
+  [NEWER]: { agents: 'never' },
+};
+
 /** An idea is something to come back to, not something to do. */
 export const KINDS = ['bullet', 'todo', 'idea', 'h1', 'h2', 'h3', 'quote', 'code'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -69,7 +88,7 @@ export interface Node extends ScalarFields {
   st: Partial<Record<ScalarField | 'move', number>>;
   /** Server sequence number of the last change; 0 for rows the server has not confirmed. */
   seq: number;
-  /** Permanently deleted. Only a stub remains so that late edits cannot bring it back. */
+  /** Permanently deleted. Only a stub remains, so that late edits do not bring it back unless something was written in them. */
   purged?: true;
 }
 
@@ -81,7 +100,11 @@ interface OpBase {
   /** Time of the edit; strictly increasing on each device. */
   ts: number;
 }
-/** `again` is for a server that lost bullets, or the last edits to them: it holds the state that server had confirmed. */
+/**
+ * `again` is for a server that lost bullets, or the last edits to them: it holds the state that server had confirmed, and `ts`
+ * is when the bullet was made. Also for a bullet that was deleted for good while the device that sends this still worked on
+ * it, and then `ts` is when it was last changed.
+ */
 export type CreateOp = OpBase & { t: 'create'; node: Node; again?: true };
 export type SetOp = { [F in ScalarField]: OpBase & { t: 'set'; f: F; v: ScalarFields[F] } }[ScalarField];
 /** Text edits carry the text they started from, so concurrent edits can be merged. */

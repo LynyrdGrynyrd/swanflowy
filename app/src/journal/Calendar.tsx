@@ -1,4 +1,4 @@
-import { addsUp, describeDate, formatDate, historyOf, isKept, levels, parseDate, soFar, type CheckIn, type Day } from '@swanflowy/core';
+import { addsUp, formatDate, historyOf, isKept, isYesOrNo, levels, parseDate, soFar, toFace, type CheckIn, type Day } from '@swanflowy/core';
 import { openDay } from '../address.ts';
 import { firstDayOfWeek } from '../locale.ts';
 import { Face, inWords } from './CheckLine.tsx';
@@ -8,6 +8,8 @@ export interface Period { at: string; year: boolean }
 export const startOf = ({ at, year }: Period) => at.slice(0, year ? 4 : 7);
 
 export const number = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 1 });
+/** "7.5 h" */
+export const withUnit = ({ unit }: Pick<CheckIn, 'unit'>, v: number) => `${number(v)}${unit && ` ${unit}`}`;
 
 /** A month with its days to click, or a year at a glance, in the colors of one check-in. */
 export function Calendar({ c, days, period, show }: { c?: CheckIn; days: Day[]; period: Period; show: (period: Period) => void }) {
@@ -24,7 +26,7 @@ export function Calendar({ c, days, period, show }: { c?: CheckIn; days: Day[]; 
   const written = new Set(days.filter((d) => d.written.length).map((d) => d.day));
   const inWord = (day: string) => {
     const v = history.get(day);
-    return [describeDate(day), c && v !== undefined && inWords(c, v), isOver(day) && 'over the limit', written.has(day) && 'something written'].filter(Boolean).join(', ');
+    return [parseDate(day).toLocaleDateString(undefined, { dateStyle: 'full' }), c && v !== undefined && inWords(c, v), isOver(day) && 'over the limit', written.has(day) && 'something written'].filter(Boolean).join(', ');
   };
   const d = parseDate(at);
   const [y, m] = [d.getFullYear(), d.getMonth()];
@@ -91,14 +93,13 @@ function Summary({ c, values, over }: { c: CheckIn; values: number[]; over: numb
   const sum = values.reduce((a, b) => a + b, 0);
   const some = values.filter((v) => v > 0).length;
   if (c.kind === 'faces') {
-    const count = (face: number) => values.filter((v) => Math.min(5, Math.max(1, Math.round(v))) === face).length;
+    const count = (face: number) => values.filter((v) => toFace(v) === face).length;
     return <div className="tally">{[1, 2, 3, 4, 5].map((n) => <span key={n}><Face value={n} size={24} filled />{count(n)}</span>)}</div>;
   }
   const on = `on ${some} of ${values.length} ${values.length === 1 ? 'day' : 'days'}`;
   return (
     <p>
-      {c.kind === 'yes' || c.kind === 'words' ? `${on[0]!.toUpperCase()}${on.slice(1)}.` : addsUp(c) ? `${number(sum)}${c.unit && ` ${c.unit}`} in all, ${on}.`
-        : `${number(sum / values.length)}${c.unit && ` ${c.unit}`} on average.`}
+      {isYesOrNo(c.kind) ? `${on[0]!.toUpperCase()}${on.slice(1)}.` : addsUp(c) ? `${withUnit(c, sum)} in all, ${on}.` : `${withUnit(c, sum / values.length)} on average.`}
       {over > 0 && <> <i data-level="over" />Over the limit on {over} {over === 1 ? 'day' : 'days'}.</>}
     </p>
   );

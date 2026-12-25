@@ -4,39 +4,23 @@ Notes, to-dos and ideas in one endless outline of bullets that lives on your own
 installed app on a laptop, and as an Android app, and your AI agents can work with it too. Every device holds the whole
 outline, so it opens at once and works without a connection; edits are exchanged through the server when there is one.
 
-- Nest without end, zoom into any bullet, collapse, drag, undo
-- Quick add (`Ctrl` `J`, or the + on a phone): type "call Ana every friday 3pm p1" and it understands
-- What you write down in a hurry has its place in the menu: to-dos go to *Inbox*, notes to *Notes*, ideas to *Ideas*.
-  *Home* is for the lists that you make yourself, and *Move to…* in a bullet's menu brings one there
-- To-dos with dates, repeats, priorities and reminders; *Today* and *Upcoming* show them from everywhere in the outline.
-  Tap one there to change it, or swipe it: to the right it is done, to the left it is for tomorrow. A phone starts on *Today*
-- *Ideas*: what you are curious about, not what you have to do. One that you left alone for long comes back with a question
-- *Journal*: check in with a tap on *Today* (a mood, a habit, a count, minutes of exercise), answer a question of your own in
-  a line, and look back on it all
-- *Trends*: every check-in by the week or the month, and how your goals are going
-- Links: save the page you are reading, or twenty open tabs at once. They get their titles by themselves,
-  and with a key from OpenAI also a tag and a line about the page
-- Pages for your goals, for what matters to you, and for little moments with someone, such as a child
-- A private page that no agent sees, with pages ready to fill in: for a sitter, an emergency binder, and the house
-- Any page as one file, for somebody who does not have Swanflowy: every browser opens it, and prints it
-- Voice notes, turned into text by the phone itself or by a service such as OpenAI
-- Agents: an MCP server and a web API, with access per agent and undo for everything they do
-- Notes under bullets, hiding what is completed, stars
-- Select several bullets to move, complete or delete them together: by dragging across them, or on a phone with *Select
-  several* in a bullet's menu
-- *History…* after *More…* in a bullet's menu: what it said before, for a year, to put back
-- Search as you type, also for words that are spread over a list and what is in it, and with a typo; `#tags` and `@people`, `is:done`,
-  `has:file` and more
-- Links between bullets with `[[`; an opened bullet shows what links to it
-- Mirrors: the same bullet in several places
-- Boards: show any bullet's children as columns
-- Images and files
-- Paste from web pages and documents: lists stay nested, and links and headings stay. `Ctrl` `Shift` `V` pastes only the text
-- Import from Todoist, Google Keep and WorkFlowy, and a journal from a spreadsheet; export as OPML or plain text
-- A copy of everything in one file, photos included, that Swanflowy can bring back
-- A lock for the Android app: fingerprint, face or PIN
+- **An outline without an end.** Zoom into any bullet, collapse, drag, undo. With notes, `#tags`, pictures and files, links
+  between bullets, the same bullet in several places, and any list as a board. Search as you type, also with a typo
+- **To-dos.** Type "call Ana every friday 3pm p1" and it understands. *Today* and *Upcoming* show what is due from
+  everywhere in the outline, next to the [appointments of your calendars](docs/guide.md#calendars). In the evening you can
+  [close the day](docs/guide.md#close-the-day)
+- **A place for what comes to mind.** Quick add sorts it: to-dos go to *Inbox*, notes to *Notes*, ideas and
+  [links](docs/guide.md#links) to *Ideas*. [Voice notes](docs/guide.md#voice-notes) become text
+- **A [journal](docs/guide.md#journal).** Check in with a tap: a mood, a habit, a count, an answer to a question of your
+  own. *Trends* shows how it is going
+- **Pages for what matters**: [goals, values, and moments with someone](docs/guide.md#goals-values-and-moments), the
+  [car](docs/guide.md#fill-ups), and a [private page](docs/guide.md#the-private-page-and-pages-to-give-away) that no agent
+  sees
+- **[Agents](#agents)**: an MCP server and a web API, with access per agent and undo for everything they do
+- **It stays yours.** [Bring things over](docs/guide.md#bring-things-over) from Todoist, Google Keep and WorkFlowy, and take
+  them out again as OPML, plain text, a spreadsheet, or one file with everything in it
 
-Press `Ctrl` `/` in the app for all keys and search words.
+[**How to use it**](docs/guide.md) has all of that, part by part. Press `Ctrl` `/` in the app for all keys and search words.
 
 ## Install the server
 
@@ -65,7 +49,7 @@ in `.env`. Keep it on a local disk or pool: SQLite is not safe on a network shar
 
 **An agent can do it for you.** Tell Claude Code, or another one that runs on that machine or can reach it with SSH:
 *Install Swanflowy from github.com/lynyrdgrynyrd/swanflowy there, and connect yourself.* It finds the steps in
-[AGENTS.md](AGENTS.md). The password is yours to choose.
+[AGENTS.md](AGENTS.md).
 
 ### By hand
 
@@ -90,11 +74,25 @@ docker compose logs                               # shows the setup code
 To update: `git pull && docker compose pull && docker compose up -d`. Leave `docker-compose.yml` as it is, or git refuses
 to update it. `docker compose up -d --build` makes the server from the files in this folder instead.
 
+### When an update breaks something
+
+Go back to the [version](https://github.com/lynyrdgrynyrd/swanflowy/releases) before it: name that one in a file
+`docker-compose.override.yml` next to `docker-compose.yml`, and run the installer again.
+
+```yaml
+services:
+  swanflowy:
+    image: ghcr.io/lynyrdgrynyrd/swanflowy:0.13.0
+```
+
+Your notes and settings stay. Take these lines out to update again. The app on a phone can't go back. Versions up to 0.13.0
+don't know *Only allow passkeys*, and take the password again.
+
 ### When Docker has no networks left
 
 On a machine with many Docker apps, the start can end with *all predefined address pools have been fully subnetted*. Then
 give Swanflowy a small range of its own, in a file `docker-compose.override.yml` next to `docker-compose.yml`. Choose one
-that `ip route` does not show on that machine:
+that `ip route` does not show on that machine, and run the installer again:
 
 ```yaml
 networks:
@@ -103,8 +101,6 @@ networks:
       config:
         - subnet: 10.123.45.0/28
 ```
-
-Then run the installer again. It leaves this file alone.
 
 ## Reach it with HTTPS
 
@@ -115,14 +111,12 @@ reach it?
 | | |
 | --- | --- |
 | Only your own devices | Tailscale |
-| Any device, without Tailscale on it | Your own domain, with a Cloudflare Tunnel or a reverse proxy. **The password is then the only lock** |
+| Any device, without Tailscale on it | Your own domain, with a Cloudflare Tunnel or a reverse proxy. **The password is then the only lock**, until you [only allow passkeys](#passkeys) |
 | Only agents on the web, such as Claude and ChatGPT | A public address with [nothing but what they need](#agents) |
 
-You can combine them, such as Tailscale for yourself and a tunnel for agents.
-
 If what you choose runs on the same machine, run the installer with `--behind-proxy`. It sets `TRUST_PROXY=true` and
-`LISTEN=127.0.0.1:8420` in `.env`, so that nothing can go around it. If it runs on another machine, or in a container with a
-network of its own, it can't reach that `127.0.0.1`. Then set only `TRUST_PROXY=true`, and point it at the address of this
+`LISTEN=127.0.0.1:8420` in `.env`, so that nothing can go around it. If it runs on another machine, or in a container without
+`network_mode: host`, it can't reach that `127.0.0.1`. Then set only `TRUST_PROXY=true`, and point it at the address of this
 machine in your network.
 
 **Tailscale.** First look whether another app has the address already. On Linux and a NAS this needs `sudo`:
@@ -138,12 +132,8 @@ have to be enabled for the tailnet. `sudo tailscale serve --https=8446 off` take
 `tailscale serve reset`: it takes away the addresses of all your apps.
 
 **A Cloudflare Tunnel** needs no open port on your router. Give the tunnel a public hostname that points to
-`http://127.0.0.1:8420`. That works when `cloudflared` runs on the machine itself, or in a container with
-`network_mode: host`.
-
-- Don't put Cloudflare Access in front of it: the Android app and agents can't get past its sign-in page. *Bot Fight Mode*
-  can stop agents too.
-- Cloudflare takes uploads of up to 100 MB on its free plan, so leave `MAX_UPLOAD_MB` below that.
+`http://127.0.0.1:8420`. Don't put Cloudflare Access in front of it: the Android app and agents can't get past its sign-in
+page. *Bot Fight Mode* can stop agents too.
 
 **A reverse proxy.** Point it at port 8420. With Caddy this is all of it:
 
@@ -154,39 +144,40 @@ notes.example.com {
 ```
 
 With nginx or Nginx Proxy Manager, also allow large uploads: `client_max_body_size 100m;`. The proxy must add
-`X-Forwarded-For` and `X-Forwarded-Proto`; Caddy, Nginx Proxy Manager, Tailscale and Cloudflare do so by themselves.
+`X-Forwarded-For` and `X-Forwarded-Proto`; Caddy, Nginx Proxy Manager, Tailscale and Cloudflare do so by themselves. For
+passkeys it must also pass on the `Host` that the browser asked for, which nginx only does with
+`proxy_set_header Host $http_host;`.
 
-On the open internet the password is the only lock, so make it a long one. There is no second factor. Guessing is slowed
-down after five tries, for each visitor and for whole networks. Without `TRUST_PROXY` all visitors count as one, and
-somebody who guesses can keep you out too; the log says so when it is missing.
+On the open internet, make the password a long one: it has no second factor. Guessing is slowed down after five tries, for
+each visitor and for whole networks. Without `TRUST_PROXY` all visitors count as one, and somebody who guesses can keep you
+out too; the log says so when it is missing.
+
+## Passkeys
+
+*Settings → Signing in → Add a passkey* lets you sign in with your fingerprint, your face or a PIN in place of the password.
+The passkey stays on the device, or in a password manager such as Bitwarden. It needs https, and an address with a name
+in place of numbers.
+
+- **A passkey belongs to one address**, with its port. When you use Swanflowy at two addresses, make one at each. The
+  settings show which is for which.
+- **The Android app** signs in through the phone's browser: enter the address, then *Sign in with a passkey*. The browser
+  brings you back.
+- ***Only allow passkeys*** refuses the password everywhere. You can turn it on after you signed in with a passkey once.
+  Agents on the web then need a passkey at the address that you gave them. When that is an address of their own, which has
+  none, allow the password for the moment that you connect one. Have a second passkey on another device, or in a password
+  manager.
+- **When a phone is lost**, remove it under *Signed-in devices*, and its passkey under *Signing in*. Changing the password
+  signs out every other device, but passkeys go on working.
+- **When you can't get in**, [`reset-password`](#backups) on the server removes the password and all passkeys, and prints a
+  new setup code.
 
 ## Laptop
 
 Open the HTTPS address in Chrome or Edge and choose *Install* in the address bar. In Safari: *File → Add to Dock*.
 
 To save the web page you are reading, drag *Save to Swanflowy* from *Settings → Save a web page* to your bookmarks bar
-once. It opens quick add with the title, the link, and the text you selected on that page.
-
-## Links
-
-What you share with the app goes to *Ideas* when it is nothing but links, and each link becomes an idea of its own. So you can
-clear out a phone full of tabs: in Chrome, open the tabs, choose *Select tabs* in the menu, then *Share tabs*, and pick
-Swanflowy. A list of links that you paste into quick add as an idea works the same. A page that is an open idea already is not
-added twice. *Links* at the top of *Ideas* shows only these.
-
-An idea that is only an address gets the title of its page. Your server opens the page once for that, a few seconds after it
-got the idea; the site sees a visit from the server's address, and nothing about you. It only goes to addresses on the
-internet, never to one inside your network, and it leaves out what is in the journal, the moments and the private page. Some
-sites do not tell their title to a server; an idea for one of those keeps the address. Sharing the page itself, from its own
-app or with the bookmark, brings the title along. *Settings → Links* turns this off.
-
-With a key from OpenAI, the same one as for [voice notes](#voice-notes), each link can also get a tag and a line about the
-page. This is off until you turn it on in the same place. Then your server sends the title and the first words of the page to
-OpenAI, which [does not train on them, but may keep them for up to 30 days](https://developers.openai.com/api/docs/guides/your-data).
-It never sends the address, your notes or your tags: the server itself picks from the answer the tags that you use already, or
-one new one. A page that anybody can open who knows its address, such as a shared document, is sent like any other. Links that
-have a tag or a note are left alone. In December 2026, about forty pages cost a cent. *What they did* under *Settings → Agents*
-undoes one, or all of them at once.
+once, or press it and paste what it copies as the address of a new bookmark. It opens quick add with the title, the link,
+and the text you selected on that page.
 
 ## Android
 
@@ -196,9 +187,9 @@ the APK from there to the phone and open it; Android asks once whether you allow
 Android 8 or later and an up-to-date Android System WebView. The app works on its own. To connect it, enter the HTTPS
 address at the start or later under *Settings*; what is on the phone is added to what is on the server.
 
-There are several ways to write something down without opening the outline first: the *Add something…* widget on the home
-screen, a tile in the quick settings, holding the app's icon, or sharing a text, link or picture from another app to
-Swanflowy. *Settings → Add from anywhere* has a button for the first two.
+To write something down without opening the outline first, there are the *Add something…* widget on the home screen, a tile in
+the quick settings, holding the app's icon, and sharing a text, link or picture from another app. *Settings → Add from
+anywhere* has a button for the first two.
 
 **Without a server, the phone has the only copy of what you write.** Once a week the app asks you to save one somewhere
 else. *Settings → Copy and export → Save a copy* makes one .zip with everything in it, also the attached files, and
@@ -207,7 +198,7 @@ can read it.
 
 Reminders come from the phone itself, also when the app is closed. A reminder that you set on another device reaches a
 closed app within about 15 minutes, or later when Android is saving battery, so set last-minute ones on the phone.
-On the notification you can mark it as done, or have it come back in an hour, without opening the app.
+On the notification you can mark it as done, or have it come back in an hour.
 In a browser, reminders only appear while Swanflowy is open.
 
 *Settings → Lock* asks for your fingerprint, face or PIN when the app starts and when it was away for a minute. It also
@@ -215,80 +206,18 @@ hides the app's picture in the list of recent apps. It keeps out somebody who ho
 encrypt anything beyond what Android does for the whole phone. Reminders still show their text, which Android can hide
 on the lock screen. Without a screen lock on the phone, this lock is off too.
 
-To build the APK you need Node 24, Java 21 and the Android SDK:
-
-```sh
-npm ci
-ANDROID_HOME=~/Android/Sdk npm run apk
-```
-
-The first build makes a signing key, `app/android/swanflowy.jks` and `app/android/keystore.properties`. Git ignores both.
-**Back them up**: Android only accepts an update that is signed with the same key. Without it you have to uninstall the
-app first, which also deletes edits that were not synced. Every new APK needs a higher version, see [CLAUDE.md](CLAUDE.md).
-
-## Journal
-
-Open *Journal* and choose what to check in: that you did it, how many, how much, how it was (five faces), or an answer in
-words, with a goal if you like. From then on they are on the *Today* page, one tap each, with a place to write about the
-day. The *Journal* page has a calendar in the colors of one check-in, by month or a whole year, with how its goal is going
-and the days in words. With a goal of *at most*, the days over it are orange.
-Click a day there to read it, or to fill it in later; a dot means that something was written.
-When a check-in is clearly higher or lower on days with another one, it says so. That is not proof that one causes the other.
-
-A check-in *in words* is a question that you answer in a line, such as "What are you grateful for today?". One of those to
-begin with is after *Homework for Life* by Matthew Dicks: if you had to tell a five-minute story about today, what moment
-would you choose? Choose a question on the *Journal* page to read only its answers, one day after the other.
-
-*Trends* has a chart for each check-in, over twelve weeks or twelve months and by day of the week, with how often you kept
-its goal, for how long in a row, and the last four weeks next to the four before.
-
-It is all made of ordinary bullets, so search, sync, export and backups include it. A day is a bullet in the list
-*Journal*, with its check-ins as tags in the note, such as `#mood:4 #walk #sleep:7.5`; `#mood:4` in the search box finds
-those days. What can be checked in is the list *Check-ins*: search for it, and move its bullets to change their order.
-
-Agents do not see any of this until you allow it for each one under *Settings → Agents*. It is not encrypted in any
-other way than the rest of the outline. On the phone, the lock under *Settings* covers all of it.
-
-## Goals, values and moments
-
-*Add a page…* in the menu adds what not everybody wants:
-
-- **Goals**: what you want to get done, with the goals of your check-ins on top
-- **Values**: what matters to you
-- **Moments**: a page for each person, for the little things that you want to keep: a line, a photo, your voice. Each has its
-  date. The microphone there keeps the recording itself, and adds what you said in words when
-  [a service](#voice-notes) can write it down
-
-*Goals* and *Values* begin with *Mine* and *Ours*, which you can change like any other bullet. All of these can be deleted in
-the menu behind their title. *Goals* and *Values* come back as they were when you add them again, for as long as they are in
-the *Trash*. Agents do not see the moments, unless you allow them to see the journal.
-
-## The private page, and pages to give away
-
-*Private*, also under *Add a page…*, is for what no agent is to see. There is no setting that shows it to one. It is not
-encrypted: who can read the server's disk or its backups can read it, so passwords belong in a password manager.
-
-*Ready to fill in*, in the same place, puts a page there that asks for what is worth writing down: *For a sitter*, an
-*Emergency binder* after [Ready.gov](https://www.ready.gov/financial-preparedness), and *House*, with what is in it and what
-needs care now and then. They are ordinary bullets: change them as you like, and move one out of *Private* when an agent may
-help with it.
-
-*Share as a file* in the menu of any bullet makes one file of it and all that is in it. It opens in every browser, on any
-phone, without a connection, and prints well. Phone numbers in it can be tapped. Pictures are in it, made smaller and without
-the place where they were taken, and other files up to 18 MB together. It is a copy: what you change later is not in it, and
-you can't take it back.
-
 ## Backups
 
-Every night the server writes the outline to `data/backups`, both as a database and as OPML. It keeps the last 14 days
-and the first backup of each of the last 12 months. Attachments are in `data/files`, and stay there for 400 days after
-the last bullet that used them is gone.
+Every night the server writes the outline to `data/backups`, both as a database and as OPML, and checks that all of it is
+there. It keeps the last 14 days and the first backup of each of the last 12 months. Attachments are in `data/files`, and
+stay there for 400 days after the last bullet that used them is gone. **In no backup** are the settings in `.env`, the
+addresses of your calendars, and the keys for voice notes and LubeLogger.
 
 That is all on one disk. **Give the server a second folder on another disk.** Make it first, for nobody but the
 owner that `.env` has as `OWNER`. Then set `BACKUP_FOLDER` in `.env`, and run the installer again:
 
 ```sh
-sudo mkdir -p -m 700 /mnt/disk2/swanflowy && sudo chown 1000:1000 /mnt/disk2/swanflowy
+sudo mkdir -p -m 700 /mnt/disk2/swanflowy && sudo chown -R 1000:1000 /mnt/disk2/swanflowy
 ```
 
 Every hour the server copies there what is missing: backups and attachments. It never removes an attachment there.
@@ -298,42 +227,71 @@ In the folder of the server:
 
 ```sh
 docker compose exec swanflowy swanflowy backup            # make one now, in both folders
-docker compose exec swanflowy swanflowy reset-password    # forgotten password; prints a new setup code
+docker compose exec swanflowy swanflowy reset-password    # when you can't get in
 
 # go back to a backup
 docker compose stop
 docker compose run --rm swanflowy swanflowy restore /data/backups/<file>.db
 docker compose start
-
-# after a broken disk: copy the second folder's `files` and `backups` into an empty data folder first
-docker compose stop
-docker compose run --rm swanflowy swanflowy restore --keep-newer /data/backups/<file>.db
-docker compose up -d
 ```
 
-Going back to a backup changes the outline, not who may get in: devices and agents that you removed since stay out.
+Going back changes the outline, not who may get in: devices, passkeys and agents that you removed since stay out. A backup
+that is damaged is refused, and then nothing changes.
+
 Your devices still have what you wrote after the backup. After a plain `restore` they put it in a list called *Newer
-versions*, so that you can compare; with `--keep-newer` they bring everything up to date again. The same happens when
-the server notices that an older copy of the `data` folder was put back.
+versions*, so that you can compare; no agent sees that list. With `--keep-newer` they bring everything up to date again. What
+two of them changed in one bullet is merged, or one version goes to that list. The same happens when an older copy of the
+`data` folder was put back. Words that were replaced are also in the bullet's *History…*. Before you go back a second time,
+open Swanflowy on every device and wait for *Everything is synced*. Otherwise words can be lost.
+
+### After a broken disk
+
+1. Install the server on the new disk like the first time, with the same https address as before: your devices and passkeys
+   only know that one. Don't choose a password: the old one comes back.
+2. In its folder, with your second folder, the `OWNER` that `.env` has now, and your `DATA_FOLDER` if you set one:
+
+   ```sh
+   docker compose stop
+   sudo mv data data-empty && sudo mkdir -m 700 data
+   sudo cp -r /mnt/disk2/swanflowy/. data/
+   sudo chown -R 1000:1000 data
+   sudo ls data/backups                             # take the .db with the latest date in its name
+   docker compose run --rm swanflowy swanflowy restore --keep-newer /data/backups/<file>.db
+   docker compose up -d
+   ```
+
+3. Open Swanflowy on your devices: they bring what is newer than that backup. Then set `BACKUP_FOLDER` again, as above, and
+   enter what is in no backup. `data-empty` can go.
+
+**Without a second folder**, a device that you used can bring back what it has: every bullet, and the attachments that were
+added or opened there. Install the server as in step 1, open Swanflowy on that device, and enter the setup code and a
+password. Until then, don't sign out there, clear the browser's data or remove the app.
 
 ## Agents
 
 Under *Settings → Agents* you give each agent access of its own: to only read, to read and add, or to change things too.
 The journal and the moments are hidden from them, unless you tick *May see the journal and moments*. The page *Private*
 always is. What an agent adds carries its name, and *What they did* in the same place can undo each change, or all that an
-agent did in one go. Unless it names a place, its to-dos go to *Inbox*, its notes to *Notes* and its ideas to *Ideas*. Changing the password disconnects all agents unless you untick that;
-`reset-password` always does.
+agent did in one go. Unless it names a place, its to-dos go to *Inbox*, its notes to *Notes* and its ideas to *Ideas*.
+Changing the password disconnects all agents unless you untick that; `reset-password` always does.
+
+- An agent that may see the journal can check something in for a day, also when it may only add. The other check-ins of that
+  day stay as they are, and so does an answer that you wrote yourself.
+- An agent can open what is attached to a bullet that it sees. It gets pictures and text as they are, and for other files, and
+  for large ones, a link that works once, within ten minutes.
+- Its search takes words as they are spelled, and asks whether you meant another one. Only yours forgives a typo.
 
 **Programs on your computer or network**, such as Claude Code, Codex, Gemini CLI or a script. Make a key; the page then
-shows the command for Claude Code. On the server itself, this does the same without a browser:
+shows the command for Claude Code. Give every agent or chat a key of its own: two that share one can overwrite each other's
+newer words. On the server itself, this does the same without a browser:
 `docker compose exec swanflowy swanflowy add-agent "Claude Code" https://<your server>`. For others, give the address
 `https://<your server>/mcp` as an HTTP (streamable) MCP server with the header `Authorization: Bearer <key>`.
 
 **Claude and ChatGPT on the web and phone.** Add a custom connector with the address `https://<your server>/mcp`. It
-opens a page of your server that asks for your password and what it may do. These connect from the internet, so an
-address that only exists inside your network or tailnet does not work for them. To keep the rest private, give them a public
-address of their own that passes on only what they need. In a Cloudflare Tunnel, that is a public hostname with this as its
-path: `^/(mcp$|oauth/|\.well-known/oauth-)`. With Caddy:
+opens a page of your server that asks for your password or a passkey, and what it may do. These connect from the internet,
+so an address that only exists inside your network or tailnet does not work for them. To keep the rest private, give them a
+public address of their own that passes on only what they need. In a Cloudflare Tunnel, that is a public hostname with this
+as its path: `^/(mcp$|oauth/|\.well-known/oauth-)`. With Caddy:
 
 ```
 agents.example.com {
@@ -342,62 +300,21 @@ agents.example.com {
 }
 ```
 
-Set `PUBLIC_URL=https://agents.example.com` for this. A proxy that asks for a sign-in of its own, such as Cloudflare Access,
-has to leave it out for these paths. The page that asks for your password is on the internet then.
+Set `PUBLIC_URL=https://agents.example.com` for this. Pass on `/api/v1/files/*` too if the links to attachments should work
+there; nobody gets a file from it without such a link. The page that asks for your password is on the internet then.
 
-**Without MCP**, the same tools are a web API: `POST /api/v1/<tool>` with JSON. `/api/v1/openapi.json` describes it.
+**Without MCP**, the same tools are a web API: `POST /api/v1/<tool>` with JSON. `/api/v1/openapi.json` describes it;
+ask for it with the key to see all that this agent can do. `attachment` answers with the file itself.
 
 ```sh
 curl https://<your server>/api/v1/add -H "Authorization: Bearer <key>" -H "Content-Type: application/json" \
   -d '{"text": "Compare heat pumps", "kind": "idea"}'
 ```
 
-The tools are `search`, `fetch`, `tasks`, `add`, `update`, `complete`, `move` and `delete`. A date goes into `due`, in words
-such as "every friday 3pm"; in the text it stays text. Deleted bullets go to the
-trash; agents cannot empty it. An agent that can read your outline can also be told things by it: be careful with one
-that can write here and also reads mail or web pages of strangers.
-
-## Voice notes
-
-The microphone in quick add turns speech into text, and dates in what you say are understood as if you had typed them.
-It is there once one of these can do it:
-
-- **On the phone.** Android 12 and later can do it without a connection, on phones that have on-device speech
-  recognition, such as Pixels. The app uses this when it is there.
-- **With a service.** Under *Settings → Voice notes*, enter a key from OpenAI. It uses `gpt-transcribe`, which
-  [costs $0.0045 a minute](https://developers.openai.com/api/docs/models/gpt-transcribe) as of December 2026. A ChatGPT
-  subscription does not include the API, but some plans come with
-  [monthly API credit that you have to claim](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions).
-- **With your own server.** *Another service*, in the same place, takes the address of any Whisper server that has OpenAI's
-  `/v1/audio/transcriptions`, for example `http://192.168.1.10:8000/v1`.
-
-You can add several keys and services. The first one is used, and the next one when that does not work, for example because
-its credit is used up; the settings show what went wrong last time.
-
-The keys are kept in `data/voice.json`, which only the server can read and which is not part of the nightly backups.
-
-## Bring things over
-
-*Settings → Bring things over* imports into one new bullet, and changes nothing in the other app. A copy that Swanflowy
-made goes back to where everything was.
-
-- **Todoist**: open tasks with projects, sections, subtasks, dates, repeats, priorities, labels and comments. Not
-  completed tasks, attachments (they become links) and reminders at another time than the task itself.
-- **Google Keep**: the .zip from Google Takeout, with checklists, labels and pictures. Google leaves out reminders.
-- **WorkFlowy**: its OPML export, with notes and completed items. Files, mirrors and sharing are not in it.
-
-A **journal** goes into the days of yours. It is a .csv file with a line for each day, from any spreadsheet:
-
-```csv
-date,Mood,"Coffee (count, at most 3 a day)",Walk,Sleep (number in h),text
-2026-12-20,4,2,yes,7.5,First snow
-2026-12-21,3,0,no,,
-```
-
-Each column other than `date` and `text` is a check-in. Behind its name you can say what kind it is, in the words that
-the list *Check-ins* uses: `faces`, `yes or no`, `count` or `number`, with a goal. Otherwise the values decide, and a
-column with words is added to the text. Days that you already have only get what they miss, so the same file can be
-imported twice.
+The tools are `search`, `fetch`, `attachment`, `tasks`, `add`, `update`, `complete`, `move` and `delete`. A date goes into
+`due` or behind an `@` in the text, in words such as "every friday 3pm"; without the `@` it stays text. Deleted bullets go to
+the trash; agents cannot empty it. An agent that can read your outline can also be told things by it: be careful with one that
+can write here and also reads mail or web pages of strangers.
 
 ## Settings of the server
 
@@ -418,13 +335,8 @@ Without Docker, the server itself reads `DATA_DIR`, `BACKUP_DIR`, `HOST` and `PO
 
 ## Development
 
-```sh
-npm ci
-npm run dev        # server on 8420, app on 5173
-npm test           # core, server and app
-npm run e2e        # in a real browser; run `npm run build` first
-npm run typecheck
-```
+`npm ci`, then `npm run dev`: the server is on port 8420, and the app on 5173. [CLAUDE.md](CLAUDE.md) has the rules, and the
+checks to run before a push.
 
 - `core/` holds the outline and the merging of edits, shared by server and app. A client shows the server's rows plus its
   own unsent edits. The server puts edits in order; the last one wins per field, except that text is merged word by word.
@@ -432,17 +344,35 @@ npm run typecheck
 - `app/` is the web app (React), and the Android app around it (Capacitor). `app/android/.../Reminders.java` shows
   reminders without the web part; `PhonePlugin.java` has speech, sharing and the shortcuts; `Lock.java` is the lock.
 - `server/src/tools.ts` has the tools for agents; MCP, the web API and its description are all made from them.
-- GitHub runs all tests on every push (`.github/workflows/checks.yml`). It also builds the Android app, without the
-  signing key, and installs the server with Docker Compose as described above.
-- `docs/knots.md` lists the knots that were untangled in the code, and the ones left as they are.
+- `core/test/sync.test.ts` plays random stories: weeks offline, undo, an emptied trash, a backup that is put back. For a long run:
+  `FC_RUNS=20000 npx vitest run core/test/sync.test.ts -t "weeks offline"`. It names the stories in which something was lost;
+  with `FC_STORY=9` in place of `FC_RUNS` it plays one of them again, and makes it as short as it can.
+- `e2e/older.spec.ts` brings this version together with the last one that is out, and with an old one, as phones do that were
+  offline for weeks. `scripts/older.sh` builds those in `~/.cache/swanflowy-older`; without a network it says `NOT CHECKED`.
+- `e2e/accessibility.spec.ts` looks at every page with [axe](https://github.com/dequelabs/axe-core), by day and by night, on a
+  phone and on a computer. A new page has to be added to the list in it.
+- `e2e/speed.spec.ts` compares 30,000 bullets with 900, and has a limit for the size of the app. A comment at each says what to do
+  when it is reached.
+
+### The Android app
+
+To build the APK you need Node 24, Java 21 and the Android SDK:
+
+```sh
+npm ci
+ANDROID_HOME=~/Android/Sdk npm run apk
+```
+
+The first build makes a signing key, `app/android/swanflowy.jks` and `app/android/keystore.properties`. Git ignores both.
+**Back them up**: Android only accepts an update that is signed with the same key. Without it you have to uninstall the
+app first, which also deletes edits that were not synced. Every new APK needs a higher version, see [CLAUDE.md](CLAUDE.md).
 
 ### Updates of what it is made with
 
-Once a week, Dependabot opens a pull request with newer versions of the packages and of the GitHub actions, when there are
-any (`.github/dependabot.yml`). The checks run on it, and merging it is up to the owner. Once a month, *Checks* also runs by
-itself on `main`. When everything passes, it publishes the image again under the same version, with the newest Node and Linux,
-and with what was merged since. The Android app only changes with a new version. GitHub stops monthly runs when nothing has
-happened in a repository for 60 days, and tells the owner; *Actions → Checks* turns them on again.
+Once a week, Dependabot opens a pull request with newer versions of the packages and of the GitHub actions
+(`.github/dependabot.yml`). Once a month, *Checks* also runs by itself on `main`, and publishes the image again under the same
+version, with what was merged since. The Android app only changes with a new version. GitHub stops monthly runs when nothing
+has happened in a repository for 60 days, and tells the owner; *Actions → Checks* turns them on again.
 
 ### Publishing
 

@@ -1,11 +1,14 @@
-import { GOALS, isDay, isMoments, LIST_FOR, PRIVATE, ROOT, VALUES, type Capture, type CheckIn, type FileRef, type TextField } from '@swanflowy/core';
+import { isDay, isMoments, OWN, ROOT, type Capture, type CheckIn, type FileRef, type TextField } from '@swanflowy/core';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { isNative, messageOf } from './data/api.ts';
 import { outline } from './data/engine.ts';
+import { ADDED, type Page } from './places.ts';
 import { createStore } from './store.ts';
 
-export type Page = 'outline' | 'today' | 'upcoming' | 'ideas' | 'journal' | 'trends' | 'trash' | 'settings';
 export type Theme = 'auto' | 'light' | 'dark';
+/** The parts of the settings, by their titles. */
+export type PartName = 'Your server' | 'Appearance' | 'Reminders' | 'Add from anywhere' | 'Lock' | 'Save a web page' | 'Calendars' | 'Weather' | 'Links' | 'Voice notes'
+  | 'LubeLogger' | 'Other services' | 'Backups' | 'Copy and export' | 'Bring things over' | 'Signing in' | 'Signed-in devices' | 'Agents';
 
 export interface PickerRequest {
   mode: 'jump' | 'move' | 'mirror' | 'add';
@@ -39,12 +42,14 @@ export interface UiState {
   showDone: boolean;
   theme: Theme;
   sidebar: boolean;
+  /** Only the page, without the menu and the bars. The app calls it Focus. */
+  quiet: boolean;
   /** First and last selected row; null while editing text normally. */
   selection: { anchor: string; head: string } | null;
   /** The keys of the rows selected one by one, by touch; null while a tap does what it normally does. */
   picked: string[] | null;
-  /** With `all`, everything that can be done, and not only what is used most. */
-  menu: { key: string; x: number; y: number; all?: boolean } | null;
+  /** With `all`, everything that can be done, and not only what is used most. `back` goes on with writing where the caret was. */
+  menu: { key: string; x: number; y: number; all?: boolean; back?: () => void } | null;
   picker: PickerRequest | null;
   /** `seen` is the text that `start` and `end` are about; it may change while the dialog is open. */
   datePicker: { key: string; field: TextField; seen: string; start: number; end: number; date: string | null; repeat: string | null } | null;
@@ -54,8 +59,14 @@ export interface UiState {
   sheet: string | null;
   /** The check-in that is being changed, or a new one. */
   checkIn: { id?: string } | null;
+  /** Writing down a fill-up, for this car or that of last time. */
+  fillUp: { car?: string } | null;
   /** Choosing a page to add to the menu. */
   addPage: boolean;
+  /** The page with goals or values that begins again. */
+  newYear: string | null;
+  /** When it began, while the day is being closed. That says which day it is, also after midnight. */
+  closing: Date | null;
   capture: CaptureRequest | null;
   /** The picture that is shown on the whole screen. */
   picture: FileRef | null;
@@ -64,7 +75,7 @@ export interface UiState {
   editing: { key: string; field: TextField } | null;
   toast: { text: string; action?: { label: string; run: () => void } } | null;
   /** The part of the settings to open there. */
-  part: string;
+  part: PartName | '';
   /** Bumped when something outside the outline changes what is shown. */
   tick: number;
 }
@@ -83,26 +94,26 @@ export const save = (key: string, value: string) => {
   } catch { /* it is asked again next time */ }
 };
 
-/** The boxes that lie over the page, all closed, the lowest last. The quick box is not one of them: it stays open below the others. */
-export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, addPage: false, picture: null, help: false, sheet: null } satisfies Partial<UiState>;
+/** The boxes that lie over the page, all closed, the lowest last. Two are not among them: the quick box stays open below the others, and the end of the day below that. */
+export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, fillUp: null, addPage: false, newYear: null, picture: null, help: false, sheet: null } satisfies Partial<UiState>;
 
 /** Nothing selected, in either way. */
 export const UNSELECTED = { selection: null, picked: null } satisfies Partial<UiState>;
 
 export const ui = createStore<UiState>({
   ...CLOSED, ...UNSELECTED, page: 'outline', root: ROOT, query: '', from: ROOT, showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
-  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, capture: null, editing: null, toast: null, part: '', tick: 0,
+  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, quiet: false, capture: null, closing: null, editing: null, toast: null, part: '', tick: 0,
 });
 
 /** The box on top, if one is open. Keys are for that one then, and not for the bullets behind it. */
-export function openBox(): keyof typeof CLOSED | 'capture' | null {
+export function openBox(): keyof typeof CLOSED | 'capture' | 'closing' | null {
   const state = ui.get();
-  return (Object.keys(CLOSED) as (keyof typeof CLOSED)[]).find((box) => state[box]) ?? (state.capture && 'capture');
+  return (Object.keys(CLOSED) as (keyof typeof CLOSED)[]).find((box) => state[box]) ?? (state.capture ? 'capture' : state.closing && 'closing');
 }
 
 export function closeBox() {
   const box = openBox();
-  if (box) ui.set(box === 'capture' ? { capture: null } : { [box]: CLOSED[box] });
+  if (box) ui.set({ [box]: box === 'capture' || box === 'closing' ? null : CLOSED[box] });
 }
 
 export const redraw = () => ui.set({ tick: ui.get().tick + 1 });
@@ -115,15 +126,26 @@ export function applyTheme() {
   if (isNative) void SystemBars.setStyle({ style: { auto: SystemBarsStyle.Default, light: SystemBarsStyle.Light, dark: SystemBarsStyle.Dark }[theme] });
 }
 
+/** Where the menu lies over the page. What is done to it there says nothing about a wide window. */
+export const NARROW = matchMedia('(max-width: 900px)');
+export const isNarrow = () => NARROW.matches;
+
 export function setPreference(patch: Partial<Pick<UiState, 'showDone' | 'theme' | 'sidebar'>>) {
   ui.set(patch);
   if (patch.showDone !== undefined) save('showDone', patch.showDone ? 'yes' : 'no');
-  if (patch.sidebar !== undefined) save('sidebar', patch.sidebar ? 'yes' : 'no');
+  if (patch.sidebar !== undefined && !isNarrow()) save('sidebar', patch.sidebar ? 'yes' : 'no');
   if (patch.theme !== undefined) {
     save('theme', patch.theme);
     applyTheme();
   }
 }
+
+// ---- said aloud ----------------------------------------------------------------
+
+/** `n` tells a message from the same one before it. */
+export const said = createStore({ text: '', n: 0 });
+/** For screen readers: what changed, when it is not where the caret is and nothing else says it, like a toast. */
+export const say = (text: string) => said.set({ text, n: said.get().n + 1 });
 
 // ---- toasts --------------------------------------------------------------------
 
@@ -131,8 +153,17 @@ let toastTimer: ReturnType<typeof setTimeout>;
 export function toast(text: string, action?: { label: string; run: () => void }, ms = 6000) {
   clearTimeout(toastTimer);
   ui.set({ toast: { text, action } });
-  if (ms) toastTimer = setTimeout(() => ui.set({ toast: null }), ms);
+  if (ms) toastTimer = setTimeout(endToast, ms);
 }
+
+/** Not while somebody is about to press its button. */
+function endToast() {
+  if (document.querySelector('.toast:is(:hover, :focus-within)')) toastTimer = setTimeout(endToast, 1000);
+  else ui.set({ toast: null });
+}
+
+/** Undo takes back the last edit. After another one, that is not what the message says any more. */
+export const dropUndo = () => void (ui.get().toast?.action?.label === 'Undo' && ui.set({ toast: null }));
 
 export const fail = (error: unknown, otherwise?: string) => toast(messageOf(error, otherwise));
 
@@ -142,8 +173,8 @@ let captures = 0;
 function captureFor({ page, root }: UiState): CaptureRequest {
   if (page === 'ideas') return { as: 'idea' };
   if (page === 'today') return { as: 'todo', today: true };
-  const kind = (Object.keys(LIST_FOR) as Capture[]).find((k) => LIST_FOR[k] === root);
-  return kind || root === ROOT ? { as: kind ?? 'todo' } : { as: isDay(root) || [GOALS, VALUES, PRIVATE].includes(root) || isMoments(outline, root) ? 'note' : 'todo', to: root };
+  const kind = OWN[root]?.takes;
+  return kind || root === ROOT ? { as: kind ?? 'todo' } : { as: isDay(root) || ADDED.includes(root) || isMoments(outline, root) ? 'note' : 'todo', to: root };
 }
 
 /** Opens the quick box, set up for the page it is opened from. */

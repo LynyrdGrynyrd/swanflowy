@@ -1,5 +1,8 @@
+import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { bullet, caretIn, expect, expectOutline, menu, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, HERE, menu, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
 
 const attach = async (app: Page, text: string, buffer = Buffer.from('hello')) => {
   const row = bullet(app, text);
@@ -35,6 +38,60 @@ test('typing goes on when the browser drops the storage', async ({ app, device, 
   await synced(app);
   await restartOffline(app);
   await expectOutline(app, all);
+});
+
+test('nobody is bothered when it does so once more while all is written again', async ({ app, server, problems }) => {
+  await write(app, 'First');
+  await synced(app);
+  await app.evaluate(() => {
+    const { transaction } = IDBDatabase.prototype;
+    let isFirst = true;
+    IDBDatabase.prototype.transaction = function (...args) {
+      const tx = transaction.apply(this, args);
+      // An ordinary edit is written with options.
+      if (args[1] === 'readwrite' && !args[2] && isFirst) {
+        isFirst = false;
+        queueMicrotask(() => tx.abort());
+      }
+      return tx;
+    };
+  });
+  const cdp = await app.context().newCDPSession(app);
+  await cdp.send('Storage.clearDataForOrigin', { origin: server.url, storageTypes: 'indexeddb' });
+  await app.keyboard.type(' and last', { delay: 20 });
+  await synced(app);
+  await restartOffline(app);
+  await expectOutline(app, 'First and last');
+  expect(problems).toEqual([]);
+});
+
+test('attachments get back to a server that lost them, also when the app is closed right then', async ({ app, server }) => {
+  const [data, copy] = [server.dir, `${server.dir}-copy`];
+  const uploaded = () => (existsSync(join(data, 'files')) ? readdirSync(join(data, 'files')).length : 0);
+  await write(app, 'Photos');
+  await synced(app);
+  await server.stop();
+  cpSync(data, copy, { recursive: true });
+  await server.start();
+  await attach(app, 'Photos');
+  await expect.poll(uploaded, { timeout: 20_000 }).toBe(1);
+  await synced(app);
+  await server.stop();
+  // An older copy of the data folder is put back. The app hears of it, and gets no further than that.
+  rmSync(data, { recursive: true });
+  cpSync(copy, data, { recursive: true });
+  rmSync(copy, { recursive: true });
+  await app.evaluate(() => {
+    const nothing = { value: () => {} };
+    const never: ReturnType<IDBObjectStore['openCursor']> = Object.create(IDBRequest.prototype, { addEventListener: nothing, removeEventListener: nothing });
+    IDBObjectStore.prototype.openCursor = () => never;
+  });
+  await expect(app.locator('.sync')).toHaveClass(/offline/);
+  await server.start();
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', 'Everything is synced', { timeout: 20_000 });
+  expect(uploaded()).toBe(0);
+  await app.reload();
+  await expect.poll(uploaded).toBe(1);
 });
 
 test('nothing is missing on the device after writing to it failed for a while', async ({ app, device, problems }) => {
@@ -253,4 +310,56 @@ test('an earlier version of a bullet can be put back', async ({ app }) => {
   await app.context().setOffline(true);
   await menu(app, 'Call Ben', 'History…');
   await expect(history).toContainText('Can’t reach the server');
+});
+
+test('a new version: Reload is only for the tab in which it is pressed, and it is offered again', async ({ app, server }) => {
+  await app.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await app.clock.install();
+  await app.reload();
+  await app.waitForSelector('.outline');
+  const other = await app.context().newPage();
+  await other.goto(`${server.url}/#/today`);
+  await expect(other.locator('.page h1')).toHaveText('Today');
+  const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
+  // A page that has just appeared may not listen to keys yet.
+  await expect(async () => {
+    await other.keyboard.press('Control+j');
+    await expect(box(other)).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await box(other).getByRole('textbox').fill('A longer thought');
+  const next = mkdtempSync(join(tmpdir(), 'swanflowy-next-'));
+  try {
+    cpSync(join(HERE, 'app/dist'), join(next, 'app/dist'), { recursive: true });
+    appendFileSync(join(next, 'app/dist/sw.js'), '\n// The next version.');
+    await server.stop();
+    server.builtIn.app = next;
+    await server.start();
+    const offer = (page: Page) => page.locator('.toast', { hasText: 'A new version is ready' });
+    await app.clock.fastForward('01:00:00');
+    await expect(offer(app)).toBeVisible();
+    await expect(offer(other)).toBeVisible();
+
+    // Another message takes its place, for as long as that is there.
+    await app.keyboard.press('Control+j');
+    await box(app).getByRole('textbox').fill('Buy milk');
+    await app.keyboard.press('Enter');
+    await expect(app.locator('.toast')).toContainText('Added to Inbox');
+    await app.clock.fastForward('10:00');
+    await expect(app.locator('.toast')).toHaveCount(0);
+    await app.clock.fastForward('01:00:00');
+    await expect(offer(app)).toBeVisible();
+
+    for (const page of [app, other]) await page.evaluate(() => { document.body.dataset.old = 'yes'; });
+    const isOld = (page: Page) => page.locator('body[data-old]');
+    await offer(app).getByRole('button', { name: 'Reload' }).click();
+    await expect(isOld(app)).toHaveCount(0);
+    await expect(app.locator('.outline')).toBeVisible();
+    await expect(box(other).getByRole('textbox')).toHaveValue('A longer thought');
+    await expect(isOld(other)).toHaveCount(1);
+    await box(other).getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(other.locator('.toast')).toContainText('Added to Inbox');
+    await expect(app.locator('aside').getByRole('link', { name: 'Inbox' })).toContainText('2');
+  } finally {
+    rmSync(next, { recursive: true, force: true });
+  }
 });

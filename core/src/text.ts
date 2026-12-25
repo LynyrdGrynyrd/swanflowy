@@ -1,4 +1,4 @@
-import { describeDate, describeRepeat, formatDate, hasTime, parseDate, REPEAT, splitDue } from './dates.ts';
+import { DAY, describeDate, describeRepeat, formatDate, hasTime, parseDate, REPEAT, splitDue } from './dates.ts';
 import { ROOT } from './types.ts';
 
 /**
@@ -166,6 +166,23 @@ export function datesWritten(text: string): DateInText[] {
   return out;
 }
 
+/** Every link in a text and where it is written, with the marks around it. */
+export function linksWritten(text: string): { href: string; start: number; end: number }[] {
+  const out: { href: string; start: number; end: number }[] = [];
+  let start = 0;
+  let open: number | null = null;
+  for (const s of parseInline(text)) {
+    const end = start + s.text.length;
+    if (s.syntax && s.text === '[') open = start;
+    else if (s.syntax && open !== null && s.text.startsWith('](')) {
+      out.push({ href: s.text.slice(2, -1), start: open, end });
+      open = null;
+    } else if (s.href !== undefined && open === null) out.push({ href: s.href, start, end });
+    start = end;
+  }
+  return out;
+}
+
 export const datesIn = (text: string): string[] => datesWritten(text).map((d) => d.date).filter(isRealDate);
 
 /** All dates in the text, and then those in the note. The first one is when it is due. */
@@ -179,8 +196,32 @@ export function withDue(node: { text: string; note: string }, due: string | null
   const now = dueIn(node);
   const text = node[now?.field ?? 'text'];
   if (now && due !== null) return { field: now.field, v: `${text.slice(0, now.start)}@${due}${text.slice(now.end)}` };
-  if (now) return { field: now.field, v: `${text.slice(0, now.start).trimEnd()} ${text.slice(now.end).trimStart()}`.trim() };
+  if (now) return { field: now.field, v: around(text, now).words };
   return { field: 'text', v: due === null ? text : `${text.trimEnd()} @${due}`.trimStart() };
+}
+
+/** The words of a text that was shown without its date, typed anew: the date stays where it was between them. */
+export function withWords(text: string, shown: string, typed: string): string {
+  if (shown.trim() === text.trim()) return typed;
+  const all = datesWritten(text).filter((d) => isRealDate(d.date)).map((d) => around(text, d));
+  // With several dates, it is the one that is missing in what was shown.
+  const it = all.find((a) => a.words === shown.trim()) ?? all.find((a) => !typed.includes(a.date.trim()));
+  if (!it) return typed;
+  const { before, after, date } = it;
+  const words = typed.trimEnd();
+  const isBetween = (i: number) => i === 0 || i === words.length || /\s/.test(words.slice(i - 1, i + 1));
+  const end = words.length - after.length;
+  const at = !after ? words.length : words.endsWith(after) && isBetween(end) ? end : words.startsWith(before) && isBetween(before.length) ? before.length : words.length;
+  const left = words.slice(0, at).trimEnd();
+  return `${left}${left && !before ? ' ' : ''}${date}${words.slice(at).trimStart()}`.trim();
+}
+
+/** What is left of a text without one of its dates, and that date with the space around it. */
+function around(text: string, { start, end }: DateInText) {
+  const before = text.slice(0, start).trimEnd();
+  const after = text.slice(end).trimStart();
+  const date = text.slice(before.length, text.length - after.length);
+  return { before, after, date, words: `${before}${date.includes('\n') ? '\n' : ' '}${after}`.trim() };
 }
 
 /** What can stand behind an @, for people: "Tomorrow 9:00 AM, every week". */
@@ -190,7 +231,7 @@ export function describeDue(due: string, now = new Date(), locale?: string): str
 }
 
 /** The text of a bullet has no line breaks, unless it is code. */
-export const oneLine = (text: string) => text.replace(/\s*\n\s*/g, ' ');
+export const oneLine = (text: string) => text.replace(/\s+/g, (space) => (space.includes('\n') ? ' ' : space));
 
 /** The text without its dates and markup characters, for places that show the date separately. */
 export const titleOf = (text: string) =>
@@ -204,13 +245,14 @@ function isRealDate(value: string): boolean {
   return !Number.isNaN(d.getTime()) && formatDate(d) === day && h < 24 && mi < 60;
 }
 
-// ---- links to bullets ------------------------------------------------------------
+// ---- links to bullets and searches -----------------------------------------------
 
 /** What an id is made of. The lists that Swanflowy makes itself have a hyphen in theirs: "idea-list". */
 const ID = String.raw`[\w-]{1,64}`;
 const WHOLE_ID = new RegExp(`^${ID}$`);
 const LINK = new RegExp(`^#/(${ID})$`);
-const LINKS = new RegExp(String.raw`\]\(#/(${ID})\)`, 'g');
+const LINKS = new RegExp(String.raw`\]\(#/(${ID})(?=[?)])`, 'g');
+const SEARCH = new RegExp(String.raw`^#/(?:${ID})?\?q=[^&]+$`);
 
 export const isId = (v: unknown): v is string => typeof v === 'string' && WHOLE_ID.test(v);
 
@@ -220,16 +262,29 @@ export const nodeLink = (id: string) => `#/${id === ROOT ? '' : id}`;
 /** The bullet that a link leads to; null when it leads somewhere else. */
 export const linkedId = (href: string): string | null => href.match(LINK)?.[1] ?? null;
 
+/** Where a link to a search leads: everywhere, or only in one bullet. Without a query it is a link to that bullet. */
+export const searchLink = (query: string, inside = ROOT) => nodeLink(inside) + (query && `?${new URLSearchParams({ q: query })}`);
+
+export const isSearch = (href: string) => SEARCH.test(href);
+
+/** The search that a bullet stands for: its text is a link to one, and nothing else. */
+export function searchOf(text: string): string | undefined {
+  if (!text.includes('?q=')) return undefined;
+  const [href, ...others] = new Set(parseInline(text.trim()).filter((s) => !s.syntax).map((s) => s.href));
+  return href && isSearch(href) && !others.length ? href : undefined;
+}
+
 /** Points links in a text at the new ids of bullets that got one. */
 export const relink = (text: string, renamed: ReadonlyMap<string, string>) =>
-  text.replace(LINKS, (all, id: string) => (renamed.has(id) ? `](${nodeLink(renamed.get(id)!)})` : all));
+  text.replace(LINKS, (all, id: string) => (renamed.has(id) ? `](${nodeLink(renamed.get(id)!)}` : all));
 
 /** A link as it is written in a bullet. */
 export function link(label: string, href: string): string {
   const spaceless = href.replace(/\s/g, '%20');
   // The end of the address has to be found again.
   const address = /^[^()]*(\([^()]*\)[^()]*)*$/.test(spaceless) ? spaceless : spaceless.replace(/\(/g, '%28').replace(/\)/g, '%29');
-  return `[${label.replace(/[[\]]/g, '').trim() || 'link'}](${address})`;
+  const name = label.replace(/[[\]]/g, '').trim();
+  return `[${plainText(name).trim() ? name : 'link'}](${address})`;
 }
 
 // ---- reminders ----------------------------------------------------------------
@@ -246,4 +301,14 @@ export function remindersIn(node: { id: string; text: string; note: string }): R
   const times = new Set([...datesIn(node.text), ...datesIn(node.note)].filter(hasTime));
   if (!times.size) return [];
   return [...times].map((at) => ({ id: node.id, at, title: titleOf(node.text) || 'Reminder' }));
+}
+
+/**
+ * The reminders that a device has to know, the first one first. With those of the last day: Android may deliver its alarm
+ * late, and a laptop may have been asleep. However many of those there are, they don't take the place of what is to come.
+ */
+export function remindersAround(all: Reminder[], now = new Date()): Reminder[] {
+  const [from, to] = [now.getTime() - DAY, now.getTime()].map((t) => formatDate(new Date(t), true)) as [string, string];
+  const sorted = all.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : 1));
+  return [...sorted.filter((r) => r.at > from && r.at <= to).slice(-50), ...sorted.filter((r) => r.at > to).slice(0, 150)];
 }

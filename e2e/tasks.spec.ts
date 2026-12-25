@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { devices, type Page } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
-import { bullet, expect, expectOutline, focusedText, inMenu, menu, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
+import { bullet, expect, expectOutline, focusedText, inMenu, menu, outlineOf, part, PASSWORD, paste, synced, test, write } from './fixtures.ts';
 
 const day = (n: number) => { const d = new Date(); return formatDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
 const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
@@ -171,6 +171,15 @@ test('today, upcoming and catching up', async ({ app }) => {
   await expect(app.locator('.outline')).toBeVisible();
 });
 
+test('steps of what is planned are not to-dos without a date, but those of what has passed are', async ({ app }) => {
+  await write(app, 'First');
+  await paste(app, `\n- [ ] Plan the week @${day(3)} every week\n  - [ ] Empty the inbox\n- Meeting @${day(-3)}\n  - [ ] Send the notes\n- [ ] Paint the door`);
+  await openSide(app);
+  await side(app, 'Upcoming').click();
+  await app.getByText('To-dos without a date (2)').click();
+  await expect.poll(() => entries(app)).toEqual(['Plan the week', 'Send the notes', 'Paint the door']);
+});
+
 test('a to-do is changed without leaving Today', async ({ app }) => {
   await write(app, `
     House
@@ -187,8 +196,11 @@ test('a to-do is changed without leaving Today', async ({ app }) => {
   await expect(text).toBeFocused();
   await expect(text).toHaveValue('Buy milk');
   await text.fill('Buy bread');
+  await expect(app.getByRole('button', { name: 'Buy bread House', exact: true })).toBeVisible();
   await sheet(app).getByRole('textbox', { name: 'Note' }).fill('two\nof them');
   await expect(app.locator('.entry .what span')).toHaveText('Buy bread');
+  // That there is a note is seen, and heard.
+  await expect(app.getByRole('button', { name: 'Buy bread Has a note House', exact: true }).locator('svg')).toBeVisible();
   // The date lies over it, and gives it back.
   await sheet(app).getByRole('button', { name: 'Today 5:00 PM' }).click();
   await app.getByRole('button', { name: /^Tomorrow/ }).click();
@@ -204,11 +216,38 @@ test('a to-do is changed without leaving Today', async ({ app }) => {
   await sheet(app).getByRole('button', { name: 'Delete' }).click();
   await expect(app.locator('.entry')).toHaveCount(0);
   await app.locator('.toast button').click();
-  await expect.poll(() => entries(app)).toEqual(['Buy bread']);
+  await expect(app.getByRole('button', { name: 'Buy bread Has a note House', exact: true })).toBeVisible();
   await app.locator('.entry .what').click();
   await sheet(app).getByRole('checkbox', { name: 'Complete' }).click();
   await expect(sheet(app)).toHaveCount(0);
   await expect(app.locator('.entry')).toHaveCount(0);
+
+  // Opened again, it stays there to be changed.
+  await side(app, 'Today').click();
+  await app.getByText('Done today (1)').click();
+  await app.locator('.entry .what').click();
+  await sheet(app).getByRole('checkbox', { name: 'Reopen' }).click();
+  await expect(sheet(app).getByRole('checkbox', { name: 'Complete' })).toBeVisible();
+  await expect(app.getByText('Done today')).toHaveCount(0);
+});
+
+test('a to-do that is deleted on another device takes its box along, and Undo is for the page again', async ({ app, device }) => {
+  await write(app, `
+    Call Ana @${day(0)}
+    Pay the rent @${day(0)}`);
+  const other = await device();
+  await app.evaluate(() => { location.hash = '#/upcoming'; });
+  await app.evaluate(() => { location.hash = '#/today'; });
+  await app.locator('.entry .what', { hasText: 'Call Ana' }).click();
+  await expect(sheet(app)).toBeVisible();
+  await menu(other, 'Call Ana', 'Delete');
+  await expect(sheet(app)).toHaveCount(0);
+  const left = app.locator('.entry .what span');
+  await expect(left).toHaveText(['Pay the rent']);
+  await app.locator('.entry .check').click();
+  await expect(left).toHaveCount(0);
+  await app.keyboard.press('Control+z');
+  await expect(left).toHaveText(['Pay the rent']);
 });
 
 test('an idea opens as its own page, and leads back to all of them', async ({ app }) => {
@@ -251,6 +290,7 @@ test('an agent with a key: its work shows up at once, signed, and can be undone'
   await app.goto(`${server.url}/#/settings`);
   await part(app, 'Agents');
   await app.getByRole('button', { name: 'New key' }).click();
+  await expect(app.locator('form.banner')).toContainText('Give every agent or chat a key of its own');
   await app.getByLabel('Name').fill('Robo');
   await expect(app.getByRole('radio', { name: 'Read and add' })).toBeChecked();
   await app.getByRole('button', { name: 'Create key' }).click();
@@ -350,7 +390,7 @@ test('a phone starts on Today, and says what to tap', async ({ device, server })
   await phone.keyboard.type('Call Ana');
   await phone.keyboard.press('Enter');
   // The box stays for the next one.
-  await expect(box(phone).getByRole('status')).toHaveText('Added to Today');
+  await expect(box(phone).getByRole('status')).toHaveText('Added to Inbox, for today');
   await expect(field(phone)).toHaveValue('');
   await expect(field(phone)).toBeFocused();
   await phone.goBack();
@@ -388,6 +428,20 @@ test('on a phone', async ({ device }) => {
   await expect(inMenu(phone, 'Delete')).toBeInViewport({ ratio: 1 });
   await inMenu(phone, 'Priority 2').tap();
   await expect(phone.locator('.entry')).toHaveClass(/p2/);
+});
+
+test('on a phone, one thing comes after another, whatever kind it is', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  await phone.getByRole('button', { name: 'Quick add' }).last().tap();
+  for (const [kind, text, list] of [['To-do', 'Buy milk', 'Inbox'], ['Note', 'Paint: green', 'Notes'], ['Idea', 'A sauna', 'Ideas']] as const) {
+    await box(phone).getByRole('radio', { name: kind }).tap();
+    await field(phone).fill(text);
+    await box(phone).getByRole('button', { name: 'Add', exact: true }).tap();
+    await expect(box(phone).locator('.added')).toHaveText(`Added to ${list}`);
+    await expect(field(phone)).toHaveValue('');
+  }
+  await phone.goBack();
+  await expect(box(phone)).toHaveCount(0);
 });
 
 test('from Today to where a to-do is: the caret is in front of the date, and the buttons are there', async ({ device }) => {

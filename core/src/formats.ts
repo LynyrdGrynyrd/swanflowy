@@ -2,6 +2,7 @@ import type { Tree } from './commands.ts';
 import type { Outline } from './outline.ts';
 import { link, oneLine } from './text.ts';
 import { isKind, type Kind, type Node, type Priority } from './types.ts';
+import { readFileRef } from './validate.ts';
 
 /** What export needs; lets the server export straight from its database. */
 export type Source = Pick<Outline, 'get' | 'children'>;
@@ -59,14 +60,14 @@ export function fromOpml(xml: string): Tree[] {
   const top: Tree[] = [];
   const stack: Tree[] = [];
   const now = Date.now();
-  for (const m of xml.matchAll(/<!--[\s\S]*?-->|<outline\b((?:[^>"']|"[^"]*"|'[^']*')*)>|<\/outline\s*>/g)) {
+  for (const m of xml.matchAll(/<!--(?:(?!<!--)[\s\S])*?-->|<outline\b((?:(?!<outline\b)[^>"']|"[^"]*"|'[^']*')*)>|<\/outline\s*>/g)) {
     if (m[0].startsWith('<!--')) continue;
     if (m[0].startsWith('</')) {
       stack.pop();
       continue;
     }
     const attrs: Record<string, string> = {};
-    for (const a of m[1]!.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]!] = unescapeXml(a[2] ?? a[3] ?? '');
+    for (const a of m[1]!.matchAll(/(?<![\w:.-])([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]!] = unescapeXml(a[2] ?? a[3] ?? '');
     const own = '_id' in attrs;
     const text = own ? (attrs.text ?? '') : fromHtml(attrs.text ?? attrs.title ?? '');
     const tree: Tree = {
@@ -84,7 +85,7 @@ export function fromOpml(xml: string): Tree[] {
     if (attrs._mirrorOf) tree.mirrorRef = attrs._mirrorOf;
     if (attrs._files) {
       try {
-        tree.files = (JSON.parse(attrs._files) as Node['files']).filter((f) => /^[\da-f]{64}$/.test(f.hash) && typeof f.id === 'string');
+        tree.files = (JSON.parse(attrs._files) as unknown[]).map(readFileRef).filter((f) => f !== null);
       } catch { /* leave the bullet without its attachments */ }
     }
     (stack.at(-1)?.children ?? top).push(tree);
@@ -98,26 +99,27 @@ function fromHtml(html: string): string {
   if (!/<\/?[a-z]|&\w+;/i.test(html)) return html;
   const pad = (s: string | undefined) => (s ?? '').padStart(2, '0');
   const wrap = (mark: string) => (_: string, _tag: string, inner: string) => {
-    const [, lead, core, trail] = inner.match(/^(\s*)([\s\S]*?)(\s*)$/)!;
-    return core ? `${lead}${mark}${core}${mark}${trail}` : inner;
+    const core = inner.trim();
+    return core ? inner.replace(core, () => `${mark}${core}${mark}`) : inner;
   };
+  // Each is looked at up to the next one like it. With many that are never closed, going on to the end each time would take ages.
   return unescapeXml(
     html
-      .replace(/<time\b([^>]*)>([\s\S]*?)<\/time>/gi, (_, attrs: string, inner: string) => {
+      .replace(/<time\b((?:(?!<time\b)[^>])*)>((?:(?!<time\b)[\s\S])*?)<\/time>/gi, (_, attrs: string, inner: string) => {
         const get = (k: string) => attrs.match(new RegExp(`${k}="(\\d+)"`, 'i'))?.[1];
         if (!get('startYear') || !get('startMonth') || !get('startDay')) return inner;
         const day = `@${get('startYear')}-${pad(get('startMonth'))}-${pad(get('startDay'))}`;
         return get('startHour') ? `${day} ${pad(get('startHour'))}:${pad(get('startMinute'))}` : day;
       })
-      .replace(/<a\b[^>]*?href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href: string, label: string) =>
+      .replace(/<a\b(?:(?!<a\b|href=")[^>])*href="([^"]*)"(?:(?!<a\b)[^>])*>((?:(?!<a\b)[\s\S])*?)<\/a>/gi, (_, href: string, label: string) =>
         !label || label === href ? href : link(label, href))
-      .replace(/<(b|strong)>([\s\S]*?)<\/\1>/gi, wrap('**'))
-      .replace(/<(i|em)>([\s\S]*?)<\/\1>/gi, wrap('*'))
-      .replace(/<(s|strike|del)>([\s\S]*?)<\/\1>/gi, wrap('~~'))
-      .replace(/<(code)>([\s\S]*?)<\/\1>/gi, wrap('`'))
-      .replace(/<(mark)>([\s\S]*?)<\/\1>/gi, wrap('=='))
+      .replace(/<(b|strong)>((?:(?!<\1>)[\s\S])*?)<\/\1>/gi, wrap('**'))
+      .replace(/<(i|em)>((?:(?!<\1>)[\s\S])*?)<\/\1>/gi, wrap('*'))
+      .replace(/<(s|strike|del)>((?:(?!<\1>)[\s\S])*?)<\/\1>/gi, wrap('~~'))
+      .replace(/<(code)>((?:(?!<\1>)[\s\S])*?)<\/\1>/gi, wrap('`'))
+      .replace(/<(mark)>((?:(?!<\1>)[\s\S])*?)<\/\1>/gi, wrap('=='))
       .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/?[a-z][^>]*>/gi, ''),
+      .replace(/<\/?[a-z](?:(?!<\/?[a-z])[^>])*>/gi, ''),
   );
 }
 
@@ -132,7 +134,7 @@ export function lineOf(node: Node): string {
   return `- ${box}${urgent}${head}${node.text}`;
 }
 
-/** Bullets with everything inside them as indented text. The lines of a note start with "> ". */
+/** Bullets with everything inside them as indented text. The lines of a note start with "> ", and a quote with "- > ". */
 export function toText(o: Source, ids: readonly string[]): string {
   const lines: string[] = [];
   const write = (id: string, depth: number, seen: readonly string[]) => {
@@ -140,7 +142,7 @@ export function toText(o: Source, ids: readonly string[]): string {
     const shown = node?.mirrorOf ? o.get(node.mirrorOf) : node;
     if (!shown) return;
     const pad = '  '.repeat(depth);
-    lines.push(pad + lineOf(shown));
+    lines.push(pad + lineOf(shown.kind === 'quote' ? { ...shown, text: `> ${shown.text}` } : shown));
     if (shown.note) for (const line of shown.note.split('\n')) lines.push(`${pad}  > ${line}`);
     if (!seen.includes(shown.id)) for (const kid of o.children(shown.id)) write(kid, depth + 1, [...seen, shown.id]);
   };
@@ -148,7 +150,9 @@ export function toText(o: Source, ids: readonly string[]): string {
   return lines.join('\n');
 }
 
-const DASH = /^[-*+•◦▪‣–][ \t\u00a0]+/;
+/** What stands in front of the lines of a list, in the text of other programs. */
+export const DASHES = '-*+•◦▪‣–';
+const DASH = new RegExp(`^[${DASHES}](?:[ \\t\\u00a0]+|$)`);
 
 /** Indented or bulleted text to a tree. Blank lines are dropped. With `titled`, a line without a dash is the title of the ones with a dash below it. */
 export function fromText(text: string, titled = false): Tree[] {
@@ -172,7 +176,7 @@ export function fromText(text: string, titled = false): Tree[] {
       tree.kind = 'quote';
       rest = quote[1]!;
     } else {
-      rest = rest.replace(DASH, '').replace(/^[-•]$/, '');
+      rest = rest.replace(DASH, '');
       const box = rest.match(/^\[( |x|X|\?|COMPLETE)\] ?/);
       if (box) {
         rest = rest.slice(box[0].length);
@@ -188,6 +192,11 @@ export function fromText(text: string, titled = false): Tree[] {
       if (head) {
         rest = rest.slice(head[0].length);
         tree.kind = `h${head[1]!.length}` as Kind;
+      }
+      // As toText writes it. An agent that adds this may mean the character.
+      if (titled && rest.startsWith('> ')) {
+        rest = rest.slice(2);
+        tree.kind = 'quote';
       }
     }
     tree.text = rest;

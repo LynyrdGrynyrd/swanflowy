@@ -1,5 +1,5 @@
 import { isDay } from './dates.ts';
-import { CHECK_INS, GOALS, IDEAS, INBOX, JOURNAL, MOMENTS, NEWER, NOTES, PRIVATE, VALUES, type Node } from './types.ts';
+import { OWN, type Node } from './types.ts';
 
 const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 
@@ -15,7 +15,13 @@ export function newId(length = 16): string {
 }
 
 /** Whether every device gives this id to the same thing, so that it is one thing when they meet: a fixed list, or a day. */
-export const isShared = (id: string) => [INBOX, NOTES, IDEAS, NEWER, JOURNAL, CHECK_INS, GOALS, VALUES, MOMENTS, PRIVATE].includes(id) || isDay(id);
+export const isShared = (id: string) => Object.hasOwn(OWN, id) || isDay(id);
+
+/** What the log of something that repeats says about a day has an id that is made of both. */
+export const lineId = (log: string, day: string) => `${log}-${day}`.slice(-64);
+
+/** Whether two devices can both have made it: also such a line. Unlike a list or a day, that one goes when it is taken back. */
+export const isMadeAlike = (id: string) => isShared(id) || isDay(id.slice(-10));
 
 export function blankNode(id: string, parent: string, order: string, init: Partial<Node> = {}): Node {
   const now = Date.now();

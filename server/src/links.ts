@@ -1,8 +1,9 @@
 import { addressOf, link, tagsIn, type Draft, type Node, type Outline, type Services } from '@swanflowy/core';
+import { WRITER } from './agents.ts';
 import type { Database } from './db.ts';
 import type { Desk } from './desk.ts';
-import { isAboutInput, type Voice } from './voice.ts';
-import { readPage, type WebPage } from './webpage.ts';
+import { ask, isAboutInput, tryEach, type Keys, type Service } from './keys.ts';
+import { onOneLine, readPage, type WebPage } from './webpage.ts';
 
 /** An address may still be being typed: it is only looked at when nothing has changed for this long. */
 const QUIET = 5000;
@@ -11,8 +12,6 @@ const PATIENCE = 10_000;
 const WRITING = 60_000;
 /** After this long, a service that did not work is tried again. */
 const LATER = 60 * 60_000;
-/** Under this name it is in the list of what agents did, where it can be undone. */
-const WRITER = 'OpenAI';
 
 export interface LinkOptions { quiet?: number; read?: (address: string, withText: boolean, signal: AbortSignal) => Promise<WebPage | null> }
 
@@ -24,7 +23,7 @@ export interface LinkOptions { quiet?: number; read?: (address: string, withText
 export class Links {
   readonly #db: Database;
   readonly #desk: Desk;
-  readonly #voice: Voice;
+  readonly #keys: Keys;
   readonly #quiet: number;
   readonly #read: NonNullable<LinkOptions['read']>;
   readonly #tried = new Set<string>();
@@ -36,16 +35,16 @@ export class Links {
   #problem: string | undefined;
   #rest = 0;
 
-  constructor(db: Database, desk: Desk, voice: Voice, { quiet = QUIET, read = readPage }: LinkOptions = {}) {
+  constructor(db: Database, desk: Desk, keys: Keys, { quiet = QUIET, read = readPage }: LinkOptions = {}) {
     this.#db = db;
     this.#desk = desk;
-    this.#voice = voice;
+    this.#keys = keys;
     this.#quiet = quiet;
     this.#read = read;
   }
 
   get settings(): Services {
-    return { titles: this.#db.meta('titles') !== 'off', tags: this.#db.meta('tags') === 'on', canTag: this.#voice.canWrite, problem: this.#problem };
+    return { titles: this.#db.meta('titles') !== 'off', tags: this.#db.meta('tags') === 'on', canTag: this.#canWrite, problem: this.#problem };
   }
 
   change(to: Record<string, unknown>): Services {
@@ -67,8 +66,7 @@ export class Links {
   async run(): Promise<void> {
     const { signal } = this.#stop;
     while (!signal.aborted) {
-      await this.#db.waitForChange(this.#seen, LATER, signal);
-      while (!signal.aborted && await this.#db.waitForChange(this.#db.latest, this.#quiet, signal));
+      await this.#db.settled(this.#seen, LATER, this.#quiet, signal);
       if (signal.aborted) return;
       const now = this.#db.latest;
       this.#seen = now;
@@ -87,8 +85,12 @@ export class Links {
     this.#stop.abort();
   }
 
+  get #canWrite(): boolean {
+    return this.#keys.forWriting.length > 0;
+  }
+
   get #writes(): boolean {
-    return this.settings.tags === true && this.#voice.canWrite && Date.now() >= this.#rest;
+    return this.settings.tags === true && this.#canWrite && Date.now() >= this.#rest;
   }
 
   async #lookUp(node: Node, signal: AbortSignal): Promise<void> {
@@ -101,17 +103,16 @@ export class Links {
     if (!(needsTitle || needsTags) || this.#tried.has(key)) return;
     this.#tried.add(key);
     // What agents don't see is nobody else's business either.
-    const open = this.#desk.readFor({ journal: false });
-    if (!isOpen(open.get(id), text) || open.isDeleted(id)) return;
+    if (!isOpen(this.#desk.readFor({ journal: false }), id, text)) return;
     const page = await this.#read(address, needsTags, AbortSignal.any([signal, AbortSignal.timeout(PATIENCE)]));
     if (!page?.title || signal.aborted) return;
     const named = needsTitle ? link(page.title, address) : text;
-    if (needsTitle) this.#desk.edit((o) => (isOpen(o.get(id), text) ? [{ t: 'text', id, f: 'text', base: text, v: named }] : []));
-    if (!needsTags || !page.text) return;
+    if (needsTitle) this.#desk.edit((o) => (isOpen(o, id, text) ? [{ t: 'text', id, f: 'text', base: text, v: named }] : []));
+    if (!needsTags || !page.text || !isOpen(this.#desk.readFor({ journal: false }), id, named)) return;
 
     let answer: string;
     try {
-      answer = await this.#voice.write(ABOUT, `${page.title}\n\n${page.text}`, SHAPE, AbortSignal.any([signal, AbortSignal.timeout(WRITING)]));
+      answer = await describe(this.#keys.forWriting, `${page.title}\n\n${page.text}`, AbortSignal.any([signal, AbortSignal.timeout(WRITING)]));
       this.#problem = undefined;
     } catch (error) {
       if (signal.aborted) return;
@@ -124,7 +125,7 @@ export class Links {
     }
     const o = this.#desk.readFor({ journal: false });
     const { tags, about } = readAnswer(answer, tagsOf(o));
-    if (!isOpen(o.get(id), named) || o.get(id)!.note) return;
+    if (!isOpen(o, id, named) || o.get(id)!.note) return;
     const drafts: Draft[] = [];
     if (tags.length) drafts.push({ t: 'text', id, f: 'text', base: named, v: `${named} ${tags.join(' ')}` });
     if (about) drafts.push({ t: 'text', id, f: 'note', base: '', v: about });
@@ -132,9 +133,13 @@ export class Links {
   }
 }
 
-const isOpen = (n: Node | undefined, text: string) => n?.text === text && n.done === null;
+/** Asked again after each wait: an edit would bring back what was deleted meanwhile. */
+const isOpen = (o: Outline, id: string, text: string) => o.get(id)?.text === text && o.get(id)!.done === null && !o.isDeleted(id);
 
 // ---- what a page is about ------------------------------------------------------------
+
+/** The smallest one there is: a page costs a fortieth of a cent. */
+const MODEL = 'gpt-6-luna';
 
 const ABOUT = `Somebody saved this web page to look at later. Say what it is about, so that they find it again.
 "topics": one to five words for its subject, from broad to narrow. Each is a single lowercase English word, such as "cooking" or "bread". No brands, and not what kind of page it is.
@@ -146,6 +151,20 @@ const SHAPE = {
   type: 'object', additionalProperties: false, required: ['topics', 'about'],
   properties: { topics: { type: 'array', items: { type: 'string' } }, about: { type: 'string' } },
 };
+
+/** What a language model says about a page, as JSON of this shape; empty when it would rather not. */
+function describe(services: Service[], page: string, signal: AbortSignal): Promise<string> {
+  const request = JSON.stringify({
+    model: MODEL, reasoning_effort: 'none', store: false, max_completion_tokens: 500,
+    messages: [{ role: 'developer', content: ABOUT }, { role: 'user', content: page }],
+    response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema: SHAPE } },
+  });
+  type Answer = { choices?: { message?: { content?: string | null } }[] };
+  return tryEach(services, (service) => ask(service, '/chat/completions', request, (answer) => {
+    const message = (answer as Answer).choices?.[0]?.message;
+    return message && (message.content ?? '');
+  }, signal));
+}
 
 /** The #tags in use, by how they are in lowercase. */
 function tagsOf(o: Outline): Map<string, string> {
@@ -172,4 +191,4 @@ export function readAnswer(answer: string, known: Map<string, string>): { tags: 
 
 /** On one line, with nothing that would be a link, a tag, a date or a style. */
 const withoutMarks = (text: string) =>
-  text.replace(/https?:\/\//gi, '').replace(/[[\]`*<>]|==+|~~+/g, ' ').replace(/(?<![\p{L}\p{N}])[#@]+/gu, '').replace(/\s+/g, ' ').trim();
+  onOneLine(text).replace(/https?:\/\//gi, '').replace(/[[\]`*<>]|==+|~~+/g, ' ').replace(/(?<![\p{L}\p{N}])[#@]+/gu, '').replace(/\s+/g, ' ').trim();

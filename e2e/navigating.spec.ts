@@ -1,5 +1,5 @@
 import { devices } from '@playwright/test';
-import { bullet, caretIn, expect, expectOutline, focusedText, lines, menu, outlineOf, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, lines, menu, outlineOf, paste, processorTime, test, write } from './fixtures.ts';
 
 const HOUSE = `
   House
@@ -36,6 +36,50 @@ test('open a bullet, go back, and follow the trail', async ({ app }) => {
   `);
   await app.keyboard.press('Alt+ArrowLeft');
   await expect(app.locator('.title .text')).toHaveText('House');
+});
+
+test('links in the menu and the trail begin at the top, and open in another tab with Ctrl', async ({ app }) => {
+  await write(app, `
+    House
+      Kitchen
+        ${Array.from({ length: 60 }, (_, i) => `Tile ${i + 1}`).join('\n        ')}
+  `);
+  await bullet(app, 'Kitchen').locator('> .line .bullet').click();
+  await app.evaluate(() => scrollTo(0, 900));
+  await app.getByRole('navigation').getByText('House').click();
+  await expect(app.locator('.title .text')).toHaveText('House');
+  expect(await app.evaluate(() => scrollY)).toBe(0);
+  const upcoming = app.locator('aside').getByRole('link', { name: 'Upcoming' });
+  // Asks the browser which tabs it has: a tab that begins in a process of its own is one that Playwright misses now and then.
+  const browser = await app.context().browser()!.newBrowserCDPSession();
+  const tabs = async () => (await browser.send('Target.getTargets')).targetInfos.filter((x) => x.type === 'page' && x.url.startsWith(new URL(app.url()).origin));
+  const before = (await tabs()).length;
+  await upcoming.hover();
+  await app.keyboard.down('ControlOrMeta');
+  await app.mouse.down();
+  await app.mouse.up();
+  await app.keyboard.up('ControlOrMeta');
+  await expect.poll(async () => (await tabs()).map((x) => [new URL(x.url).hash, x.title])).toContainEqual(['#/upcoming', expect.stringContaining('Upcoming')]);
+  expect(await tabs()).toHaveLength(before + 1);
+  await expect(app.locator('.title .text')).toHaveText('House');
+  await upcoming.click();
+  await expect(app.getByRole('heading', { name: 'Upcoming' })).toBeVisible();
+});
+
+test('closing the menu in a narrow window does not hide it in a wide one', async ({ app }) => {
+  await app.setViewportSize({ width: 800, height: 800 });
+  await app.reload();
+  await app.getByRole('button', { name: 'Menu', exact: true }).click();
+  await app.locator('aside').getByRole('link', { name: 'Today' }).click();
+  await expect(app.locator('aside.open')).toHaveCount(0);
+  await app.setViewportSize({ width: 1300, height: 800 });
+  await app.reload();
+  await expect(app.locator('aside.open')).toBeVisible();
+  // There it is a choice, which stays.
+  await app.getByRole('button', { name: 'Menu', exact: true }).click();
+  await app.reload();
+  await expect(app.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await expect(app.locator('aside.open')).toHaveCount(0);
 });
 
 test('the title can be edited, but not moved, copied, selected or deleted from its own page', async ({ app }) => {
@@ -102,6 +146,14 @@ test('search shows matches where they are, and tags can be clicked', async ({ ap
   await caretIn(app, 'Plant');
   await app.keyboard.type(' x');
   await expect.poll(async () => (await outlineOf(app)).at(-1)).toBe('    Plant tomatoes @sam x');
+  // Escape ends one thing at a time: the menu, and then the search.
+  await app.keyboard.press('Escape');
+  await bullet(app, 'Plant').locator('> .line').hover();
+  await bullet(app, 'Plant').locator('> .line .more').click();
+  await expect(app.getByRole('menu')).toBeVisible();
+  await app.keyboard.press('Escape');
+  await expect(app.getByRole('menu')).toHaveCount(0);
+  await expect(app.getByLabel('Search', { exact: true })).toHaveValue('tomato');
   await app.getByRole('button', { name: 'Clear search' }).click();
   await expect.poll(() => outlineOf(app)).toHaveLength(8);
   await app.keyboard.press('Escape');
@@ -255,29 +307,15 @@ test('a long list stays quick', async ({ app }) => {
   test.slow();
   const many = Array.from({ length: 4000 }, (_, i) => `${i % 10 ? '  ' : ''}Bullet number ${i} #tag${i % 17}`);
   await app.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
-  await app.evaluate((t) => {
-    const data = new DataTransfer();
-    data.setData('text/plain', t);
-    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  }, many.join('\n'));
+  await paste(app, many.join('\n'));
   await expect(app.getByText('Bullet number 3990 ')).toBeInViewport(); // the last one at the top level gets the caret
   await app.reload();
   await app.getByText('Bullet number 5 #tag5').click();
   await app.keyboard.press('End');
-  const spent = await app.evaluate(async () => {
-    const el = document.activeElement as HTMLElement;
-    const times: number[] = [];
-    for (let i = 0; i < 20; i++) {
-      const start = performance.now();
-      document.execCommand('insertText', false, 'a');
-      await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
-      times.push(performance.now() - start);
-    }
-    return { text: el.textContent, median: times.sort((a, b) => a - b)[10]! };
-  });
-  expect(spent.text).toContain('a'.repeat(20));
-  console.log(`      one letter in an outline of 4000 bullets: ${spent.median.toFixed(1)} ms`);
-  expect(spent.median).toBeLessThan(100);
+  const letter = await processorTime(app, async () => { for (let i = 0; i < 20; i++) await app.keyboard.press('a'); }) / 20;
+  await expect(app.getByText('Bullet number 5 #tag5')).toHaveText(`Bullet number 5 #tag5${'a'.repeat(20)}`);
+  console.log(`      one letter in an outline of 4000 bullets: ${letter.toFixed(1)} ms`);
+  expect(letter).toBeLessThan(100);
   await app.getByLabel('Search', { exact: true }).fill('number 3999');
   await expect.poll(() => outlineOf(app)).toHaveLength(2);
 });
@@ -368,4 +406,33 @@ test('Back closes what lies over the page before it leaves the page', async ({ d
   await expect(phone.getByRole('heading', { name: 'Upcoming' })).toBeVisible();
   await phone.goBack();
   await expect(bullet(phone, 'House')).toBeVisible();
+});
+
+test('the button to add something is not in front of what one scrolls down to', async ({ device }) => {
+  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
+  const phone = await device({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
+  await write(phone, Array.from({ length: 60 }, (_, i) => `Line ${i}`).join('\n'));
+  await phone.locator('.text').first().evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const add = phone.getByRole('button', { name: 'Quick add' });
+  await phone.evaluate(() => scrollTo(0, 0));
+  await expect(add).toBeVisible();
+  await phone.evaluate(() => scrollTo(0, 500));
+  await expect(add).toBeHidden();
+  await phone.evaluate(() => scrollTo(0, 440));
+  await expect(add).toBeVisible();
+});
+
+test('the first start on a slow line shows that something is coming', async ({ app, server }) => {
+  await app.route('**/api/status', async (route) => {
+    await new Promise((later) => setTimeout(later, 1500));
+    await route.continue();
+  });
+  await app.evaluate(async () => {
+    for (const { name } of await indexedDB.databases()) indexedDB.deleteDatabase(name!);
+  });
+  await app.goto(`${server.url}/#/today`);
+  await app.reload();
+  await expect(app.getByAltText('Swanflowy is starting')).toBeVisible();
+  await expect(app.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await expect(app.getByAltText('Swanflowy is starting')).toHaveCount(0);
 });

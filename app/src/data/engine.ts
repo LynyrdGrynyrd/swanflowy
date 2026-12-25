@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { Outline, SYNC_VERSION, type Pending, type SyncResponse } from '@swanflowy/core';
 import { createStore } from '../store.ts';
 import { Api, ApiError, deviceName, isNative, messageOf } from './api.ts';
@@ -14,6 +15,8 @@ export type SyncState =
   | 'error';
 
 export const outline = new Outline();
+/** For what shows more than one bullet. */
+export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
 export let disk: Disk;
 export let api = new Api();
 
@@ -30,7 +33,8 @@ export const sync = createStore({
 type TabMessage = { ops: Pending[]; confirmed: string[] } | { ask: 'who' } | { tab: string } | { signedOut: true };
 const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('swanflowy') : null;
 
-export async function openEngine(): Promise<void> {
+/** `onEdit` is called for what is edited in this tab, and not for what comes from elsewhere. */
+export async function openEngine(onEdit: () => void): Promise<void> {
   disk = await Disk.open();
   disk.onError = (error) => {
     const newer = error instanceof Error && error.name === 'VersionError';
@@ -43,6 +47,7 @@ export async function openEngine(): Promise<void> {
   // Held for as long as this tab lives, so that others can tell.
   void navigator.locks?.request(`tab:${outline.tab}`, () => new Promise(() => {}));
   outline.load(await disk.load());
+  if (await disk.getMeta('reupload')) void disk.reuploadAll();
   void disk.waitingUploads().then((files) => sync.set({ files: files.length }), () => {});
   outline.onChange = (change) => {
     disk.save(change);
@@ -50,7 +55,9 @@ export async function openEngine(): Promise<void> {
     if (change.putOps.length || change.delOps.length) {
       channel?.postMessage({ ops: change.putOps, confirmed: change.delOps } satisfies TabMessage);
     }
-    if (change.putOps.length) schedule();
+    if (!change.putOps.length) return;
+    onEdit();
+    schedule();
   };
   if (channel) {
     channel.onmessage = ({ data }: MessageEvent<TabMessage>) => {
@@ -58,13 +65,16 @@ export async function openEngine(): Promise<void> {
         disk.stop();
         return void setTimeout(() => location.reload(), 500);
       }
-      if ('ask' in data) return channel.postMessage({ tab: outline.tab } satisfies TabMessage);
+      if ('ask' in data) {
+        // After a tab was asleep, the answer comes too late.
+        outline.closePending();
+        return channel.postMessage({ tab: outline.tab } satisfies TabMessage);
+      }
       if ('tab' in data) return void answers.add(data.tab);
       if (data.ops.length) outline.importPending(data.ops);
-      if (data.confirmed.length) {
-        outline.noteConfirmedElsewhere(data.confirmed);
-        schedule();
-      }
+      outline.noteConfirmedElsewhere(data.confirmed);
+      // With nothing in it, it says that another tab waits for this one.
+      if (data.confirmed.length || !data.ops.length) schedule();
     };
   }
 
@@ -78,6 +88,8 @@ export async function openEngine(): Promise<void> {
   addEventListener('online', () => void syncNow());
   addEventListener('offline', () => sync.get().state !== 'local' && sync.set({ state: 'offline' }));
   document.addEventListener('visibilitychange', () => {
+    // Out of sight, a tab may miss that another one took it for closed: Safari tells a page behind the Back button nothing.
+    outline.closePending();
     if (document.visibilityState !== 'visible') return;
     outline.retryRefused();
     void syncNow();
@@ -170,7 +182,8 @@ async function exchange() {
     for (;;) {
       const confirmed = outline.confirmedSoFar();
       // Other tabs go first with what they typed first, but one that is asleep must not hold this one up for long.
-      const request = outline.nextRequest(500, Date.now() - waitingSince < 5000);
+      const patient = Date.now() - waitingSince < 5000;
+      const request = outline.nextRequest(500, patient);
       const waiting = !request.ops.length && outline.hasUnsent;
       const response = await api.json<SyncResponse>('/api/sync', { json: request, timeout: 60_000 });
       outline.receive(request, response, confirmed);
@@ -178,7 +191,10 @@ async function exchange() {
       if (!outline.hasUnsent) waitingSince = Infinity;
       else if (waiting) {
         if (waitingSince === Infinity) waitingSince = Date.now();
-        again = true;
+        // The other tab may be taking a break after it failed a few times.
+        if (patient) channel?.postMessage({ ops: [], confirmed: [] } satisfies TabMessage);
+        // What still waits after that is about a bullet that the server did not have yet.
+        again ||= patient || response.rows.length > 0;
       } else continue;
       break;
     }
@@ -220,13 +236,13 @@ async function listen() {
 
 // ---- connecting -----------------------------------------------------------------
 
-type Credentials = { password: string; code?: string };
+/** With a passkey, or with the code that the phone's browser brought. */
+type Credentials = { password: string } | { passkey: unknown } | { code: string; verifier: string };
 
-/** Signs in (or sets the first password, when a setup code is given) and starts syncing. */
-export async function connect(url: string, { password, code }: Credentials): Promise<void> {
+/** Signs in (or sets the first password, with the setup code) and starts syncing. */
+export async function connect(url: string, credentials: Credentials, path: '/api/login' | '/api/setup' = '/api/login'): Promise<void> {
   const fresh = new Api(url);
-  const path = code === undefined ? '/api/login' : '/api/setup';
-  const { token } = await fresh.json<{ token?: string }>(path, { json: { password, code, device: deviceName(), token: isNative } });
+  const { token } = await fresh.json<{ token?: string }>(path, { json: { ...credentials, device: deviceName(), token: isNative } });
   if (isNative) await disk.setMeta('server', { url, token });
   api = new Api(url, token ?? null);
   sync.set({ state: 'syncing', message: '' });
@@ -243,7 +259,7 @@ export async function disconnect(): Promise<void> {
     api = new Api();
     sync.set({ state: 'local', message: '' });
   } else {
-    sync.set({ state: 'signed-out' });
+    // The page itself stays as it is until it loads again: a form to sign in would lose what is typed there meanwhile.
     disk.stop();
     // Other tabs show the same outline; let them stop writing before everything is removed.
     channel?.postMessage({ signedOut: true } satisfies TabMessage);

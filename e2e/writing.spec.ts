@@ -1,3 +1,4 @@
+import { formatDate } from '@swanflowy/core';
 import { bullet, caretIn, expect, expectOutline, focusedText, menu, outlineOf, paste, test, write } from './fixtures.ts';
 
 test('type an outline with the keyboard only', async ({ app }) => {
@@ -230,6 +231,11 @@ test('select whole bullets and act on them together', async ({ app }) => {
     x C
     D
   `);
+  // Caps Lock makes no difference.
+  await caretIn(app, 'D');
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('Control+D');
+  await expect.poll(async () => (await outlineOf(app)).slice(-2).map((l) => l.trim().at(-1))).toEqual(['D', 'D']);
 });
 
 test('with a box open, keys are for the box and not for the bullets selected behind it', async ({ app }) => {
@@ -406,6 +412,15 @@ test('complete, and hide what is completed', async ({ app }) => {
     C
     A
   `);
+  // A checkbox has no undo of its own.
+  await app.getByLabel('Show completed').check();
+  await app.keyboard.press('Control+z');
+  await expectOutline(app, `
+    A
+    x B
+      B1
+    C
+  `);
 });
 
 test('to-dos, headings and the / list', async ({ app }) => {
@@ -459,7 +474,7 @@ test('on a Mac: its own keys, and its own names for them', async ({ device }) =>
   await expect(mac.locator('[data-command=delete] kbd')).toHaveText('⌘⇧⌫');
 });
 
-test('a date is a word, also while its bullet is edited', async ({ app }) => {
+test('a date is a word, also while its bullet is edited', async ({ app, browserName }) => {
   await write(app, `
     Dentist @2030-01-03
     Call @2030-01-04 Ana
@@ -485,12 +500,13 @@ test('a date is a word, also while its bullet is edited', async ({ app }) => {
   await app.keyboard.press('Delete');
   await caretIn(app, 'Call');
   await app.keyboard.press('Home');
-  for (let i = 0; i < 6; i++) await app.keyboard.press('ArrowRight');
+  // Firefox also stops between a date and the space behind it.
+  const across = browserName === 'firefox' ? 2 : 1;
+  for (let i = 0; i < 5 + across; i++) await app.keyboard.press('ArrowRight');
   await expect.poll(() => focusedText(app)).toBe('Call @2030-01-04 |Ana');
   await app.keyboard.press('Shift+ArrowRight');
   await app.keyboard.type('B');
-  await app.keyboard.press('ArrowLeft');
-  await app.keyboard.press('ArrowLeft');
+  for (let i = 0; i < 1 + across; i++) await app.keyboard.press('ArrowLeft');
   await app.keyboard.type('x');
   await expect.poll(() => outlineOf(app)).toEqual([expect.stringMatching(/^Dentist at 5 ?$/), 'new', 'Call x @2030-01-04 Bna', 'Plain']);
   await app.keyboard.press('Delete');
@@ -531,4 +547,26 @@ test('a bullet with a date is called by it in words, and a link to it leaves the
   await menu(app, 'Dentist', 'Delete');
   await app.locator('aside').getByRole('link', { name: 'Trash' }).click();
   await expect(app.locator('main')).toContainText('Dentist Fri, Jan 3, 2031');
+});
+
+test('at midnight the page begins again, and the writing goes on', async ({ app }) => {
+  await app.clock.install({ time: new Date(new Date().setHours(23, 58, 30, 0)) });
+  await app.reload();
+  const all = Array.from({ length: 200 }, (_, i) => `Line ${i}`);
+  all[180] += ` @${formatDate(new Date())}`;
+  await write(app, all.join('\n'));
+  await caretIn(app, 'Line 180', 8);
+  await app.keyboard.type(' late');
+  const date = bullet(app, 'Line 180').locator('.date');
+  await expect(date).toHaveAttribute('data-label', 'Today');
+  const place = () => app.evaluate(() => Math.round(document.activeElement!.getBoundingClientRect().top));
+  const before = await place();
+  // Within a minute after it.
+  await app.clock.fastForward('01:00');
+  await app.clock.fastForward('01:00');
+  await app.keyboard.type(' at night');
+  await expect(bullet(app, 'Line 180')).toContainText('Line 180 late at night');
+  expect(await place()).toBe(before);
+  await app.keyboard.press('Escape');
+  await expect(date).toHaveAttribute('data-label', 'Yesterday');
 });

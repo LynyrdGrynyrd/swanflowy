@@ -1,11 +1,22 @@
+import type { LucideIcon } from 'lucide-react';
 import { LISTS, ROOT, siblingsBetween, type Draft, type Layout, type Row, type SearchResult, type TextField } from '@swanflowy/core';
 import { outline } from './data/engine.ts';
+import { createStore } from './store.ts';
 import { redraw, ui } from './ui.ts';
 
 /** What is on screen right now. Set by the outline view; read by keyboard and pointer handlers. */
 export const live: { layout: Layout; search: SearchResult | null } = {
   layout: { rows: [], boards: new Map(), byKey: new Map() }, search: null,
 };
+
+export interface Suggestion {
+  label: string;
+  icon?: LucideIcon;
+  detail?: string;
+  pick: () => void;
+}
+/** The little list that appears while typing # @ / [[ or ((. */
+export const suggest = createStore({ items: [] as Suggestion[], index: 0, x: 0, y: 0, top: 0 });
 
 /** Bullets checked off a moment ago: shown a little longer, so that they do not vanish under the finger. */
 export const linger = new Set<string>();
@@ -22,8 +33,15 @@ export const titleRow = (id: string): Row =>
 /** The inbox, the notes, the ideas and the journal are in the menu. Home is for the lists that the owner made. */
 export const isApart = (id: string) => id in LISTS && outline.get(id)?.parent === ROOT;
 
-/** Bullets the user cannot see should not get in the way of moving others. */
-export const visible = (id: string) => (ui.get().showDone || linger.has(id) || outline.content(id)?.done === null) && !isApart(id);
+/** Which bullets can be seen now: the others should not get in the way of moving these. A search shows only some, also completed ones. */
+export function visible(): (id: string) => boolean {
+  if (live.search) {
+    const shown = new Set([...live.layout.byKey.values()].map((r) => r.id));
+    return (id) => shown.has(id);
+  }
+  const { showDone } = ui.get();
+  return (id) => (showDone || linger.has(id) || outline.content(id)?.done === null) && !isApart(id);
+}
 
 export function rowOf(key: string): Row | undefined {
   const { root, page } = ui.get();
@@ -90,6 +108,9 @@ export function takeFocus(): FocusTarget | null {
 }
 
 export const peekFocus = () => wanted;
+
+/** Where the caret is, to come back to. */
+export const caretNow = () => outline.focusProbe() as FocusTarget | null;
 
 /** Makes an edit, and then puts the caret where it belongs. */
 export function run(drafts: Draft[], focus?: FocusTarget): boolean {

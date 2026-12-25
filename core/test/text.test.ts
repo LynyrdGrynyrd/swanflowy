@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
-  addressesIn, compareTexts, create, datesIn, describeDate, finish, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
-  parseQuery, parseWhen, plainText, relink, remindersIn, respelling, ROOT, search, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
+  addressesIn, compareTexts, create, dateInside, datesIn, describeDate, finish, formatDate, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, linksWritten, mirror, nodeLink, oneLine, Outline, ordersBetween, orderBetween, parseInline,
+  parseDue, parseQuery, parseWhen, plainText, relink, remindersAround, remindersIn, respelling, ROOT, search, searchLink, searchOf, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
 } from '../src/index.ts';
 
 const styled = (s: string) => parseInline(s).filter((x) => !x.syntax).map((x) => [x.text, x.styles.join('+')]);
@@ -27,17 +27,40 @@ describe('markup', () => {
   it('leaves trailing punctuation out of links', () => {
     expect(parseInline('go to https://a.b/c.').find((s) => s.href)!.href).toBe('https://a.b/c');
   });
+  it('fits on one line, whatever the breaks are made of', async () => {
+    expect(oneLine('a  b\n c \r\n\t\n d\re\n')).toBe('a  b c d\re ');
+    await fc.assert(fc.property(fc.array(fc.constantFrom(' ', '\n', '\r', '\t', 'a'), { maxLength: 12 }), (parts) => {
+      expect(oneLine(parts.join(''))).toBe(parts.join('').replace(/\s*\n\s*/g, ' '));
+    }));
+    // An agent can send that much. It takes a few milliseconds, and took half a minute, in which nobody else got an answer.
+    const start = performance.now();
+    expect(oneLine('\r'.repeat(200_000))).toHaveLength(200_000);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
   it('knows a link to a bullet, the lists with a name of their own included', () => {
     expect(['#/Ab12', nodeLink(IDEAS), nodeLink(ROOT), '#/a/b', 'https://x.y/#/Ab12'].map(linkedId)).toEqual(['Ab12', IDEAS, null, null, null]);
     const text = `[a](${nodeLink(IDEAS)}) [b](#/other) [c](https://x.y)`;
     expect(relink(text, new Map([[IDEAS, 'new-1']]))).toBe('[a](#/new-1) [b](#/other) [c](https://x.y)');
     expect(parseInline(link('a [b]', nodeLink(IDEAS))).find((s) => s.href)).toMatchObject({ text: 'a b', href: '#/idea-list' });
-    expect(link('[]', '#/x')).toBe('[link](#/x)');
+    expect(['[]', '****'].map((name) => link(name, '#/x'))).toEqual(['[link](#/x)', '[link](#/x)']);
+  });
+  it('knows where each link is written, with its marks', () => {
+    const text = 'a [**b** c](https://d.e/f_(g)) **https://h.i** `https://j.k` [l](#/abc)';
+    expect(linksWritten(text).map(({ href, start, end }) => [href, text.slice(start, end)])).toEqual([
+      ['https://d.e/f_(g)', '[**b** c](https://d.e/f_(g))'], ['https://h.i', 'https://h.i'], ['#/abc', '[l](#/abc)'],
+    ]);
   });
   it('makes reminders from dates that have a time', () => {
     expect(remindersIn({ id: 'x', text: 'Call **Bo** @2026-12-25 09:00 or @2026-12-26', note: '' }))
       .toEqual([{ id: 'x', at: '2026-12-25 09:00', title: 'Call Bo or' }]);
     expect(remindersIn({ id: 'x', text: '@2026-02-31 09:00', note: '' })).toEqual([]);
+  });
+  it('has room for the reminders to come, however many there were on the last day', () => {
+    const at = (at: string, title = at) => ({ id: title, at, title });
+    const past = Array.from({ length: 300 }, (_, i) => at('2026-12-24 00:01', `past ${i}`));
+    const list = remindersAround([at('2026-12-26 09:00'), ...past, at('2026-12-24 08:00'), at('2026-12-24 12:00'), at('2026-12-23 08:00')], new Date(2026, 11, 24, 9));
+    expect(list).toHaveLength(52);
+    expect(list.slice(-3).map((r) => r.title)).toEqual(['2026-12-24 08:00', '2026-12-24 12:00', '2026-12-26 09:00']);
   });
 });
 
@@ -47,6 +70,23 @@ it('writes links that can be read back, whatever the address', () => {
     expect(found).toMatchObject({ text: 'a label' });
     expect(decodeURIComponent(found!.href!)).toBe(href);
   }
+});
+
+it('keeps a search as a link, whatever it is looking for', async () => {
+  const bits = fc.oneof(fc.string({ unit: 'grapheme' }), fc.constantFrom('"a b"', ' -', '#mood:4', '@2026-12-25', 'https://x.y/(z)?q=1&r#s', '**', '`', '[', '](', ')', '+', '%20', ' OR '));
+  await fc.assert(fc.property(fc.array(bits, { minLength: 1, maxLength: 6 }), fc.constantFrom(ROOT, IDEAS, 'Ab12'), (parts, inside) => {
+    const query = parts.join('');
+    fc.pre(query.trim() !== '');
+    const to = searchLink(query, inside);
+    expect(new URLSearchParams(to.split('?')[1]).get('q')).toBe(query);
+    // As it was typed: a name is one line, and has no brackets.
+    const text = link(query.replace(/\s+/g, ' '), to);
+    expect(searchOf(text)).toBe(to);
+    expect(linkedId(to)).toBeNull();
+  }), { numRuns: 3000 });
+  expect(['[a](#/) b', '[a](#/Ab12)', 'see [a](#/?q=x)', '[a](#/?q=x) [b](#/?q=y)', '[a](https://x.y/?q=x)', '[a](#/today?q=)'].map(searchOf)).toEqual(Array(6).fill(undefined));
+  expect(searchOf('**[a *b*](#/?q=x)**')).toBe('#/?q=x');
+  expect(relink('[a](#/Ab12?q=x) [b](#/Ab12)', new Map([['Ab12', 'new-1']]))).toBe('[a](#/new-1?q=x) [b](#/new-1)');
 });
 
 it('marks the words that another text does not have', () => {
@@ -69,9 +109,22 @@ describe('dates', () => {
     ['in three weeks', '2027-01-13'], ['in a year', '2027-12-23'], ['2 years', '2028-12-23'], ['this weekend', '2026-12-26'],
     ['end of month', '2026-12-31'], ['at the end of the year', '2026-12-31'], ['on 27 jan', '2027-01-27'], ['by 27 jan 5pm', '2027-01-27 17:00'],
     ['27/1', '2027-01-27'], ['25/12/2027', '2027-12-25'], ['9/11 @ 15:00', '2027-09-11 15:00'], ['today @ 3pm', '2026-12-23 15:00'],
-    ['feb 29', '2028-02-29'], ['the 5th', '2027-01-05'], ['31st', '2026-12-31'],
+    ['2026-12-31T09:00', '2026-12-31 09:00'], ['2026-12-31 09:00:30', '2026-12-31 09:00'],
+    ['2026-12-31T09:00:00.000Z', formatDate(new Date(Date.UTC(2026, 11, 31, 9)), true)], ['2026-12-31t09:00+0100', formatDate(new Date(Date.UTC(2026, 11, 31, 8)), true)],
+    ['mon, jan 4', '2027-01-04'], ['saturday 16 january', '2027-01-16'], ['sat 2027-01-16 at 9', '2027-01-16 09:00'], ['monday the 4th', '2027-01-04'], ['jan 4, 9am', '2027-01-04 09:00'],
+    ['the 5th of june', '2027-06-05'], ['1st of may 2028', '2028-05-01'], ['feb 29', '2028-02-29'], ['the 5th', '2027-01-05'], ['31st', '2026-12-31'],
   ])('%s', (input, want) => expect(parseWhen(input, now)).toBe(want));
-  it.each(['', 'someone', 'feb 30', '25:00', 'ma', '13/45', 'maybe', '2027-13-05', '2027-02-29', '13/13', 'in two minds'])('rejects %j', (input) => expect(parseWhen(input, now)).toBeNull());
+  it.each(['', 'someone', 'feb 30', '25:00', 'ma', '13/45', 'maybe', '2027-13-05', '2027-02-29', '13/13', 'in two minds', 'mon 2 weeks', 'monthly 1st', '2 of us', '2026-12-31 09:00-10:00', '2027-02-29T09:00Z', '2026-12-31T25:00Z'])('rejects %j', (input) => expect(parseWhen(input, now)).toBeNull());
+  it('reads 5/1 in the order that is usual where somebody lives', () => {
+    expect(['5/1', '5/1/27', '5/25', '25/5'].map((s) => parseWhen(s, now))).toEqual(['2027-05-01', '2027-05-01', '2027-05-25', '2027-05-25']);
+    setDayFirst(true);
+    try {
+      expect(['5/1', '5/1/27', '5/25', '25/5'].map((s) => parseWhen(s, now))).toEqual(['2027-01-05', '2027-01-05', '2027-05-25', '2027-05-25']);
+      expect(parseDue('5/1 every month', now)).toBe('2027-01-05 every month');
+    } finally {
+      setDayFirst(false);
+    }
+  });
   it('stays in the month it counts to, however short', () => {
     const jan = new Date(2027, 0, 31, 9);
     expect(parseWhen('in 1 month', jan)).toBe('2027-02-28');
@@ -109,6 +162,8 @@ describe('dates', () => {
   it('describes days near today by name', () => {
     expect(describeDate('2026-12-24', now, 'en-US')).toBe('Tomorrow');
     expect(describeDate('2027-01-05 09:00', now, 'en-US')).toMatch(/^Tue, Jan 5, 2027 9:00\sAM$/);
+    expect(dateInside('2026-12-24 09:00', now, 'en-US')).toMatch(/^tomorrow 9:00\sAM$/);
+    expect(dateInside('2027-01-05', now, 'en-US')).toBe('Tue, Jan 5, 2027');
   });
 });
 
@@ -159,6 +214,10 @@ describe('rows and search', () => {
     expect(lines(o, 'after:2026-12-24 before:2026-12-26')).toHaveLength(2);
     expect(lines(o, 'resume', ROOT, false)).toEqual([]);
     expect(lines(o, 'is:done', ROOT, false)).toHaveLength(2);
+  });
+  it('counts what matches, without the bullets above', () => {
+    const hits = (q: string) => search(o, ROOT, parseQuery(q)!, true).hits;
+    expect(['washer', '#repair ', 'home', 'nothing'].map(hits)).toEqual([1, 2, 1, 0]);
   });
   it('finds words that are spread over a list and what is in it', () => {
     const t = build(fromText(`- Trip to Norway #travel
@@ -260,18 +319,33 @@ describe('import and export', () => {
     // An unfinished mark on one line says nothing about the next.
     expect(styled('**a\n**b** ==c').filter(([, s]) => s)).toEqual([['b', 'b']]);
   });
+  it('is quick with OPML in which nothing is ever closed', () => {
+    const start = performance.now();
+    for (const bad of ['<a href="', '<a href="" ', '<a ', '<time ', '<time>', '<b>', '<b', '<br ']) {
+      const text = bad.repeat(Math.ceil(100_000 / bad.length)).replace(/</g, '&lt;').replace(/"/g, '&quot;');
+      expect(fromOpml(`<outline text="${text} the end"/>`)[0]!.text).toMatch(/the end$/);
+    }
+    for (const bad of ['<!--', '<outline ', '<outline text="" ']) expect(fromOpml(`${bad.repeat(10_000)}<outline text="the end"/>`).at(-1)!.text).toBe('the end');
+    // It takes less than a second. A file of 45 KB took 17.
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
   it('reads pasted lists of many styles', () => {
     const shape = (ts: Tree[]): unknown => ts.map((t) => (t.children.length ? [t.text, shape(t.children)] : t.text));
     expect(shape(fromText('one\n\ttwo\n\t\tthree\nfour'))).toEqual([['one', [['two', ['three']]]], 'four']);
     expect(shape(fromText('* a\n    * b\n  * c\n• d'))).toEqual([['a', ['b', 'c']], 'd']);
+    // One with nothing behind it is empty, and one that is the text itself stays.
+    expect(shape(fromText('-\n◦ \n- -\n- a'))).toEqual(['', '', '-', 'a']);
     // A title above a list with dashes, when that is asked for.
     expect(shape(fromText('Packing\n- Boots\n  - Laces\n- Hat\nLater', true))).toEqual([['Packing', [['Boots', ['Laces']], 'Hat']], 'Later']);
     expect(shape(fromText('Packing\n- Boots'))).toEqual(['Packing', 'Boots']);
     expect(shape(fromText('-5 degrees\n#tag stays'))).toEqual(['-5 degrees', '#tag stays']);
   });
   it('writes text that reads back the same', () => {
-    const text = '- [ ] a\n  > note\n  - ## b\n- [x] c';
-    const o = build(fromText(text));
+    const text = '- [ ] a\n  > note\n  - ## b\n- [x] c\n- > said\n  > by whom\n  - > more';
+    const trees = fromText(text, true);
+    const o = build(trees);
     expect(toText(o, o.children(ROOT))).toBe(text);
+    expect([trees[2]!.kind, trees[2]!.text, trees[2]!.note]).toEqual(['quote', 'said', 'by whom']);
+    expect(fromText('- > said')[0]).toMatchObject({ text: '> said' });
   });
 });

@@ -3,6 +3,7 @@ import { connectClaude, describeMoment, type Access, type AgentList, type AgentR
 import { reveal } from '../address.ts';
 import { outline, api } from '../data/engine.ts';
 import { fail, toast } from '../ui.ts';
+import { AskForm, NoAnswer, useServer } from './Part.tsx';
 
 const ACCESS: Record<Access, string> = { write: 'Read and change', add: 'Read and add', read: 'Only read' };
 const day = (t: number) => describeMoment(t, false);
@@ -14,33 +15,25 @@ const isPublic = (address: string) => {
 };
 
 export function Agents() {
-  const [state, setState] = useState<AgentList | null>(null);
+  const { now, load } = useServer<AgentList>('/api/agents');
   const [adding, setAdding] = useState(false);
   const [made, setMade] = useState<{ name: string; token: string } | null>(null);
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const [undoing, setUndoing] = useState(false);
   const address = api.url || location.origin;
-  const load = () => void api.json<AgentList>('/api/agents').then(setState, () => setState(null));
   // The log grows while an agent is at work.
   useEffect(() => {
-    load();
     const timer = setInterval(load, 15_000);
     return () => clearInterval(timer);
   }, []);
   const send = (path: string, init: Parameters<typeof api.send>[1]) => api.send(path, init).then(load, fail);
 
-  const create = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    try {
-      const { agent, token } = await api.json<NewAgent>('/api/agents', { json: { name: data.get('name'), access: data.get('access') } });
-      setMade({ name: agent.name, token });
-      setAdding(false);
-      load();
-    } catch (error) {
-      fail(error);
-    }
+  const create = async ({ name, access }: Record<string, string>) => {
+    const { agent, token } = await api.json<NewAgent>('/api/agents', { json: { name, access } });
+    setMade({ name: agent.name, token });
+    setAdding(false);
+    load();
   };
 
   const undoRun = async ({ agent, from, to }: UndoRun) => {
@@ -65,13 +58,12 @@ export function Agents() {
     </div>
   );
   // A server that is older than this app only has the single entries.
-  const runs = state?.runs ?? state?.log.map((l): AgentRun => ({ agent: l.agent, from: l.n, to: l.n, since: l.at, at: l.at, count: 1, left: l.canUndo ? 1 : 0, log: [l] })) ?? [];
+  const runs = !now ? [] : now.runs ?? now.log.map((l): AgentRun => ({ agent: l.agent, from: l.n, to: l.n, since: l.at, at: l.at, count: 1, left: l.canUndo ? 1 : 0, log: [l] }));
 
   return (
     <>
       <p>Let AI agents and scripts work with your outline. Each gets access of its own, puts its name on what it adds, and can be undone below. The journal and the moments you keep stay hidden from them until you allow it, and the page <i>Private</i> always does.</p>
-      {!state && <p>The list is available when the server can be reached.</p>}
-      {state?.agents.map((a) => (
+      {!now ? <NoAnswer now={now} /> : now.agents.map((a) => (
         <div className="entry" key={a.id}>
           <div className="what">
             <span>{a.name}</span>
@@ -96,25 +88,25 @@ export function Agents() {
         </div>
       )}
       {adding ? (
-        <form className="stack banner" onSubmit={(e) => void create(e)}>
+        <AskForm isBanner label="Create key" send={create} close={() => setAdding(false)}>
+          <p>Give every agent or chat a key of its own: two that share one can overwrite each other’s newer words.</p>
           <label>Name<input name="name" required maxLength={60} autoFocus placeholder="Claude Code on the laptop" /></label>
           <fieldset>
             <legend>It may</legend>
             {(Object.entries(ACCESS) as [Access, string][]).map(([v, label]) => <label key={v}><input type="radio" name="access" value={v} defaultChecked={v === 'add'} />{label}</label>)}
           </fieldset>
-          <div className="buttons"><button className="primary">Create key</button><button type="button" onClick={() => setAdding(false)}>Cancel</button></div>
-        </form>
+        </AskForm>
       ) : <div className="buttons"><button onClick={() => { setMade(null); setAdding(true); }}>New key</button></div>}
       <details className="connectors">
         <summary>Claude and ChatGPT apps</summary>
-        <p>These need no key. Add a custom connector with the address below; it brings you to a page here that asks for your password.</p>
+        <p>These need no key. Add a custom connector with the address below; it brings you to a page here that asks for your password or a passkey.</p>
         <Copy label="Address" text={`${address}/mcp`} />
         {!isPublic(address) && <p>They connect from the internet, so your server first needs a public https address. {address} only works for programs on your own network.</p>}
       </details>
 
       {runs.length > 0 && (
         <>
-          <h3>What they did</h3>
+          <h4>What they did</h4>
           {runs.slice(0, all ? undefined : 8).map((r) => (r.count === 1 ? entry(r.log[0]!) : (
             <div key={r.from}>
               <div className="entry">

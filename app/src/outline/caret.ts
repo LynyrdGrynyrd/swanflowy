@@ -1,10 +1,14 @@
 /** Caret positions as plain character offsets into an editable's text. */
+import { isLost, placeOf } from '../focus.ts';
+
+function selected(): Range | null {
+  const sel = getSelection();
+  return sel?.rangeCount ? sel.getRangeAt(0) : null;
+}
 
 export function caretIn(el: HTMLElement): { start: number; end: number } | null {
-  const sel = getSelection();
-  if (!sel?.rangeCount) return null;
-  const range = sel.getRangeAt(0);
-  if (!el.contains(range.startContainer) || !el.contains(range.endContainer)) return null;
+  const range = selected();
+  if (!range || !el.contains(range.startContainer) || !el.contains(range.endContainer)) return null;
   const upTo = (node: Node, offset: number) => {
     const r = document.createRange();
     r.setStart(el, 0);
@@ -37,28 +41,24 @@ export function rangeIn(el: HTMLElement, start: number, end: number): Range {
 }
 
 export function setCaret(el: HTMLElement, start: number, end = start) {
+  const range = rangeIn(el, start, end);
+  // First the date that it goes into: Safari puts the caret in front of what is hidden.
+  openDates(el, range);
   const sel = getSelection()!;
   sel.removeAllRanges();
-  sel.addRange(rangeIn(el, start, end));
+  sel.addRange(range);
 }
 
 /**
  * A date is a label with words like "Tomorrow", also in the text that is edited. Only where the caret or the selection
  * is in it, such as when it is typed by hand, it is shown as it is written.
  */
-export function openDates(el: HTMLElement) {
-  const sel = getSelection();
-  const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
+export function openDates(el: HTMLElement, range = selected()) {
   for (const date of el.querySelectorAll('.date')) date.classList.toggle('at', !!range?.intersectsNode(date.firstChild!));
 }
 
-/** Everything, with its dates. They have to be open before the browser deletes or copies them. */
-export function selectAll(el: HTMLElement) {
-  for (let i = 0; i < 2; i++) {
-    setCaret(el, 0, (el.textContent ?? '').length);
-    openDates(el);
-  }
-}
+/** Everything, with its dates. */
+export const selectAll = (el: HTMLElement) => setCaret(el, 0, (el.textContent ?? '').length);
 
 /** Where writing goes on: at the end, or in front of the label of a date when that is the last thing. */
 export function endIn(el: HTMLElement): number {
@@ -81,18 +81,21 @@ export function caretRect(el: HTMLElement, offset?: number): DOMRect {
 }
 
 /**
- * Remembers where the caret is. What it returns puts it back there, unless something else has the focus by then, or does
- * `otherwise` if that place is gone. On a phone it does nothing, because the keyboard would jump up.
+ * Remembers where the focus is, with the caret. What it returns puts it back there, unless something else has it by then,
+ * or does `otherwise` if that place is gone. On a phone no text gets it back, because the keyboard would jump up.
  */
 export function keepPlace(otherwise?: () => void): () => void {
   const el = document.activeElement;
-  if (!(el instanceof HTMLElement) || el === document.body || matchMedia('(pointer: coarse)').matches) return () => {};
+  if (!(el instanceof HTMLElement) || el === document.body) return () => {};
+  const place = placeOf(el);
   const caret = el.isContentEditable ? caretIn(el) : null;
   return () => requestAnimationFrame(() => {
-    if (document.activeElement !== document.body) return;
-    if (!el.isConnected) return otherwise?.();
-    el.focus({ preventScroll: true });
-    if (caret) setCaret(el, caret.start, caret.end);
+    if (!isLost()) return;
+    const to = place();
+    if (!to) return otherwise?.();
+    if (matchMedia('(pointer: coarse)').matches && (to.isContentEditable || to.matches('input, textarea'))) return;
+    to.focus({ preventScroll: true });
+    if (caret && to === el) setCaret(el, caret.start, caret.end);
   });
 }
 

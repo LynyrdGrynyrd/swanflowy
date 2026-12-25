@@ -1,0 +1,44 @@
+import { useState } from 'react';
+import type { Place, Services } from '@swanflowy/core';
+import { api } from '../data/engine.ts';
+import { WeatherSource } from '../journal/WeatherSource.tsx';
+import { fail } from '../ui.ts';
+import { AskForm, ServerPart, type OnServer } from './Part.tsx';
+
+/** The place of which the journal gets the weather. A server before version 0.14 has no such thing, and then neither has this page. */
+export function Weather({ now, send }: OnServer<Services>) {
+  const [changing, change] = useState(false);
+  const [found, setFound] = useState<Place[] | null>(null);
+  const done = () => {
+    change(false);
+    setFound(null);
+  };
+  const choose = (weather: Place | null) => void send({ json: { weather } }).then(done, fail);
+  const find = async ({ name }: Record<string, string>) => setFound(await api.json<Place[]>(`/api/services/places?name=${encodeURIComponent(name!)}`));
+  return (
+    <ServerPart title="Weather" value={now && (now.weather ?? false)} now={({ place }) => (place ? place.split(',')[0] : 'Off')}>
+      {({ place, problem }) => (
+        <>
+          <p>When a day in your journal is over, your server adds its weather: a word, such as rain, and the highest temperature in °F. <i>Trends</i> then shows whether your mood goes along with it. Days with nothing in them are left alone, and the last three months are filled in at once.</p>
+          <p>It is the weather of one place, wherever you are. The weather service hears which place and how many days back, and nothing from your journal.</p>
+          {place && <p>The place is <b>{place}</b>.</p>}
+          {place && problem && <p className="error">Last time: {problem}</p>}
+          {place && !changing ? (
+            <div className="buttons"><button onClick={() => change(true)}>Another place</button><button onClick={() => choose(null)}>Turn off</button></div>
+          ) : (
+            <AskForm label="Find" send={find} close={changing ? done : null}>
+              <label>Town<input name="name" required minLength={2} maxLength={100} autoComplete="off" autoFocus={changing} placeholder="Name or ZIP code" /></label>
+            </AskForm>
+          )}
+          {found && !found.length && <p>No such place was found. Try the nearest larger town.</p>}
+          {found && found.length > 0 && (
+            <div className="buttons" role="group" aria-label="Places">
+              {found.map((p) => <button key={`${p.latitude} ${p.longitude}`} onClick={() => choose(p)}>{p.name}</button>)}
+            </div>
+          )}
+          <p className="source"><WeatherSource />{found && found.length > 0 && <small className="source">, places by <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a></small>}</p>
+        </>
+      )}
+    </ServerPart>
+  );
+}

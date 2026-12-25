@@ -1,0 +1,142 @@
+import { join } from 'node:path';
+import { newId, type VoiceSettings } from '@swanflowy/core';
+import { HttpError, textOf } from './http.ts';
+import { isService, keepSecret, readAddress, readKey, readSecret } from './secrets.ts';
+
+const OPENAI = 'https://api.openai.com/v1';
+const MODEL = 'gpt-transcribe';
+
+export interface Service { id: string; name: string; url: string; model: string; key: string }
+
+const works = ({ url, key }: Service) => key !== '' || url !== OPENAI;
+
+/**
+ * The keys that the owner has entered for OpenAI, or for any service that has the same address for speech, such as a
+ * Whisper server on the same NAS. There can be several, or several keys for one: when the first does not work, the next
+ * is tried. They stay on the server: in a file of their own, so that they are not part of the backups.
+ */
+export class Keys {
+  readonly #file: string;
+  /** In the order in which they are tried. */
+  #services: Service[] = [];
+  /** What went wrong the last time with a recording, by the id of the service. */
+  readonly problems = new Map<string, string>();
+
+  constructor(dir: string) {
+    this.#file = join(dir, 'voice.json');
+    const kept = readSecret<Partial<Service> & { more?: Partial<Service>[] }>(this.#file, 'set up voice notes again',
+      (it) => isService(it) && (it.more === undefined || (Array.isArray(it.more) && it.more.every(isService))));
+    if (!kept) return;
+    const { more = [], ...first } = kept;
+    this.#services = [first, ...more].map((s) => ({ id: 'first', name: '', url: OPENAI, model: MODEL, key: '', ...s }));
+  }
+
+  /** Never includes the keys. */
+  get settings(): VoiceSettings {
+    const services = this.#services.map(({ id, name, url, model, key }) => ({ id, name, url, model, hasKey: key !== '', problem: this.problems.get(id) }));
+    const { url, model, hasKey } = services[0] ?? { url: OPENAI, model: MODEL, hasKey: false };
+    return { url, model, hasKey, ready: this.#services.some(works), services };
+  }
+
+  /** Adds a service with the id "new", changes the one with that id, or the first one, which is all that older apps know of. */
+  change(to: Record<string, unknown>) {
+    const all = this.#services;
+    if (to.remove !== undefined || to.first !== undefined) {
+      const it = all.find((s) => s.id === (to.remove ?? to.first));
+      if (!it) throw new HttpError(404, 'That one is not there any more');
+      return this.#keep([...(to.remove === undefined ? [it] : []), ...all.filter((s) => s !== it)]);
+    }
+    const old = to.id === undefined ? all[0] : all.find((s) => s.id === to.id);
+    if (!old && to.id !== undefined && to.id !== 'new') throw new HttpError(404, 'That one is not there any more');
+    const url = readAddress(to.url || OPENAI);
+    const next = {
+      id: old?.id ?? newId(6),
+      name: textOf(to.name ?? old?.name).trim().slice(0, 60),
+      url: (url.origin + url.pathname).replace(/\/+$/, '').replace(/\/audio\/transcriptions$/, ''),
+      model: textOf(to.model || MODEL).trim().slice(0, 200),
+      key: readKey(to.key, url, old),
+    };
+    // Without a key, and with nothing that says otherwise, it is as if it was never set up.
+    const kept = works(next) || next.model !== MODEL ? [next] : [];
+    this.problems.delete(next.id);
+    return this.#keep(old ? all.flatMap((s) => (s === old ? kept : [s])) : [...all, ...kept]);
+  }
+
+  /** The first one is where an older version of the server looks for it. */
+  #keep(services: Service[]) {
+    const [first, ...more] = services;
+    keepSecret(this.#file, first ? { ...first, ...(more.length ? { more } : {}) } : null);
+    this.#services = services;
+    return this.settings;
+  }
+
+  /** Those that turn speech into text. */
+  get forSpeech(): Service[] {
+    return this.#services.filter(works);
+  }
+
+  /** Those from OpenAI do more than that. */
+  get forWriting(): Service[] {
+    return this.#services.filter(({ url, key }) => key !== '' && url === OPENAI);
+  }
+}
+
+/** The answer of the first service that works. When none does, the last reason is the cause. */
+export async function tryEach(services: Service[], use: (service: Service) => Promise<string>, problems = new Map<string, string>()): Promise<string> {
+  const all: string[] = [];
+  let last: unknown;
+  for (const service of services) {
+    try {
+      const text = await use(service);
+      problems.delete(service.id);
+      return text;
+    } catch (error) {
+      last = error;
+      const problem = (error as Error).message;
+      problems.set(service.id, problem);
+      all.push(service.name ? `${service.name}: ${problem}` : problem);
+    }
+  }
+  throw Object.assign(new HttpError(424, all.join(' · ')), { cause: last });
+}
+
+/** Why a service gave no answer that can be used, in words for the owner. */
+class Refused extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+/** Whether the service works, and only could not do anything with what it was given. */
+export const isAboutInput = (error: unknown) => (error as Error).cause instanceof Refused && ((error as Error).cause as Refused).status === 400;
+
+/** What a service answers to this; `read` finds the text in it. */
+export async function ask({ url, key }: Service, path: string, body: FormData | string, read: (answer: unknown) => unknown, signal: AbortSignal): Promise<string> {
+  const { host } = new URL(url);
+  let response: Response;
+  let written: string;
+  try {
+    const headers = { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(typeof body === 'string' ? { 'content-type': 'application/json' } : {}) };
+    response = await fetch(url + path, { method: 'POST', body, headers, redirect: 'error', signal });
+    written = await response.text();
+  } catch (error) {
+    console.error(`Asking ${host}${path} failed:`, error);
+    throw new Refused(0, `The server can’t reach ${host}`);
+  }
+  let answer = null as { error?: { message?: unknown; code?: unknown } | string } | null;
+  try {
+    answer = JSON.parse(written) as typeof answer;
+  } catch { /* handled below */ }
+  const text = response.ok && answer ? read(answer) : undefined;
+  if (typeof text === 'string') return text;
+
+  const problem = typeof answer?.error === 'object' ? answer.error : null;
+  console.error(`Asking ${host}${path} failed: ${response.status} ${written.slice(0, 500)}`);
+  const { status } = response;
+  if (status === 401) throw new Refused(status, `${host} does not accept the key`);
+  if (problem?.code === 'insufficient_quota') throw new Refused(status, `The account at ${host} has no credit left`);
+  if (status === 429) throw new Refused(status, `${host} is getting too many requests. Try again in a minute.`);
+  const reason = typeof problem?.message === 'string' ? `: ${problem.message.slice(0, 200)}` : response.ok ? ' without a text' : ` with error ${status}`;
+  throw new Refused(status, `${host} answered${reason}`);
+}

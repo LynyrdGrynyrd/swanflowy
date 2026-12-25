@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { devices } from '@playwright/test';
-import { bullet, caretIn, expect, expectOutline, focusedText, outlineOf, PNG, synced, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, outlineOf, pasteFiles, synced, test, write } from './fixtures.ts';
 
 // What people ran into who used it for the first time, and what went wrong on a bad day.
 
@@ -88,11 +88,7 @@ test('an opened to-do can be checked off, and has its menu', async ({ app }) => 
 test('a picture opens on the whole screen, and a tap closes it', async ({ app }) => {
   await write(app, 'Holiday');
   await caretIn(app, 'Holiday');
-  await app.evaluate((bytes) => {
-    const data = new DataTransfer();
-    data.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], 'red.png', { type: 'image/png' }));
-    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  }, PNG.toString('base64'));
+  await pasteFiles(app, 'red.png');
   const picture = app.locator('.picture');
   await picture.locator('img').click({ position: { x: 5, y: 40 } });
   const large = app.getByRole('dialog', { name: 'red.png' });
@@ -112,7 +108,7 @@ test('Tab goes into the outline, and Escape lets go of it', async ({ app }) => {
     One
     Two
   `);
-  await app.locator('.sync').focus();
+  await app.getByRole('banner').locator('button').last().focus();
   await app.keyboard.press('Tab');
   await expect.poll(() => focusedText(app)).toMatch(/^\|?One\|?$/);
   await app.keyboard.press('ArrowDown');
@@ -208,9 +204,19 @@ test('the journal page has a place to write', async ({ app }) => {
   await expect(app.getByRole('button', { name: 'Write more about today…' })).toBeVisible();
 });
 
+/** Keeps what is on a page as soon as the page is there, before anything has been asked for. */
+const noteFirst = () => new MutationObserver((_, me) => {
+  const page = document.querySelector('.page');
+  if (!page) return;
+  me.disconnect();
+  document.documentElement.dataset.first = page.textContent!;
+}).observe(document, { childList: true, subtree: true });
+const first = (page: import('@playwright/test').Page) => page.evaluate(() => document.documentElement.dataset.first);
+
 test('reminders that are off are asked about until there is an answer', async ({ app, device }) => {
   // A real browser starts with "default"; the one for tests says "denied" unless it is told otherwise.
   await app.addInitScript(() => Object.defineProperty(Notification, 'permission', { get: () => 'default' }));
+  await app.addInitScript(noteFirst);
   await app.reload();
   await write(app, `Medicine @${iso(1)} 09:00`);
   await expect(app.locator('.toast')).toContainText('Get a notification');
@@ -221,6 +227,9 @@ test('reminders that are off are asked about until there is an answer', async ({
   await expect(app.locator('.toast')).toContainText('Get a notification');
   await app.locator('aside').getByText('Today').click();
   await expect(app.getByText('Reminders are off on this device.')).toBeVisible();
+  await app.reload();
+  await expect(app.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible();
+  expect(await first(app)).toContain('Reminders are off on this device.');
   await app.getByRole('button', { name: 'Leave them off' }).click();
   await expect(app.getByText('Reminders are off on this device.')).toHaveCount(0);
   await app.reload();
@@ -231,6 +240,46 @@ test('reminders that are off are asked about until there is an answer', async ({
   const other = await device();
   await other.locator('aside').getByText('Today').click();
   await expect(other.getByText('Reminders are off on this device.')).toBeVisible();
+});
+
+test('Today says at once that reminders are off, and does not move when the phone confirms it', async ({ browser, server }) => {
+  const context = await browser.newContext(devices['Pixel 7']);
+  // As much of Android as this takes. It thinks for a while before it says whether notifications are allowed.
+  await context.addInitScript(() => {
+    const methods = ['addListener', 'schedule', 'connect', 'answered', 'permission', 'request', 'speech', 'setStyle'].map((name) => ({ name, rtype: name === 'addListener' ? 'callback' : 'promise' }));
+    Object.assign(window, {
+      androidBridge: {},
+      Capacitor: {
+        PluginHeaders: ['App', 'Phone', 'Reminders', 'SystemBars'].map((name) => ({ name, methods })),
+        nativePromise: (_plugin: string, method: string) => new Promise((done) => {
+          if (method === 'request') sessionStorage.setItem('state', 'granted');
+          setTimeout(() => done({ state: sessionStorage.getItem('state') ?? 'ask', done: [] }), 500);
+        }),
+        nativeCallback: () => Promise.resolve('id'),
+      },
+    });
+  });
+  await context.addInitScript(noteFirst);
+  const phone = await context.newPage();
+  await phone.goto(`${server.url}/#/`);
+  await phone.getByRole('button', { name: 'Use it on this phone only for now' }).click();
+  await write(phone, `Medicine @${iso(1)} 09:00`);
+  const hint = phone.getByText('Reminders are off on this device.');
+  await phone.evaluate(() => { location.hash = '#/today'; });
+  await expect(hint).toBeVisible();
+  await phone.reload();
+  await expect(hint).toBeVisible();
+  expect(await first(phone)).toContain('Reminders are off on this device.');
+  // It was allowed elsewhere in the app. Then it is not there for a moment either.
+  await phone.goto(`${server.url}/#/`);
+  await phone.reload();
+  await phone.locator('.toast').getByRole('button', { name: 'Allow' }).click();
+  await expect.poll(() => phone.evaluate(() => localStorage.getItem('swanflowy.permission'))).toBe('granted');
+  await phone.goto(`${server.url}/#/today`);
+  await phone.reload();
+  await expect(phone.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible();
+  expect(await first(phone)).not.toContain('Reminders are off on this device.');
+  await context.close();
 });
 
 test('a laptop that slept through a reminder shows it when it wakes up', async ({ device }) => {

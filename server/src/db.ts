@@ -3,8 +3,8 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import {
-  addressOf, compareSiblings, DAY, isInTrash, receiveOp, remindersIn, ROOT, toOpml, type Node, type Op, type Reminder, type Store, type SyncRequest,
-  type SyncResponse, type Version,
+  addressOf, compareSiblings, DAY, goBack, isInTrash, receiveOp, remindersAround, remindersIn, ROOT, toOpml, withoutUnseen, type Content, type Node,
+  type Op, type Reminder, type Store, type SyncRequest, type SyncResponse, type Version,
 } from '@swanflowy/core';
 
 const SCHEMA = `
@@ -20,11 +20,16 @@ CREATE INDEX IF NOT EXISTS nodes_mirror ON nodes (json_extract(data, '$.mirrorOf
 CREATE TABLE IF NOT EXISTS starts (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, seq INTEGER NOT NULL);
 -- Ids of edits already applied, so that a resent edit is recognised.
 CREATE TABLE IF NOT EXISTS applied_ops (op TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
--- What bullets have said, the last one being what they say now.
+-- What bullets have said, the last one being what they say now. With a ~ before the id it is JSON, and what one said when
+-- the server went back to an earlier state: see 'lost' in core/src/apply.ts.
 CREATE TABLE IF NOT EXISTS versions (n INTEGER PRIMARY KEY, node TEXT NOT NULL, at INTEGER NOT NULL, text TEXT NOT NULL, note TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS versions_node ON versions (node);
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL
+);
+-- Each signs in at the address where it was made. 'key' is the public half, in the form that is called SPKI, and no secret.
+CREATE TABLE IF NOT EXISTS passkeys (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, key TEXT NOT NULL, count INTEGER NOT NULL, created INTEGER NOT NULL, seen INTEGER
 );
 -- Programs that may use the outline. Those that signed in through a browser have a token that expires, and one to renew it.
 CREATE TABLE IF NOT EXISTS agents (
@@ -38,6 +43,21 @@ CREATE TABLE IF NOT EXISTS agent_log (
 );
 `;
 
+/**
+ * Who may get in: tables, and keys in `meta`. A backup that is put back leaves these as they are, `reset-password` clears
+ * them out, and a new password some of them. `client_key` seals what agents that signed in through a browser show.
+ */
+export const ACCESS = {
+  tables: ['sessions', 'passkeys', 'agents'],
+  keys: ['password', 'setup_code', 'only_passkeys', 'client_key'],
+} as const;
+/** The rest is the outline and its settings, and goes back in time with a backup. A test finds a table that is in neither, and the type check a key. */
+export const OUTLINE = {
+  tables: ['meta', 'nodes', 'starts', 'applied_ops', 'versions', 'agent_log'],
+  keys: ['epoch', 'went_back', 'lost', 'titles', 'tags', 'weather'],
+} as const;
+type Key = (typeof ACCESS | typeof OUTLINE)['keys'][number];
+
 /** Makes the tables that are not there yet, and adds what an earlier version did not have. */
 export function makeTables(sql: DatabaseSync): void {
   sql.exec(SCHEMA);
@@ -45,6 +65,31 @@ export function makeTables(sql: DatabaseSync): void {
   if (!sql.prepare(`SELECT 1 FROM pragma_table_info('agents') WHERE name = 'journal'`).get()) {
     sql.exec('ALTER TABLE agents ADD COLUMN journal INTEGER NOT NULL DEFAULT 0');
   }
+}
+
+/**
+ * Makes a backup the database to go on from, in the place of the one that was `replaced`, or null when that can't be read. A new
+ * identity tells every device to compare notes with the server from scratch. Those with the old one went on from here: with
+ * `keepNewer` what they have wins, and otherwise what is here. See 'lost' in core/src/apply.ts.
+ */
+export function goOnFrom(sql: DatabaseSync, keepNewer: boolean, replaced: string | null): void {
+  makeTables(sql);
+  sql.exec(`
+    DELETE FROM meta WHERE key IN ('went_back', 'lost');
+    INSERT INTO meta SELECT 'lost', value FROM meta WHERE key = 'epoch';
+    DELETE FROM versions WHERE node LIKE '~%';
+  `);
+  sql.prepare(`UPDATE meta SET value = ? WHERE key = 'epoch'`).run(randomUUID());
+  if (!keepNewer) sql.prepare(`INSERT INTO meta VALUES ('went_back', '1')`).run();
+  if (!replaced) return;
+  // The outline goes back in time, but not who may get in: a device, passkey or agent that was removed since has to stay out,
+  // and the others go on.
+  sql.prepare('ATTACH ? AS replaced').run(replaced);
+  // One that was only just made, by a server that started in an empty folder, has nothing to say about that.
+  if (!sql.prepare(`SELECT 1 FROM replaced.nodes UNION ALL SELECT 1 FROM replaced.meta WHERE key IN ('password', 'client_key') LIMIT 1`).get()) return;
+  for (const table of ACCESS.tables) sql.exec(`DELETE FROM main.${table}; INSERT INTO main.${table} SELECT * FROM replaced.${table}`);
+  const keys = `key IN ('${ACCESS.keys.join("', '")}')`;
+  sql.exec(`DELETE FROM main.meta WHERE ${keys}; INSERT INTO main.meta SELECT * FROM replaced.meta WHERE ${keys}`);
 }
 
 const PAGE = 2000;
@@ -80,7 +125,9 @@ export class Database implements Store {
     return s;
   }
 
+  /** All of it or nothing. One inside of another is a part of that. */
   transaction<T>(fn: () => T): T {
+    if (this.sql.isTransaction) return fn();
     this.sql.exec('BEGIN IMMEDIATE');
     const seq = this.seq;
     try {
@@ -88,17 +135,18 @@ export class Database implements Store {
       this.sql.exec('COMMIT');
       return result;
     } catch (error) {
-      this.sql.exec('ROLLBACK');
       this.seq = seq;
+      // With a full disk, SQLite has done that already, and an error of this would hide why.
+      if (this.sql.isTransaction) this.sql.exec('ROLLBACK');
       throw error;
     }
   }
 
-  meta(key: string): string | undefined {
+  meta(key: Key): string | undefined {
     return this.query('SELECT value FROM meta WHERE key = ?').get(key)?.value as string | undefined;
   }
 
-  setMeta(key: string, value: string | null): void {
+  setMeta(key: Key, value: string | null): void {
     if (value === null) this.query('DELETE FROM meta WHERE key = ?').run(key);
     else this.query('INSERT INTO meta VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, value);
   }
@@ -118,7 +166,8 @@ export class Database implements Store {
     if (row.purged) this.query('DELETE FROM versions WHERE node = ?').run(row.id);
   }
 
-  private keepVersion(before: Node, after: Node, ts: number): void {
+  /** With `isWhole` it is not what somebody typed, but a state that a device had, and nothing goes on in that. */
+  private keepVersion(before: Node, after: Node, ts: number, isWhole: boolean): void {
     const { id } = after;
     if (after.text === before.text && after.note === before.note) return;
     const add = (v: Node) => this.query('INSERT INTO versions (node, at, text, note) VALUES (?, ?, ?, ?)').run(id, v.updated, v.text, v.note);
@@ -126,7 +175,7 @@ export class Database implements Store {
     const isKnown = last?.text === before.text && last.note === before.note;
     const since = after.updated - (isKnown ? Number(last.at) : before.created);
     const isAtOnce = isKnown && Math.abs(ts - Number(last.at)) < AT_ONCE;
-    const goesOn = isAtOnce || (since < PAUSE && !isMuchGone(before.text, after.text) && !isMuchGone(before.note, after.note));
+    const goesOn = !isWhole && (isAtOnce || (since < PAUSE && !isMuchGone(before.text, after.text) && !isMuchGone(before.note, after.note)));
     if (!isKnown && !goesOn && (before.text || before.note)) add(before);
     if (isKnown && goesOn) {
       this.query('UPDATE versions SET at = ?, text = ?, note = ? WHERE n = ?').run(after.updated, after.text, after.note, last.n!);
@@ -163,23 +212,55 @@ export class Database implements Store {
     return this.meta('went_back') === '1';
   }
 
+  get lost(): string | null {
+    return this.meta('lost') ?? null;
+  }
+  set lost(epoch: string | null) {
+    this.setMeta('lost', epoch);
+  }
+
+  before(id: string): Content | undefined {
+    const was = this.query('SELECT at, text FROM versions WHERE node = ?').get(`~${id}`);
+    return was && { ...(JSON.parse(was.text as string) as Content), updated: Number(was.at) };
+  }
+
+  setBefore(id: string, was: Content | null): void {
+    this.query('DELETE FROM versions WHERE node = ?').run(`~${id}`);
+    if (!was) return;
+    const { text, note, files } = was;
+    this.query(`INSERT INTO versions (node, at, text, note) VALUES (?, ?, ?, '')`).run(`~${id}`, was.updated, JSON.stringify({ text, note, files }));
+  }
+
+  hasSaid(id: string, text: string, note: string): boolean {
+    return this.query('SELECT 1 FROM versions WHERE node = ? AND text = ? AND note = ? LIMIT 1').get(id, text, note) !== undefined;
+  }
+
   /** Whether everything a device has seen is still here, by the epoch and cursor it got from an earlier answer. */
   private remembers(theirs: string, cursor: number): boolean {
-    const [epoch, start] = theirs.split('.');
-    if (epoch !== this.meta('epoch') || cursor > this.seq) return false;
-    if (start === undefined || start === this.start) return true;
-    const n = this.query('SELECT n FROM starts WHERE id = ?').get(start)?.n;
+    const [epoch, start] = theirs.split('.') as [string, string?];
+    if (epoch !== this.meta('epoch')) {
+      this.transaction(() => goBack(this, epoch, this.query('SELECT id FROM nodes').all().map((row) => row.id as string)));
+      return false;
+    }
+    if ((start === undefined || start === this.start) && cursor <= this.seq) return true;
     // It ended where the next one began. If the device has seen more than that, this is an earlier copy.
-    if (n !== undefined && cursor <= Number(this.query('SELECT seq FROM starts WHERE n > ? ORDER BY n LIMIT 1').get(n)!.seq)) return true;
-    // This is not the backup that the owner went back to, but a new loss: the newest state has to win again.
-    this.setMeta('went_back', null);
+    const next = this.query('SELECT seq FROM starts WHERE n > (SELECT n FROM starts WHERE id = ?) ORDER BY n LIMIT 1').get(start ?? '');
+    if (next && cursor <= Number(next.seq)) return true;
+    // One that is not known here was after the copy was made. That was put back before the server started this time.
+    const end = Number((next ?? this.query('SELECT seq FROM starts WHERE id = ?').get(this.start)!).seq);
+    this.transaction(() => {
+      // This is not the backup that the owner went back to, but a new loss: the newest state has to win again.
+      this.setMeta('went_back', null);
+      goBack(this, `${epoch}.${end}`, this.query('SELECT id FROM nodes WHERE seq > ?').all(end).map((row) => row.id as string));
+    });
     return false;
   }
 
   sync(request: Omit<SyncRequest, 'ops'>, ops: Op[], refused: string[]): SyncResponse {
     if (!this.start) {
-      this.start = randomUUID();
-      this.query('INSERT INTO starts (id, seq) VALUES (?, ?)').run(this.start, this.seq);
+      const start = randomUUID();
+      this.query('INSERT INTO starts (id, seq) VALUES (?, ?)').run(start, this.seq);
+      this.start = start;
     }
     const epoch = `${this.meta('epoch')}.${this.start}`;
     if (request.epoch !== null && !this.remembers(request.epoch, request.cursor)) {
@@ -189,11 +270,12 @@ export class Database implements Store {
     if (ops.length) {
       this.transaction(() => {
         const now = Date.now();
-        for (const op of ops) {
+        for (const op of withoutUnseen(this, ops, request.cursor)) {
           if (this.query('SELECT 1 FROM applied_ops WHERE op = ?').get(op.op)) continue;
-          const before = op.t === 'text' && this.get(op.id);
+          const isWhole = op.t === 'create' && op.again === true;
+          const before = (op.t === 'text' || isWhole) && this.get(op.id);
           receiveOp(this, op, now);
-          if (before) this.keepVersion(before, this.get(op.id)!, op.ts);
+          if (before) this.keepVersion(before, this.get(op.id)!, op.ts, isWhole);
           this.query('INSERT INTO applied_ops VALUES (?, ?)').run(op.op, now);
         }
       });
@@ -226,21 +308,23 @@ export class Database implements Store {
     });
   }
 
+  /** Waits for something newer than `cursor`, but no longer than `later`, and then until nobody has written anything for `quiet`. */
+  async settled(cursor: number, later: number, quiet: number, signal: AbortSignal): Promise<void> {
+    await this.waitForChange(cursor, later, signal);
+    while (!signal.aborted && await this.waitForChange(this.seq, quiet, signal));
+  }
+
   /** Has everybody who waits look again. */
   wake(): void {
     for (const fn of [...this.waiters]) fn();
   }
 
-  /** Reminders from yesterday on. Times are wall-clock; the device knows its own time zone. */
-  reminders(limit = 200): Reminder[] {
-    const from = new Date(Date.now() - DAY).toISOString().slice(0, 10);
-    return this.query(`SELECT data, seq FROM nodes WHERE purged = 0 AND data LIKE '%@20%:%'`).all()
+  /** Times are wall-clock; the device knows its own time zone. */
+  reminders(): Reminder[] {
+    return remindersAround(this.query(`SELECT data, seq FROM nodes WHERE purged = 0 AND data LIKE '%@20%:%'`).all()
       .map(readRow)
       .filter((n) => n.done === null && !isInTrash(this, n.id))
-      .flatMap(remindersIn)
-      .filter((r) => r.at >= from)
-      .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : 1))
-      .slice(0, limit);
+      .flatMap(remindersIn));
   }
 
   toOpml(): string {
@@ -272,7 +356,7 @@ export class Database implements Store {
   clearOld(): void {
     const lastYear = Date.now() - 365 * DAY;
     this.query('DELETE FROM applied_ops WHERE at < ?').run(lastYear);
-    this.query('DELETE FROM versions WHERE at < ?').run(lastYear);
+    this.query(`DELETE FROM versions WHERE at < ? AND node NOT LIKE '~%'`).run(lastYear);
   }
 
   close(): void {
@@ -290,5 +374,12 @@ function isMuchGone(old: string, now: string): boolean {
   const gone = old.length - start - end;
   return gone > 20 || (gone > 5 && gone >= old.length / 2);
 }
+
+export const FULL = 'The disk of your server is full';
+/** Whether there was no room left on the disk, for the database or for another file. */
+export const isFull = (error: unknown): boolean => {
+  const { code, errcode } = (error ?? {}) as { code?: unknown; errcode?: unknown };
+  return errcode === 13 || code === 'ENOSPC' || code === 'EDQUOT';
+};
 
 const readRow = (row: Record<string, unknown>): Node => ({ ...(JSON.parse(row.data as string) as Node), seq: Number(row.seq) });

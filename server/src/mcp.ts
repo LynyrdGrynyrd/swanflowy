@@ -1,6 +1,8 @@
 import type { IncomingHttpHeaders } from 'node:http';
-import { isObject, type Json } from './http.ts';
-import { instructions, runTool, ToolError, toolsFor, type Context } from './tools.ts';
+import type { FileRef } from '@swanflowy/core';
+import { FULL, isFull } from './db.ts';
+import { isObject, textOf, type Json } from './http.ts';
+import { instructions, LIMIT, runTool, ToolError, TOOLS, toolsFor, type Context } from './tools.ts';
 
 /**
  * The Model Context Protocol over HTTP, in the two forms that are around: since
@@ -12,7 +14,8 @@ import { instructions, runTool, ToolError, toolsFor, type Context } from './tool
 const MODERN = '2026-07-28';
 const OLDER = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const META = 'io.modelcontextprotocol';
-
+/** Claude takes pictures of up to 10 MB in base64 and 8000 pixels, and makes them as small as it needs them by itself. */
+const PICTURE = { bytes: 7_000_000, pixels: 8000 };
 
 export interface Answer {
   status: number;
@@ -36,7 +39,7 @@ export function answer(message: unknown, headers: IncomingHttpHeaders, ctx: Cont
   // Version 2025-03-26 could send several at once.
   if (Array.isArray(message)) {
     if (!message.length || message.length > 50) return failure(null, new RpcError(400, -32600, 'Invalid request'));
-    const all = message.map((m) => one(m, headers, ctx, version).body).filter((b) => b !== undefined);
+    const all = message.map((m) => one(m, headers, { ...ctx, isBatch: true }, version).body).filter((b) => b !== undefined);
     return all.length ? { status: 200, body: all } : { status: 202 };
   }
   return one(message, headers, ctx, version);
@@ -60,8 +63,9 @@ function one(message: unknown, headers: IncomingHttpHeaders, ctx: Context, versi
     return { status: 200, body: { jsonrpc: '2.0', id, result: modern ? { resultType: 'complete', ...result } : result } };
   } catch (error) {
     if (error instanceof RpcError) return failure(id, error);
-    console.error('An agent\'s request failed:', error);
-    return failure(id, new RpcError(500, -32603, 'Something went wrong on the server'));
+    const why = isFull(error) ? FULL : null;
+    console.error('An agent\'s request failed:', why ?? error);
+    return failure(id, new RpcError(500, -32603, why ?? 'Something went wrong on the server'));
   }
 }
 
@@ -75,9 +79,9 @@ function checkVersion(method: string, params: Json, headers: IncomingHttpHeaders
   const supported = { supported: [MODERN, ...OLDER], requested: header ?? inBody };
   if (inBody === undefined && header !== MODERN) throw new RpcError(400, -32022, `Protocol version ${header} is not supported`, supported);
   if (header !== inBody) {
-    throw new RpcError(400, -32020, `Header mismatch: MCP-Protocol-Version is ${header ?? 'missing'}, the request says ${String(inBody ?? 'nothing')}`);
+    throw new RpcError(400, -32020, `Header mismatch: MCP-Protocol-Version is ${header ?? 'missing'}, the request says ${textOf(inBody) || 'nothing'}`);
   }
-  if (inBody !== MODERN) throw new RpcError(400, -32022, `Protocol version ${String(inBody)} is not supported`, supported);
+  if (inBody !== MODERN) throw new RpcError(400, -32022, `Protocol version ${textOf(inBody)} is not supported`, supported);
   if (single(headers['mcp-method']) !== method) throw new RpcError(400, -32020, 'Header mismatch: Mcp-Method does not match the method in the request');
   if (method === 'tools/call' && decoded(single(headers['mcp-name'])) !== params.name) {
     throw new RpcError(400, -32020, 'Header mismatch: Mcp-Name does not match the name in the request');
@@ -103,7 +107,7 @@ function respond(method: string, params: Json, modern: boolean, ctx: Context, ve
       return { supportedVersions: [MODERN, ...OLDER], capabilities, instructions: instructions(ctx.agent), _meta: { [`${META}/serverInfo`]: serverInfo }, ...caching };
     case 'initialize': {
       if (modern) break;
-      const wanted = String(params.protocolVersion);
+      const wanted = textOf(params.protocolVersion);
       return { protocolVersion: OLDER.includes(wanted) ? wanted : OLDER[0], capabilities, serverInfo, instructions: instructions(ctx.agent) };
     }
     case 'ping':
@@ -118,11 +122,22 @@ function respond(method: string, params: Json, modern: boolean, ctx: Context, ve
         ...caching,
       };
     case 'tools/call': {
-      const name = String(params.name);
-      const tool = toolsFor(ctx.agent).find((t) => t.name === name);
+      const name = textOf(params.name);
+      // One that exists, but not for this agent, gets an answer below: a model may not be shown what is wrong with a request.
+      const tool = TOOLS.find((t) => t.name === name);
       if (!tool) throw new RpcError(modern ? 400 : 200, -32602, `Unknown tool: ${name}`);
       try {
-        const { text, data } = runTool(name, params.arguments, ctx);
+        const { text, data, file } = runTool(name, params.arguments, ctx);
+        // The owner may have removed the agent, or put the bullet somewhere else, by the time that a link is opened.
+        const mayHave = () => {
+          const agent = ctx.agentNow();
+          try {
+            return agent !== undefined && runTool(name, params.arguments, { ...ctx, agent }).file?.hash === file?.hash;
+          } catch {
+            return false;
+          }
+        };
+        if (file) return { content: inside(file, text, ctx, mayHave), isError: false };
         return { content: [{ type: 'text', text }], ...(tool.asJson ? { structuredContent: data } : {}), isError: false };
       } catch (error) {
         if (!(error instanceof ToolError)) throw error;
@@ -131,4 +146,44 @@ function respond(method: string, params: Json, modern: boolean, ctx: Context, ve
     }
   }
   throw new RpcError(modern ? 404 : 200, -32601, `Method not found: ${method}`);
+}
+
+/**
+ * A file for a model: a picture or a text as it is, and a link to anything else, or to what is too much for one answer. A
+ * whole file in base64 would fill up the conversation of a program that does not know what to do with it. What we say
+ * about the file is apart from what is in it.
+ */
+function inside(file: FileRef, about: string, { files, address, isBatch }: Context, mayHave: () => boolean): Json[] {
+  const { bytes, isAll } = files.start(file.hash, PICTURE.bytes);
+  const say = (more: string) => ({ type: 'text', text: `${about}${more}` });
+  const link = () => `${address}/api/v1/files/${files.lend(file, mayHave)} (it works once, within 10 minutes, without a key)`;
+  const mimeType = pictureType(bytes);
+  if (mimeType) {
+    if (!isAll || isBatch || Math.max(file.w ?? 0, file.h ?? 0) > PICTURE.pixels) return [say(`\nIt is too large to show here. Get it from ${link()}`)];
+    return [say(''), { type: 'image', data: bytes.toString('base64'), mimeType }];
+  }
+  const text = readText(bytes);
+  if (text === null) return [say(`\nThis kind of file can't be shown here. Get it from ${link()}`)];
+  if (!text.trim()) return [say('\nThere is nothing in it.')];
+  const part = text.slice(0, LIMIT.read).replace(/\p{Cs}$/u, '');
+  return [say(isAll && part.length === text.length ? '' : `\nThis is how it begins. Get all of it from ${link()}`), { type: 'text', text: part }];
+}
+
+/** By how it begins. The type that came with a file can be wrong, and a picture of another type than was said is refused. */
+function pictureType(bytes: Buffer): string | undefined {
+  const start = bytes.toString('latin1', 0, 12);
+  if (start.startsWith('\x89PNG')) return 'image/png';
+  if (start.startsWith('\xff\xd8\xff')) return 'image/jpeg';
+  if (start.startsWith('GIF8')) return 'image/gif';
+  return /^RIFF.{4}WEBP/s.test(start) ? 'image/webp' : undefined;
+}
+
+/** Null when it is not text. The last character may be cut in half. */
+function readText(bytes: Buffer): string | null {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true });
+    return text.includes('\0') ? null : text;
+  } catch {
+    return null;
+  }
 }

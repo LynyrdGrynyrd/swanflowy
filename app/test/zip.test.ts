@@ -15,6 +15,8 @@ it.each([{}, { stored: true }, { comment: 'made by hand' }])('reads the files in
 it('refuses what is not a whole zip', async () => {
   await expect(readZip(new Blob(['hello']))).rejects.toThrow('not a zip');
   await expect(readZip(blob(makeZip({ a: 'b' }).subarray(0, 40)))).rejects.toThrow('not a zip');
+  const [bomb] = await readZip(blob(makeZip({ 'note.json': Buffer.alloc(320 * 1024 * 1024) })));
+  await expect(bomb!.read()).rejects.toThrow('note.json gets too large');
 });
 
 it('writes a zip that it can read again, and that others can too', async () => {

@@ -8,6 +8,7 @@ import { run } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { fail, toast, ui } from '../ui.ts';
 import { Editable } from './Editable.tsx';
+import { rowAt } from './spot.ts';
 
 export function useNode(id: string): Node | undefined {
   const subscribe = useCallback((fn: () => void) => outline.subscribeNode(id, fn), [id]);
@@ -21,7 +22,7 @@ const same = (a: { row: Row; selected?: boolean }, b: { row: Row; selected?: boo
 /** Bullet dot, toggle, text, note and files of one row. Events are handled by the outline as a whole. */
 export const RowView = memo(function RowView({ row, selected }: { row: Row; selected?: boolean }) {
   return (
-    <div className={`row${selected ? ' selected' : ''}`} data-key={row.key} style={{ '--depth': row.depth } as React.CSSProperties}>
+    <div className={`row${selected ? ' selected' : ''}`} role="listitem" aria-level={row.depth + 1} data-key={row.key} style={{ '--depth': row.depth } as React.CSSProperties}>
       <RowParts row={row} />
     </div>
   );
@@ -106,8 +107,10 @@ export function Files({ node }: { node: Node }) {
   );
 }
 
-const removeFile = (id: string, file: FileRef) => {
-  run([{ t: 'file-', id, file }]);
+const removeFile = (id: string, file: FileRef, e: React.MouseEvent) => {
+  const row = rowAt(e.currentTarget);
+  // With the keyboard, the focus would go away together with the file.
+  run([{ t: 'file-', id, file }], row && !e.detail ? { id: row.id, key: row.key, at: 'end' } : undefined);
   toast(`Removed ${file.name}`, { label: 'Undo', run: () => run([{ t: 'file+', id, file }]) });
 };
 const open = (file: FileRef) => void openFile(file).catch((e: unknown) => fail(e, 'Could not open the file'));
@@ -117,8 +120,8 @@ function Picture({ file, id }: { file: FileRef; id: string }) {
   const ratio = file.w && file.h ? { aspectRatio: `${file.w} / ${file.h}`, width: Math.min(file.w, (320 * file.w) / file.h) } : { width: 240 };
   return (
     <figure className="picture" style={ratio}>
-      {url ? <img src={url} alt={file.name} draggable={false} onClick={() => ui.set({ picture: file })} /> : <span>{error ?? 'Loading…'}</span>}
-      <button onClick={() => removeFile(id, file)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
+      {url ? <img src={url} alt={file.name} role="button" aria-label={`Enlarge ${file.name}`} tabIndex={0} draggable={false} onClick={() => ui.set({ picture: file })} /> : <span>{error ?? 'Loading…'}</span>}
+      <button tabIndex={-1} onClick={(e) => removeFile(id, file, e)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
     </figure>
   );
 }
@@ -130,7 +133,7 @@ function Recording({ file, id }: { file: FileRef; id: string }) {
     <span className="attachment">
       {on ? <Player file={file} /> : <button onClick={() => setOn(true)} aria-label={`Play ${file.name}`}><Play size={15} />{file.name}<small>{sizeOf(file.size)}</small></button>}
       {on && <button onClick={() => open(file)} aria-label={`Save ${file.name}`} title="Save"><Download size={15} /></button>}
-      <button onClick={() => removeFile(id, file)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
+      <button tabIndex={-1} onClick={(e) => removeFile(id, file, e)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
     </span>
   );
 }
@@ -146,7 +149,7 @@ function Attachment({ file, id }: { file: FileRef; id: string }) {
   return (
     <span className="attachment">
       <button onClick={() => open(file)}><FileIcon size={15} />{file.name}<small>{sizeOf(file.size)}</small></button>
-      <button onClick={() => removeFile(id, file)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
+      <button tabIndex={-1} onClick={(e) => removeFile(id, file, e)} aria-label={`Remove ${file.name}`}><X size={14} /></button>
     </span>
   );
 }

@@ -1,5 +1,6 @@
 import { fromOpml, fromText, oneLine, toOpml } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
+import { isTyping } from '../keys.ts';
 import { live, selectedRows } from '../screen.ts';
 import { openBox, toast, ui } from '../ui.ts';
 import { attachFiles, pasteTrees, removeRows, replaceText, textOf } from './actions.ts';
@@ -12,7 +13,7 @@ const OPML = 'text/x-opml';
 /** Copy, cut and paste, and files that are dropped. */
 export function attachClipboard({ on, signal }: Area) {
   const copy = (e: ClipboardEvent) => {
-    if (!ui.get().selection || openBox() || (e.target instanceof Element && e.target.closest('input, textarea'))) return;
+    if (!ui.get().selection || openBox() || isTyping(e.target)) return;
     const rows = selectedRows();
     if (!rows.length) return;
     e.preventDefault();

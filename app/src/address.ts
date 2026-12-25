@@ -1,17 +1,15 @@
-import { dueIn, formatDate, IDEAS, INBOX, isDay, isPages, JOURNAL, MOMENTS, nodeLink, NOTES, openList, ROOT, type Node } from '@swanflowy/core';
+import { dueIn, formatDate, IDEAS, INBOX, isDay, isPages, JOURNAL, MOMENTS, nodeLink, NOTES, openList, ROOT, searchLink, type Node } from '@swanflowy/core';
 import { isNative } from './data/api.ts';
 import { outline } from './data/engine.ts';
-import { depart } from './outline/motion.ts';
-import { suggest } from './outline/suggest.ts';
-import { focusLater, isApart, TITLE } from './screen.ts';
-import { CLOSED, closeBox, openBox, openCapture, setPreference, ui, UNSELECTED, type Page } from './ui.ts';
+import { depart, setQuiet } from './outline/motion.ts';
+import { PLACES, type Page } from './places.ts';
+import { focusLater, isApart, suggest, TITLE, type FocusTarget } from './screen.ts';
+import { CLOSED, closeBox, isNarrow, openBox, openCapture, setPreference, ui, UNSELECTED, type PartName } from './ui.ts';
 
 // Where we are is kept in the address, so that Back works.
 
-const PAGES: readonly string[] = ['today', 'upcoming', 'ideas', 'journal', 'trends', 'trash', 'settings'];
-
 /** On a phone, what is due today comes first; the outline is for when there is time. */
-export const START = isNative || innerWidth <= 900 ? '#/today' : '#/';
+export const START = isNative || isNarrow() ? '#/today' : '#/';
 
 function readAddress() {
   let [path = '', params] = location.hash.replace(/^#\/?/, '').split('?');
@@ -27,13 +25,13 @@ function readAddress() {
   }
   // They are in the menu or the calendar from the beginning, and made when something is put in them.
   outline.preview(() => (path === INBOX || path === NOTES || (isDay(path) && !outline.get(path)) ? openList(outline, path) : []));
-  const page = (PAGES.includes(path) ? path : 'outline') as Page;
+  const page = Object.hasOwn(PLACES, path) ? path as Page : 'outline';
   const id = page === 'outline' && path ? outline.contentId(path) : ROOT;
   const root = id === ROOT || outline.get(id) !== undefined ? id : ROOT;
   if (page === 'outline' && ui.get().page === 'outline') depart(ui.get().root, root);
   ui.set({
-    page, root, query: new URLSearchParams(params).get('q') ?? '', from: (history.state as { from?: string } | null)?.from ?? root, ...UNSELECTED, ...CLOSED,
-    ...(innerWidth <= 900 ? { sidebar: false } : {}),
+    page, root, query: new URLSearchParams(params).get('q') ?? '', from: (history.state as { from?: string } | null)?.from ?? root, ...UNSELECTED, ...CLOSED, closing: null,
+    ...(isNarrow() ? { sidebar: false } : {}),
   });
 }
 
@@ -51,8 +49,9 @@ export function startNavigation() {
 
 // ---- what lies over the page ----------------------------------------------------
 
-const isNarrow = () => innerWidth <= 900;
-const isCovered = () => { const s = ui.get(); return openBox() !== null || (s.sidebar && isNarrow()) || s.picked !== null; };
+/** A search in it is another page: Back clears that first. */
+const isQuiet = () => ui.get().quiet && !ui.get().query;
+const isCovered = () => { const s = ui.get(); return openBox() !== null || (s.sidebar && isNarrow()) || s.picked !== null || isQuiet(); };
 
 /** Closes what lies over the page, the last one first. False when there was nothing. */
 export function closeTop(): boolean {
@@ -61,6 +60,7 @@ export function closeTop(): boolean {
   else if (openBox()) closeBox();
   else if (s.sidebar && isNarrow()) setPreference({ sidebar: false });
   else if (s.selection || s.picked) ui.set(UNSELECTED);
+  else if (isQuiet()) setQuiet(false);
   else return false;
   return true;
 }
@@ -97,8 +97,21 @@ export function go(where: string) {
   if (isNew) scrollTo({ top: 0 });
 }
 
+/** Whether a link that is clicked like this is for the browser, which opens it in another tab or window. */
+export const isForBrowser = (e: Pick<MouseEvent, 'metaKey' | 'ctrlKey' | 'shiftKey'>) => e.metaKey || e.ctrlKey || e.shiftKey;
+
+/** For a link to another page of the app. */
+export const linkProps = (to: string) => ({
+  href: to,
+  onClick: (e: React.MouseEvent) => {
+    if (isForBrowser(e)) return;
+    e.preventDefault();
+    go(to);
+  },
+});
+
 /** With one part of the settings open. */
-export function openSettings(part: string) {
+export function openSettings(part: PartName) {
   ui.set({ part });
   go('#/settings');
 }
@@ -124,7 +137,7 @@ export const placeFor = (id: string) => (id === JOURNAL ? formatDate(new Date())
 
 export function setQuery(query: string) {
   const { root, query: before } = ui.get();
-  const hash = before ? found(root, query) : found(ROOT, query);
+  const hash = searchLink(query, before ? root : ROOT);
   // Typing replaces the entry instead of filling the history with every letter.
   const isOver = covered !== null;
   covered = isOver && before && query ? hash : null;
@@ -141,12 +154,23 @@ export function setQuery(query: string) {
   readAddress();
 }
 
-const found = (id: string, query: string) => nodeLink(id) + (query && `?${new URLSearchParams({ q: query })}`);
+/** Where the caret was before it went to the search. */
+let before: FocusTarget | null = null;
+export const comesFrom = (place: FocusTarget | null) => { if (!ui.get().query) before = place; };
+
+/** Clears the search, and puts the caret back. */
+export function endSearch() {
+  setQuery('');
+  const back = () => before && focusLater(before);
+  // When clearing it means to go back in the history, that takes a moment.
+  if (ui.get().query) addEventListener('popstate', back, { once: true });
+  else back();
+}
 
 /** Limits the search to a bullet and what is in it, or not. */
 export function searchIn(id: string) {
   const { from, query } = ui.get();
-  const hash = found(id, query);
+  const hash = searchLink(query, id);
   if (covered !== null) covered = hash;
   history.replaceState({ ...history.state, from }, '', hash);
   readAddress();

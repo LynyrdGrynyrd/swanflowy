@@ -44,14 +44,27 @@ const toDigits = (_: string, before: string, n: string) => `${before} ${NUMBERS.
 const lookup = (names: string[], word: string) =>
   word.length >= 3 ? names.findIndex((n) => n === word || (word.length <= 4 && n.startsWith(word))) : -1;
 
+let dayFirst = false;
+/** The app says how its owner writes dates. For agents the month always comes first. */
+export function setDayFirst(is: boolean) {
+  dayFirst = is;
+}
+
 /**
  * Understands "today", "tomorrow 5pm", "fri", "next tue 9:30", "in 3 days",
  * "2w", "dec 25", "25 dec 2027", "12/25", "2026-12-25 14:00" and "tonight".
- * Of "12/25" and "25/12" only one can be a date, so both are read; "5/6" is in May.
+ * Of "12/25" and "25/12" only one can be a date, so both are read; "5/6" is in May, or in June where the day comes first.
  */
 export function parseWhen(input: string, now = new Date()): string | null {
   let s = input.trim().toLowerCase().replace(/\s+/g, ' ');
   if (!s) return null;
+  // As programs write it: "2026-12-25T09:00:00". With a time zone, it is what the clock says here at that moment. Without the T, "09:00-10:00" is from when to when.
+  const [, on = '', at, zone] = s.match(/^(\d{4}-\d{2}-\d{2})[t ](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?((?<=t\S+)(?:z|[+-]\d{2}:?\d{2}))?$/) ?? [];
+  if (zone && isDay(on)) {
+    const moment = new Date(`${on}T${at}${zone.toUpperCase()}`);
+    return Number.isNaN(moment.getTime()) ? null : formatDate(moment, true);
+  }
+  if (on) s = `${on} ${at}`;
   // "today @ 3pm"
   s = s.replace(/(^| )@ ?(?=\d|noon|midnight)/, '$1at ').replace(new RegExp(`^(in) (${NUMBERS.join('|')})\\b`), toDigits);
   let time: [number, number] | null = null;
@@ -61,7 +74,7 @@ export function parseWhen(input: string, now = new Date()): string | null {
     const t = m && read(m);
     if (!m || !t || t[0] > 23 || t[1] > 59) return;
     time = t;
-    s = (s.slice(0, m.index) + ' ' + s.slice(m.index! + m[0].length)).trim().replace(/\s+/g, ' ');
+    s = (s.slice(0, m.index).replace(/,$/, '') + ' ' + s.slice(m.index! + m[0].length)).trim().replace(/\s+/g, ' ');
   };
   takeTime(/(?:^| )(?:at )?(\d{1,2})(?::(\d{2}))? ?([ap]\.m\.|am|pm|a|p)(?![a-z])/, (m) => {
     const h = Number(m[1]);
@@ -84,6 +97,10 @@ export function parseWhen(input: string, now = new Date()): string | null {
     return formatDate(new Date(now.getTime() + n * (wait[2]!.startsWith('h') ? 3_600_000 : 60_000)), true);
   }
   s = s.replace(/^in an? /, 'in 1 ').replace(/^(?:on|by) /, '');
+  // The weekday in "Mon, Jan 4" says nothing more, and neither do the small words in "the 5th of June".
+  const weekday = s.match(/^([a-z]+),? (?=(?:the )?\d{1,2}(?:st|nd|rd|th)\b|\d{1,2} (?!day|week|month|year)[a-z]{3}|[a-z]{3,}\.? \d|\d{4}-|\d{1,2}\/)/);
+  if (weekday && lookup(DAYS, weekday[1]!) >= 0) s = s.slice(weekday[0].length);
+  s = s.replace(/^(?:the )?(\d{1,2}(?:st|nd|rd|th)?) (?:of )?(?=[a-z]{3})/, '$1 ');
 
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const plus = (days: number) => addDays(today, days);
@@ -130,8 +147,10 @@ export function parseWhen(input: string, now = new Date()): string | null {
     else if (m[2]!.startsWith('w')) day = plus(n * 7);
     else day = addMonths(today, m[2]!.startsWith('y') ? 12 * n : n);
   } else if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) day = exact(+m[1]!, +m[2]! - 1, +m[3]!);
-  else if ((m = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/)))
-    day = coming(...(+m[1]! > 12 ? [+m[2]! - 1, +m[1]!] as const : [+m[1]! - 1, +m[2]!] as const), m[3] ? +m[3] : undefined);
+  else if ((m = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/))) {
+    const [a, b] = [+m[1]!, +m[2]!];
+    day = coming(...((dayFirst ? b <= 12 : a > 12) ? [b - 1, a] as const : [a - 1, b] as const), m[3] ? +m[3] : undefined);
+  }
   else if ((m = s.match(/^([a-z]+)\.? (\d{1,2})(?:st|nd|rd|th)?(?:,? (\d{4}))?$/)) && lookup(MONTHS, m[1]!) >= 0)
     day = coming(lookup(MONTHS, m[1]!), +m[2]!, m[3] ? +m[3] : undefined);
   else if ((m = s.match(/^(\d{1,2})(?:st|nd|rd|th)? ([a-z]+)\.?(?:,? (\d{4}))?$/)) && lookup(MONTHS, m[2]!) >= 0)
@@ -167,6 +186,10 @@ export function describeDate(value: string, now = new Date(), locale?: string): 
   }
   return hasTime(value) ? `${label} ${describeTime(value, locale)}` : label;
 }
+
+/** The same in the middle of a sentence: "today", but "Fri, Dec 25". */
+export const dateInside = (value: string, now?: Date, locale?: string) =>
+  describeDate(value, now, locale).replace(/^(Today|Tomorrow|Yesterday)\b/, (day) => day.toLowerCase());
 
 /** "9:00 AM", or nothing for a day without a time. */
 export const describeTime = (value: string, locale?: string) =>
@@ -308,8 +331,9 @@ const ORDINALS: Record<string, string> = { first: '1st', second: '2nd', third: '
 export function parseDue(input: string, now = new Date()): string | null {
   let s = input.trim().toLowerCase().replace(/^@/, '').replace(/\s+/g, ' ');
   s = s.replace(/\b(?:each|ev)\b/g, 'every').replace(new RegExp(`\\b(every!?) (${NUMBERS.join('|')})\\b`), toDigits);
-  if (!/\b(every|daily|weekly|monthly|yearly|annually)\b/.test(s)) return parseWhen(s, now);
-  s = s.replace(/\b(first|second|third|fourth|fifth)\b/g, (w) => ORDINALS[w]!);
+  if (!/\b(every|daily|weekly|biweekly|monthly|yearly|annually)\b/.test(s)) return parseWhen(s, now);
+  s = s.replace(/\b(first|second|third|fourth|fifth)\b/g, (w) => ORDINALS[w]!)
+    .replace(/\b(\d{1,2}(?:st|nd|rd|th)|last day|(?:\d(?:st|nd|rd|th)|last) [a-z]+day)(?: day)? of the month\b/, '$1').replace(/\bbiweekly\b/, 'every 2 weeks');
   s = s.replace(/\b(?:every |on )?(?:the )?(\d{1,2}(?:st|nd|rd|th)|last day|(?:\d(?:st|nd|rd|th)|last) [a-z]+day) of every month\b/, 'every $1')
     .replace(/\bevery(!?) month on (?:the )?(\d{1,2}(?:st|nd|rd|th)|last day)\b/, 'every$1 $2');
   s = s.replace(/\b(daily|weekly|monthly|yearly|annually)\b/, (w) => `every ${{ daily: 'day', weekly: 'week', monthly: 'month' }[w] ?? 'year'}`)

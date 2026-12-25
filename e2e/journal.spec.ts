@@ -1,6 +1,6 @@
 import { devices, type Page } from '@playwright/test';
 import { addDays, formatDate } from '@swanflowy/core';
-import { bullet, expect, expectOutline, outlineOf, part, synced, test, write } from './fixtures.ts';
+import { bullet, expect, expectOutline, menu, outlineOf, part, synced, test, write } from './fixtures.ts';
 
 const ago = (n: number) => formatDate(addDays(new Date(), -n));
 const go = (page: Page, where: string) => page.evaluate((to) => { location.hash = to; }, where);
@@ -41,8 +41,8 @@ test('check in on Today, write about it, and read it back in the journal', async
   await go(app, '#/today');
   await expect(line(app)).toHaveText('awfulbadokaygoodgreatWalk0 of 3 coffeeSleep');
   await press(app, 'Mood: good');
-  await press(app, /^One more: Coffee/);
-  await press(app, /^One more: Coffee/);
+  await press(app, /^One more: .*coffee$/);
+  await press(app, /^One more: .*coffee$/);
   await press(app, 'One less: Coffee');
   await press(app, 'Walk');
   await press(app, 'Sleep');
@@ -86,19 +86,38 @@ test('check in on Today, write about it, and read it back in the journal', async
   await expect(app.getByRole('button', { name: 'Walk', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('who wrote first can still choose what to check in, and a deleted bullet can be taken back right there', async ({ app }) => {
+  await go(app, '#/journal');
+  await press(app, 'Write about today…');
+  await app.keyboard.type('It rained.');
+  await app.keyboard.press('Control+Enter');
+  await press(app, 'Choose what to check in…');
+  const box = app.getByRole('dialog', { name: 'New check-in' });
+  await box.getByRole('button', { name: 'Mood' }).click();
+  await box.getByRole('button', { name: 'Add' }).click();
+  await expect(line(app).getByRole('button', { name: 'Mood: good' })).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Choose what to check in…' })).toHaveCount(0);
+
+  await app.locator('.day').click();
+  await menu(app, 'It rained.', 'Delete');
+  await expect(bullet(app, 'It rained.')).toHaveCount(0);
+  await app.locator('.toast', { hasText: 'Deleted' }).getByRole('button', { name: 'Undo' }).click();
+  await expect(bullet(app, 'It rained.')).toBeVisible();
+});
+
 test('look back: fill in a day, colors, a goal, and changing a check-in', async ({ app }) => {
   await go(app, '#/journal');
   await press(app, 'Drinks');
   // It can be changed before there is any day.
   await expect(app.getByRole('button', { name: 'Drinks, change it' })).toBeVisible();
   await go(app, '#/today');
-  await press(app, /^One more: Drinks/);
+  await press(app, /^One more: .*drinks$/i);
   await go(app, '#/journal');
   await expect(await cell(app, ago(0))).toHaveAttribute('data-level', '5');
   await expect(app.locator('.calendar p')).toHaveText('1 in all, on 1 of 1 day.');
   await (await cell(app, ago(3))).click();
-  await press(app, /^One more: Drinks/);
-  await press(app, /^One more: Drinks/);
+  await press(app, /^One more: .*drinks$/i);
+  await press(app, /^One more: .*drinks$/i);
   await press(app, /^(Add bullet|Start writing)$/);
   await app.keyboard.type('Rain all day');
   await app.keyboard.press('Alt+ArrowLeft');

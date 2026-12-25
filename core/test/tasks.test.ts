@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   addTo, agenda, captured, datesIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, isPages, layout, moveDue, nextDue, NOTES, Outline, postpone, setDone, splitDue, parseDue, parseInline, parseQuery,
-  purge, readTask, remindersIn, remove, ROOT, spoken, toggleDone, toOpml, fromOpml, toText, withDue, withoutSaved, type Tree,
+  purge, readTask, remindersIn, remove, ROOT, spoken, toggleDone, toOpml, fromOpml, toText, withDue, withoutSaved, withWords, type Tree,
 } from '../src/index.ts';
 
 const NOW = new Date(2026, 11, 23, 10, 0); // a Wednesday
@@ -27,6 +27,12 @@ describe('repeating dates', () => {
     ['every 15th', '2027-01-15 every 15th'],
     ['the first of every month', '2027-01-01 every 1st'],
     ['every month on the last day', '2026-12-31 every last day'],
+    ['every 1st of the month', '2027-01-01 every 1st'],
+    ['every first day of the month at 9am', '2027-01-01 09:00 every 1st'],
+    ['every last day of the month', '2026-12-31 every last day'],
+    ['every second friday of the month', '2027-01-08 every 2nd fri'],
+    ['biweekly on friday', '2026-12-25 every 2 weeks'],
+    ['2026-12-31T09:00:00 every week', '2026-12-31 09:00 every week'],
     ['every month starting dec 31', '2026-12-31 every 31st'],
     ['every third friday', '2027-01-15 every 3rd fri'],
     ['every last friday of every month', '2026-12-25 every last fri'],
@@ -144,6 +150,49 @@ describe('repeating dates', () => {
     // It was not finished today, so there is nothing to put back.
     expect(setDone(o, [rent().id], false, new Date(2026, 11, 25))).toEqual([]);
   });
+
+  describe('with a log', () => {
+    const FILTER = '- [ ] Filter @2026-12-20 every month\n  - [x] Buy one\n  - Log\n    - [x] Oct 3, by hand';
+    const inside = (o: Outline) => toText(o, o.children(find(o, 'Filter').id)).split('\n');
+    const finish = (o: Outline, day = NOW) => o.run(toggleDone(o, [find(o, 'Filter').id], day));
+
+    it('writes down each day it was done, the last one on top, and leaves the log alone otherwise', () => {
+      const o = build(fromText(FILTER));
+      finish(o);
+      expect(inside(o)).toEqual(['- [ ] Buy one', '- Log', '  - Wed, Dec 23, 2026', '  - [x] Oct 3, by hand']);
+      finish(o, new Date(2027, 0, 25, 9));
+      expect(inside(o).slice(1)).toEqual(['- Log', '  - Mon, Jan 25, 2027', '  - Wed, Dec 23, 2026', '  - [x] Oct 3, by hand']);
+      o.undo();
+      o.undo();
+      expect(toText(o, o.children(ROOT))).toBe(FILTER);
+    });
+    it('is not due on the days that are in it', () => {
+      const o = build(fromText(FILTER));
+      finish(o);
+      const { overdue, today, later, undated } = agenda(o, NOW);
+      expect([...overdue, ...today, ...undated].map((t) => t.node.text)).toEqual(['Buy one']);
+      expect(later.flatMap((d) => d.tasks)).toHaveLength(1);
+      expect([...o.walk()].filter((n) => parseQuery('date:today OR is:repeating', NOW)!.test(n)).map((n) => n.text)).toEqual(['Filter @2027-01-20 every month']);
+    });
+    it('has one line for a day, also after it was opened again, and keeps what was written behind the date', () => {
+      const o = build(fromText(FILTER));
+      const reopen = () => o.run(setDone(o, [find(o, 'Filter').id], false, NOW));
+      finish(o);
+      reopen();
+      expect(inside(o)).toHaveLength(3);
+      finish(o);
+      const line = find(o, 'Wed');
+      o.run([{ t: 'text', id: line.id, f: 'text', base: line.text, v: `${line.text} $14` }]);
+      reopen();
+      finish(o);
+      expect(inside(o)).toEqual(['- [ ] Buy one', '- Log', '  - Wed, Dec 23, 2026 $14', '  - [x] Oct 3, by hand']);
+    });
+    it('needs the log to be directly inside, and something that repeats', () => {
+      const o = build(fromText('- [ ] a @2026-12-20 every day\n  - b\n    - Log\n- [ ] c\n  - Log\n- [ ] d @2026-12-20 every day\n  - **log:**'));
+      for (const text of ['a', 'c', 'd']) o.run(toggleDone(o, [find(o, text).id], NOW));
+      expect(toText(o, o.children(ROOT))).toBe('- [ ] a @2026-12-24 every day\n  - b\n    - Log\n- [x] c\n  - Log\n- [ ] d @2026-12-24 every day\n  - **log:**\n    - Wed, Dec 23, 2026');
+    });
+  });
 });
 
 describe('writing a task down', () => {
@@ -166,6 +215,7 @@ describe('writing a task down', () => {
     ['meeting 9/11 @ 15:00', 'meeting @2027-09-11 15:00'],
     ['change the filter every two weeks', 'change the filter @2026-12-23 every 2 weeks'],
     ['party on 27/1', 'party @2027-01-27'],
+    ['pay the rent by 5/1 to Ana', 'pay the rent @2027-05-01 to Ana'], ['pay the rent by 1/2', 'pay the rent @2027-01-02'], ['call by 1/2 at noon', 'call @2027-01-02 12:00'],
   ] as [string, string | [string, number]][])('%s', (typed, expected) => {
     const got = read(typed);
     if (Array.isArray(expected) && expected[0] === '@') expect(got).toEqual(['water the plants @2026-12-23 every 3 days', 2]);
@@ -174,6 +224,7 @@ describe('writing a task down', () => {
   it.each([
     'call Tom about the sun roof', 'buy 1/2 lb of butter', 'read chapter 3 of the may issue', 'see https://x.com/today', 'try #tomorrow', 'pick size 5 a',
     'the 2nd floor light', 'watch day of the jackal', 'march in the parade', 'good morning message', 'buy 3 d batteries', 'second opinion',
+    'cut the sugar by 1/2 cup', '1/2 cup of oats', 'read part 5/1',
   ])('leaves "%s" alone', (s) => expect(read(s)).toBe(s));
   it('respects what the user said is not a date, and a date that is already there', () => {
     expect(read('watch Friday Night Lights', ['Friday Night'])).toBe('watch Friday Night Lights');
@@ -192,6 +243,7 @@ describe('writing a task down', () => {
     const texts = (s: string, as: 'todo' | 'note' | 'idea' = 'idea') => captured(s, as, { now: NOW }).map((t) => [t.kind, t.text, ...t.children.map((k) => k.text)].join(' / '));
     // This is how Chrome shares several tabs at once.
     expect(texts('1. https://a.com/x\n2. https://b.org/?q=1\n3. https://a.com/x')).toEqual(['idea / https://a.com/x', 'idea / https://b.org/?q=1']);
+    expect(texts('◦ https://a.com/x\n– https://b.org/?q=1')).toEqual(['idea / https://a.com/x', 'idea / https://b.org/?q=1']);
     expect(texts('https://a.com/tomorrow\n\n- https://b.org', 'todo')).toEqual(['todo / https://a.com/tomorrow', 'todo / https://b.org']);
     expect(texts('Heat pumps [2026]\nhttps://a.com/x_(y)\nThey are quiet.', 'note')).toEqual(['bullet / [Heat pumps 2026](https://a.com/x_(y)) / They are quiet.']);
     expect(texts('https://a.com\nis nice')).toEqual(['idea / https://a.com / is nice']);
@@ -285,12 +337,35 @@ describe('what is due', () => {
     expect(hits('p:any is:todo')).toEqual(['later but urgent', 'urgent']);
     expect(hits('is:idea')).toEqual(['an idea']);
     expect(hits('is:repeating')).toEqual(['tomorrow']);
+    expect(hits('Is:Repeating')).toEqual(['tomorrow']);
+    expect(['is:todo kitchen', 'is:foo -date:nextweek', 'status:open', 'https://x.y 9:30 "is:foo" #sleep:7'].map((q) => parseQuery(q, NOW)!.unread)).toEqual([[], ['is:foo', 'date:nextweek'], ['status:open'], []]);
+    expect(['is:done', 'Is:Done', 'is:DONE or', 'is:completed', '-is:done', 'is:open'].map((q) => parseQuery(q, NOW)!.wantsDone)).toEqual([true, true, true, true, false, false]);
   });
   it('changes a date in place', () => {
     expect(withDue({ text: 'a @2026-12-20 09:00 every week b', note: '' }, '2027-01-01')).toEqual({ field: 'text', v: 'a @2027-01-01 b' });
     expect(withDue({ text: 'a @2026-12-20 b', note: '' }, null).v).toBe('a b');
     expect(withDue({ text: 'a', note: '' }, '2027-01-01').v).toBe('a @2027-01-01');
     expect(withDue({ text: 'a', note: 'by @2027-01-01' }, '2027-02-01')).toEqual({ field: 'note', v: 'by @2027-02-01' });
+  });
+  it('stays where it is while the words around it are typed', () => {
+    /** Types like in a field that shows the text without its date, one step after the other. */
+    const type = (text: string, ...steps: string[]) => {
+      let shown = withDue({ text, note: '' }, null).v;
+      for (const typed of steps) [text, shown] = [withWords(text, shown, typed), typed];
+      return text;
+    };
+    expect(type('Call @2026-12-25', 'Call ', 'Call m', 'Call mom')).toBe('Call mom @2026-12-25');
+    expect(type('Call @2026-12-25 09:00 every week the bank', 'Call the bank!', 'Calls the bank!', 'Calls the bank')).toBe('Calls @2026-12-25 09:00 every week the bank');
+    expect(type('Call @2026-12-25 the bank', 'Call the bank!')).toBe('Call @2026-12-25 the bank!');
+    expect(type('Call @2026-12-25 the bank', 'Calls the bank')).toBe('Calls @2026-12-25 the bank');
+    expect(type('Party @2026-12-25 and again @2026-12-31', 'Party and again @2026-12-31!', 'Party and again @2026-12-31!?')).toBe('Party @2026-12-25 and again @2026-12-31!?');
+    expect(type('@2026-12-25', 'C', 'Call')).toBe('Call @2026-12-25');
+    expect(type('@2026-12-25 call', 'my call', '')).toBe('@2026-12-25');
+    expect(type('Flight (@2026-12-25) home', 'Flight ( ) home now')).toBe('Flight (@2026-12-25) home now');
+    expect(type('one\nby @2026-12-25\ntwo', 'one\nby\ntwo!')).toBe('one\nby @2026-12-25\ntwo!');
+    // A date that is typed is another one, and can be taken out again.
+    expect(type('Call', 'Call @2026-12-25', 'Call @2026-12-25 mom', 'Call @2026-12-2')).toBe('Call @2026-12-2');
+    expect(type('Call @2026-12-31', 'Call @2026-12-25', 'Call @2026-12-25 mom')).toBe('Call @2026-12-25 mom @2026-12-31');
   });
 });
 

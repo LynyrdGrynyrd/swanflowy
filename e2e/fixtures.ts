@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test as base, expect, type BrowserContextOptions, type Page } from '@playwright/test';
+import type { Outline } from '@swanflowy/core';
 
 export { expect };
 export const PASSWORD = 'correct horse battery';
-const serverFile = fileURLToPath(new URL('../server/dist/server.js', import.meta.url));
+export const HERE = fileURLToPath(new URL('..', import.meta.url));
 
 const freePort = () => new Promise<number>((done) => {
   const probe = createServer().listen(0, () => {
@@ -24,6 +25,8 @@ export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAA
 export class TestServer {
   url = '';
   code = '';
+  /** The folders in which this server, and the app that it hands out, were built. */
+  builtIn = { server: HERE, app: HERE };
   readonly dir = mkdtempSync(join(tmpdir(), 'swanflowy-e2e-'));
   private child?: ChildProcess;
   private port = 0;
@@ -31,7 +34,9 @@ export class TestServer {
   async start() {
     this.port ||= await freePort();
     this.url = `http://localhost:${this.port}`;
-    this.child = spawn(process.execPath, [serverFile], { env: { ...process.env, DATA_DIR: this.dir, PORT: String(this.port) } });
+    this.child = spawn(process.execPath, [join(this.builtIn.server, 'server/dist/server.js')], {
+      env: { ...process.env, DATA_DIR: this.dir, PORT: String(this.port), STATIC_DIR: join(this.builtIn.app, 'app/dist') },
+    });
     await new Promise<void>((done, fail) => {
       let out = '';
       this.child!.stdout!.on('data', (d) => {
@@ -60,6 +65,11 @@ export class TestServer {
   }
 }
 
+/** What Chromium and WebKit write when there is no connection, which is what many tests are about, and what WebKit does not know. */
+const EXPECTED = /Failed to load resource|ERR_|^Fetch API cannot load \S+( due to access control checks)?\.$|"interactive-widget" not recognized/;
+/** WebKit's own note on a request that ended while the page went away. Playwright takes it for an error of the page, and adds where it was asked. */
+const LEFT = /^Fetch API cannot load \S+ due to access control checks\.\n/;
+
 interface Fixtures {
   server: TestServer;
   /** Opens another signed-in device. */
@@ -82,12 +92,14 @@ export const test = base.extend<Fixtures>({
     await use(server);
     await server.dispose();
   },
-  device: async ({ browser, server, problems }, use, info) => {
+  device: async ({ browser, browserName, server, problems }, use, info) => {
     const contexts: { close: () => Promise<void> }[] = [];
     let ready = false;
     await use(async (options = {}) => {
       const { viewport, locale, timezoneId } = info.project.use;
-      const context = await browser.newContext({ viewport, locale, timezoneId, permissions: ['clipboard-read', 'clipboard-write'], ...options });
+      // The others don't know these names, and stop at them.
+      const permissions = browserName === 'chromium' ? ['clipboard-read', 'clipboard-write'] : [];
+      const context = await browser.newContext({ viewport, locale, timezoneId, permissions, ...options });
       contexts.push(context);
       const headers = { 'x-swanflowy': '1' };
       const answer = await context.request.post(`${server.url}/api/${ready ? 'login' : 'setup'}`, {
@@ -96,8 +108,8 @@ export const test = base.extend<Fixtures>({
       expect(answer.ok(), await answer.text()).toBe(true);
       ready = true;
       const page = await context.newPage();
-      page.on('pageerror', (e) => problems.push(String(e.stack)));
-      page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) problems.push(m.text()); });
+      page.on('pageerror', (e) => { if (!LEFT.test(String(e.stack))) problems.push(String(e.stack)); });
+      page.on('console', (m) => { if (m.type() === 'error' && !EXPECTED.test(m.text())) problems.push(m.text()); });
       // Without an address a phone starts on Today.
       await page.goto(`${server.url}/#/`);
       await page.waitForSelector('.outline');
@@ -128,13 +140,21 @@ export const lines = (text: string) => {
 
 export const expectOutline = (page: Page, text: string) => expect.poll(() => outlineOf(page)).toEqual(text ? lines(text) : []);
 
-/** Pastes as the clipboard would. */
-export const paste = (page: Page, text: string, html = '') => page.evaluate(([text, html]) => {
+/** Pastes as the clipboard would: text, or files that are pictures or texts by their names. */
+export const paste = (page: Page, text: string, html = '', files: string[] = []) => page.evaluate(([text, html, files, png]) => {
   const data = new DataTransfer();
-  data.setData('text/plain', text!);
+  if (text) data.setData('text/plain', text);
   if (html) data.setData('text/html', html);
-  document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-}, [text, html]);
+  for (const name of files) {
+    data.items.add(name.endsWith('.png') ? new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], name, { type: 'image/png' }) : new File(['milk'], name, { type: 'text/plain' }));
+  }
+  const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+  // Firefox leaves the data out of an event that a page made itself.
+  Object.defineProperty(event, 'clipboardData', { value: data });
+  document.activeElement!.dispatchEvent(event);
+}, [text, html, files, PNG.toString('base64')] as const);
+
+export const pasteFiles = (page: Page, ...names: string[]) => paste(page, '', '', names);
 
 /** Fills an empty page with an outline, written as indented lines. */
 export async function write(page: Page, text: string) {
@@ -172,7 +192,8 @@ export const focusedText = (page: Page) => page.evaluate(() => {
   return `${el.textContent!.slice(0, at)}|${el.textContent!.slice(at)}`;
 });
 
-export const synced = (page: Page) => expect(page.locator('.sync')).toHaveAttribute('aria-label', 'Everything is synced');
+/** The more often syncing failed, the longer the app waits before it tries again. */
+export const synced = (page: Page) => expect(page.locator('.sync')).toHaveAttribute('aria-label', 'Everything is synced', { timeout: 20_000 });
 
 export async function menu(page: Page, text: string, command: string) {
   const row = bullet(page, text);
@@ -182,7 +203,39 @@ export async function menu(page: Page, text: string, command: string) {
   await inMenu(page, command).click();
 }
 
+/** Syncs an outline that a test made without a browser, as a device of whoever is signed in here. */
+export async function exchange(o: Outline, page: Page, server: TestServer) {
+  for (let more = true; more; ) {
+    const request = o.nextRequest();
+    const answer = await page.request.post(`${server.url}/api/sync`, { data: request, headers: { 'x-swanflowy': '1' } });
+    expect(answer.ok(), await answer.text()).toBe(true);
+    const response = await answer.json();
+    o.receive(request, response);
+    more = response.more || o.hasUnsent;
+  }
+}
+
+/** How much of the processor the page takes for one of these, in ms. Unlike the time on a clock, a busy machine adds little to it. */
+export async function processorTime(page: Page, ...acts: (() => Promise<unknown>)[]) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
+  const spent = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration')!.value * 1000;
+  const before = await spent();
+  for (const act of acts) {
+    await act();
+    await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn))));
+  }
+  const after = await spent();
+  await cdp.detach();
+  return (after - before) / acts.length;
+}
+
 /** Opens a part of the settings. */
-export const part = (page: Page, title: string) => page.locator('.part > summary').getByRole('heading', { name: title }).click();
+export async function part(page: Page, title: string) {
+  const heading = (name: string) => page.locator('.part > summary').getByRole('heading', { name, exact: true });
+  await heading('Other services').or(heading('Copy and export')).first().waitFor();
+  if (['Calendars', 'Weather', 'Links', 'Voice notes', 'LubeLogger'].includes(title) && !(await heading('Voice notes').isVisible())) await heading('Other services').click();
+  await heading(title).click();
+}
 
 export const inMenu = (page: Page, command: string) => page.getByRole('menuitemradio', { name: command }).or(page.getByRole('menuitem', { name: command })).first();

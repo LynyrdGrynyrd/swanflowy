@@ -1,25 +1,32 @@
 import '@fontsource-variable/figtree/index.css';
 import '@fontsource-variable/figtree/wght-italic.css';
 import './styles.css';
+import { setDayFirst } from '@swanflowy/core';
 import { createRoot } from 'react-dom/client';
 import { startNavigation } from './address.ts';
+import { startAppointments } from './appointments.ts';
 import { App, Safety } from './App.tsx';
 import { watchBackups } from './backups.ts';
 import { isNative, messageOf } from './data/api.ts';
 import { openEngine, outline, sync } from './data/engine.ts';
+import { isDayFirst } from './locale.ts';
+import { watchSounds } from './music.ts';
 import { startPhone } from './phone.ts';
 import { startReminders } from './reminders.ts';
-import { applyTheme, toast } from './ui.ts';
+import { applyTheme, dropUndo, toast, ui } from './ui.ts';
 
 applyTheme();
+setDayFirst(isDayFirst());
 const root = createRoot(document.getElementById('app')!);
 try {
   watchBackups();
   watchDisk();
-  await openEngine();
+  await openEngine(dropUndo);
+  await startAppointments();
   startNavigation();
   startReminders();
   startPhone();
+  watchSounds();
   root.render(<Safety><App /></Safety>);
   if (!isNative && import.meta.env.PROD) void startWorker();
 } catch (error) {
@@ -51,19 +58,30 @@ async function startWorker() {
   if (!('serviceWorker' in navigator)) return;
   const hadWorker = navigator.serviceWorker.controller !== null;
   const registration = await navigator.serviceWorker.register('/sw.js');
-  let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadWorker || reloading) return;
-    reloading = true;
-    location.reload();
-  });
-  const offer = (worker: ServiceWorker | null) => {
-    if (worker && hadWorker) toast('A new version is ready', { label: 'Reload', run: () => worker.postMessage('activate') }, 0);
+  /** What Reload does, once there is a new version. */
+  let reload: (() => void) | undefined;
+  let pressed = false;
+  const offer = () => { if (reload) toast('A new version is ready', { label: 'Reload', run: reload }, 0); };
+  const isReady = (worker: ServiceWorker | null) => {
+    if (!worker || !hadWorker) return;
+    reload = () => {
+      pressed = true;
+      worker.postMessage('activate');
+    };
+    offer();
   };
-  offer(registration.waiting);
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadWorker) return;
+    if (pressed) return location.reload();
+    // It was pressed in another tab. In this one something may be half written, and it goes on with what it has loaded.
+    reload = () => location.reload();
+    offer();
+  });
+  isReady(registration.waiting);
   registration.addEventListener('updatefound', () => {
     const worker = registration.installing;
-    worker?.addEventListener('statechange', () => worker.state === 'installed' && offer(worker));
+    worker?.addEventListener('statechange', () => worker.state === 'installed' && isReady(worker));
   });
-  setInterval(() => void registration.update().catch(() => {}), 3_600_000);
+  // Another message takes the place of the offer.
+  setInterval(() => void registration.update().catch(() => {}).then(() => ui.get().toast ?? offer()), 3_600_000);
 }

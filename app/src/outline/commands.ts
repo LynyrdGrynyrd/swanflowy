@@ -1,19 +1,21 @@
 import {
-  CalendarDays, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff,
-  Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, Paperclip, Quote, Share2, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
+  CalendarDays, CalendarPlus, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff, Focus,
+  Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, ListPlus, Music, Paperclip, Quote, Share2, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
 } from 'lucide-react';
-import { dueIn, isDay, link, LISTS, nodeLink, remove, ROOT, setCollapsedDeep, type Kind, type Row } from '@swanflowy/core';
+import { addTo, dueIn, isDay, link, LISTS, logOf, nodeLink, remove, ROOT, setCollapsedDeep, tracksIn, unfold, YEARLY, yearToEnd, type Kind, type Row } from '@swanflowy/core';
 import { go, linkTo, openBullet, reveal } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { connected, outline } from '../data/engine.ts';
 import { sharePage } from '../data/page.ts';
 import { ALT, MOD, SHIFT } from '../keys.ts';
-import { ADDED } from '../panels/places.ts';
+import { chooseMusic, music, play } from '../music.ts';
+import { ADDED } from '../places.ts';
 import { focusLater, isTitle, outermost, run } from '../screen.ts';
 import { fail, toast, ui } from '../ui.ts';
 import {
   duplicateRows, pickFiles, removeRows, setKind, setPriority, textOf, toggleBoard, toggleDoneRows, toggleStar, undo,
 } from './actions.ts';
+import { setQuiet } from './motion.ts';
 import { labelOf } from './names.ts';
 import { pick } from './spot.ts';
 
@@ -33,16 +35,17 @@ export interface Command {
 }
 
 /** These need the bullet to be in its place in the outline. */
-const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'expand', 'collapse', 'several', 'duplicate']);
+const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'expand', 'collapse', 'several', 'duplicate', 'quiet']);
 
 /** What the menu of a bullet shows at first, in this order; `share` only on its own page. *More…* shows everything. */
-export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'several', 'move', 'share', 'more', 'delete'];
+export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'music', 'several', 'move', 'year', 'quiet', 'share', 'more', 'delete'];
 
 const KINDS: [Kind, string, LucideIcon, string][] = [
   ['bullet', 'Plain bullet', Dot, 'text normal'], ['todo', 'To-do', SquareCheck, 'todo checkbox task'], ['idea', 'Idea', Lightbulb, 'interesting someday maybe'],
   ['h1', 'Heading 1', Heading1, 'title large'], ['h2', 'Heading 2', Heading2, 'title'], ['h3', 'Heading 3', Heading3, 'title small'],
   ['quote', 'Quote', Quote, ''], ['code', 'Code', Code, 'monospace'],
 ];
+export const kindName = (kind: Kind) => KINDS.find(([it]) => it === kind)![1];
 
 /** Everything that can be done to the given rows; used by the menu, the / list and the bar for selected bullets. */
 export function commandsFor(rows: Row[]): Command[] {
@@ -58,12 +61,17 @@ export function commandsFor(rows: Row[]): Command[] {
   const outer = outermost(rows);
   const ids = outer.map((r) => r.id);
   const open = rows.some((r) => outline.get(r.cid)?.done === null);
+  const isMusic = music.get().list === row.cid;
   const together = outer.every((r) => r.parent?.key === outer[0]!.parent?.key);
   const list: (Command | false)[] = [
-    { id: 'done', icon: open ? Check : Undo2, group: 0, label: open ? 'Complete' : 'Uncomplete', words: 'done finish check', keys: `${MOD}Enter`, run: toggleDoneRows },
+    { id: 'done', icon: open ? Check : Undo2, group: 0, label: open ? 'Complete' : 'Reopen', words: 'done finish check uncomplete', keys: `${MOD}Enter`, run: toggleDoneRows },
     one && { id: 'note', icon: StickyNote, group: 0, label: node.note ? 'Edit note' : 'Add note', keys: `${SHIFT}Enter`, run: () => editNote(row) },
     one && { id: 'date', icon: CalendarDays, group: 0, label: 'Date or reminder…', words: 'time due when', keys: '@', run: () => addDate(row) },
+    one && !!dueIn(node)?.repeat && !logOf(outline, row.cid) && { id: 'log', icon: ListPlus, group: 0, label: 'Keep a log', words: 'history when done dates', run: () => keepLog(row) },
     one && { id: 'file', icon: Paperclip, group: 0, label: 'Attach file…', words: 'image picture photo upload', run: () => pickFiles(row) },
+    one && (isMusic || tracksIn(outline, row.cid).length > 0) && {
+      id: 'music', icon: Music, group: 0, label: isMusic ? 'Don’t play as music' : 'Play as music', words: 'song audio sound focus listen', run: () => playAsMusic(isMusic ? '' : row.cid),
+    },
     one && { id: 'star', icon: node.starred === null ? Star : StarOff, group: 0, label: node.starred === null ? 'Star' : 'Unstar', words: 'favorite pin', run: () => toggleStar(row) },
 
     ...(one ? KINDS.map(([kind, label, icon, words]): Command => ({
@@ -75,7 +83,8 @@ export function commandsFor(rows: Row[]): Command[] {
     })),
     one && { id: 'board', icon: node.view === 'board' ? List : Columns3, group: 1, label: node.view === 'board' ? 'Show as list' : 'Show as board', words: 'kanban columns cards', run: () => toggleBoard(row) },
 
-    one && !title && { id: 'open', icon: ZoomIn, group: 2, label: 'Open', words: 'zoom focus', keys: `${ALT}→`, run: () => openBullet(row.cid) },
+    one && { id: 'quiet', icon: Focus, group: 2, label: 'Focus', words: 'music only write quiet', run: () => { setQuiet(true); play(); } },
+    one && !title && { id: 'open', icon: ZoomIn, group: 2, label: 'Open', words: 'zoom', keys: `${ALT}→`, run: () => openBullet(row.cid) },
     one && row.id !== row.cid && { id: 'original', icon: CornerUpLeft, group: 2, label: 'Go to original', words: 'mirror source', run: () => reveal(row.cid) },
     one && outline.children(row.cid).length > 0 && { id: 'expand', icon: ChevronsUpDown, group: 2, label: 'Expand all', run: () => deep(row, false) },
     one && outline.children(row.cid).length > 0 && { id: 'collapse', icon: ChevronsDownUp, group: 2, label: 'Collapse all', run: () => deep(row, true) },
@@ -86,6 +95,7 @@ export function commandsFor(rows: Row[]): Command[] {
     { id: 'mirror', icon: Diamond, group: 3, label: 'Mirror to…', words: 'reference copy', run: () => ui.set({ picker: { mode: 'mirror', ids } }) },
     // The copies go below the last one, which is no place for those from elsewhere.
     !title && together && { id: 'duplicate', icon: Copy, group: 3, label: 'Duplicate', words: 'copy', keys: `${MOD}D`, run: duplicateRows },
+    one && YEARLY.includes(row.cid) && yearToEnd(outline, row.cid) !== null && { id: 'year', icon: CalendarPlus, group: 3, label: 'Start a new year', words: 'again', run: () => ui.set({ newYear: row.cid }) },
     one && { id: 'link', icon: Link, group: 3, label: 'Copy link', words: 'url reference', run: () => copyLink(row) },
     { id: 'copy', icon: ClipboardCopy, group: 3, label: 'Copy as text', words: 'export clipboard', run: (r) => write(textOf(r), 'Copied') },
     one && { id: 'share', icon: Share2, group: 3, label: 'Share as a file', words: 'export html web page send print pdf', run: () => void share(row.cid) },
@@ -105,6 +115,11 @@ async function share(id: string) {
   } catch (error) {
     fail(error, 'Could not make the file');
   }
+}
+
+function playAsMusic(list: string) {
+  chooseMusic(list);
+  toast(list ? 'From now on, Focus plays this' : 'Focus is without music now');
 }
 
 /** Deletes the opened bullet, and shows what it was in. */
@@ -131,6 +146,12 @@ export function addDate(row: Row) {
   });
 }
 
+/** From then on, what repeats writes down when it was done. */
+function keepLog(row: Row) {
+  run([...addTo(outline, row.cid, [{ text: 'Log', children: [] }], 'last').drafts, ...(isTitle(row) ? [] : unfold(outline, row.id))]);
+  toast('Each time you finish it, the date is added to “Log”', { label: 'Undo', run: undo });
+}
+
 function deep(row: Row, collapsed: boolean) {
   const drafts = setCollapsedDeep(outline, row.id, collapsed);
   // The opened page itself has no toggle.
@@ -141,7 +162,7 @@ async function copyLink(row: Row) {
   await write(link(labelOf(row.cid), nodeLink(row.cid)), 'Link copied. Paste it into any bullet.');
 }
 
-async function write(text: string, message: string) {
+export async function write(text: string, message: string) {
   try {
     await navigator.clipboard.writeText(text);
     toast(message, undefined, 2500);

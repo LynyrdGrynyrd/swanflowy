@@ -20,6 +20,9 @@ const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 /** The prefix lets people, and tools that scan for leaked secrets, recognise it. */
 const newToken = () => `swan_${randomBytes(32).toString('base64url')}`;
 
+/** The name of the server itself in the list of what agents did, for what a service has written about links. No agent gets it. */
+export const WRITER = 'OpenAI';
+
 /** Programs that may use the outline, and what each of them may do. */
 export class Agents {
   private db: Database;
@@ -35,7 +38,7 @@ export class Agents {
   /** Two connections with one name could not be told apart in the log. */
   freeName(wanted: string): string {
     const base = wanted.replace(/\s+/g, ' ').trim().slice(0, 60) || 'Agent';
-    const taken = new Set(this.list().map((a) => a.name.toLowerCase()));
+    const taken = new Set([WRITER, ...this.list().map((a) => a.name)].map((name) => name.toLowerCase()));
     let name = base;
     for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base} ${n}`;
     return name;

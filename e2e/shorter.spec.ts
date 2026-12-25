@@ -33,9 +33,16 @@ test('the menu of a bullet shows what is used most, and the rest after More…',
 });
 
 test('settings: one line for each part, which says how it stands', async ({ app, server }) => {
+  const asked: string[] = [];
+  app.on('request', (r) => asked.push(new URL(r.url()).pathname));
   await app.goto(`${server.url}/#/settings`);
   await expect(app.locator('.part[open], .settings input')).toHaveCount(0);
   await expect(app.locator('.part', { hasText: 'Backups' }).locator('small')).toHaveText('On one disk');
+  // What the server gets from others is in one, and three of those are about the same answer.
+  expect(asked.filter((path) => path === '/api/services')).toHaveLength(0);
+  await part(app, 'Other services');
+  await expect(app.locator('.part .part', { hasText: 'Links' }).locator('small')).toHaveText('On');
+  expect(asked.filter((path) => path === '/api/services')).toHaveLength(1);
   const look = app.locator('.part', { hasText: 'Appearance' });
   await part(app, 'Appearance');
   await app.getByRole('radio', { name: 'Dark' }).click();
@@ -47,6 +54,18 @@ test('settings: one line for each part, which says how it stands', async ({ app,
   await expect(app.locator('.part', { hasText: 'Backups' }).locator('small')).toHaveText('Need attention');
   await part(app, 'Backups');
   await expect(app.getByRole('alert')).toContainText('disk full');
+  // So does what the server gets from others, or hands on to them.
+  const problem = 'The key is not right any more';
+  await app.route('**/api/services', (r) => r.fulfill({ json: {
+    titles: true, tags: true, canTag: true, problem, weather: { place: 'Springfield, Ohio, United States', problem }, lubelogger: { url: 'http://cars.example', hasKey: true, vehicles: [], problem },
+  } }));
+  await app.reload();
+  await part(app, 'Other services');
+  for (const name of ['Weather', 'Links', 'LubeLogger'] as const) {
+    await expect(app.locator('.part .part', { hasText: name }).locator('small').first()).toHaveText('Need attention');
+    await part(app, name);
+    await expect(app.locator('.part .part', { hasText: name })).toContainText(`Last time: ${problem}`);
+  }
 });
 
 test('words that are spread over a list and what is in it', async ({ app }) => {
@@ -148,7 +167,7 @@ test('a note says how it goes on, and what needs no words has none', async ({ ap
   };
   await add('Note', 'The roofer\nHe can start in **March**\nTiles are included');
   await add('To-do', 'Call Ana today');
-  await expect(app.locator('.toast')).toContainText('Added to Today');
+  await expect(app.locator('.toast')).toContainText('Added to Inbox, for today');
   await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await expect(app.locator('.first-line')).toHaveText('He can start in March');
   await bullet(app, 'The roofer').getByRole('button', { name: 'Expand' }).click();

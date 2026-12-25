@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, FileText, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, LIST_FOR, readTask, spoken, withoutSaved, type Capture, type Found } from '@swanflowy/core';
+import { Check, ChevronDown, FileText, Fuel, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
+import { addTo, captured, cars, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, LIST_FOR, readTask, spoken, withoutSaved, type Capture, type Found } from '@swanflowy/core';
 import { go, openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { outline } from '../data/engine.ts';
@@ -8,11 +8,11 @@ import { chooseFiles } from '../data/files.ts';
 import { hasMod } from '../keys.ts';
 import { attachFiles } from '../outline/actions.ts';
 import { nameOf } from '../outline/names.ts';
+import { PLACES } from '../places.ts';
 import { useStore } from '../store.ts';
 import { saved, toast, ui, type CaptureRequest } from '../ui.ts';
+import { Veil } from '../Veil.tsx';
 import { canListen, canRecord, listen, transcribe, VoiceError, type Listening } from '../voice.ts';
-import { Veil } from './overlays.tsx';
-import { PLACES } from './places.ts';
 import { useHeight } from './Sheet.tsx';
 
 /** What was typed when the box got closed by accident. */
@@ -24,9 +24,9 @@ const KINDS: [Capture, string, typeof FileText, string][] = [
   ['idea', 'Idea', Lightbulb, 'Something to come back to'],
 ];
 
-/** On a phone, one thing to do or idea often comes after another. What was shared or said to the phone from outside is one. */
-const staysOpen = ({ text, files, voice }: CaptureRequest, as: Capture) =>
-  as !== 'note' && text === undefined && !files && !voice && matchMedia('(pointer: coarse)').matches;
+/** On a phone, one thing often comes after another. A line for a day or a person is one, and so is what was shared or said to the phone from outside. */
+const staysOpen = ({ to, text, files, voice }: CaptureRequest, as: Capture) =>
+  !(to && as === 'note') && text === undefined && !files && !voice && matchMedia('(pointer: coarse)').matches;
 
 export function CaptureBox() {
   const request = useStore(ui, (s) => s.capture);
@@ -44,6 +44,8 @@ function Box({ request }: { request: CaptureRequest }) {
   /** Where the last one went, while the box stays open for the next. */
   const [added, setAdded] = useState('');
   const canWrite = useCanSpeak(request);
+  /** For who has a list with fill-ups. */
+  const [garage] = useState(() => cars(outline));
   const now = new Date();
   useEffect(() => field.current?.focus(), [request.to, as]);
   useHeight(field, text);
@@ -90,12 +92,13 @@ function Box({ request }: { request: CaptureRequest }) {
     const isToday = !request.to && as === 'todo' && trees.every((t) => dayOf(dueIn({ text: t.text ?? '', note: t.note ?? '' })?.date ?? '9') <= formatDate(now));
     const count = as === 'idea' && trees.length > 1 ? `${trees.length} ` : '';
     const left = known.length ? `. ${known.length} ${known.length > 1 ? 'were' : 'was'} there already` : '';
-    const said = `Added ${count}to ${isToday ? PLACES.today.name : place}${left}`;
+    const said = `Added ${count}to ${place}${isToday ? ', for today' : ''}${left}`;
     unsaved = '';
     if (staysOpen(request, as)) {
       setText('');
       setKeep([]);
       setFiles([]);
+      voice.forget();
       setAdded(said);
       field.current?.focus();
       return;
@@ -118,6 +121,7 @@ function Box({ request }: { request: CaptureRequest }) {
             {KINDS.map(([kind, label, Icon]) => (
               <button key={kind} type="button" role="radio" aria-checked={as === kind} onClick={() => { setAs(kind); field.current?.focus(); }}><Icon size={16} />{label}</button>
             ))}
+            {garage.length > 0 && <button type="button" role="radio" aria-checked={false} onClick={() => ui.set({ capture: null, fillUp: { car: garage.find((c) => c.id === request.to)?.id } })}><Fuel size={16} />Fill-up</button>}
           </div>
         )}
         <textarea
@@ -195,7 +199,7 @@ function Clock() {
 function useVoice(text: string, as: Capture, change: (text: string) => void, save: () => void, keep?: (recording: File) => void) {
   const [state, setState] = useState<'off' | 'starting' | 'listening' | 'working'>('off');
   const [problem, setProblem] = useState<VoiceError | null>(null);
-  const [saveNow, setSaveNow] = useState(false);
+  const [saveNow, setSaveNow] = useState(0);
   // An effect, so that what was said has arrived in the box.
   useEffect(() => { if (saveNow) save(); }, [saveNow]);
   const session = useRef<{ before: string; listening?: Listening; saveAfter?: boolean } | null>(null);
@@ -216,7 +220,7 @@ function useVoice(text: string, as: Capture, change: (text: string) => void, sav
     work(mine).then(
       (said) => over(() => {
         write(mine.before, spoken(said, now.current.as));
-        if (mine.saveAfter && (said || keep || mine.before.trim())) setSaveNow(true);
+        if (mine.saveAfter && (said || keep || mine.before.trim())) setSaveNow((n) => n + 1);
         else if (!said && !keep) setProblem(new VoiceError('No words were understood'));
       }),
       (error: unknown) => over(() => setProblem(error instanceof VoiceError ? error : new VoiceError(messageOf(error)))),

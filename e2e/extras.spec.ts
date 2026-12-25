@@ -136,7 +136,8 @@ test('settings: theme and password', async ({ app }) => {
   await expect(app.locator('html')).toHaveAttribute('data-theme', 'dark');
   await app.reload();
   await expect(app.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await part(app, 'Change password');
+  await part(app, 'Signing in');
+  await app.getByRole('button', { name: 'Change password' }).click();
   await app.getByLabel('Current password').fill(PASSWORD);
   await app.getByLabel('New password').fill('something else entirely');
   await expect(app.getByLabel('Disconnect all agents too')).toBeChecked();

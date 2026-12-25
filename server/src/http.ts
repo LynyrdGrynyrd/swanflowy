@@ -13,6 +13,8 @@ export class HttpError extends Error {
 
 export type Json = Record<string, unknown>;
 export const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** What was sent where a text belongs. `String` throws for something like {"toString":1}. */
+export const textOf = (v: unknown): string => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
 
 /** Whether the visitor's side of a reverse proxy is encrypted. The header can be made up, but only by whoever gets the answer. */
 export const isSecure = (req: IncomingMessage) => String(req.headers['x-forwarded-proto'] ?? '').startsWith('https');
@@ -35,13 +37,14 @@ export async function readBody(req: IncomingMessage, limit: number, seconds = 30
   return Buffer.concat(chunks);
 }
 
-export async function readJson(req: IncomingMessage, limit: number): Promise<Record<string, unknown>> {
+/** Small unless a route says otherwise, and `empty` is what no body at all stands for. */
+export async function readJson(req: IncomingMessage, limit = 10_000, empty = ''): Promise<Record<string, unknown>> {
   const body = await readBody(req, limit);
   try {
-    const value: unknown = JSON.parse(body.toString('utf8'));
+    const value: unknown = JSON.parse(body.toString('utf8') || empty);
     if (typeof value === 'object' && value !== null) return value as Record<string, unknown>;
   } catch { /* reported below */ }
-  throw new HttpError(400, 'Expected JSON');
+  throw new HttpError(400, 'Expected a JSON object, such as {"text":"Buy milk"}');
 }
 
 export function json(req: IncomingMessage, res: ServerResponse, status: number, value: unknown, headers: Record<string, string> = {}) {

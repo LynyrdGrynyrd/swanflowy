@@ -19,6 +19,12 @@ import { CHECK_INS, JOURNAL, type Draft, type Node } from './types.ts';
 export const CHECK_KINDS = ['faces', 'yes', 'count', 'number', 'words'] as const;
 export type CheckKind = (typeof CHECK_KINDS)[number];
 
+/** Whether it is only known that it was done, or not. A question is one of those: it was answered. */
+export const isYesOrNo = (kind: CheckKind) => kind === 'yes' || kind === 'words';
+
+/** The one of the five faces, from 1 to 5, that is closest to a number. An average is between two of them. */
+export const toFace = (value: number) => Math.min(5, Math.max(1, Math.round(value)));
+
 export interface Goal {
   most: boolean;
   n: number;
@@ -77,6 +83,10 @@ export function checkIns(o: Outline): CheckIn[] {
   return [...all.values()];
 }
 
+/** The bullets of what the server checks in by itself have an id that begins like this. */
+export const WEATHER = 'weather-';
+export const isWeather = ({ id }: Pick<CheckIn, 'id'>) => id.startsWith(WEATHER);
+
 const keyFor = (name: string) => fold(name).replace(/[^\p{L}\p{N}_]+/gu, '-').replace(/^-+|-+$/g, '') || 'check';
 
 /** A tag for a new check-in that no other one has. One that was deleted gets its days back when it is made again. */
@@ -113,12 +123,10 @@ export const checkedOn = (o: Outline, day: string, c: CheckIn): number | null =>
 
 /** How a check-in stands in the note of a day. Nothing for a "no": that is a day without the tag. */
 export const tagOf = ({ key, kind }: Pick<CheckIn, 'key' | 'kind'>, value: number): string =>
-  kind === 'yes' || kind === 'words' ? (value ? `#${key}` : '') : `#${key}:${Math.round(Math.max(0, value) * 100) / 100}`;
+  isYesOrNo(kind) ? (value ? `#${key}` : '') : `#${key}:${Math.round(Math.max(0, value) * 100) / 100}`;
 
-/** Checks something in, or takes it back with null. */
-export function checkIn(o: Outline, day: string, { key, kind }: Pick<CheckIn, 'key' | 'kind'>, value: number | null): Draft[] {
-  const note = o.get(day)?.note ?? '';
-  const tag = value === null ? '' : tagOf({ key, kind }, value);
+/** A note with this tag in the place of the one for that check-in, or else at the end. */
+function withTag(note: string, key: string, tag: string): string {
   let isThere = false;
   const rest = note.replace(VALUES, (all, k: string) => {
     if (fold(k) !== key) return all;
@@ -126,16 +134,43 @@ export function checkIn(o: Outline, day: string, { key, kind }: Pick<CheckIn, 'k
     isThere = true;
     return next;
   });
-  const v = (isThere ? rest : `${note} ${tag}`).replace(/ {2,}/g, ' ').trim();
+  return (isThere ? rest : `${note} ${tag}`).replace(/ {2,}/g, ' ').trim();
+}
+
+/** Checks something in, or takes it back with null. */
+export function checkIn(o: Outline, day: string, { key, kind }: Pick<CheckIn, 'key' | 'kind'>, value: number | null): Draft[] {
+  const note = o.get(day)?.note ?? '';
+  const tag = value === null ? '' : tagOf({ key, kind }, value);
+  const v = withTag(note, key, tag);
   const isGone = o.isDeleted(day); // or was never there
   if (isGone ? !tag : v === note) return [];
   // A day in the trash comes back with what it had, which can be just what is checked in now.
   return [...openList(o, day), ...(v === note ? [] : [{ t: 'text', id: day, f: 'note', base: note, v } as const])];
 }
 
-/** Whether a note has nothing but these check-ins. */
-export const isOnlyCheckIns = (note: string, all: readonly CheckIn[]) =>
-  note.replace(VALUES, (tag, k: string) => (all.some((c) => c.key === fold(k)) ? '' : tag)).trim() === '';
+/**
+ * For undoing what was checked in some time ago. Texts that both changed are merged, and of two numbers the higher one
+ * stays, so a day with another check-in since then would keep the number that is to go. This takes back each check-in that
+ * the edit is about by itself, unless it was changed again. Any other edit stays as it is.
+ */
+export function undoCheckIns(o: Outline, d: Draft): Draft {
+  const note = o.get(d.id)?.note ?? '';
+  if (d.t !== 'text' || d.f !== 'note' || !isDay(d.id) || d.base === note) return d;
+  const [from, to, now] = [d.base, d.v, note].map((n) => new Map([...n.matchAll(VALUES)].map(([tag, key]) => [fold(key!), tag])));
+  const written = (n: string) => n.replace(VALUES, '').replace(/\s+/g, ' ').trim();
+  if (written(d.base) !== written(d.v)) return d;
+  let v = note;
+  for (const key of new Set([...from!.keys(), ...to!.keys()])) {
+    if (from!.get(key) !== to!.get(key) && now!.get(key) === from!.get(key)) v = withTag(v, key, to!.get(key) ?? '');
+  }
+  return { ...d, base: note, v };
+}
+
+/** What a note says apart from these check-ins. */
+export const besides = (note: string, all: readonly CheckIn[]) =>
+  note.replace(VALUES, (tag, k: string) => (all.some((c) => c.key === fold(k)) ? '' : tag)).trim();
+
+export const isOnlyCheckIns = (note: string, all: readonly CheckIn[]) => besides(note, all) === '';
 
 /** A number that was typed: "7.5", "7,5" or "7:30". Null when there is nothing, undefined when it is something else. */
 export function readNumber(typed: string): number | null | undefined {
@@ -155,7 +190,8 @@ export interface Day {
 }
 
 const NOTHING: ReadonlyMap<string, number> = new Map();
-const questions = (o: Outline) => checkIns(o).filter((c) => c.kind === 'words');
+/** What is asked every day. */
+export const questions = (o: Outline) => checkIns(o).filter((c) => c.kind === 'words');
 export function readDay(o: Outline, day: string, asked = questions(o)): Day {
   const node = o.get(day);
   if (!node || o.isDeleted(day)) return { day, values: NOTHING, written: [] };
@@ -165,7 +201,7 @@ export function readDay(o: Outline, day: string, asked = questions(o)): Day {
 }
 
 /** Whether a bullet of a day answers this question. */
-export const isAnswer = (node: Node, { key }: CheckIn) => valuesOf(node).has(key);
+export const isAnswer = (node: Node, { key }: Pick<CheckIn, 'key'>) => valuesOf(node).has(key);
 
 /** The days that have something, the newest first. */
 export function journal(o: Outline): Day[] {
@@ -303,7 +339,7 @@ export function byWeekday(history: ReadonlyMap<string, number>): number[] | null
 
 /** From 1 to 5, for a color. The lowest and highest that are usual are the ends; what is rare does not stretch the scale. */
 export function levels(history: ReadonlyMap<string, number>, kind: CheckKind): (v: number) => number {
-  if (kind === 'faces') return (v) => Math.min(5, Math.max(1, Math.round(v)));
+  if (kind === 'faces') return toFace;
   const all = [...history.values()].sort((a, b) => a - b);
   const at = (part: number) => all[Math.round((all.length - 1) * part)] ?? 0;
   const low = kind === 'number' ? at(0.05) : 0;
@@ -325,9 +361,10 @@ const spread = (list: number[], mean: number) => list.reduce((a, b) => a + (b - 
 /**
  * What makes the clearest difference to a check-in: its average on days with another one, and on days without. With
  * many things to compare, some always differ by chance; so it takes enough days, and a difference that is hard to miss.
+ * Nothing makes a difference to the weather.
  */
 export function clearest(days: readonly Day[], c: CheckIn, others: readonly CheckIn[], today: string): Contrast | null {
-  if (c.kind === 'yes' || c.kind === 'words') return null;
+  if (isYesOrNo(c.kind) || isWeather(c)) return null;
   const history = historyOf(days, c, today);
   let best: Contrast | null = null;
   let most = 3; // times what chance would do
