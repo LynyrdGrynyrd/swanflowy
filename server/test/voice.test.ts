@@ -126,4 +126,18 @@ describe('voice notes', () => {
     expect(await transcribe(keys, audio, 'audio/webm')).toBe('Buy milk.');
     expect(asked[0]!.key).toBe('Bearer k-1');
   });
+
+  it('begins anew when its file has something else in it, and says so', () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const file = join(dir, 'voice.json');
+    for (const odd of [5, [], { more: 5 }, { more: { key: 'k-1' } }, { more: [null] }, { url: 'nonsense', key: 'k-1' }, { key: 5 }]) {
+      writeFileSync(file, JSON.stringify(odd));
+      const keys = new Keys(dir);
+      expect(keys.settings, JSON.stringify(odd)).toMatchObject({ hasKey: false, ready: false, services: [] });
+      expect(said.mock.lastCall).toEqual([`Could not read ${file}; set up voice notes again. It is damaged`]);
+      said.mockClear();
+      expect(keys.change({ key: 'k-2' })).toMatchObject({ ready: true });
+    }
+    said.mockRestore();
+  });
 });

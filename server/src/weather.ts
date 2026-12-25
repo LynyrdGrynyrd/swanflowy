@@ -87,7 +87,15 @@ export class Weather {
       if (signal.aborted) return;
       this.#seen = this.#db.latest;
       const { place } = this.#kept;
-      if (place && Date.now() >= this.#rest) await this.#fillIn(place, signal);
+      if (!place || Date.now() < this.#rest) continue;
+      try {
+        await this.#fillIn(place, signal);
+      } catch (error) {
+        if (signal.aborted || this.#kept.place !== place) continue;
+        this.#problem = (error as Error).message;
+        this.#rest = Date.now() + LATER;
+        console.error('Could not look up the weather:', this.#problem);
+      }
     }
   }
 
@@ -101,25 +109,18 @@ export class Weather {
     const o = this.#desk.readFor({ journal: true });
     const days = o.children(JOURNAL).filter((day) => isDay(day) && day >= first && day < today && !this.#kept.done.includes(day) && hasSomething(o, day)).sort();
     if (!days.length) return;
-    let known: Map<string, Conditions>;
-    try {
-      known = readForecast(await ask(this.#forecast, {
-        latitude: place.latitude, longitude: place.longitude, timezone: place.timezone, temperature_unit: 'fahrenheit', daily: DAILY.join(),
-        past_days: Math.round((parseDate(today).getTime() - parseDate(days[0]!).getTime()) / DAY), forecast_days: 1,
-      }, signal));
-    } catch (error) {
-      if (signal.aborted || this.#kept.place !== place) return;
-      this.#problem = (error as Error).message;
-      console.error('Could not look up the weather:', this.#problem);
-      this.#rest = Date.now() + LATER;
-      return;
-    }
+    const known = readForecast(await ask(this.#forecast, {
+      latitude: place.latitude, longitude: place.longitude, timezone: place.timezone, temperature_unit: 'fahrenheit', daily: DAILY.join(),
+      past_days: Math.round((parseDate(today).getTime() - parseDate(days[0]!).getTime()) / DAY), forecast_days: 1,
+    }, signal));
     // Another place was chosen meanwhile, and has its turn next.
     if (signal.aborted || this.#kept.place !== place) return;
     this.#problem = undefined;
-    const answered = days.filter((day) => known.has(day));
     // It does not know them yet. They would be asked for again with every edit.
-    if (answered.length < days.length) this.#rest = Date.now() + LATER;
+    if (!days.every((day) => known.has(day))) this.#rest = Date.now() + LATER;
+    // An edit would bring back a day that was deleted meanwhile.
+    const now = this.#desk.readFor({ journal: true });
+    const answered = days.filter((day) => known.has(day) && !now.isDeleted(day));
     const made = { ...this.#kept.made };
     this.#desk.edit((o) => checkInAll(o, new Map(answered.map((day) => [day, known.get(day)!])), made));
     this.#keep({ made, done: [...this.#kept.done.filter((day) => day >= first), ...answered] });

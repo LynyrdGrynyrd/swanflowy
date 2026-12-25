@@ -14,13 +14,20 @@ export type Seen = Map<string, Partial<Record<TextField, string>>>;
  */
 export class Desk {
   private db: Database;
-  private outline = new Outline({ tab: 'server' });
-  private withJournal = without(this.outline, hiddenFrom({ journal: true }));
-  private withoutJournal = without(this.outline, hiddenFrom({ journal: false }));
+  private outline!: Outline;
+  private withJournal!: Outline;
+  private withoutJournal!: Outline;
   private seen = new Map<string, Seen>();
 
   constructor(db: Database) {
     this.db = db;
+    this.begin();
+  }
+
+  private begin(): void {
+    this.outline = new Outline({ tab: 'server' });
+    this.withJournal = without(this.outline, hiddenFrom({ journal: true }));
+    this.withoutJournal = without(this.outline, hiddenFrom({ journal: false }));
   }
 
   /** The outline as it is now, as far as this agent may see it. */
@@ -45,10 +52,13 @@ export class Desk {
     // A list or a day stays when the first thing in it goes again: by then there is more in it.
     const undo = this.outline.run(drafts, { undo: false })
       .filter((d) => !(d.t === 'set' && d.f === 'deleted' && d.v !== null && isShared(d.id)));
-    this.sync();
-    if (!undo.length) return;
-    this.db.query('INSERT INTO agent_log (at, agent, what, node, undo) VALUES (?, ?, ?, ?, ?)')
-      .run(Date.now(), agent, what.slice(0, 300), node, JSON.stringify(undo));
+    // What it moved says itself when that was: `whereItWasPut` compares it.
+    const at = undo.reduce((last, d) => (d.t === 'move' ? Math.max(last, this.movedAt(d.id)) : last), 0) || Date.now();
+    this.save(() => {
+      if (!undo.length) return;
+      this.db.query('INSERT INTO agent_log (at, agent, what, node, undo) VALUES (?, ?, ?, ?, ?)')
+        .run(at, agent, what.slice(0, 300), node, JSON.stringify(undo));
+    });
   }
 
   /** Whether it changed this before, also when that was undone. */
@@ -60,7 +70,7 @@ export class Desk {
   edit(make: (o: Outline) => Draft[]): void {
     this.sync();
     this.outline.run(make(this.outline), { undo: false });
-    this.sync();
+    this.save();
   }
 
   log(limit = 100): LogEntry[] {
@@ -97,34 +107,50 @@ export class Desk {
   }
 
   undo(n: number): boolean {
-    return this.takeBack(this.db.query('SELECT n, agent, undo FROM agent_log WHERE n = ? AND undo IS NOT NULL').all(n)) > 0;
+    return this.takeBack(this.db.query('SELECT n, at, agent, undo FROM agent_log WHERE n = ? AND undo IS NOT NULL').all(n)) > 0;
   }
 
   undoRun({ agent, from, to }: UndoRun): number {
-    return this.takeBack(this.db.query('SELECT n, agent, undo FROM agent_log WHERE agent = ? AND n BETWEEN ? AND ? AND undo IS NOT NULL ORDER BY n DESC').all(agent, from, to));
+    return this.takeBack(this.db.query('SELECT n, at, agent, undo FROM agent_log WHERE agent = ? AND n BETWEEN ? AND ? AND undo IS NOT NULL ORDER BY n DESC').all(agent, from, to));
   }
 
   /** The latest first: what came after something was built on it. */
-  private takeBack(entries: Record<string, unknown>[]): number {
+  private takeBack(rows: Record<string, unknown>[]): number {
     this.sync();
-    for (const { agent, undo } of entries) {
-      const drafts = this.withoutUnhiding(JSON.parse(undo as string) as Draft[], agent as string);
+    const entries = rows.map(({ n, at, agent, undo }) => ({ n: n as number, at: at as number, agent: agent as string, drafts: JSON.parse(undo as string) as Draft[] }));
+    const untouched = this.whereItWasPut(entries);
+    for (const { agent, drafts: all } of entries) {
+      const drafts = this.withoutUnhiding(all, agent, untouched);
       this.outline.run([...this.moveOut(drafts), ...drafts.map((d) => undoCheckIns(this.outline, d))], { undo: false });
     }
-    this.sync();
-    for (const { n } of entries) this.db.query('UPDATE agent_log SET undo = NULL WHERE n = ?').run(n as number);
+    this.save(() => {
+      for (const { n } of entries) this.db.query('UPDATE agent_log SET undo = NULL WHERE n = ?').run(n);
+    });
     return entries.length;
   }
 
+  private movedAt(id: string): number {
+    return this.outline.get(id)?.st.move ?? 0;
+  }
+
+  /** Of the bullets that the agent moved, those that are still where it put them: neither they nor what they are in were moved since. */
+  private whereItWasPut(entries: { at: number; drafts: Draft[] }[]): Set<string> {
+    const last = new Map<string, number>();
+    for (const { at, drafts } of entries) for (const d of drafts) if (d.t === 'move' && !last.has(d.id)) last.set(d.id, at);
+    const isAsLeft = (id: string, at: number) => this.movedAt(id) <= Math.max(at, last.get(id) ?? 0);
+    return new Set([...last].flatMap(([id, at]) => ([id, ...this.outline.ancestors(id).map((n) => n.id)].every((i) => isAsLeft(i, at)) ? [id] : [])));
+  }
+
   /**
-   * What the owner has put on a page that the agent does not see since then stays there. When the agent deleted a bullet and
-   * its mirror there took over, it was not the owner who put it there: then the mirror comes back in its place.
+   * What the owner has put on a page that the agent does not see stays there, and does not get a mirror elsewhere either. Only
+   * what is there because of the agent comes back: it saw the journal then, or it deleted a bullet and a mirror there took over.
    */
-  private withoutUnhiding(drafts: Draft[], agent: string): Draft[] {
+  private withoutUnhiding(drafts: Draft[], agent: string, untouched: ReadonlySet<string>): Draft[] {
     const o = this.outline;
     const pages = hiddenFrom({ journal: this.db.query('SELECT 1 FROM agents WHERE name = ? AND journal = 1').get(agent) !== undefined });
-    const tookOver = new Set(drafts.flatMap((d) => (d.t === 'set' && d.f === 'deleted' && d.v === null ? [o.get(d.id)?.mirrorOf] : [])));
-    return drafts.filter((d) => d.t !== 'move' || tookOver.has(d.id) || !pages.some((p) => isWithin(o, d.id, [p]) && !isWithin(o, d.parent, [p])));
+    const staying = new Set(drafts.flatMap((d) =>
+      (d.t === 'move' && !untouched.has(d.id) && pages.some((p) => isWithin(o, d.id, [p]) && !isWithin(o, d.parent, [p])) ? [d.id] : [])));
+    return drafts.filter((d) => !(d.t === 'move' ? staying.has(d.id) : d.t === 'set' && d.f === 'deleted' && d.v === null && staying.has(o.get(d.id)?.mirrorOf ?? '')));
   }
 
   /** What others have put into bullets that are about to go stays, in their place. */
@@ -138,6 +164,20 @@ export class Desk {
       while (going.has(top.parent)) top = o.get(top.parent)!;
       return moveTo(o, others, top.parent, top.id);
     });
+  }
+
+  /** Has the database take the edits, together with what is written down about them. */
+  private save(note = () => {}): void {
+    try {
+      this.db.transaction(() => {
+        this.sync();
+        note();
+      });
+    } catch (error) {
+      // Such as with a full disk. Whoever made these is told that it did not work, so they must not go along with the next ones.
+      this.begin();
+      throw error;
+    }
   }
 
   private sync(): void {

@@ -5,7 +5,7 @@ import { connectClaude } from '@swanflowy/core';
 import { Agents, isAccess } from './agents.ts';
 import { createApp } from './app.ts';
 import { Auth } from './auth.ts';
-import { Backups, makeBackup, restoreBackup } from './backups.ts';
+import { Backups, makeBackup, newestBackups, restoreBackup } from './backups.ts';
 import { Database } from './db.ts';
 
 declare const __VERSION__: string | undefined;
@@ -34,9 +34,11 @@ switch (command) {
     const [name, ...more] = rest;
     // Behind the name, in any order: what it may do, and the address at which it reaches this server.
     const given = more.find((a) => /^https?:\/\//i.test(a) && URL.canParse(a));
-    const [access = 'add', unknown] = more.filter((a) => a !== given);
-    if (!name || /^(-|https?:)/i.test(name) || !isAccess(access) || unknown !== undefined) {
-      console.error(`Makes a key for an agent, with the name that it gets in the outline:
+    const words = more.filter((a) => a !== given);
+    const [access = 'add'] = words;
+    const wrong = name && /^(-|https?:)/i.test(name) ? name : words.find((a) => !isAccess(a)) ?? words[1];
+    if (!name || !isAccess(access) || wrong !== undefined) {
+      console.error(`${wrong === undefined ? '' : `Not understood: "${wrong}"\n\n`}Makes a key for an agent, with the name that it gets in the outline:
 
     add-agent "<name>"            it may read and add
     add-agent "<name>" read       it may only read
@@ -83,13 +85,18 @@ The agent does not see the journal, unless you allow it under Settings → Agent
   }
   case 'restore': {
     const unknown = rest.find((a) => a.startsWith('--') && a !== '--keep-newer');
-    if (unknown || !argument || !existsSync(argument)) {
+    if (unknown || !argument) {
       console.error(`Stop the server first. Then either:
 
     restore <backup.db>                 go back to how it was. Bullets that your devices have in a newer version
                                         are put in a list called "Newer versions".
     restore --keep-newer <backup.db>    after a broken disk: your devices bring everything up to date again. What two of
                                         them changed since then is merged, or one version is put in that list.`);
+      process.exit(1);
+    }
+    if (!existsSync(argument)) {
+      const newest = newestBackups(dataDir);
+      console.error(`There is no ${argument}. ${newest.length ? `These are the newest backups, with the path to use here:\n\n    ${newest.join('\n    ')}` : `There are none in ${dataDir} either.`}`);
       process.exit(1);
     }
     let aside: string | null;
@@ -138,11 +145,10 @@ function serve() {
   app.listen(port, process.env.HOST ?? '0.0.0.0', () => {
     console.log(`Swanflowy ${version} is running on port ${port}, data in ${dataDir}`);
     if (!auth.isSetUp) console.log(`\nNo password yet. Open Swanflowy and enter this setup code:\n\n    ${auth.setupCode()}\n`);
-    void backups.run();
+    backups.start();
   });
-  const timer = setInterval(() => void backups.run(), 60 * 60 * 1000);
   const stop = () => {
-    clearInterval(timer);
+    backups.stop();
     app.close(() => {
       db.close();
       process.exit(0);

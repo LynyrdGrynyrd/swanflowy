@@ -6,7 +6,7 @@ import { Agents, isAccess } from './agents.ts';
 import { Auth } from './auth.ts';
 import type { Backups } from './backups.ts';
 import { Calendars } from './calendar.ts';
-import type { Database } from './db.ts';
+import { isFull, type Database } from './db.ts';
 import { Desk } from './desk.ts';
 import { Files } from './files.ts';
 import { bearerOf, HttpError, isSecure, json, readBody, readJson, textOf } from './http.ts';
@@ -246,6 +246,10 @@ export function createApp(options: AppOptions): Server {
     handle(req, res).catch((error: unknown) => {
       if (res.headersSent) return res.destroy();
       if (error instanceof HttpError) return json(req, res, error.status, { error: error.message }, error.headers);
+      if (isFull(error)) {
+        console.error(`${req.method} ${req.url} failed: the disk is full. Make room where ${db.dir} is.`);
+        return json(req, res, 507, { error: 'The disk of your server is full' });
+      }
       console.error(`${req.method} ${req.url} failed:`, error);
       json(req, res, 500, { error: 'Something went wrong on the server. Its log has the details.' });
     });

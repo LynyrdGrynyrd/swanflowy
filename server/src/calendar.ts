@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DAY, isDay, newId, type Appointment, type Appointments, type CalendarList } from '@swanflowy/core';
 import { HttpError, textOf } from './http.ts';
 import { appointmentsIn, readCalendar, type Event } from './ical.ts';
-import { keepSecret, readAddress, readSecret } from './secrets.ts';
+import { isService, keepSecret, readAddress, readSecret } from './secrets.ts';
 import { bodyOf, open } from './webpage.ts';
 
 /** Many years of meetings, with everybody who was invited, are a few megabytes. */
@@ -42,7 +42,7 @@ export class Calendars {
 
   constructor(dir: string) {
     this.#file = join(dir, 'calendars.json');
-    this.#sources = readSecret<Source[]>(this.#file, 'add the calendars again') ?? [];
+    this.#sources = readSecret<Source[]>(this.#file, 'add the calendars again', (all) => Array.isArray(all) && all.every((s) => isService(s) && s.url)) ?? [];
   }
 
   get list(): CalendarList {

@@ -162,6 +162,14 @@ describe('the three for tomorrow', () => {
     expect(text('Slides for monday')).toBe('Slides for monday @2026-06-12');
     expect(text('Slides @2026-06-15')).toBe('Slides @2026-06-12');
   });
+
+  it('can be new and repeat, counted from tomorrow', () => {
+    const { o, run, find } = outline();
+    o.run(addTo(o, INBOX, ['Water the plants every 2 weeks', 'Pay the rent every month'].map((t) => newFirst(t, NOW))).drafts);
+    expect([find('Water').text, find('Pay').text]).toEqual(['Water the plants @2026-06-12 every 2 weeks', 'Pay the rent @2026-06-12 every month']);
+    for (const words of ['Water', 'Pay']) run((n) => setDone(o, [n.id], true, MORNING), words);
+    expect([find('Water').text, find('Pay').text]).toEqual(['Water the plants @2026-06-26 every 2 weeks', 'Pay the rent @2026-07-12 every month']);
+  });
 });
 
 describe('the evening', () => {

@@ -231,7 +231,7 @@ export function describeDue(due: string, now = new Date(), locale?: string): str
 }
 
 /** The text of a bullet has no line breaks, unless it is code. */
-export const oneLine = (text: string) => text.replace(/\s*\n\s*/g, ' ');
+export const oneLine = (text: string) => text.replace(/\s+/g, (space) => (space.includes('\n') ? ' ' : space));
 
 /** The text without its dates and markup characters, for places that show the date separately. */
 export const titleOf = (text: string) =>

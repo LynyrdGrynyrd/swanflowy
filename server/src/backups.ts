@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { constants, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync, type Dirent } from 'node:fs';
+import {
+  chownSync, constants, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statfsSync, statSync, writeFileSync, type Dirent,
+} from 'node:fs';
 import { access, mkdir, readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -7,11 +9,13 @@ import { pipeline } from 'node:stream/promises';
 import { DAY, formatDate, type BackupStatus } from '@swanflowy/core';
 import { Agents } from './agents.ts';
 import { Auth } from './auth.ts';
-import { goOnFrom, makeTables, type Database } from './db.ts';
+import { goOnFrom, isFull, makeTables, type Database } from './db.ts';
 import { Desk } from './desk.ts';
 import { Files, flush, putInPlace } from './files.ts';
 
 const HOUR = 3_600_000;
+/** With less room than this, it is time to say so: for many nights and photos it is still enough. */
+const LITTLE = 1e9;
 
 /** Makes the nightly backup and, when there is a second folder, keeps a copy of everything there. */
 export class Backups {
@@ -20,19 +24,27 @@ export class Backups {
   private made: number | null = null;
   private copied: number | null = null;
   private failed: { made?: string; second?: string } = {};
-  private running = false;
+  private copying = false;
   private readonly started = Date.now();
+  private timer: NodeJS.Timeout | undefined;
 
   constructor(db: Database, second: string | null) {
     this.db = db;
     this.second = second;
   }
 
-  /** Called every hour; most of the time there is little to do. */
+  /** Now, and then every hour; most of the time there is little to do. */
+  start(): void {
+    void this.run();
+    this.timer = setInterval(() => void this.run(), HOUR);
+  }
+
+  stop(): void {
+    clearInterval(this.timer);
+  }
+
   async run(): Promise<void> {
-    if (this.running) return;
-    this.running = true;
-    this.failed = {};
+    this.failed.made = undefined;
     try {
       if (makeBackup(this.db)) cleanUp(this.db);
       this.made = Date.now();
@@ -40,22 +52,26 @@ export class Backups {
       console.error('The nightly backup failed:', error);
       this.failed.made = reason(error);
     }
-    if (this.second) {
-      try {
-        await this.copy();
-        this.copied = Date.now();
-      } catch (error) {
-        console.error(`Copying the backups to ${this.second} failed:`, error);
-        this.failed.second = reason(error);
-      }
+    // A disk that does not answer any more only holds up what goes there.
+    if (!this.second || this.copying) return;
+    this.copying = true;
+    try {
+      await this.copy();
+      this.copied = Date.now();
+      this.failed.second = undefined;
+    } catch (error) {
+      console.error(`Copying the backups to ${this.second} failed:`, error);
+      this.failed.second = reason(error);
     }
-    this.running = false;
+    this.copying = false;
   }
 
   status(): BackupStatus {
-    const old = (at: number | null) => Date.now() - (at ?? this.started) > 26 * HOUR;
-    const problem = this.failed.made && (this.made === null || old(this.made)) ? `The server cannot make backups: ${this.failed.made}`
-      : this.failed.second && (this.copied === null || old(this.copied)) ? `The copy of your backups in the second folder fails: ${this.failed.second}`
+    const isMissing = (at: number | null, why?: string) => (at === null && why !== undefined) || Date.now() - (at ?? this.started) > 26 * HOUR;
+    const room = roomAt(this.db.dir);
+    const problem = isMissing(this.made, this.failed.made) ? `The server cannot make backups: ${this.failed.made ?? 'the last one is more than a day old'}`
+      : this.second && isMissing(this.copied, this.failed.second) ? `The copy of your backups in the second folder fails: ${this.failed.second ?? 'it was not finished for more than a day. Does that disk still answer?'}`
+      : room < LITTLE ? `The disk of your server is almost full: ${Math.floor(room / 1e6)} MB left. Once it is full, nothing can be saved or backed up there.`
       : null;
     return { made: this.made, second: this.second ? { copied: this.copied } : null, problem };
   }
@@ -101,7 +117,17 @@ async function hashOf(file: string): Promise<string> {
   return digest.digest('hex');
 }
 
-const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const reason = (error: unknown) => (isFull(error) ? 'its disk is full' : error instanceof Error ? error.message : String(error));
+
+/** How many bytes there is room for. Where that can't be told, nobody has to be warned. */
+function roomAt(dir: string): number {
+  try {
+    const { blocks, bavail, bsize } = statfsSync(dir);
+    return blocks ? bavail * bsize : Infinity;
+  } catch {
+    return Infinity;
+  }
+}
 
 /** "2026-12-25" for "swanflowy-2026-12-25.db", and nothing for other files. One made by hand has a longer name. */
 const nameOf = (file: string) => file.match(/^swanflowy-(.*)\.(?:db|opml)$/)?.[1];
@@ -113,23 +139,33 @@ const folderOf = (dir: string) => {
   return folder;
 };
 
+/** What SQLite puts next to a database. Left there, it would be taken for a part of the next one with that name. */
+const NEXT_TO_IT = ['-journal', '-wal', '-shm'];
+const discard = (file: string) => { for (const end of ['', ...NEXT_TO_IT]) rmSync(file + end, { force: true }); };
+
 /** Writes today's backup unless it exists. Returns its path, or null when there was nothing to do. */
 export function makeBackup(db: Database, name = formatDate(new Date())): string | null {
   const file = join(folderOf(db.dir), `swanflowy-${name}.db`);
   if (existsSync(file)) return null;
   // Write under another name first, so a half-written file is never mistaken for a backup.
   const partial = `${file}.partial`;
-  rmSync(partial, { force: true });
+  discard(partial);
   try {
     const before = extentOf(db.sql);
     db.sql.prepare('VACUUM INTO ?').run(partial);
     checkBackup(partial, before);
     putInPlace(partial, file);
-    // Only to read without Swanflowy. If this one fails, the backup is there.
-    writeFileSync(file.replace(/\.db$/, '.opml'), db.toOpml());
   } catch (error) {
-    rmSync(partial, { force: true });
+    discard(partial);
     throw error;
+  }
+  // Only to read without Swanflowy. If this one fails, the backup is there.
+  const readable = file.replace(/\.db$/, '.opml');
+  try {
+    writeFileSync(readable, db.toOpml());
+  } catch (error) {
+    rmSync(readable, { force: true });
+    console.error(`${file} is made, but not the .opml that goes with it:`, reason(error));
   }
   return file;
 }
@@ -177,6 +213,13 @@ function staleBackups(files: string[]): string[] {
   return files.filter((f) => dayOf(f) && !keep.has(dayOf(f)!));
 }
 
+/** The last few of all that there are, the newest first, for somebody who has to choose one. */
+export function newestBackups(dir: string): string[] {
+  const folder = folderOf(dir);
+  return readdirSync(folder).filter((f) => f.endsWith('.db')).map((f) => join(folder, f))
+    .map((file) => ({ file, at: statSync(file).mtimeMs })).sort((a, b) => b.at - a.at).slice(0, 5).map(({ file }) => file);
+}
+
 /**
  * Puts a backup in place of the database. The server must not be running.
  * With `keepNewer` the devices bring everything up to date again, as is right
@@ -189,38 +232,64 @@ export function restoreBackup(dir: string, backup: string, keepNewer = false): s
     throw new Error(`${backup} is damaged, or not a backup. Take another one. Nothing was changed.`, { cause: error });
   }
   const live = join(dir, 'swanflowy.db');
-  const aside = join(folderOf(dir), `before-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
   const existed = existsSync(live);
-  let replaced = existed;
-  if (existed) {
-    const old = new DatabaseSync(live);
-    try {
-      // This only works when nobody else has it open. A running server would go on writing to what is replaced below.
-      old.exec('PRAGMA journal_mode = DELETE');
-    } catch (error) {
-      if (error instanceof Error && /locked|busy/i.test(error.message)) {
-        old.close();
-        throw new Error('The server is still running. Stop it first, with "docker compose stop". Nothing was changed.');
-      }
+  const aside = join(folderOf(dir), `before-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
+  // Both are made under another name. When this is cut short, everything is as before: in a database that is half done, devices
+  // that were signed out could get in again, and the old password would count.
+  const partials = [join(folderOf(dir), 'before-restore.db.partial'), `${live}.new`] as const;
+  const [asidePartial, fresh] = partials;
+  partials.forEach(discard);
+  try {
+    const isReadable = existed && copyAside(live, asidePartial);
+    if (existed) putInPlace(asidePartial, aside);
+    copyFileSync(backup, fresh);
+    if (existed && process.getuid?.() === 0) {
+      // The server may run as somebody else, who has to be able to write to it.
+      const { uid, gid } = statSync(live);
+      chownSync(fresh, uid, gid);
     }
+    const db = new DatabaseSync(fresh);
     try {
-      makeTables(old);
-      old.prepare('VACUUM INTO ?').run(aside);
-    } catch {
-      // It is damaged, which may be why somebody restores. Keep it as it is, and go on without it.
-      replaced = false;
+      // Nothing of it may be in a second file, which would stay behind.
+      db.exec('PRAGMA journal_mode = DELETE');
+      goOnFrom(db, keepNewer, isReadable ? aside : null);
+    } finally {
+      db.close();
     }
-    old.close();
-    if (!replaced) copyFileSync(live, aside);
+    for (const end of NEXT_TO_IT) rmSync(live + end, { force: true });
+    flush(dir);
+    putInPlace(fresh, live);
+  } catch (error) {
+    [...partials, aside].forEach(discard);
+    if (isFull(error)) throw new Error('There is not enough room on the disk. Nothing was changed.', { cause: error });
+    throw error;
   }
-  flush(aside);
-  flush(folderOf(dir));
-  for (const suffix of ['-wal', '-shm']) rmSync(live + suffix, { force: true });
-  copyFileSync(backup, live);
-  const db = new DatabaseSync(live);
-  goOnFrom(db, keepNewer, replaced ? aside : null);
-  db.close();
-  flush(live);
-  flush(dir);
   return existed ? aside : null;
+}
+
+/** Copies the database as it is before it is replaced. Returns whether it could be read. */
+function copyAside(live: string, to: string): boolean {
+  const old = new DatabaseSync(live);
+  try {
+    // This only works when nobody else has it open. A running server would go on writing to what is replaced.
+    old.exec('PRAGMA journal_mode = DELETE');
+  } catch (error) {
+    if (error instanceof Error && /locked|busy/i.test(error.message)) {
+      old.close();
+      throw new Error('The server is still running. Stop it first, with "docker compose stop". Nothing was changed.');
+    }
+  }
+  let isReadable = true;
+  try {
+    makeTables(old);
+    old.prepare('VACUUM INTO ?').run(to);
+  } catch (error) {
+    if (isFull(error)) throw error;
+    // It is damaged, which may be why somebody restores. Keep it as it is, and go on without it.
+    isReadable = false;
+  } finally {
+    old.close();
+  }
+  if (!isReadable) copyFileSync(live, to);
+  return isReadable;
 }

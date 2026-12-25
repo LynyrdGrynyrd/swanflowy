@@ -103,13 +103,12 @@ export class Links {
     if (!(needsTitle || needsTags) || this.#tried.has(key)) return;
     this.#tried.add(key);
     // What agents don't see is nobody else's business either.
-    const open = this.#desk.readFor({ journal: false });
-    if (!isOpen(open.get(id), text) || open.isDeleted(id)) return;
+    if (!isOpen(this.#desk.readFor({ journal: false }), id, text)) return;
     const page = await this.#read(address, needsTags, AbortSignal.any([signal, AbortSignal.timeout(PATIENCE)]));
     if (!page?.title || signal.aborted) return;
     const named = needsTitle ? link(page.title, address) : text;
-    if (needsTitle) this.#desk.edit((o) => (isOpen(o.get(id), text) ? [{ t: 'text', id, f: 'text', base: text, v: named }] : []));
-    if (!needsTags || !page.text) return;
+    if (needsTitle) this.#desk.edit((o) => (isOpen(o, id, text) ? [{ t: 'text', id, f: 'text', base: text, v: named }] : []));
+    if (!needsTags || !page.text || !isOpen(this.#desk.readFor({ journal: false }), id, named)) return;
 
     let answer: string;
     try {
@@ -126,7 +125,7 @@ export class Links {
     }
     const o = this.#desk.readFor({ journal: false });
     const { tags, about } = readAnswer(answer, tagsOf(o));
-    if (!isOpen(o.get(id), named) || o.get(id)!.note) return;
+    if (!isOpen(o, id, named) || o.get(id)!.note) return;
     const drafts: Draft[] = [];
     if (tags.length) drafts.push({ t: 'text', id, f: 'text', base: named, v: `${named} ${tags.join(' ')}` });
     if (about) drafts.push({ t: 'text', id, f: 'note', base: '', v: about });
@@ -134,7 +133,8 @@ export class Links {
   }
 }
 
-const isOpen = (n: Node | undefined, text: string) => n?.text === text && n.done === null;
+/** Asked again after each wait: an edit would bring back what was deleted meanwhile. */
+const isOpen = (o: Outline, id: string, text: string) => o.get(id)?.text === text && o.get(id)!.done === null && !o.isDeleted(id);
 
 // ---- what a page is about ------------------------------------------------------------
 

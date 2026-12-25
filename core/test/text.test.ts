@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
-  addressesIn, compareTexts, create, dateInside, datesIn, describeDate, finish, formatDate, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, linksWritten, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
+  addressesIn, compareTexts, create, dateInside, datesIn, describeDate, finish, formatDate, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, linksWritten, mirror, nodeLink, oneLine, Outline, ordersBetween, orderBetween, parseInline,
   parseDue, parseQuery, parseWhen, plainText, relink, remindersAround, remindersIn, respelling, ROOT, search, searchLink, searchOf, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
 } from '../src/index.ts';
 
@@ -26,6 +26,16 @@ describe('markup', () => {
   });
   it('leaves trailing punctuation out of links', () => {
     expect(parseInline('go to https://a.b/c.').find((s) => s.href)!.href).toBe('https://a.b/c');
+  });
+  it('fits on one line, whatever the breaks are made of', async () => {
+    expect(oneLine('a  b\n c \r\n\t\n d\re\n')).toBe('a  b c d\re ');
+    await fc.assert(fc.property(fc.array(fc.constantFrom(' ', '\n', '\r', '\t', 'a'), { maxLength: 12 }), (parts) => {
+      expect(oneLine(parts.join(''))).toBe(parts.join('').replace(/\s*\n\s*/g, ' '));
+    }));
+    // An agent can send that much. It takes a few milliseconds, and took half a minute, in which nobody else got an answer.
+    const start = performance.now();
+    expect(oneLine('\r'.repeat(200_000))).toHaveLength(200_000);
+    expect(performance.now() - start).toBeLessThan(1000);
   });
   it('knows a link to a bullet, the lists with a name of their own included', () => {
     expect(['#/Ab12', nodeLink(IDEAS), nodeLink(ROOT), '#/a/b', 'https://x.y/#/Ab12'].map(linkedId)).toEqual(['Ab12', IDEAS, null, null, null]);

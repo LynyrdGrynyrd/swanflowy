@@ -585,6 +585,51 @@ describe('tools', () => {
     expect((await act('search', { query: 'X1' })).total).toBe(0);
   });
 
+  it('get nothing back out of there either when it was theirs to move before the owner put it there', async () => {
+    const me = await new Device().write('- Old list\n  - Blood test\n- Health');
+    const act = use(await newKey('write'));
+    const [list, test, health] = ['Old list', 'Blood test', 'Health'].map(me.id) as [string, string, string];
+    me.o.run([...mirror(me.o, test, health, null).drafts, ...addTo(me.o, PRIVATE, fromText('Mine')).drafts]);
+    await me.sync();
+    await act('delete', { ids: [list] });
+    await me.sync();
+    expect(me.o.get(test)!.parent).toBe(health);
+    // On a device whose clock is behind.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - 3_600_000 });
+    me.o.run(moveTo(me.o, [test], PRIVATE, null));
+    vi.useRealTimers();
+    await me.sync();
+    const [run] = (await asOwner('GET', '/api/agents')).body.runs;
+    await asOwner('POST', '/api/agents/undo', { agent: 'Robo', from: run.from, to: run.to });
+    await me.sync();
+    expect(me.o.get(test)!.parent).toBe(PRIVATE);
+    expect(me.o.isDeleted(list)).toBe(false);
+    expect(me.o.children(health)).toEqual([]);
+    expect((await act('search', { query: 'blood' })).total).toBe(0);
+  });
+
+  it.each(['the agent is removed', 'the journal is hidden from it'])('give back what they moved into the journal, also when %s by then', async (how) => {
+    const me = await new Device().write('- Projects\n  - Tax papers\n  - Passport\n  - Diary');
+    const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Robo', access: 'write' })).body;
+    await asOwner('POST', `/api/agents/${agent.id}`, { journal: true });
+    const act = use(token);
+    const [projects, papers, passport, diary] = ['Projects', 'Tax papers', 'Passport', 'Diary'].map(me.id) as [string, string, string, string];
+    await act('move', { ids: [papers, passport], to: 'journal' });
+    await act('move', { ids: [passport], to: '2020-01-01' });
+    await act('move', { ids: [diary], to: 'top' });
+    await me.sync();
+    expect([papers, passport].map((id) => isDay(me.o.get(id)!.parent))).toEqual([true, true]);
+    // This one was the owner.
+    me.o.run(moveTo(me.o, [diary], '2020-01-01', null));
+    await me.sync();
+    if (how.includes('removed')) await asOwner('DELETE', `/api/agents/${agent.id}`);
+    else await asOwner('POST', `/api/agents/${agent.id}`, { journal: false });
+    const [run] = (await asOwner('GET', '/api/agents')).body.runs;
+    expect((await asOwner('POST', '/api/agents/undo', { agent: 'Robo', from: run.from, to: run.to })).body).toEqual({ undone: 3 });
+    await me.sync();
+    expect([papers, passport, diary].map((id) => me.o.get(id)!.parent)).toEqual([projects, projects, '2020-01-01']);
+  });
+
   it('put nothing into a journal that is on the private page, also for a day that is not there yet', async () => {
     const me = await new Device().sync();
     me.o.run([...addTo(me.o, '2020-01-01', fromText('An old day')).drafts, ...addTo(me.o, PRIVATE, fromText('Mine')).drafts]);
@@ -619,6 +664,24 @@ describe('tools', () => {
     await ask('add', { text: nested(150), to: me.id('Another') });
     expect(await ask('move', { ids: [me.id('Another')], to: deep })).toEqual([400, expect.stringContaining('nested too deeply')]);
     for (const id of ['toString', 'constructor', '__proto__']) expect(await ask('fetch', { id })).toEqual([400, expect.stringContaining('There is no bullet')]);
+  });
+
+  it.each([['the edit', 'nodes'], ['its entry in the log', 'agent_log']])('add something once when there was no room on the disk for %s at first', async (_, table) => {
+    const act = use(await newKey('add'));
+    const me = await new Device().write('- Milk');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.sql.exec(`CREATE TEMP TRIGGER no_room BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'no room'); END`);
+    expect(await act('add', { text: 'Bread', kind: 'todo' })).toMatchObject({ status: 500 });
+    db.sql.exec('DROP TRIGGER no_room');
+    log.mockRestore();
+    await act('add', { text: 'Bread', kind: 'todo' });
+    await me.sync();
+    expect(me.o.children(INBOX).map((id) => me.o.get(id)!.text)).toEqual(['Bread']);
+    const { log: entries } = (await asOwner('GET', '/api/agents')).body;
+    expect(entries).toHaveLength(1);
+    await asOwner('POST', `/api/agents/log/${entries[0].n}/undo`);
+    await me.sync();
+    expect(me.o.children(INBOX)).toEqual([]);
   });
 
   it('do nothing that is out of reach for undoing later', async () => {
@@ -994,8 +1057,10 @@ describe('access', () => {
     expect(new Agents(db).list().map((a) => a.access)).toEqual(['read', 'write', 'add']);
     // The server writes about links under this name, and the list of what was done has to tell them apart.
     expect(new Agents(db).freeName('OpenAI')).toBe('OpenAI 2');
-    await Promise.all([[], ['Robo', 'all'], ['Robo', 'read', 'add'], ['Robo', 'nas:8446'], ['https://nas.example.ts.net']].map((wrong) =>
-      expect(run(...wrong), wrong.join(' ')).rejects.toThrow('Makes a key')));
+    await expect(run()).rejects.toMatchObject({ stderr: expect.stringMatching(/^Makes a key/) });
+    // The last one of these is what is wrong.
+    await Promise.all([['Robo', 'all'], ['Robo', 'read', 'add'], ['Robo', 'write', 'journal'], ['Robo', 'nas:8446'], ['https://nas.example.ts.net']].map((wrong) =>
+      expect(run(...wrong), wrong.join(' ')).rejects.toMatchObject({ stderr: expect.stringMatching(`^Not understood: "${wrong.at(-1)}"\n\nMakes a key`) })));
     new Auth(db).reset();
     await expect(run('Robo')).rejects.toThrow('Choose a password first');
     expect(new Agents(db).list()).toEqual([]);
