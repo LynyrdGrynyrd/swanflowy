@@ -23,6 +23,13 @@ export function flush(path: string): void {
   }
 }
 
+/** Gives a file its name once all of it is on the disk, so that one with that name is never half a file. */
+export function putInPlace(partial: string, file: string): void {
+  flush(partial);
+  renameSync(partial, file);
+  flush(dirname(file));
+}
+
 /** For how long a file that was lent can be fetched. */
 const LENT = 10 * 60_000;
 
@@ -122,8 +129,7 @@ export class Files {
       await pipeline(req, measure, createWriteStream(partial, { flush: true }));
       if (digest.digest('hex') !== hash) throw new HttpError(400, 'The file was damaged on the way');
       const isNew = mkdirSync(dirname(path), { recursive: true });
-      renameSync(partial, path);
-      flush(dirname(path));
+      putInPlace(partial, path);
       if (isNew) flush(this.root);
     } finally {
       rmSync(partial, { force: true });
