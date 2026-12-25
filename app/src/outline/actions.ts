@@ -281,11 +281,11 @@ export function toggleMark(row: Row, field: TextField, start: number, end: numbe
   run([{ t: 'text', id: row.cid, f: field, base: text, v }], { id: row.id, key: row.key, field, at });
 }
 
-/** Replace part of the text, for example with a chosen date or tag. */
-export function replaceText(row: Row, field: TextField, start: number, end: number, insert: string, spaced = true, text = nodeOf(row)[field]): boolean {
+/** Replace part of the text, for example with a chosen date or tag. `first` is what has to be there before. */
+export function replaceText(row: Row, field: TextField, start: number, end: number, insert: string, { spaced = true, text = nodeOf(row)[field], first = [] as Draft[] } = {}): boolean {
   const after = text.slice(end);
   const gap = spaced && !/^\s/.test(after) ? ' ' : '';
-  return run([{ t: 'text', id: row.cid, f: field, base: text, v: text.slice(0, start) + insert + gap + after }], {
+  return run([...first, { t: 'text', id: row.cid, f: field, base: text, v: text.slice(0, start) + insert + gap + after }], {
     id: row.id, key: row.key, field, at: start + insert.length + (spaced ? 1 : 0),
   });
 }

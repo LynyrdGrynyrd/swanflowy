@@ -195,6 +195,27 @@ test('trends and goals: by the week and the month, in a row, and how it is going
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test('a notebook: a bullet in the notes that is in the menu, and takes notes', async ({ app }) => {
+  await go(app, '#/notes');
+  await press(app, 'New notebook');
+  await app.keyboard.press('Escape');
+  await press(app, 'New notebook');
+  await app.keyboard.type('Recipes');
+  await app.keyboard.press('Enter');
+  await expect(app.locator('.title .text')).toHaveText('Recipes');
+  await expect(app.locator('.trail')).toContainText('Notes');
+  await expect(inMenu(app, 'Recipes')).toBeVisible();
+  await app.keyboard.press('Control+j');
+  await expect(box(app)).toContainText('Goes to Recipes');
+  await app.keyboard.type('Pancakes\n3 eggs, *milk*');
+  await app.keyboard.press('Control+Enter');
+  // As in the notes, there is a title and how it goes on.
+  await expectOutline(app, '    + Pancakes');
+  await expect(app.locator('.first-line')).toHaveText('3 eggs, milk');
+  await inMenu(app, 'Notes').click();
+  await expect(bullet(app, 'Recipes')).toBeVisible();
+});
+
 test('the private page: hidden from agents that see everything else, with pages ready to fill in', async ({ app, device, server }) => {
   await write(app, 'House rules');
   await press(app, 'Add a page…');
@@ -210,6 +231,14 @@ test('the private page: hidden from agents that see everything else, with pages 
   await app.keyboard.type('Where the spare key is');
   await app.keyboard.press('Control+Enter');
   await expect(bullet(app, 'Where the spare key is')).toBeVisible();
+  // A page that gets its name in here does not go to the notes, where agents read.
+  await bullet(app, 'Where the spare key is').locator('.text').click();
+  await app.keyboard.press('End');
+  await app.keyboard.type(': with [[Mrs. Lund');
+  await expect(app.getByRole('option')).toHaveText(['New page “Mrs. Lund”Private']);
+  await app.keyboard.press('Enter');
+  await app.keyboard.press('Escape');
+  await expect(bullet(app, 'Mrs. Lund')).toBeVisible();
 
   const headers = { 'x-swanflowy': '1' };
   const { token, agent } = await (await app.request.post(`${server.url}/api/agents`, { data: { name: 'Robo', access: 'read' }, headers })).json();
@@ -218,6 +247,7 @@ test('the private page: hidden from agents that see everything else, with pages 
   await synced(app);
   await expect.poll(() => total('house')).toBe(1);
   expect(await total('spare key')).toBe(0);
+  expect(await total('Lund')).toBe(0);
   expect(await total('allergies')).toBe(0);
 
   // A page that was only looked at leaves the menu again.

@@ -1,4 +1,4 @@
-import { isDay, isMoments, isPlan, OWN, ROOT, type Capture, type CheckIn, type FileRef, type TextField } from '@swanflowy/core';
+import { isDay, isMoments, isPlan, NOTES, OWN, ROOT, type Capture, type CheckIn, type FileRef, type TextField } from '@swanflowy/core';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { isNative, messageOf } from './data/api.ts';
 import { outline } from './data/engine.ts';
@@ -176,7 +176,7 @@ function captureFor({ page, root }: UiState): CaptureRequest {
   if (page === 'ideas') return { as: 'idea' };
   if (page === 'today') return { as: 'todo', today: true };
   const kind = OWN[root]?.takes;
-  return kind || root === ROOT ? { as: kind ?? 'todo' } : { as: isDay(root) || isPlan(root) || ADDED.includes(root) || isMoments(outline, root) ? 'note' : 'todo', to: root };
+  return kind || root === ROOT ? { as: kind ?? 'todo' } : { as: isDay(root) || isPlan(root) || ADDED.includes(root) || isMoments(outline, root) || outline.isInside(root, NOTES) ? 'note' : 'todo', to: root };
 }
 
 /** Opens the quick box, set up for the page it is opened from. */

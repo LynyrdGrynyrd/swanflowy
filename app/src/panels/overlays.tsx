@@ -263,14 +263,14 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
     ui.set({ datePicker: null });
     const text = target.seen;
     const lead = target.start > 0 && !/\s$/.test(text.slice(0, target.start)) ? ' ' : '';
-    if (!replaceText(row, target.field, target.start, target.end, `${lead}@${v}`, true, text)) return;
+    if (!replaceText(row, target.field, target.start, target.end, `${lead}@${v}`, { text })) return;
     // On the other pages the bullet may go out of sight.
     if (ui.get().page !== 'outline') toast(describeDue(v, now), { label: 'Undo', run: undo });
     else say(describeDue(v, now));
   };
   const clear = () => {
     ui.set({ datePicker: null });
-    replaceText(row, target.field, target.start, target.end, '', false, target.seen);
+    replaceText(row, target.field, target.start, target.end, '', { spaced: false, text: target.seen });
   };
   const { day, time } = splitDue(value);
   const offset = (month.getDay() - firstDayOfWeek() + 7) % 7;
@@ -389,7 +389,7 @@ const KEYS: [string, [string, string][]][] = (() => {
     ['Look around', [[`${M} ↑ ↓`, 'Collapse / expand'], [`${A} → ←`, 'Open bullet / go up'], [`${M} K`, 'Go to a bullet or page'], [`${M} F`, 'Search'], [`${A} Enter`, 'Open the link'],
       ['Shift ↑ ↓', 'Select bullets'], ['Esc Esc Tab', 'To its files, then out of the list'], [`${M} Shift O`, 'Show or hide completed']]],
     ['Format', [[`${M} B / I / E`, 'Bold / italic / code'], [`${M} Shift X / H`, 'Strike / highlight'], ['# @', 'Tag, person or date'],
-      ['[[', 'Link to a bullet'], ['((', 'Mirror a bullet'], ['/', 'All actions']]],
+      ['[[', 'Link to a bullet or a new page'], ['((', 'Mirror a bullet'], ['/', 'All actions']]],
     ['Search for', [['#tag  -word  "a phrase"', 'Tags, exclusions, phrases'], ['this OR that', 'Either'], ['is:done  is:todo  is:idea  is:starred', 'State'], ['priority:1  by:agent', 'Priority, author'],
       ['has:note  has:file  has:date', 'Contents'], ['date:today  date:week  date:overdue', 'Dates'], ['before:jan_5  after:fri', 'Date range'], ['changed:2d  created:1w', 'Recent work']]],
   ];

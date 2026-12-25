@@ -1,4 +1,4 @@
-import { devices, type Page } from '@playwright/test';
+import { devices, type Locator, type Page } from '@playwright/test';
 import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, lines, menu, outlineOf, paste, pasteFiles, processorTime, synced, test, write } from './fixtures.ts';
 
 const HOUSE = `
@@ -377,6 +377,53 @@ test('link to a bullet with [[ and mirror one with ((', async ({ app }) => {
   await linked.locator('button').click();
   await expect(linked).toHaveCount(0);
   await expect(bullet(app, 'Report')).toBeVisible();
+});
+
+test('[[ makes a page when there is none, and a page shows what mentions it without a link', async ({ app, context }) => {
+  await write(app, 'Ask Zoé about the deck\nBuy zoéland cheese\nTrip');
+  await caretIn(app, 'Trip');
+  await context.setOffline(true);
+  await app.keyboard.type(' with [[Zoe Lund');
+  await expect(app.getByRole('option')).toHaveText(['New page “Zoe Lund”Notes']);
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('and Bo');
+  await expect(bullet(app, 'Trip')).toContainText(/Trip with \[Zoe Lund\]\(#\/\w+\) and Bo/);
+  // It is one step back, for the page too, and one forward.
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('Control+z');
+  await app.keyboard.press('Control+z');
+  await expectOutline(app, '    Ask Zoé about the deck\n    Buy zoéland cheese\n    Trip with [[Zoe Lund');
+  await app.keyboard.press('Control+Shift+z');
+  await caretIn(app, 'Buy zoéland');
+  await app.keyboard.type(', [[zoe');
+  // There is one with this name in it, but none that is called so.
+  await expect(app.getByRole('option').first()).toHaveText('Zoe LundNotes');
+  await expect(app.getByRole('option').last()).toHaveText('New page “zoe”Notes');
+  await app.keyboard.press('Enter');
+  await app.keyboard.press('Escape');
+  await caretIn(app, 'Buy zoéland');
+  await app.keyboard.type(' [[zoe lund');
+  await expect(app.getByRole('option').first()).toHaveText('Zoe LundNotes');
+  await expect(app.getByRole('option').filter({ hasText: 'New page' })).toHaveCount(0);
+  await app.keyboard.press('Escape');
+  await context.setOffline(false);
+
+  await bullet(app, 'Trip').locator('.link').click();
+  await expect(app.locator('.trail')).toContainText('Notes');
+  const [linked, mentioned] = ['Linked from', 'Mentioned, without a link'].map((title) => app.locator('.linked').filter({ hasText: title })) as [Locator, Locator];
+  await expect(linked.locator('.results > div')).toHaveCount(2);
+  await expect(mentioned).toHaveCount(0);
+  // Under a shorter name there is more that mentions it.
+  await app.locator('.title .text').click();
+  await app.keyboard.press('End');
+  for (let i = 0; i < 5; i++) await app.keyboard.press('Backspace');
+  await mentioned.locator('summary').click();
+  await expect(mentioned.locator('.results > div')).toHaveText(['Ask Zoé about the deckLink']);
+  await mentioned.getByRole('button', { name: 'Link Ask Zoé about the deck' }).click();
+  await expect(mentioned).toHaveCount(0);
+  await expect(linked.locator('.results > div')).toHaveCount(3);
+  await linked.getByRole('button', { name: 'Ask Zoé about the deck' }).click();
+  await expect(bullet(app, 'about the deck').locator('.link')).toContainText('Zoé');
 });
 
 test('a link to the list of ideas opens it', async ({ app }) => {

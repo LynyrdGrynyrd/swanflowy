@@ -42,6 +42,12 @@ const NO_CHILDREN: readonly string[] = [];
 const MAX_BATCH = 4_000_000;
 const TREE_FIELDS = ['parent', 'order', 'deleted', 'collapsed', 'view', 'mirrorOf', 'done'] as const;
 
+/** Whether something in a bullet leads to another one. */
+export function linksTo(node: Node, id: string): boolean {
+  const to = `](${nodeLink(id)})`;
+  return node.text.includes(to) || node.note.includes(to);
+}
+
 /**
  * The device's copy of the outline.
  *
@@ -194,8 +200,7 @@ export class Outline {
 
   /** Every bullet with a link to this one, in the order of the outline. */
   linkedFrom(id: string): Node[] {
-    const to = `](${nodeLink(id)})`;
-    return [...this.walkTagged()].filter((n) => n.id !== id && (n.text.includes(to) || n.note.includes(to))).sort((a, b) => this.compare(a.id, b.id));
+    return [...this.walkTagged()].filter((n) => n.id !== id && linksTo(n, id)).sort((a, b) => this.compare(a.id, b.id));
   }
 
   /** Negative when `a` comes before `b` in the outline. */

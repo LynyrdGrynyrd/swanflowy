@@ -1,4 +1,5 @@
-import { describeDue, findBullets, fold, link, nodeLink, parseDue, splitDue, tagsIn, type Node, type Row, type TextField } from '@swanflowy/core';
+import { Plus } from 'lucide-react';
+import { addTo, describeDue, findBullets, fold, link, nodeLink, NOTES, parseDue, PRIVATE, splitDue, tagsIn, type Node, type Row, type TextField } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { run, suggest, type Suggestion } from '../screen.ts';
 import { say, toast, ui } from '../ui.ts';
@@ -57,6 +58,19 @@ export function updateSuggest(spot: Spot | null) {
       pick: mirror ? () => mirrorHere(row, field, from, at, n.id)
         : put(from, link(labelOf(n.id), nodeLink(n.id))),
     }));
+    // Code has [[ too, and what begins with a space is no name.
+    const name = m[1]!.trim();
+    if (!mirror && outline.get(row.cid)!.kind !== 'code' && /^\S.{0,79}$/.test(m[1]!) && !items.some((i) => fold(i.label) === fold(name))) {
+      // Agents read the notes. What is written on the private page keeps its names there.
+      const list = outline.isInside(row.cid, PRIVATE) ? PRIVATE : NOTES;
+      items.push({
+        label: `New page “${name}”`, icon: Plus, detail: nameOf(list),
+        pick: () => {
+          const { drafts, ids } = addTo(outline, list, [{ text: name, children: [] }]);
+          replaceText(row, field, from, at, link(name, nodeLink(ids[0]!)), { first: drafts });
+        },
+      });
+    }
   } else if ((m = before.match(/(?:^|[\s(])(#[\p{L}\p{N}_:-]*)$/u))) {
     const typed = m[1]!;
     const counts = countTags('#');

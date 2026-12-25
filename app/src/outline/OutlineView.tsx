@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, SquareCheck } from 'lucide-react';
-import { isMoments, layout, parseQuery, respelling, ROOT, searching, YEARLY, type Query, type SearchResult, type Steps } from '@swanflowy/core';
+import { isMoments, layout, linkMention, mentioning, parseQuery, respelling, ROOT, searching, YEARLY, type Node, type Query, type SearchResult, type Steps } from '@swanflowy/core';
 import { reveal, searchIn } from '../address.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
 import { FIXED } from '../places.ts';
-import { isApart, linger, live, peekFocus, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
+import { isApart, linger, live, peekFocus, run, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
 import { AboutHeadings } from '../panels/AddPage.tsx';
 import { AboutPage } from '../panels/AboutPage.tsx';
 import { KeepSearch } from '../panels/KeepSearch.tsx';
@@ -192,21 +192,35 @@ const Hints = () => {
   );
 };
 
-/** The bullets that point to the opened one. */
+/** The bullets that point to the opened one, and those that only say its name. */
 function LinkedFrom({ id }: { id: string }) {
   useOutlineVersion();
-  const found = outline.linkedFrom(id);
-  if (!found.length) return null;
-  return (
-    <Fold title="Linked from" className="linked" unfolded={found.length <= 5}>
-      {() => (
-        <div className="results">
-          {found.map((n) => (
-            <button key={n.id} onClick={() => reveal(n.id)}><span className={n.done !== null ? 'struck' : ''}>{nameOf(n.id)}</span><small>{pathOf(n.id)}</small></button>
-          ))}
+  const [mentions, setMentions] = useState<Node[]>([]);
+  const name = outline.get(id)?.text;
+  // It looks at every bullet, so opening one does not wait for it, and neither does writing its name.
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    const timer = setTimeout(() => { stop = inPieces(mentioning(outline, id), setMentions); }, 300);
+    return () => { clearTimeout(timer); stop?.(); };
+  }, [id, name]);
+  const linked = outline.linkedFrom(id);
+  // One that was changed since then may say something else, or have its link.
+  const mentioned = mentions.filter((n) => (outline.get(n.id) === n && !outline.isDeleted(n.id)) || linkMention(outline, n, id).length);
+  const list = (found: Node[], canLink = false) => () => (
+    <div className="results">
+      {found.map((n) => (
+        <div key={n.id}>
+          <button onClick={() => reveal(n.id)}><span className={n.done !== null ? 'struck' : ''}>{nameOf(n.id)}</span><small>{pathOf(n.id)}</small></button>
+          {canLink && <button className="link-it" aria-label={`Link ${nameOf(n.id)}`} onClick={() => { run(linkMention(outline, n, id)); say('Linked'); }}>Link</button>}
         </div>
-      )}
-    </Fold>
+      ))}
+    </div>
+  );
+  return (
+    <>
+      {linked.length > 0 && <Fold title="Linked from" className="linked" unfolded={linked.length <= 5}>{list(linked)}</Fold>}
+      {mentioned.length > 0 && <Fold title="Mentioned, without a link" className="linked">{list(mentioned, true)}</Fold>}
+    </>
   );
 }
 
