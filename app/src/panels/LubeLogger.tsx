@@ -1,4 +1,4 @@
-import { addTo, cars, connectCar, hiddenFrom, isWithin, listNamed, ROOT, vehicleLink, type LubeLoggerSettings, type Services } from '@swanflowy/core';
+import { addTo, cars, connectCar, hiddenFrom, insideNamed, isWithin, ROOT, vehicleLink, type LubeLoggerSettings, type Services } from '@swanflowy/core';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { run } from '../screen.ts';
 import { Connection, ServerPart, type OnServer } from './Part.tsx';
@@ -27,7 +27,7 @@ function Vehicles({ all, address }: { all: Vehicle[]; address: string }) {
   // Nothing goes out from the other ones.
   const lists = cars(outline).filter(({ id }) => !isWithin(outline, id, hiddenFrom({ journal: false })));
   const connect = (vehicle: Vehicle, to: string) => {
-    const list = to === 'new' ? listNamed(outline, vehicle.name) : to || null;
+    const list = to === 'new' ? insideNamed(outline, ROOT, vehicle.name) : to || null;
     run(list === undefined
       ? [...connectCar(outline, vehicle, address, null), ...addTo(outline, ROOT, [{ text: vehicle.name, note: vehicleLink(vehicle, address), children: [] }]).drafts]
       : connectCar(outline, vehicle, address, list));

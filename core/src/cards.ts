@@ -1,5 +1,5 @@
 import { insideNamed, moveTo, type Tree } from './commands.ts';
-import { addDays, describeDate, formatDate, isDay, nextDue, parseDate, parseWhen } from './dates.ts';
+import { addDays, dayInWords, formatDate, isDay, nextDue, parseDate, parseWhen } from './dates.ts';
 import { addTo } from './lists.ts';
 import type { Outline } from './outline.ts';
 import { titleOf } from './text.ts';
@@ -17,9 +17,6 @@ export interface Card {
 }
 
 const later = (day: string, months: number) => parseWhen(`in ${months} months`, parseDate(day))!;
-/** Only words. With an @ it would be due that day. */
-const inWords = (day: string) => describeDate(day, new Date(0), 'en-US');
-
 /** Three months are usual. For a card that was opened before that, there is no spending any more. */
 export function spendUntil(opened: string, now = new Date()): string {
   if (!isDay(opened)) return '';
@@ -31,10 +28,10 @@ export function spendUntil(opened: string, now = new Date()): string {
 export function linesFor({ opened, spendBy, amount, hasFee }: Card, now = new Date()): Tree[] {
   const today = formatDate(now);
   const todo = (text: string, due: string): Tree => ({ kind: 'todo', text: `${text} @${due}`, children: [] });
-  const lines: Tree[] = [{ text: 'The bonus, its terms, and a link to the offer', children: [] }, { text: `Opened: ${inWords(opened)}`, children: [] }];
+  const lines: Tree[] = [{ text: 'The bonus, its terms, and a link to the offer', children: [] }, { text: `Opened: ${dayInWords(opened)}`, children: [] }];
   if (spendBy >= today) {
     const from = formatDate(addDays(parseDate(spendBy), -30));
-    lines.push(todo(`Meet the spending${amount ? `: $${amount.toLocaleString('en-US')}` : ''} by ${inWords(spendBy)}`, from < today ? today : from));
+    lines.push(todo(`Meet the spending${amount ? `: $${amount.toLocaleString('en-US')}` : ''} by ${dayInWords(spendBy)}`, from < today ? today : from));
   }
   const bonus = spendBy ? later(spendBy, 1) : later(opened, 4);
   if (bonus >= today) lines.push(todo('Is the bonus there?', bonus));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addTo, cars, connectCar, contradicts, isCar, isHandedOn, listNamed, mirror, Outline, readFillUp, remove, ROOT, vehicleOf, writeFillUp, type FillUp } from '../src/index.ts';
+import { addTo, cars, connectCar, contradicts, isCar, isHandedOn, insideNamed, mirror, Outline, readFillUp, remove, ROOT, vehicleOf, writeFillUp, type FillUp } from '../src/index.ts';
 
 const one: FillUp = { day: '2026-12-24', odometer: 41_200, gallons: 11.3, cost: 38, isFull: true };
 const URL = 'http://car.home:8080';
@@ -78,7 +78,13 @@ describe('cars', () => {
   it('are found on Home by their name', () => {
     const { o, list } = garage();
     const wagon = list('**Wagon**');
-    expect([listNamed(o, 'wagon'), listNamed(o, 'Truck')]).toEqual([wagon, undefined]);
+    const cafe = list('Café:');
+    const cars = list('Cars');
+    const { drafts, ids: [truck] } = addTo(o, cars, [{ text: 'Truck', children: [] }]);
+    o.run(drafts);
+    expect(['wagon', 'cafe', 'Truck'].map((name) => insideNamed(o, ROOT, name))).toEqual([wagon, cafe, undefined]);
+    o.run(mirror(o, truck!, ROOT, null).drafts);
+    expect(insideNamed(o, ROOT, 'Truck')).toBe(truck);
   });
 });
 

@@ -1,8 +1,8 @@
-import { addDays, describeDate, formatDate, joinDue, moveDue, nextDue, parseDate, splitDue } from './dates.ts';
+import { addDays, dayInWords, formatDate, joinDue, moveDue, nextDue, parseDate, splitDue } from './dates.ts';
 import { blankNode, isBlank, lineId, newId } from './id.ts';
 import { orderBetween, ordersBetween } from './order.ts';
 import type { Outline } from './outline.ts';
-import { dueIn, relink, remindersIn, titleOf, withDue, type Reminder } from './text.ts';
+import { dueIn, fold, relink, remindersIn, titleOf, withDue, type Reminder } from './text.ts';
 import { ROOT, type Draft, type Node } from './types.ts';
 
 /** Which completed bullets to skip over: moves should follow what is on screen. */
@@ -195,7 +195,7 @@ export function setDone(o: Outline, ids: readonly string[], done: boolean, now =
 
 /** The bullet with a name directly inside another one, or the original of a mirror there. */
 export const insideNamed = (o: Outline, id: string, name: string): string | undefined =>
-  o.children(id).map((k) => o.contentId(k)).find((k) => titleOf(o.get(k)?.text ?? '').replace(/:$/, '').toLowerCase() === name.toLowerCase());
+  o.children(id).map((k) => o.contentId(k)).find((k) => fold(titleOf(o.get(k)?.text ?? '').replace(/:$/, '')) === fold(name));
 
 /** What repeats writes there when it was done. */
 export const logOf = (o: Outline, id: string) => insideNamed(o, id, 'Log');
@@ -207,7 +207,7 @@ export const logOf = (o: Outline, id: string) => insideNamed(o, id, 'Log');
 function writeLog(o: Outline, log: string, day: string, done: boolean): Draft[] {
   const id = lineId(log, day);
   const line = o.get(id);
-  const text = describeDate(day, new Date(0), 'en-US');
+  const text = dayInWords(day);
   if (!line) return done ? [{ t: 'create', id, node: blankNode(id, log, orderAfter(o, log, null), { text }) }] : [];
   if (done) return line.deleted === null ? [] : [{ t: 'set', id, f: 'deleted', v: null }];
   return isBlank({ ...line, text: line.text.replace(text, '') }) && !o.children(id).length ? remove(o, [id]) : [];

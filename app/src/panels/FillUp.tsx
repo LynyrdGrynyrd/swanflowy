@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { addTo, cars, contradicts, describeDate, formatDate, listNamed, ROOT, writeFillUp } from '@swanflowy/core';
+import { addTo, cars, contradicts, describeDate, formatDate, insideNamed, ROOT, writeFillUp } from '@swanflowy/core';
 import { openBullet } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { nameOf } from '../outline/names.ts';
@@ -37,7 +37,7 @@ function Box({ at }: { at?: string }) {
     if (odd) return ask(`Another fill-up has ${miles(odd.odometer)} (${describeDate(odd.day)}). Is ${miles(odometer)} right?`);
     const line = { text: writeFillUp({ day, odometer, gallons: number('gallons'), cost: number('cost'), isFull: data.get('full') !== null }), children: [] };
     const name = String(data.get('name') ?? '').trim();
-    const list = id || listNamed(outline, name);
+    const list = id || insideNamed(outline, ROOT, name);
     const { drafts, ids } = list ? addTo(outline, list, [line], 'first') : addTo(outline, ROOT, [{ text: name, children: [line] }]);
     run(drafts);
     close();

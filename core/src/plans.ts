@@ -1,6 +1,6 @@
 import type { Appointment } from './answers.ts';
 import { canMove, create, insideNamed, insertTrees, orderAfter } from './commands.ts';
-import { describeDate, formatDate, parseDate } from './dates.ts';
+import { dayInWords, formatDate, parseDate } from './dates.ts';
 import { blankNode, isBlank, planOf } from './id.ts';
 import { openList } from './lists.ts';
 import { ordersBetween } from './order.ts';
@@ -49,7 +49,7 @@ export function nextWeek(o: Outline, page: string, now = new Date()): Draft[] {
     drafts.push(...made.drafts);
     earlier = made.ids[0]!;
   } else if (!canMove(o, [week, ...o.children(week)], earlier)) return [];
-  const until = create(earlier, orderAfter(o, earlier, null), { text: `Until ${describeDate(formatDate(now), new Date(0), 'en-US')}`, collapsed: true });
+  const until = create(earlier, orderAfter(o, earlier, null), { text: `Until ${dayInWords(formatDate(now))}`, collapsed: true });
   drafts.push(until.draft, ...putAway(o, week, until.id));
   // There is always a place to write.
   if (o.children(week).every((id) => isOver(o, id) && hasOver(o, id))) drafts.push(create(week, orderAfter(o, week, null)).draft);

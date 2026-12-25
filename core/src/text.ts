@@ -1,6 +1,9 @@
 import { DAY, describeDate, describeRepeat, formatDate, hasTime, parseDate, REPEAT, splitDue } from './dates.ts';
 import { ROOT } from './types.ts';
 
+/** To compare words: without accents and capitals. */
+export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
 /**
  * Inline markup. Bullets are stored as plain text with light markdown, so the
  * data stays readable without this app and merging works on ordinary words:

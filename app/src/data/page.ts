@@ -1,4 +1,4 @@
-import { fileName, filesOnPage, titleOf, toPage } from '@swanflowy/core';
+import { fileName, type filesOnPage, titleOf, toPage } from '@swanflowy/core';
 import { outline } from './engine.ts';
 import { base64, lighter, loadFile, saveFile, showsInline } from './files.ts';
 import { writeZip } from './zip.ts';
@@ -25,8 +25,7 @@ async function* readFiles(files: OnPage[], tell: (text: string) => void) {
 }
 
 /** Gives a bullet with all that is in it to somebody else, as one file that every browser opens. */
-export async function sharePage(id: string, showDone: boolean, tell: (text: string) => void): Shared {
-  const files = [...filesOnPage(outline, id, showDone).values()];
+export async function sharePage(id: string, files: OnPage[], showDone: boolean, tell: (text: string) => void): Shared {
   const contents = new Map<string, string>();
   let size = 0;
   for await (const { ref, blob } of readFiles(files, tell)) {
@@ -41,8 +40,7 @@ export async function sharePage(id: string, showDone: boolean, tell: (text: stri
 }
 
 /** The same with every file as it is, in a folder next to the page. */
-export async function shareAll(id: string, showDone: boolean, tell: (text: string) => void): Shared {
-  const files = [...filesOnPage(outline, id, showDone).values()];
+export async function shareAll(id: string, files: OnPage[], showDone: boolean, tell: (text: string) => void): Shared {
   if (files.reduce((sum, { ref }) => sum + ref.size, 0) > MOST_ZIPPED) throw new Error('That is more than 4 GB, too much for one file. Share a part of it.');
   const packed: { name: string; blob: Blob }[] = [];
   const places = new Map<string, string>();

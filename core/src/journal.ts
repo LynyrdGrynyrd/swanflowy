@@ -2,8 +2,7 @@ import { addDays, formatDate, isDay, parseDate } from './dates.ts';
 import { isBlank, isPlan } from './id.ts';
 import { openList } from './lists.ts';
 import type { Outline } from './outline.ts';
-import { fold } from './search.ts';
-import { titleOf } from './text.ts';
+import { fold, titleOf } from './text.ts';
 import { CHECK_INS, JOURNAL, type Draft, type Node } from './types.ts';
 
 /**
