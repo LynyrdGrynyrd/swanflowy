@@ -183,7 +183,7 @@ describe('tools', () => {
     await act('delete', { ids: [shop, me.id('inside')] });
     expect(await me.text()).toMatch(/^- \[ \] Call Ana.*$/);
     // What it was called is not for agents any more.
-    expect(await act('fetch', { id: shop })).toEqual({ status: 400, error: `There is no bullet with the id ${shop}. If there was one, it is in the trash, and only the owner can restore it.` });
+    expect(await act('fetch', { id: shop })).toEqual({ status: 400, error: `There is no bullet with the id ${shop}. If there was one, it is in the trash, where the owner can restore it.` });
 
     const { log } = (await asOwner('GET', '/api/agents')).body;
     expect(log.map((l: any) => l.what)).toEqual(['Deleted “Shop”, with 2 inside', 'Moved “Oat milk” to “Shop”', 'Completed “Call Ana”', 'Changed “Milk”']);
@@ -221,7 +221,7 @@ describe('tools', () => {
     const act = use(await newKey('write'));
     const me = await new Device().write('- [ ] Clean @2026-01-05 every week\n  - [ ] kitchen');
     const { text } = await act('complete', { ids: [me.id('Clean'), me.id('kitchen')] });
-    expect(text).toMatch(/Clean .*\(repeats; next 20\d\d-\d\d-\d\d\)\n.*kitchen.*\(open again, with what repeats around it\)$/);
+    expect(text).toMatch(/Clean .*\(repeats; next 20\d\d-\d\d-\d\d\)\n.*kitchen.*\(open again, with what repeats around it\)\n\n\(Change 1\. To take it back, use undo\.\)$/);
     expect(await me.text()).toMatch(/^- \[ \] Clean @20\d\d-\d\d-\d\d every week\n  - \[ \] kitchen$/);
   });
 
@@ -329,7 +329,7 @@ describe('tools', () => {
 
   it('say what in a to-do is only words, and which note will pass', async () => {
     const [act, adder] = [use(await newKey('write')), use(await newKey('add', 'Adder'))];
-    const said = async (args: object, by = act) => (await by('add', args)).text.split('\n\n').slice(1);
+    const said = async (args: object, by = act) => (await by('add', args)).text.split('\n\n').slice(1, -1);
     const text = '- [ ] Water plants every friday 3pm p1';
     expect(await said({ text })).toEqual(['Only words in the text, so not set: “p1”, “every friday 3pm”. If you mean them, give them as due and priority with update.']);
     expect(await said({ text }, adder)).toEqual([expect.stringMatching(/as due and priority next time\.$/)]);
@@ -343,7 +343,7 @@ describe('tools', () => {
   it('say that a new text left out the date, and take only the text of a line', async () => {
     const act = use(await newKey('write'));
     const me = await new Device().write('- [ ] Renew @2099-01-15 every year\n- [ ] Coffee friday\n- Tea');
-    const change = async (id: string, args: object) => (await act('update', { id, ...args })).text;
+    const change = async (id: string, args: object) => (await act('update', { id, ...args })).text.replace(/\n\n\(Change \d+\. To take it back, use undo\.\)$/, '');
     const [renew, coffee] = [me.id('Renew'), me.id('Coffee')];
     expect(await change(renew, { text: 'Renew it online' })).toBe(`Changed: - [ ] Renew it online {${renew.slice(0, 7)}}\n\nIts date @2099-01-15 every year is gone. Set it again with due.`);
     expect(await change(renew, { due: '2099-01-15' })).not.toContain('gone');
@@ -795,6 +795,165 @@ describe('tools', () => {
     expect(me.o.children(INBOX)).toEqual([]);
   });
 
+  it('say when something was made and finished, and what is attached to it', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- [ ] Tax\n- [ ] Water plants @2026-01-05 every week');
+    const file: FileRef = { id: newId(), hash: 'a'.repeat(64), name: 'form.pdf', type: 'application/pdf', size: 1200 };
+    me.o.run([{ t: 'file+', id: me.id('Tax'), file }]);
+    await me.sync();
+    await act('complete', { ids: [me.id('Tax'), me.id('Water')] });
+    const minute = expect.stringMatching(/^20\d\d-\d\d-\d\d \d\d:\d\d$/);
+    expect((await act('search', { query: 'is:done changed:1d' })).results).toEqual([
+      expect.objectContaining({ title: 'Tax', created: minute, finished: minute, files: [{ name: 'form.pdf', type: 'application/pdf', size: 1200 }] }),
+    ]);
+    const { metadata } = await act('fetch', { id: me.id('Water') });
+    expect(metadata).toMatchObject({ done: false, created: minute, last_finished: minute });
+    expect(metadata).not.toHaveProperty('files');
+  });
+
+  it('take back what they did themselves, by its number', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- [ ] Call Ana @2026-01-05 every week\n  - Log\n- Shop\n  - inside\n- Inbox list');
+    await act('add', { text: 'First' });
+    const start = await me.text();
+    const numbers = [
+      await act('add', { text: '- [ ] Milk\n  - two liters', to: me.id('Shop') }), await act('complete', { ids: [me.id('Call')] }),
+      await act('update', { id: me.id('Inbox list'), text: 'Other', priority: 1 }), await act('delete', { ids: [me.id('Shop')] }),
+    ].map((r) => r.change);
+    expect(numbers).toEqual([2, 3, 4, 5]);
+    expect((await act('undo')).latest.map((c: any) => [c.change, c.what])).toEqual([[5, 'Deleted “Shop”, with 3 inside'], [4, 'Changed “Inbox list”'], [3, 'Completed “Call Ana”'], [2, 'Added “Milk” and 1 more to “Shop”'], [1, 'Added “First” to “Notes”']]);
+    const { undone, undone_in_part, text } = await act('undo', { changes: numbers });
+    expect([undone, undone_in_part]).toEqual([[5, 4, 3, 2], []]);
+    expect(text).toMatch(/^Undone:\n5: Deleted “Shop”, with 3 inside \(20\d\d-/);
+    expect(await me.text()).toBe(start);
+    // An answer that got lost: asking again is no mistake, and changes nothing.
+    expect(await act('undo', { changes: [3, '1'] })).toMatchObject({ undone: [1], undone_before: [3], not_undone: [] });
+    expect((await asOwner('GET', '/api/agents')).body.log.map((l: any) => l.canUndo)).toEqual([false, false, false, false, false]);
+    expect((await act('undo')).text).toBe('There is no change of yours that you can undo.');
+  });
+
+  it('take back only their own, and what they may still change', async () => {
+    const me = await new Device().write('- [ ] Tax\n- Papers');
+    const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Robo', access: 'write' })).body;
+    const [act, other] = [use(token), use(await newKey('write', 'Other'))];
+    await act('complete', { ids: [me.id('Tax')] });
+    await act('add', { text: 'A note' });
+    const nothing = { status: 400, error: 'There is no such change of yours that you can undo: 1' };
+    expect(await other('undo', { changes: [1] })).toEqual(nothing);
+    await asOwner('POST', `/api/agents/${agent.id}`, { access: 'add' });
+    expect(await act('undo', { changes: [1] })).toEqual(nothing);
+    expect((await act('undo')).latest.map((c: any) => c.change)).toEqual([2]);
+    await asOwner('DELETE', `/api/agents/${agent.id}`);
+    await new Promise((later) => setTimeout(later, 5));
+    const next = use(await newKey('write', 'Robo'));
+    expect(await next('undo', { changes: [1] })).toEqual(nothing);
+    expect((await next('undo')).latest).toEqual([]);
+    expect((await next('undo', { changes: ['x'] })).error).toMatch(/a list of whole numbers/);
+    expect(await me.text()).toContain('- [x] Tax');
+  });
+
+  it('don’t throw away what somebody went on with when they take it back', async () => {
+    const act = use(await newKey('add'));
+    const me = await new Device().write('- Projects');
+    await act('add', { text: '- Party\n  - cake\n  - music' });
+    await act('add', { text: 'Sauna', kind: 'idea' });
+    await me.sync();
+    me.o.run([{ t: 'text', id: me.id('cake'), f: 'text', base: 'cake', v: 'cake with cherries' }]);
+    me.o.run(moveTo(me.o, [me.id('Sauna')], me.id('Projects'), null));
+    await me.sync();
+    const said = await act('undo', { changes: [1, 2] });
+    expect(said).toMatchObject({ undone: [1], undone_in_part: [1], not_undone: [2] });
+    expect(said.text).toMatch(/^Undone:\n1: Added “Party” and 2 more to “Notes” \(.*\) Only in part: what somebody went on with stays\.\n/);
+    expect(said.text).toMatch(/Not undone, because somebody went on with it\. The owner still can.*\n2: Added “Sauna”/);
+    expect(await me.text()).toBe('- Ideas\n- Notes\n  - cake with cherries\n- Projects\n  - [?] Sauna');
+    expect((await act('undo', { changes: [2] })).error).toMatch(/^Not undone, because/);
+    // The owner can undo the rest of it.
+    expect((await asOwner('GET', '/api/agents')).body.log.map((l: any) => l.canUndo)).toEqual([true, true]);
+    for (const n of [1, 2]) await asOwner('POST', `/api/agents/log/${n}/undo`);
+    expect(await me.text()).toBe('- Ideas\n- Notes\n- Projects');
+  });
+
+  it('take nothing back where they cannot look, and are not told why', async () => {
+    const me = await new Device().write('- Health\n  - [ ] Blood test\n- Letters\n  - [ ] Reply\n- [ ] Tax\n- [ ] Milk');
+    const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Robo', access: 'write' })).body;
+    await asOwner('POST', `/api/agents/${agent.id}`, { journal: true });
+    const act = use(token);
+    const [health, test, letters, reply, tax, milk] = ['Health', 'Blood test', 'Letters', 'Reply', 'Tax', 'Milk'].map(me.id) as [string, string, string, string, string, string];
+    await act('add', { text: 'Doctor Ana' });
+    await act('complete', { ids: [test] });
+    await act('complete', { ids: [tax, reply, milk] });
+    await act('update', { id: test, note: 'fasting' });
+    await act('add', { text: 'Slept badly', to: 'journal' });
+    await me.sync();
+    me.o.run(addTo(me.o, PRIVATE, fromText('Mine')).drafts);
+    me.o.run(moveTo(me.o, [me.id('Doctor'), health, letters, milk], PRIVATE, null));
+    await me.sync();
+    await asOwner('POST', `/api/agents/${agent.id}`, { journal: false });
+    expect((await act('undo')).latest.map((c: any) => c.what)).toEqual(['Completed “Tax” and 2 more']);
+    for (const n of [1, 2, 4, 5]) expect(await act('undo', { changes: [n] })).toEqual({ status: 400, error: `There is no such change of yours that you can undo: ${n}` });
+    expect(await act('undo', { changes: [3] })).toMatchObject({ undone: [3], undone_in_part: [3] });
+    await me.sync();
+    expect([test, tax, reply, milk].map((id) => me.o.get(id)!.done !== null)).toEqual([true, false, true, true]);
+    expect(me.o.get(test)!.note).toBe('fasting');
+    expect(me.id('Doctor') && me.id('Slept')).toBeTruthy();
+  });
+
+  it('take back what went along on a page that they do not see, and learn nothing from it', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- [ ] Filter @2026-01-05 every month\n- Work\n  - Plan');
+    me.o.run(addTo(me.o, PRIVATE, fromText('- Log\n  - Jan 1, by hand')).drafts);
+    const [log, filter, plan, work] = ['Log', 'Filter', 'Plan', 'Work'].map(me.id) as [string, string, string, string];
+    me.o.run([...mirror(me.o, log, filter, null).drafts, ...mirror(me.o, plan, PRIVATE, null).drafts]);
+    await me.sync();
+    await act('complete', { ids: [filter] });
+    await act('delete', { ids: [plan] });
+    await me.sync();
+    expect([me.o.children(log).length, me.o.isInside(plan, PRIVATE)]).toEqual([2, true]);
+    const answer = JSON.stringify([await act('undo'), await act('undo', { changes: [1, 2] })]);
+    await me.sync();
+    expect([me.o.children(log).length, me.o.get(plan)!.parent, me.o.get(filter)!.text]).toEqual([1, work, 'Filter @2026-01-05 every month']);
+    for (const secret of ['Log', 'by hand', log, 'went on with']) expect(answer).not.toContain(secret);
+  });
+
+  it('do nothing twice when they ask again because the answer got lost', async () => {
+    const [act, other] = [use(await newKey('write')), use(await newKey('add', 'Other'))];
+    const me = await new Device().write('- [ ] Water plants @2026-01-05 every week\n- Tea');
+    const first = await act('add', { text: 'Milk', kind: 'todo' });
+    const again = await act('add', { kind: 'todo', text: 'Milk' });
+    expect(again).toMatchObject({ added: [{ id: first.added[0].id }], change: first.change, repeated: true });
+    expect(again.text).toBe(`You asked for just this a few minutes ago, so it was not done again. The answer was:\n\n${first.text}`);
+    const water = { ids: [me.id('Water')] };
+    const done = await act('complete', water);
+    await me.sync();
+    const once = me.o.get(water.ids[0]!)!.text;
+    expect((await act('complete', water)).updated).toEqual(done.updated);
+    expect(await me.text()).toContain(once);
+    expect((await asOwner('GET', '/api/agents')).body.log).toHaveLength(2);
+
+    // Another agent, or something else in between, and it is meant.
+    expect((await other('add', { text: 'Milk', kind: 'todo' })).repeated).toBeUndefined();
+    await act('undo', { changes: [first.change] });
+    expect((await act('add', { text: 'Milk', kind: 'todo' })).repeated).toBeUndefined();
+    const tea = me.id('Tea');
+    for (const text of ['Green tea', 'Black tea', 'Green tea']) expect((await act('update', { id: tea, text })).repeated).toBeUndefined();
+    for (const is of [true, false, true, false]) expect((await act('complete', { ids: [tea], done: is })).repeated).toBeUndefined();
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 6 * 60_000 });
+    expect((await act('add', { text: 'Milk', kind: 'todo' })).repeated).toBeUndefined();
+    vi.useRealTimers();
+    expect((await me.text()).match(/Milk/g)).toHaveLength(3);
+  });
+
+  it('are not shown again what the owner has hidden from them since', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- [ ] Blood test');
+    const id = me.id('Blood');
+    await act('complete', { ids: [id] });
+    me.o.run(addTo((await me.sync()).o, PRIVATE, fromText('Mine')).drafts);
+    me.o.run(moveTo(me.o, [id], PRIVATE, null));
+    await me.sync();
+    expect((await act('complete', { ids: [id] })).error).toMatch(/^There is no bullet with the id/);
+  });
+
   it('do nothing that is out of reach for undoing later', async () => {
     const log = db.sql.prepare('INSERT INTO agent_log (at, agent, what, node, undo) VALUES (?, ?, ?, NULL, ?)');
     for (let hour = 130; hour > 0; hour--) for (const agent of ['Helper', 'Mail']) log.run(Date.now() - hour * 3_600_000, agent, 'Changed', '[]');
@@ -835,7 +994,7 @@ describe('checking in', () => {
     expect(await note()).toBe('#mood:2 #coffee:1');
     const done = await act('add', { check_in: 'Coffee', text: '3' });
     expect(done.checked_in).toEqual({ day: today, name: 'Coffee', value: '3' });
-    expect(done.text).toBe(`Checked in for ${today}:\n- ${me.o.get(today)!.text} {${today}}\n  > #mood:2 #coffee:3`);
+    expect(done.text).toBe(`Checked in for ${today}:\n- ${me.o.get(today)!.text} {${today}}\n  > #mood:2 #coffee:3\n\n(Change 1. To take it back, use undo.)`);
     await act('add', { check_in: 'walk', text: 'yes', to: 'journal' });
     await act('add', { check_in: '#sleep', text: '7:30', to: today });
     expect(await note()).toBe('#mood:2 #coffee:3 #walk #sleep:7.5');
@@ -1191,8 +1350,8 @@ describe('access', () => {
   it('is described to each agent without what it may not use, and a request without a body has no arguments', async () => {
     const tools = async (headers = {}) => Object.keys(((await (await fetch(`${base}/api/v1/openapi.json`, { headers })).json()) as any).paths);
     const authorization = `Bearer ${await newKey('add')}`;
-    expect(await tools({ authorization })).toEqual(['/search', '/fetch', '/attachment', '/tasks', '/add']);
-    expect(await tools()).toHaveLength(9);
+    expect(await tools({ authorization })).toEqual(['/search', '/fetch', '/attachment', '/tasks', '/add', '/undo']);
+    expect(await tools()).toHaveLength(10);
     const send = async (tool: string, body?: string) => {
       const r = await fetch(`${base}/api/v1/${tool}`, { method: 'POST', headers: { authorization }, body });
       return [r.status, ((await r.json()) as any).error];
@@ -1226,9 +1385,9 @@ describe('MCP', () => {
       expect(client.getProtocolEra()).toBe(era);
       expect(client.getInstructions()).toMatch(/endless tree/);
       const { tools } = await client.listTools();
-      expect(tools.map((t) => t.name)).toEqual(['search', 'fetch', 'attachment', 'tasks', 'add', 'update', 'complete', 'move', 'delete']);
+      expect(tools.map((t) => t.name)).toEqual(['search', 'fetch', 'attachment', 'tasks', 'add', 'update', 'complete', 'move', 'delete', 'undo']);
       const added = await client.callTool({ name: 'add', arguments: { text: 'Hello', kind: 'todo' } });
-      expect((added.content as any)[0].text).toMatch(/^Added to “Inbox”:\n- \[ \] Hello \{\w{7}\}$/);
+      expect((added.content as any)[0].text).toMatch(/^Added to “Inbox”:\n- \[ \] Hello \{\w{7}\}\n\n\(Change 1\./);
       const found = await client.callTool({ name: 'search', arguments: { query: 'hello' } });
       expect(found.structuredContent).toEqual(JSON.parse((found.content as any)[0].text));
       expect(found.structuredContent).toMatchObject({ results: [{ title: 'Hello' }] });
@@ -1251,7 +1410,7 @@ describe('MCP', () => {
 
   it('lists only the tools that the agent may use', async () => {
     const client = await connect(await newKey('add'), { mode: 'auto' });
-    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['search', 'fetch', 'attachment', 'tasks', 'add']);
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['search', 'fetch', 'attachment', 'tasks', 'add', 'undo']);
     // A model may not be shown what is wrong with a request, only what a tool answers.
     expect(await client.callTool({ name: 'delete', arguments: { ids: ['x'] } })).toMatchObject({
       isError: true, content: [{ text: 'The owner lets you read and add, not change what is there. They can allow more in Swanflowy, under Settings, Agents.' }],
@@ -1341,7 +1500,7 @@ describe('signing in through a browser', () => {
     const { p } = await connectAll();
     const client = new Client({ name: 't', version: '1' }, { versionNegotiation: { mode: 'auto' } });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { authProvider: p }));
-    expect((await client.listTools()).tools).toHaveLength(5);
+    expect((await client.listTools()).tools).toHaveLength(6);
     expect(new Agents(db).list()).toMatchObject([{ name: 'Claude <b>', access: 'add', client: 'a program on this computer' }]);
     await client.close();
     // The README says to publish only these for agents on the web.
