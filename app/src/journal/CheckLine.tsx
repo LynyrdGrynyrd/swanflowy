@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { checkedOn, checkIn, checkIns, isAnswer, isWeather, isYesOrNo, nodeLink, questions, readDay, readNumber, titleOf, toFace, type CheckIn, type Node } from '@swanflowy/core';
 import { go } from '../address.ts';
@@ -86,12 +86,14 @@ const Count = ({ c, value, set }: Control) => {
 
 function Amount({ c, value, set }: Control) {
   const [editing, setEditing] = useState(false);
+  /** It was ended with a key, and the focus goes back to the button. */
+  const byKey = useRef(false);
   const what = `${c.unit ? `${c.unit} ` : ''}${inside(c.name)}`;
-  if (!editing) return <button className="pill" aria-pressed={value !== null} onClick={() => setEditing(true)}>{value === null ? c.name : <span><b>{value}</b> {what}</span>}</button>;
+  if (!editing) return <button className="pill" autoFocus={byKey.current} aria-pressed={value !== null} onClick={() => setEditing(true)}>{value === null ? c.name : <span><b>{value}</b> {what}</span>}</button>;
   return (
     <label className="pill">
       <input
-        autoFocus inputMode="decimal" size={4} defaultValue={value ?? ''} aria-label={c.unit ? `${c.name} in ${c.unit}` : c.name} onFocus={(e) => e.target.select()}
+        autoFocus inputMode="decimal" size={4} defaultValue={value ?? ''} aria-label={c.unit ? `${c.name} in ${c.unit}` : c.name} onFocus={(e) => { byKey.current = false; e.target.select(); }}
         onBlur={(e) => {
           const v = readNumber(e.target.value);
           if (v !== undefined) set(v);
@@ -99,7 +101,11 @@ function Amount({ c, value, set }: Control) {
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape') e.currentTarget.value = String(value ?? '');
-          if (e.key === 'Escape' || e.key === 'Enter') e.currentTarget.blur();
+          if (e.key !== 'Escape' && e.key !== 'Enter') return;
+          // Or the same Enter would press the button.
+          e.preventDefault();
+          byKey.current = true;
+          e.currentTarget.blur();
         }}
       />
       {what}

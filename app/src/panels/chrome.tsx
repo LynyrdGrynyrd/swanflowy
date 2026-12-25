@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import {
   ArrowDown, ArrowUp, CalendarDays, Check, CloudAlert, CloudCheck, CloudOff, Heart, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
   Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
@@ -16,6 +16,7 @@ import { ADDED, FIXED, PLACES, type Page } from '../places.ts';
 import { caretNow, focusLater, isTitle, live, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { openCapture, setPreference, toast, ui, UNSELECTED } from '../ui.ts';
+import { useFocusIn } from '../Veil.tsx';
 import { keepCaret, Music } from './Music.tsx';
 
 const SYNC: Record<SyncState, [typeof CloudCheck, string]> = {
@@ -45,7 +46,7 @@ function SyncBadge() {
 }
 
 export function TopBar() {
-  const { page, root, query, quiet } = useStore(ui, (s) => s);
+  const { page, root, query, quiet, sidebar } = useStore(ui, (s) => s);
   useOutlineVersion();
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -54,7 +55,7 @@ export function TopBar() {
   const trail = root === ROOT ? [] : outline.ancestors(root);
   return (
     <header className="topbar">
-      <button className="icon" aria-label="Menu" title="Menu" onClick={() => setPreference({ sidebar: !ui.get().sidebar })}><Menu size={19} /></button>
+      <button className="icon" aria-label="Menu" title="Menu" aria-expanded={sidebar} onClick={() => setPreference({ sidebar: !ui.get().sidebar })}><Menu size={19} /></button>
       <nav className="trail" aria-label="Where you are">
         {page !== 'outline' ? <span>{PLACES[page].name}</span> : (
           <>
@@ -89,15 +90,30 @@ export function TopBar() {
   );
 }
 
-const DARK = matchMedia('(prefers-color-scheme: dark)');
-const onDark = (tell: () => void) => {
-  DARK.addEventListener('change', tell);
-  return () => DARK.removeEventListener('change', tell);
+const media = (query: string) => {
+  const list = matchMedia(query);
+  const onChange = (tell: () => void) => {
+    list.addEventListener('change', tell);
+    return () => list.removeEventListener('change', tell);
+  };
+  return () => useSyncExternalStore(onChange, () => list.matches);
 };
+const useDark = media('(prefers-color-scheme: dark)');
+const useNarrow = media('(max-width: 900px)');
+
+const closeMenu = () => setPreference({ sidebar: false });
+
+/** Behind the menu where that lies over the page: then it is a box like the others. */
+function BehindMenu({ menu }: { menu: RefObject<HTMLElement | null> }) {
+  useFocusIn(menu, closeMenu);
+  return <div className="veil side" onClick={closeMenu} />;
+}
 
 export function Sidebar() {
-  const { page, root, query, showDone, sidebar, theme } = useStore(ui, (s) => s);
-  const deviceIsDark = useSyncExternalStore(onDark, () => DARK.matches);
+  const { page, root, query, showDone, sidebar, theme, quiet } = useStore(ui, (s) => s);
+  const menu = useRef<HTMLElement>(null);
+  const isOver = useNarrow() && sidebar && !quiet;
+  const deviceIsDark = useDark();
   const isDark = theme === 'auto' ? deviceIsDark : theme === 'dark';
   const look = isDark ? 'Light mode' : 'Dark mode';
   useOutlineVersion();
@@ -117,7 +133,7 @@ export function Sidebar() {
   const link = (to: string, on: boolean, icon: React.ReactNode, text: string, count = 0) => (
     <a key={to} href={to} aria-current={on ? 'page' : undefined} onClick={(e) => {
       e.preventDefault();
-      if (innerWidth <= 900) setPreference({ sidebar: false });
+      if (isOver) closeMenu();
       go(to);
     }}>{icon}<span>{text}</span>{count > 0 && <small>{count}</small>}</a>
   );
@@ -133,8 +149,8 @@ export function Sidebar() {
   };
   return (
     <>
-      {sidebar && <div className="veil side" onClick={() => setPreference({ sidebar: false })} />}
-      <aside className={sidebar ? 'open' : ''} inert={!sidebar}>
+      {isOver && <BehindMenu menu={menu} />}
+      <aside ref={menu} className={sidebar ? 'open' : ''} inert={!sidebar} aria-label="Menu" role={isOver ? 'dialog' : undefined} aria-modal={isOver || undefined}>
         {place('outline')}
         {place('today', overdue.length + today.length)}
         {place('upcoming')}

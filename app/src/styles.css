@@ -12,6 +12,8 @@
   --accent-ink: light-dark(#ffffff, #0c171b);
   --select: light-dark(#d9edf1, #1d3f48);
   --mark: light-dark(#ffe9a8, #5c4a14);
+  /* A thin line at the side of what is highlighted or selected. */
+  --here: linear-gradient(var(--accent) 0 0) no-repeat 0 / 3px calc(100% - 14px);
   --p1: light-dark(#c8372d, #ff8a7d);
   --p2: light-dark(#b96a00, #ffb454);
   --p3: light-dark(#2b68c8, #82b2ff);
@@ -31,6 +33,8 @@
   color: var(--ink);
   background: var(--bg);
   -webkit-text-size-adjust: 100%;
+  /* What has the caret or the focus stops below the top bar, and on a phone above what is at the bottom. */
+  scroll-padding-top: calc(58px + env(safe-area-inset-top));
 }
 :root[data-theme='light'] { color-scheme: light; }
 :root[data-theme='dark'] { color-scheme: dark; }
@@ -46,6 +50,8 @@ a { color: inherit; text-decoration: none; -webkit-tap-highlight-color: transpar
 .unseen, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip { position: fixed; z-index: 40; top: 10px; left: 10px; padding: 9px 14px; border-radius: 9px; box-shadow: var(--shadow); font-weight: 550; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+/* Something to go on from, not something to press. */
+:is(h1, aside):focus { outline: none; }
 
 /* ---- frame ---------------------------------------------------------------- */
 
@@ -78,8 +84,10 @@ aside {
   position: fixed; inset: 0 auto 0 0; z-index: 20; width: var(--side); display: flex; flex-direction: column; gap: 1px; overflow-y: auto;
   padding: calc(16px + env(safe-area-inset-top)) 10px calc(12px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
   background: var(--panel); font-size: 15px; transform: translateX(-100%); visibility: hidden; transition: transform 0.18s ease, visibility 0.18s;
+  scroll-padding-bottom: calc(172px + env(safe-area-inset-bottom));
 }
-aside.open { transform: none; visibility: visible; }
+/* There at once, or it could not take the focus. */
+aside.open { transform: none; visibility: visible; transition-property: transform; }
 aside a, aside button, .switch { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 5px 10px; border-radius: 8px; color: var(--soft); text-align: left; flex: none; }
 aside a:hover, aside button:hover { background: var(--hover); color: var(--ink); }
 aside a[aria-current] { color: var(--ink); background: var(--hover); font-weight: 600; }
@@ -89,6 +97,11 @@ aside svg { flex: none; }
 aside h2 { margin: 16px 10px 4px; font-size: 13px; font-weight: 600; color: var(--soft); }
 aside .dot { width: 6px; height: 6px; margin: 0 5px; border-radius: 50%; background: var(--faint); flex: none; }
 aside .foot { position: sticky; bottom: calc(-12px - env(safe-area-inset-bottom)); margin: auto 0 calc(-12px - env(safe-area-inset-bottom)); padding: 14px 0 calc(12px + env(safe-area-inset-bottom)); display: grid; gap: 1px; background: var(--panel); }
+/* Very large text, or a phone on its side: there is no room for what is always there. */
+@media (max-height: 480px) {
+  aside { scroll-padding-bottom: 0; }
+  aside .foot { position: static; }
+}
 aside .foot > div { display: flex; }
 aside .foot > div > a { flex: 1; }
 .switch input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
@@ -99,11 +112,10 @@ main:has(> .outline > .board) { max-width: 1500px; }
 @media (min-width: 901px) {
   .shell { transition: padding-left 0.18s ease; }
   .shell.with-side { padding-left: var(--side); }
-  .veil.side { display: none; }
 }
 
 /* Focus: only the page. What is around it is gone, except for a search that is on, and for trouble with keeping the edits. */
-.quiet > :is(aside, .veil.side), .quiet > .topbar > :not(.focus, .player, .search, .sync.error), .quiet :is(.more, .check-line, .linked, .page .start) { display: none; }
+.quiet > aside, .quiet > .topbar > :not(.focus, .player, .search, .sync.error), .quiet :is(.more, .check-line, .linked, .page .start) { display: none; }
 .quiet > .topbar { justify-content: flex-end; }
 .quiet > .topbar > .player { margin-right: auto; }
 .quiet > .topbar > .search:not(:focus-within, .active) { position: absolute; opacity: 0; pointer-events: none; }
@@ -156,10 +168,12 @@ span.player { display: flex; align-items: center; flex: none; }
 .check[aria-checked='true'] svg { stroke: var(--accent-ink); stroke-dashoffset: 0; transition: stroke-dashoffset 0.22s ease-out 0.05s; }
 
 /* Priority: the color of the checkbox, or of the dot of something that has none. */
-.p1 { --flag: var(--p1); } .p2 { --flag: var(--p2); } .p3 { --flag: var(--p3); }
-:is(.p1, .p2, .p3) > .check { border-color: var(--flag); border-width: 2px; background: color-mix(in srgb, var(--flag) 12%, transparent); }
-:is(.p1, .p2, .p3) > .check[aria-checked='true'] { background: var(--flag); }
-:is(.p1, .p2, .p3):not(.kind-todo) > .bullet i { background: var(--flag); }
+/* The more important, the heavier it is drawn, for those who do not see the difference between the colors. */
+.p1 { --flag: var(--p1); --heavy: 3px; } .p2 { --flag: var(--p2); --heavy: 2px; } .p3 { --flag: var(--p3); --heavy: 1.5px; }
+:is(.p1, .p2, .p3) > .check { border-color: var(--flag); border-width: var(--heavy); background: color-mix(in srgb, var(--flag) 12%, transparent); }
+:is(.p1, .p2, .p3) > .check[aria-checked='true'] { background: var(--flag); border-width: 2px; }
+:is(.p1, .p2, .p3):not(.kind-todo) > .bullet i { background: var(--flag); width: calc(5px + var(--heavy)); height: calc(5px + var(--heavy)); }
+:is(.strip, .closing) :is(.p1, .p2, .p3) > svg { stroke-width: var(--heavy); }
 .idea { flex: none; margin: calc((var(--lh) - 17px) / 2) 8px 0 0; color: light-dark(#b27a00, #ffcf5c); }
 
 .body { flex: 1; min-width: 0; }
@@ -206,7 +220,7 @@ span.player { display: flex; align-items: center; flex: none; }
 .more i { width: 3px; height: 3px; border-radius: 50%; background: var(--soft); }
 .row:hover > .line > .more, .more:focus-visible { opacity: 1; }
 .more:hover { background: var(--hover); }
-.selected > .line { background: var(--select); border-radius: 6px; }
+.selected > .line { background: var(--here), var(--select); border-radius: 6px; }
 .selecting, .picking { user-select: none; }
 /* A tap is for the whole bullet then, whatever is under the finger. Only what unfolds it keeps working. */
 .picking :is(.title, .add-row, .add, .line > :not(.toggle)) { pointer-events: none; }
@@ -221,7 +235,7 @@ span.player { display: flex; align-items: center; flex: none; }
 .outline > .rows:first-child { padding-top: 12px; }
 
 .add-row, .start, .add { display: flex; align-items: center; gap: 8px; color: var(--soft); border-radius: 7px; }
-.add-row { margin: 4px 0 0 -2px; width: 24px; height: 28px; justify-content: center; opacity: 0.55; }
+.add-row { margin: 4px 0 0 -2px; width: 24px; height: 28px; justify-content: center; opacity: 0.75; }
 .add-row:hover { opacity: 1; background: var(--hover); }
 .start { margin-top: 8px; padding: 8px 12px; background: var(--panel); }
 .empty + .start { margin-top: 0; }
@@ -284,7 +298,8 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .popup button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; border-radius: 7px; text-align: left; }
 .popup svg { flex: none; color: var(--soft); }
 .menu button:focus { outline: none; }
-.popup button:hover, .popup button[aria-selected='true'], .menu button:focus-visible { background: var(--hover); outline: none; }
+.popup button:hover { background: var(--hover); }
+.popup button[aria-selected='true'], .menu button:focus-visible { background: var(--here), var(--hover); outline: none; }
 .popup small, .popup kbd { margin-left: auto; padding-left: 14px; color: var(--soft); font: inherit; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .suggest { min-width: 220px; max-width: min(420px, calc(100vw - 16px)); }
 .suggest button span { flex: none; max-width: 75%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -314,7 +329,8 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .picker { display: flex; flex-direction: column; max-height: min(70vh, 560px); overflow: hidden; }
 .results { overflow-y: auto; padding: 6px; }
 .results button { display: block; width: 100%; padding: 7px 12px; border-radius: 8px; text-align: left; }
-.results button:hover, .results button[aria-selected='true'] { background: var(--hover); }
+.results button:hover { background: var(--hover); }
+.results button[aria-selected='true'] { background: var(--here), var(--hover); }
 .results span, .results small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .results small { color: var(--soft); font-size: 13px; }
 .results svg { margin-right: 9px; vertical-align: -3px; color: var(--soft); }
@@ -334,7 +350,7 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .grid span { color: var(--soft); font-size: 13px; padding: 4px 0; }
 .grid button { height: 38px; border-radius: 9px; }
 .grid .other { color: var(--soft); }
-.grid .today { color: var(--accent); font-weight: 700; }
+.grid [aria-current] { color: var(--accent); font-weight: 700; }
 .grid button[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
 .history { max-height: min(80vh, 640px); padding: 16px 20px; }
 .history h2 { font-size: 1.05rem; }
@@ -486,7 +502,7 @@ kbd { font: inherit; }
 
 .toolbar { display: none; }
 @media (pointer: coarse) {
-  :root { --box: 24px; }
+  :root { --box: 24px; scroll-padding-block: calc(66px + env(safe-area-inset-top)) calc(86px + env(safe-area-inset-bottom) + var(--lift, 0px)); }
   .title .check { --box: 26px; }
   .toolbar {
     position: fixed; z-index: 15; inset: auto 0 var(--lift, 0px); display: flex; overflow-x: auto; scrollbar-width: none;
@@ -745,14 +761,14 @@ small.asked { display: block; margin: 4px 0 0; color: var(--soft); font-size: 13
 .keep .hint { margin-top: 12px; max-width: 56ch; line-height: 1.5; }
 .written-on { display: block; color: var(--soft); font-size: 13px; line-height: 1.5; }
 
-/* The numbers of the days are readable on all of these, in light and dark. */
-[data-mood='1'] { --mood: #ef5e5f; }
-[data-mood='2'] { --mood: #fba02d; }
-[data-mood='3'] { --mood: #efe899; }
-[data-mood='4'] { --mood: #8cc186; }
-[data-mood='5'] { --mood: #55a0d6; }
-:is(.days, .year, .faces) [data-mood]:not(svg) { background: var(--mood) !important; color: #1b272d !important; }
-.filled { color: #1b272d; }
+/* The better, the brighter, also for the color-blind. The numbers of the days are readable on all of these, in light and dark. */
+[data-mood='1'] { --mood: #d95256; }
+[data-mood='2'] { --mood: #e2831e; }
+[data-mood='3'] { --mood: #d4bc43; }
+[data-mood='4'] { --mood: #91db9c; }
+[data-mood='5'] { --mood: #a4deff; }
+:is(.days, .year, .faces) [data-mood]:not(svg) { background: var(--mood) !important; color: #0c171b !important; }
+.filled { color: #0c171b; }
 .filled circle { fill: var(--mood); stroke: var(--mood); }
 [data-level='1'] { background: color-mix(in oklab, var(--accent) 20%, var(--bg)) !important; }
 [data-level='2'] { background: color-mix(in oklab, var(--accent) 42%, var(--bg)) !important; }
@@ -838,6 +854,22 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
   main { max-width: none !important; padding: 0 !important; }
   .rows > .row, .entry, .day { content-visibility: visible; break-inside: avoid; }
   .calendar, .check-line, .feeling { print-color-adjust: exact; }
+}
+/* A contrast theme takes all backgrounds and shadows away. What they say has to be said in its own colors. */
+@media (forced-colors: active) {
+  :is([aria-selected='true'], [aria-pressed='true'], [aria-checked='true'], [aria-current='page'], .menu button:focus-visible, .selected > .line, .pill.on) {
+    forced-color-adjust: none; background: Highlight !important; border-color: Highlight;
+    &, * { color: HighlightText !important; }
+    & :is(.date, .m-code, .m-hl, .text) { background: none !important; }
+  }
+  .check[aria-checked='true'] svg { stroke: HighlightText; }
+  :is(.bullet i, aside .dot, .drop-line) { forced-color-adjust: none; background: CanvasText !important; }
+  .selected > .line > .bullet i { background: HighlightText !important; }
+  .selected > .line > .check { background: none; border-color: HighlightText; }
+  :is(.m-hl, mark) { forced-color-adjust: none; background: Mark; color: MarkText; }
+  /* These are nothing but colors. */
+  :is(.days, .year, .plots, .tracked i) { forced-color-adjust: none; color: var(--ink); background: var(--bg); }
+  :is(.dialog, .popup, .toast, .search, .card, .bubble) { border: 1px solid; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 .transfer details { margin: 0; border-top: 1px solid var(--line); }

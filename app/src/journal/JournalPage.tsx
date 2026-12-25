@@ -87,7 +87,7 @@ function DayEntry({ day, values, written, all, face }: Day & { all: CheckIn[]; f
     <a className="day" href={link} onClick={(e) => { e.preventDefault(); go(link); }}>
       {face && <span className="feeling">{feeling !== undefined && <Face value={feeling} size={24} filled />}</span>}
       <div>
-        <h2>{describeDate(day)}<small>{words.join(' · ')}</small></h2>
+        <h2>{describeDate(day)}{words.length > 0 && <span className="unseen">, </span>}<small>{words.join(' · ')}</small></h2>
         <Written nodes={written} most={4} />
       </div>
     </a>

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Ellipsis, X } from 'lucide-react';
-import { blankNode, CHECK_INS, compareTexts, describeDue, describeMoment, describeRepeat, findBullets, finish, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, MOMENTS, moveDue, parseDate, parseDue, respelling, ROOT, searchOf, splitDue, titleOf, type FileRef, type Node, type Version } from '@swanflowy/core';
+import { addDays, blankNode, CHECK_INS, compareTexts, describeDue, describeMoment, describeRepeat, findBullets, finish, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, MOMENTS, moveDue, parseDate, parseDue, respelling, ROOT, searchOf, splitDue, titleOf, type FileRef, type Node, type Version } from '@swanflowy/core';
 import { go, openBullet, placeFor, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { api, outline, syncNow } from '../data/engine.ts';
@@ -232,6 +233,8 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   const [repeat, setRepeat] = useState(target.repeat ?? '');
   const [typed, setTyped] = useState('');
   const [month, setMonth] = useState(() => { const d = parseDate(value); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  /** The day in the grid that Tab stops at. The arrow keys go on from there. */
+  const [at, setAt] = useState(splitDue(value).day);
   const row = rowOf(target.key);
   if (!row) return null;
   const close = () => {
@@ -242,7 +245,10 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
     const read = splitDue(due);
     setValue(read.date);
     setRepeat(read.repeat ?? '');
-    const d = parseDate(read.date);
+    look(parseDate(read.date));
+  };
+  const look = (d: Date) => {
+    setAt(formatDate(d));
     setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
   };
   const dueOn = (date: string) => {
@@ -267,6 +273,15 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   const { day, time } = splitDue(value);
   const offset = (month.getDay() - firstDayOfWeek() + 7) % 7;
   const days = Array.from({ length: 42 }, (_, i) => new Date(month.getFullYear(), month.getMonth(), 1 - offset + i));
+  const stop = days.some((d) => formatDate(d) === at) ? at : formatDate(month);
+  const move = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    const grid = e.currentTarget;
+    flushSync(() => look(addDays(parseDate(stop), by)));
+    grid.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+  };
   const guess = parseDue(typed, now);
   const soon = [['Today', 'today'], ['Tomorrow', 'tomorrow'], ['Weekend', 'saturday'], ['Next week', 'next week']].map(([name, when]) => [name!, parseDue(when!, now)!] as const);
   const repeats = ['every day', 'every weekday', 'every week', 'every 2 weeks', 'every month', 'every year'];
@@ -288,13 +303,13 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
           <strong>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</strong>
           <button type="button" aria-label="Next month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>›</button>
         </div>
-        <div className="grid">
-          {days.slice(0, 7).map((d) => <span key={d.getDay()}>{d.toLocaleDateString(undefined, { weekday: 'narrow' })}</span>)}
+        <div className="grid" onKeyDown={move}>
+          {days.slice(0, 7).map((d) => <span key={d.getDay()} aria-hidden>{d.toLocaleDateString(undefined, { weekday: 'narrow' })}</span>)}
           {days.map((d) => {
             const v = formatDate(d);
             return (
-              <button type="button" key={v} aria-pressed={v === day} className={`${d.getMonth() === month.getMonth() ? '' : 'other'}${v === formatDate(now) ? ' today' : ''}`}
-                onClick={() => setValue(joinDue(v, time))}>{d.getDate()}</button>
+              <button type="button" key={v} aria-label={d.toLocaleDateString(undefined, { dateStyle: 'full' })} aria-pressed={v === day} aria-current={v === formatDate(now) ? 'date' : undefined}
+                className={d.getMonth() === month.getMonth() ? '' : 'other'} tabIndex={v === stop ? 0 : -1} onClick={() => { setValue(joinDue(v, time)); setAt(v); }}>{d.getDate()}</button>
             );
           })}
         </div>
@@ -307,7 +322,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
             {repeats.map((r) => <option key={r} value={r}>{describeRepeat(r).replace(/^e/, 'E')}</option>)}
           </select>
         </label>
-        <p className="chosen">{describeDue(guess ?? due, now)}{splitDue(guess ?? due).time && <Silent />}</p>
+        <p className="chosen" role="status">{describeDue(guess ?? due, now)}{splitDue(guess ?? due).time && <Silent />}</p>
         <div className="actions">
           {target.date && <button type="button" onClick={clear}>Remove</button>}
           <button type="button" onClick={close}>Cancel</button>
@@ -350,7 +365,7 @@ function HistoryDialog({ id }: { id: string }) {
   const marked = (text: string, now: string) => compareTexts(text, now).map((part, i) => (part.gone ? <mark key={i}>{part.text}</mark> : part.text));
   return (
     <Veil close={close}>
-      <div className="dialog history" role="dialog" aria-label="History" tabIndex={-1} ref={(el) => el?.focus()}>
+      <div className="dialog history" role="dialog" aria-label="History">
         <h2>History</h2>
         {earlier?.map((v, i) => (
           <section key={i}>
@@ -371,7 +386,7 @@ const KEYS: [string, [string, string][]][] = (() => {
     ['Write', [['Enter', 'New bullet'], ['Shift Enter', 'Note'], ['Tab / Shift Tab', 'Indent / outdent'], [`${MOVE} ↑ ↓`, 'Move bullet'],
       [`${M} J`, 'Quick add'], [`${M} Enter`, 'Complete'], [`${M} D`, 'Duplicate'], [`${M} Shift M`, 'Move to…'], [`${M} Shift Backspace`, 'Delete'], [`${M} Z / ${M} Shift Z`, 'Undo / redo']]],
     ['Look around', [[`${M} ↑ ↓`, 'Collapse / expand'], [`${A} → ←`, 'Open bullet / go up'], [`${M} K`, 'Go to a bullet or page'], [`${M} F`, 'Search'],
-      ['Shift ↑ ↓', 'Select bullets'], [`${M} Shift O`, 'Show or hide completed']]],
+      ['Shift ↑ ↓', 'Select bullets'], ['Esc Esc Tab', 'Leave the outline'], [`${M} Shift O`, 'Show or hide completed']]],
     ['Format', [[`${M} B / I / E`, 'Bold / italic / code'], [`${M} Shift X / H`, 'Strike / highlight'], ['# @', 'Tag, person or date'],
       ['[[', 'Link to a bullet'], ['((', 'Mirror a bullet'], ['/', 'All actions']]],
     ['Search for', [['#tag  -word  "a phrase"', 'Tags, exclusions, phrases'], ['this OR that', 'Either'], ['is:done  is:todo  is:idea  is:starred', 'State'], ['priority:1  by:agent', 'Priority, author'],
@@ -385,7 +400,7 @@ export function Help() {
   const close = () => ui.set({ help: false });
   return (
     <Veil close={close}>
-      <div className="dialog help" role="dialog" aria-label="Keyboard and search help" tabIndex={-1} ref={(el) => el?.focus()}>
+      <div className="dialog help" role="dialog" aria-label="Keyboard and search help">
         {KEYS.map(([name, keys]) => (
           <section key={name}>
             <h2>{name}</h2>

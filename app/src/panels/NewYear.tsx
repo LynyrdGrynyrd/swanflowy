@@ -37,7 +37,7 @@ export function NewYear() {
   const year = page && yearToEnd(outline, page);
   return page && year && (
     <Veil close={close}>
-      <div className="dialog new-year" role="dialog" aria-label="Start a new year" tabIndex={-1} ref={(el) => el?.focus()}>
+      <div className="dialog new-year" role="dialog" aria-label="Start a new year">
         <h2>{nameOf(page)} for {year + 1}</h2>
         <Beginnings page={page} year={year} />
       </div>

@@ -161,7 +161,7 @@ async function copyLink(row: Row) {
   await write(link(labelOf(row.cid), nodeLink(row.cid)), 'Link copied. Paste it into any bullet.');
 }
 
-async function write(text: string, message: string) {
+export async function write(text: string, message: string) {
   try {
     await navigator.clipboard.writeText(text);
     toast(message, undefined, 2500);
