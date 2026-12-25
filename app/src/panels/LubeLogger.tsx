@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { addTo, cars, connectCar, JOURNAL, listNamed, MOMENTS, PRIVATE, ROOT, vehicleLink, type LubeLoggerSettings, type Services } from '@swanflowy/core';
+import { addTo, cars, connectCar, hiddenFrom, isWithin, listNamed, ROOT, vehicleLink, type LubeLoggerSettings, type Services } from '@swanflowy/core';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { run } from '../screen.ts';
 import { fail, toast } from '../ui.ts';
@@ -51,7 +51,7 @@ export function LubeLogger({ now, send }: OnServer<Services>) {
 function Vehicles({ all, address }: { all: Vehicle[]; address: string }) {
   useOutlineVersion();
   // Nothing goes out from the other ones.
-  const lists = cars(outline).filter(({ id }) => ![PRIVATE, JOURNAL, MOMENTS].some((page) => outline.isInside(id, page)));
+  const lists = cars(outline).filter(({ id }) => !isWithin(outline, id, hiddenFrom({ journal: false })));
   const connect = (vehicle: Vehicle, to: string) => {
     const list = to === 'new' ? listNamed(outline, vehicle.name) : to || null;
     run(list === undefined

@@ -9,6 +9,17 @@ import { CHECK_INS, JOURNAL, MOMENTS, NOTES, OWN, ROOT, type Draft } from './typ
 export const ownLists = (is: (list: (typeof OWN)[string]) => unknown) => Object.keys(OWN).filter((id) => is(OWN[id]!));
 /** The lists that have a name before there is anything in them. */
 export const LISTS: Record<string, string> = Object.assign(Object.create(null), Object.fromEntries(ownLists((l) => l.name).map((id) => [id, OWN[id]!.name!])));
+/** What no agent sees: these, and all that is in them. After a restore, the newer versions can come from the private page or the journal. */
+export const NEVER: readonly string[] = ownLists((l) => l.agents === 'never');
+/** What they only see when the owner lets them. */
+const ON_REQUEST: readonly string[] = ownLists((l) => l.agents === 'ask');
+/** The pages that an agent does not see. Without the journal, it is also what goes to no other service. */
+export const hiddenFrom = ({ journal }: { journal: boolean }): readonly string[] => (journal ? NEVER : [...NEVER, ...ON_REQUEST]);
+
+/** Whether it is one of these pages, or in one of them. A day belongs to the journal, also where the owner has moved it out of there. */
+export const isWithin = (o: Outline, id: string, pages: readonly string[]): boolean =>
+  pages.some((p) => o.isInside(id, p)) || (pages.includes(JOURNAL) && (isDay(id) || o.ancestors(id).some((n) => isDay(n.id))));
+
 /** Whether a bullet is a page of moments with someone. */
 export const isMoments = (o: Outline, id: string) => o.get(id)?.parent === MOMENTS;
 /** Pages that can begin again every year. What was there is then in a bullet with the old year. */

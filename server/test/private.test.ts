@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { addTo, fromText, INBOX, JOURNAL, mirror, moveTo, nodeLink, openList, Outline, PRIVATE, remove, ROOT } from '@swanflowy/core';
-import { hiddenFrom, without } from '../src/private.ts';
+import { addTo, fromText, hiddenFrom, INBOX, JOURNAL, mirror, moveTo, nodeLink, openList, Outline, PRIVATE, remove, ROOT } from '@swanflowy/core';
+import { without } from '../src/private.ts';
 
 /** What stays as it is in the outline that agents see, and why that shows them nothing. */
 const HARMLESS = {

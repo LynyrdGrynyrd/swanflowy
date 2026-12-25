@@ -1,12 +1,12 @@
 import {
-  addDays, addTo, agenda, blankNode, canMove, CHECK_INS, checkIn, checkIns, dueIn, fold, formatDate, fromText, GOALS, IDEAS, INBOX, isAnswer, isDay, JOURNAL, lineOf, LIST_FOR, LISTS, MOMENTS, moveTo,
-  nameOfList, nodeLink, oneLine, NOTES, openList, parseDate, parseDue, parseQuery, plainText, PRIVATE, readCheckIn, readNumber, remove, ROOT, setDone, titleOf, VALUES, withDue, type Access, type Agent, type Capture, type CheckIn,
+  addDays, addTo, agenda, blankNode, canMove, CHECK_INS, checkIn, checkIns, dueIn, fold, formatDate, fromText, hiddenFrom, INBOX, isAnswer, isDay, isWithin, JOURNAL, lineOf, LIST_FOR, LISTS, MOMENTS, moveTo,
+  nameOfList, nodeLink, NEVER, oneLine, openList, parseDate, parseDue, parseQuery, plainText, readCheckIn, readNumber, remove, ROOT, setDone, titleOf, withDue, type Access, type Agent, type Capture, type CheckIn,
   type CheckKind, type Draft, type FileRef, type Kind, type Node, type Outline, type Priority, type Task, type TextField, type Tree,
 } from '@swanflowy/core';
 import { allows } from './agents.ts';
 import type { Desk, Seen } from './desk.ts';
 import type { Files } from './files.ts';
-import { hiddenFrom, isHidden, isWithin, NEVER } from './private.ts';
+import { isHidden } from './private.ts';
 
 /** What agents can do, whichever way they connect: over MCP or with plain web requests. */
 
@@ -98,7 +98,7 @@ function shown(node: Node, ...fields: TextField[]) {
   if (seen.size > 20_000) seen.delete(seen.keys().next().value!);
 }
 
-const NAMES: Record<string, string> = { root: ROOT, top: ROOT, home: ROOT, inbox: INBOX, notes: NOTES, ideas: IDEAS, journal: JOURNAL, 'check-ins': CHECK_INS, goals: GOALS, values: VALUES, moments: MOMENTS, private: PRIVATE };
+const NAMES: Record<string, string> = { root: ROOT, top: ROOT, home: ROOT, ...Object.fromEntries(Object.entries(LISTS).map(([id, name]) => [name.toLowerCase(), id])) };
 
 /** The ids by how they begin, for as long as no bullet comes, goes or moves. */
 const byStart = new WeakMap<Outline, { tree: number; ids: Map<string, string[]> }>();

@@ -1,21 +1,9 @@
-import { isDay, JOURNAL, ownLists, type Agent, type Node, type Outline } from '@swanflowy/core';
-
-/** What no agent sees: these, and all that is in them. After a restore, the newer versions can come from the private page or the journal. */
-export const NEVER: readonly string[] = ownLists((l) => l.agents === 'never');
-/** What they only see when the owner lets them. */
-const ON_REQUEST: readonly string[] = ownLists((l) => l.agents === 'ask');
-
-/** The pages that an agent does not see. */
-export const hiddenFrom = (agent: Pick<Agent, 'journal'>): readonly string[] => (agent.journal ? NEVER : [...NEVER, ...ON_REQUEST]);
+import { hiddenFrom, isDay, isWithin, JOURNAL, type Agent, type Node, type Outline } from '@swanflowy/core';
 
 /** Whether an id says that it is hidden from the agent, before it is looked up. */
 export function isHidden(agent: Pick<Agent, 'journal'>, id: string): boolean {
   return hiddenFrom(agent).includes(id) || (!agent.journal && isDay(id));
 }
-
-/** Whether it is one of these pages, or in one of them. A day belongs to the journal, also where the owner has moved it out of there. */
-export const isWithin = (o: Outline, id: string, pages: readonly string[]): boolean =>
-  pages.some((p) => o.isInside(id, p)) || (pages.includes(JOURNAL) && (isDay(id) || o.ancestors(id).some((n) => isDay(n.id))));
 
 const refuse = () => { throw new Error('This is only for the whole outline'); };
 
