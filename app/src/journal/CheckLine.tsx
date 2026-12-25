@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { checkedOn, checkIn, checkIns, isAnswer, isWeather, isYesOrNo, nodeLink, questions, readDay, readNumber, titleOf, toFace, type CheckIn, type Node } from '@swanflowy/core';
-import { go } from '../address.ts';
+import { linkProps } from '../address.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { run } from '../screen.ts';
 import { openCapture } from '../ui.ts';
@@ -141,11 +141,10 @@ export function Questions({ day }: { day: string }) {
 export function AboutToday({ day }: { day: string }) {
   useOutlineVersion();
   const { written } = readDay(outline, day);
-  const link = nodeLink(day);
   return (
     <div className="about">
       <CheckLine day={day} />
-      {written.length > 0 && <a className="written" href={link} onClick={(e) => { e.preventDefault(); go(link); }}><Written nodes={written} most={3} /></a>}
+      {written.length > 0 && <a className="written" {...linkProps(nodeLink(day))}><Written nodes={written} most={3} /></a>}
       <Jot day={day} more={written.length > 0} />
     </div>
   );

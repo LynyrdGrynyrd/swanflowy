@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Access } from '@swanflowy/core';
 import { isAccess, type Agents, type Tokens } from './agents.ts';
-import { HttpError, json, readBody, readJson } from './http.ts';
+import { HttpError, json, readBody, readJson, textOf } from './http.ts';
 
 /**
  * Lets programs such as Claude and ChatGPT connect without copying a key: they
@@ -131,7 +131,7 @@ export class OAuth {
     if (!Array.isArray(uris) || !uris.length || uris.length > 10 || !uris.every(parsed)) {
       return json(req, res, 400, { error: 'invalid_redirect_uri', error_description: 'Give https addresses, http://localhost, or the address of an app' });
     }
-    const name = String(body.client_name ?? '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 60) || describe(uris[0] as string);
+    const name = textOf(body.client_name).replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 60) || describe(uris[0] as string);
     json(req, res, 201, {
       client_id: this.options.agents.sealClient({ name, redirects: uris as string[] }), client_id_issued_at: Math.floor(Date.now() / 1000),
       client_name: name, redirect_uris: uris, grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none',

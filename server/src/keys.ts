@@ -1,8 +1,7 @@
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { newId, type VoiceSettings } from '@swanflowy/core';
-import { HttpError } from './http.ts';
-import { keepSecret } from './secrets.ts';
+import { HttpError, textOf } from './http.ts';
+import { keepSecret, readAddress, readKey, readSecret } from './secrets.ts';
 
 const OPENAI = 'https://api.openai.com/v1';
 const MODEL = 'gpt-transcribe';
@@ -25,12 +24,10 @@ export class Keys {
 
   constructor(dir: string) {
     this.#file = join(dir, 'voice.json');
-    try {
-      const { more = [], ...first } = JSON.parse(readFileSync(this.#file, 'utf8')) as Partial<Service> & { more?: Partial<Service>[] };
-      this.#services = [first, ...more].map((s) => ({ id: 'first', name: '', url: OPENAI, model: MODEL, key: '', ...s }));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error(`Could not read ${this.#file}; set up voice notes again.`, error);
-    }
+    const kept = readSecret<Partial<Service> & { more?: Partial<Service>[] }>(this.#file, 'set up voice notes again');
+    if (!kept) return;
+    const { more = [], ...first } = kept;
+    this.#services = [first, ...more].map((s) => ({ id: 'first', name: '', url: OPENAI, model: MODEL, key: '', ...s }));
   }
 
   /** Never includes the keys. */
@@ -50,18 +47,14 @@ export class Keys {
     }
     const old = to.id === undefined ? all[0] : all.find((s) => s.id === to.id);
     if (!old && to.id !== undefined && to.id !== 'new') throw new HttpError(404, 'That one is not there any more');
-    const url = URL.parse(String(to.url || OPENAI).trim());
-    if (!url || !/^https?:$/.test(url.protocol) || url.username) throw new HttpError(400, 'The address has to start with https:// or http://');
+    const url = readAddress(to.url || OPENAI);
     const next = {
       id: old?.id ?? newId(6),
-      name: String(to.name ?? old?.name ?? '').trim().slice(0, 60),
+      name: textOf(to.name ?? old?.name).trim().slice(0, 60),
       url: (url.origin + url.pathname).replace(/\/+$/, '').replace(/\/audio\/transcriptions$/, ''),
-      model: String(to.model || MODEL).trim().slice(0, 200),
-      key: typeof to.key === 'string' ? to.key.trim() : (old?.key ?? ''),
+      model: textOf(to.model || MODEL).trim().slice(0, 200),
+      key: readKey(to.key, url, old),
     };
-    // A key is only ever sent to the service it was entered for.
-    if (old && typeof to.key !== 'string' && new URL(next.url).origin !== new URL(old.url).origin) next.key = '';
-    if (!/^[\x21-\x7e]{0,1000}$/.test(next.key)) throw new HttpError(400, 'That does not look like a key');
     // Without a key, and with nothing that says otherwise, it is as if it was never set up.
     const kept = works(next) || next.model !== MODEL ? [next] : [];
     this.problems.delete(next.id);

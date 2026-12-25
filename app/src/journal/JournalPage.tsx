@@ -3,7 +3,7 @@ import { ChartColumn, Pencil, Plus } from 'lucide-react';
 import {
   checkIns, clearest, describeDate, describeGoal, formatDate, historyOf, isAnswer, isWeather, journal, keptIn, nodeLink, soFar, type CheckIn, type Day,
 } from '@swanflowy/core';
-import { go } from '../address.ts';
+import { go, linkProps } from '../address.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { Empty } from '../Empty.tsx';
 import { firstDayOfWeek } from '../locale.ts';
@@ -80,11 +80,10 @@ export function JournalPage() {
 }
 
 function DayEntry({ day, values, written, all, face }: Day & { all: CheckIn[]; face?: CheckIn }) {
-  const link = nodeLink(day);
   const feeling = face && values.get(face.key);
   const words = all.filter((c) => c !== face && c.kind !== 'words' && values.has(c.key)).map((c) => (c.kind === 'faces' ? `${inside(c.name)} ${inWords(c, values.get(c.key)!)}` : inWords(c, values.get(c.key)!)));
   return (
-    <a className="day" href={link} onClick={(e) => { e.preventDefault(); go(link); }}>
+    <a className="day" {...linkProps(nodeLink(day))}>
       {face && <span className="feeling">{feeling !== undefined && <Face value={feeling} size={24} filled />}</span>}
       <div>
         <h2>{describeDate(day)}{words.length > 0 && <span className="unseen">, </span>}<small>{words.join(' · ')}</small></h2>

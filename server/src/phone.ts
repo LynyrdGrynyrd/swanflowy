@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { HttpError } from './http.ts';
+import { HttpError, textOf } from './http.ts';
 import { esc, page, proofFields, proofIn, readForm, type Proof } from './oauth.ts';
 import { sha256 } from './webauthn.ts';
 
@@ -61,11 +61,11 @@ ${this.options.proof.ways(req).password ? '<div><button>Sign in</button></div>' 
 
   /** Whether the app that asked is back with its code. */
   redeem(code: unknown, verifier: unknown): boolean {
-    const key = hash(String(code));
+    const key = hash(textOf(code));
     const found = this.codes.get(key);
     // One try only, right or wrong.
     this.codes.delete(key);
-    return found !== undefined && found.expires >= Date.now() && found.passwordMark === this.options.passwordMark() && hash(String(verifier)) === found.challenge;
+    return found !== undefined && found.expires >= Date.now() && found.passwordMark === this.options.passwordMark() && hash(textOf(verifier)) === found.challenge;
   }
 }
 

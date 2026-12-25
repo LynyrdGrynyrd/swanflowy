@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Ellipsis, X } from 'lucide-react';
-import { addDays, blankNode, CHECK_INS, compareTexts, describeDue, describeMoment, describeRepeat, findBullets, finish, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, MOMENTS, moveDue, parseDate, parseDue, respelling, ROOT, searchOf, splitDue, titleOf, type FileRef, type Node, type Version } from '@swanflowy/core';
+import { addDays, blankNode, CHECK_INS, compareTexts, describeDue, describeMoment, describeRepeat, findBullets, finish, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, MOMENTS, moveDue, parseDate, parseDue, respelling, ROOT, searchOf, splitDue, type FileRef, type Node, type Version } from '@swanflowy/core';
 import { go, openBullet, placeFor, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { api, outline, syncNow } from '../data/engine.ts';
@@ -10,7 +10,7 @@ import { ALT, MOD, MOVE } from '../keys.ts';
 import { firstDayOfWeek } from '../locale.ts';
 import { replaceText, undo } from '../outline/actions.ts';
 import { commandsFor, FIRST, type Command } from '../outline/commands.ts';
-import { nameOf, pathOf } from '../outline/names.ts';
+import { labelOf, nameOf, pathOf } from '../outline/names.ts';
 import { mirrorTo, moveInto } from '../outline/place.ts';
 import { pointTo } from '../outline/suggest.ts';
 import { inPieces } from '../pieces.ts';
@@ -114,7 +114,7 @@ export function ContextMenu() {
   return (
     <Veil close={close} clear>
       <div className="popup menu" ref={ref} role="menu" aria-label="Actions" onKeyDown={onKeyDown}>
-        <strong>{rows.length > 1 ? `${rows.length} bullets` : titleOf(node.text) || nameOf(row.cid)}</strong>
+        <strong>{rows.length > 1 ? `${rows.length} bullets` : labelOf(row.cid)}</strong>
         {strip('priority', 'Priority')}
         {menu.all && strip('kind', 'Kind')}
         <div className="list">

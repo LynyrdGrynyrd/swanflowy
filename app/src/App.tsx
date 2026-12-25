@@ -8,7 +8,7 @@ import { isLost, keepGoing } from './focus.ts';
 import { CheckInDialog } from './journal/CheckInDialog.tsx';
 import { JournalPage } from './journal/JournalPage.tsx';
 import { Trends } from './journal/Trends.tsx';
-import { hasMod } from './keys.ts';
+import { hasMod, isTyping } from './keys.ts';
 import { redo, undo } from './outline/actions.ts';
 import { setQuiet } from './outline/motion.ts';
 import { nameOf } from './outline/names.ts';
@@ -217,7 +217,7 @@ function globalKeys() {
     const mod = hasMod(e);
     const key = e.key.toLowerCase();
     const spot = activeSpot();
-    const typing = (e.target instanceof HTMLInputElement && e.target.type !== 'range') || e.target instanceof HTMLTextAreaElement;
+    const typing = isTyping(e.target);
     const act = ((): (() => void) | null => {
       const radio = e.target instanceof HTMLElement && e.target.closest<HTMLElement>('[role=radio]');
       if (radio && /^arrow/.test(key) && !mod && !e.altKey) return () => {

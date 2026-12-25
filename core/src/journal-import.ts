@@ -1,6 +1,6 @@
 import { insertTrees, type Tree } from './commands.ts';
 import { isDay } from './dates.ts';
-import { fromText, toText } from './formats.ts';
+import { DASHES, fromText, toText } from './formats.ts';
 import { besides, checkIns, noteOf, readCheckIn, readNumber, tagOf, valuesOf, type CheckIn } from './journal.ts';
 import { openDays } from './lists.ts';
 import type { Outline } from './outline.ts';
@@ -99,9 +99,10 @@ function columnFor(c: CheckIn): string {
   return `${c.name} (${readCheckIn({ id: '', text: c.name, note: short }).key === c.key ? short : note})`;
 }
 
+const PLAIN = new RegExp(`^- [^${DASHES}>\\s]`);
 /** Bullets without the dash in front, where that reads the same, and without those that are only a photo or a voice note. */
 const inCell = (bullets: string[]) =>
-  bullets.filter((text) => !/^-?\s*$/.test(text)).map((text) => (/^- [^-*+•◦▪‣–>\s]/.test(text) ? text.slice(2) : text)).join('\n');
+  bullets.filter((text) => !/^-?\s*$/.test(text)).map((text) => (PLAIN.test(text) ? text.slice(2) : text)).join('\n');
 
 /** A spreadsheet takes a cell that begins like this for a formula, and may even run it. With a ' in front it is text. */
 const FORMULA = /^'*[=+\-@＝＋－＠]/;

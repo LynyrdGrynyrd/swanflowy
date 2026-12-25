@@ -176,6 +176,10 @@ export function describeDate(value: string, now = new Date(), locale?: string): 
   return hasTime(value) ? `${label} ${describeTime(value, locale)}` : label;
 }
 
+/** The same in the middle of a sentence: "today", but "Fri, Dec 25". */
+export const dateInside = (value: string, now?: Date, locale?: string) =>
+  describeDate(value, now, locale).replace(/^(Today|Tomorrow|Yesterday)\b/, (day) => day.toLowerCase());
+
 /** "9:00 AM", or nothing for a day without a time. */
 export const describeTime = (value: string, locale?: string) =>
   hasTime(value) ? parseDate(value).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' }) : '';

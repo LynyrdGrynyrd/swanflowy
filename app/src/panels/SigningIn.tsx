@@ -5,7 +5,7 @@ import { api } from '../data/engine.ts';
 import { canPasskey, makePasskey, signWithPasskey } from '../passkey.ts';
 import { fail, toast } from '../ui.ts';
 import { Secret } from './Connect.tsx';
-import { NoAnswer, Part, useAttempt, useServer, type OnServer } from './Part.tsx';
+import { AskForm, NoAnswer, Part, useServer, type OnServer } from './Part.tsx';
 
 /** Has a passkey say that it is the owner, in place of the password. */
 async function confirmWithPasskey() {
@@ -60,48 +60,33 @@ export function SigningIn() {
 }
 
 function NewPasskey({ only, send, close }: { only: boolean; send: OnServer<PasskeyList>['send']; close: () => void }) {
-  const { busy, error, attempt } = useAttempt();
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    void attempt(async () => {
-      const invite = await api.json<PasskeyInvite>('/api/passkeys/new', { json: only ? { passkey: await confirmWithPasskey() } : { password: data.get('password') } });
-      await send({ json: { name: data.get('name'), passkey: await makePasskey(invite) } });
-      toast('Next time, sign in with your passkey');
-      close();
-    });
+  const add = async ({ name, password }: Record<string, string>) => {
+    const invite = await api.json<PasskeyInvite>('/api/passkeys/new', { json: only ? { passkey: await confirmWithPasskey() } : { password } });
+    await send({ json: { name, passkey: await makePasskey(invite) } });
+    toast('Next time, sign in with your passkey');
+    close();
   };
   return (
-    <form className="stack banner" onSubmit={submit}>
+    <AskForm isBanner label="Add" send={add} close={close}>
       <label>Name, to tell them apart<input name="name" required maxLength={60} defaultValue={deviceName()} /></label>
       {only ? <p>First show one that you have, then make the new one.</p> : <label>Your password<Secret name="password" autoComplete="current-password" required autoFocus /></label>}
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="buttons"><button className="primary" disabled={busy}>Add</button><button type="button" onClick={close}>Cancel</button></div>
-    </form>
+    </AskForm>
   );
 }
 
 function NewPassword({ only, hasPasskeys, close }: { only: boolean; hasPasskeys: boolean; close: () => void }) {
-  const { busy, error, attempt } = useAttempt();
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    void attempt(async () => {
-      const proof = only ? { passkey: await confirmWithPasskey() } : { current: data.get('current') };
-      const agentsToo = data.get('agents') !== null;
-      await api.send('/api/password', { json: { ...proof, password: data.get('password'), keepAgents: !agentsToo } });
-      toast(`Password changed. Other devices ${agentsToo ? 'and agents have to connect' : 'have to sign in'} again.`);
-      close();
-    });
+  const change = async ({ current, password, agents }: Record<string, string>) => {
+    const proof = only ? { passkey: await confirmWithPasskey() } : { current };
+    await api.send('/api/password', { json: { ...proof, password, keepAgents: !agents } });
+    toast(`Password changed. Other devices ${agents ? 'and agents have to connect' : 'have to sign in'} again.`);
+    close();
   };
   return (
-    <form className="stack banner" onSubmit={submit}>
+    <AskForm isBanner label="Change password" send={change} close={close}>
       {!only && <label>Current password<Secret name="current" autoComplete="current-password" required autoFocus /></label>}
       <label>New password<Secret name="password" autoComplete="new-password" minLength={MIN_PASSWORD} required autoFocus={only} /></label>
       <label className="tick"><input name="agents" type="checkbox" defaultChecked />Disconnect all agents too</label>
       {hasPasskeys && <p>Your passkeys go on working.</p>}
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="buttons"><button className="primary" disabled={busy}>Change password</button><button type="button" onClick={close}>Cancel</button></div>
-    </form>
+    </AskForm>
   );
 }

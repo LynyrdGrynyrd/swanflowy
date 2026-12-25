@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { VoiceService, VoiceSettings } from '@swanflowy/core';
 import { fail, toast } from '../ui.ts';
 import { phoneCanListen, usePhone, usesPhone } from '../voice.ts';
-import { NoAnswer, useServer } from './Part.tsx';
+import { AskForm, NoAnswer, useServer } from './Part.tsx';
 
 const isOpenAI = (url: string) => new URL(url).hostname === 'api.openai.com';
 const hostOf = (url: string) => (isOpenAI(url) ? 'OpenAI' : new URL(url).host);
@@ -21,17 +21,18 @@ export function VoiceNotes({ onChange }: { onChange: () => void }) {
     usePhone(phone);
     setOnPhone(phone);
   };
-  const change = (json: Record<string, unknown>, done: string) => void send({ json }).then(() => {
+  const change = async (json: Record<string, unknown>, done: string) => {
+    await send({ json });
     onChange();
     edit(null);
     toast(done);
-  }, fail);
+  };
   // A server before version 0.12 keeps one, and does not say its name.
   const services: VoiceService[] = !settings ? [] : settings.services ?? (settings.hasKey || settings.ready ? [{ id: 'first', name: '', ...settings }] : []);
   const isOld = !!settings && !settings.services;
   const form = (service?: VoiceService) => (
     <ServiceForm
-      key={service?.id ?? 'new'} service={service} isFirst={!services.length} close={services.length ? () => edit(null) : undefined}
+      key={service?.id ?? 'new'} service={service} isFirst={!services.length} close={services.length ? () => edit(null) : null}
       save={(changed) => change({ ...changed, ...(isOld ? {} : { id: service?.id ?? 'new' }) }, 'Saved. Say something in quick add to try it.')}
     />
   );
@@ -53,9 +54,9 @@ export function VoiceNotes({ onChange }: { onChange: () => void }) {
             <small>{[s.name && hostOf(s.url), s.model, services.length > 1 && (i ? 'when the one above does not work' : 'comes first')].filter(Boolean).join('  ·  ')}</small>
             {s.problem && <small className="error">Last time: {s.problem}</small>}
           </div>
-          {i > 0 && <button onClick={() => change({ first: s.id }, `${s.name || hostOf(s.url)} comes first now`)}>Put first</button>}
+          {i > 0 && <button onClick={() => void change({ first: s.id }, `${s.name || hostOf(s.url)} comes first now`).catch(fail)}>Put first</button>}
           <button onClick={() => edit(s.id)}>Change</button>
-          <button onClick={() => change(isOld ? { url: s.url, model: s.model, key: '' } : { remove: s.id }, 'Removed')}>Remove</button>
+          <button onClick={() => void change(isOld ? { url: s.url, model: s.model, key: '' } : { remove: s.id }, 'Removed').catch(fail)}>Remove</button>
         </div>
       )))}
       {settings && (!services.length || editing === 'new' ? form() : !isOld && editing === null && (
@@ -69,21 +70,18 @@ interface FormProps {
   service?: VoiceService;
   /** There is no other one yet. */
   isFirst: boolean;
-  save: (service: Record<string, string>) => void;
-  close?: () => void;
+  save: (service: Record<string, string>) => Promise<void>;
+  close: (() => void) | null;
 }
 
 function ServiceForm({ service, isFirst, save, close }: FormProps) {
   const openai = !service || isOpenAI(service.url);
   return (
-    <form
-      className="stack service"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const { key, ...rest } = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-        // Without a key there has to be an address of another service.
-        if (!key && !service && !rest.url) return e.currentTarget.querySelector('input')!.focus();
-        save({ ...rest, ...(key ? { key } : {}) });
+    <AskForm
+      label="Save" close={close}
+      send={async ({ key, ...rest }) => {
+        if (!key && !service && !rest.url) throw new Error('Enter a key, or the address of another service');
+        await save({ ...rest, ...(key ? { key } : {}) });
       }}
     >
       <label>{openai ? 'Key from OpenAI' : 'Key'}<input name="key" type="password" autoComplete="off" autoFocus={!isFirst} placeholder={service?.hasKey ? 'Saved on your server' : ''} /></label>
@@ -97,10 +95,6 @@ function ServiceForm({ service, isFirst, save, close }: FormProps) {
           <label>Model<input name="model" defaultValue={service?.model} placeholder="gpt-transcribe" autoCapitalize="none" /></label>
         </div>
       </details>
-      <div className="buttons">
-        <button className="primary">Save</button>
-        {close && <button type="button" onClick={close}>Cancel</button>}
-      </div>
-    </form>
+    </AskForm>
   );
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
-  addressesIn, compareTexts, create, datesIn, describeDate, finish, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, linksWritten, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
+  addressesIn, compareTexts, create, dateInside, datesIn, describeDate, finish, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, linksWritten, mirror, nodeLink, Outline, ordersBetween, orderBetween, parseInline,
   parseDue, parseQuery, parseWhen, plainText, relink, remindersAround, remindersIn, respelling, ROOT, search, searchLink, searchOf, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
 } from '../src/index.ts';
 
@@ -149,6 +149,8 @@ describe('dates', () => {
   it('describes days near today by name', () => {
     expect(describeDate('2026-12-24', now, 'en-US')).toBe('Tomorrow');
     expect(describeDate('2027-01-05 09:00', now, 'en-US')).toMatch(/^Tue, Jan 5, 2027 9:00\sAM$/);
+    expect(dateInside('2026-12-24 09:00', now, 'en-US')).toMatch(/^tomorrow 9:00\sAM$/);
+    expect(dateInside('2027-01-05', now, 'en-US')).toBe('Tue, Jan 5, 2027');
   });
 });
 
@@ -308,6 +310,8 @@ describe('import and export', () => {
     const shape = (ts: Tree[]): unknown => ts.map((t) => (t.children.length ? [t.text, shape(t.children)] : t.text));
     expect(shape(fromText('one\n\ttwo\n\t\tthree\nfour'))).toEqual([['one', [['two', ['three']]]], 'four']);
     expect(shape(fromText('* a\n    * b\n  * c\n• d'))).toEqual([['a', ['b', 'c']], 'd']);
+    // One with nothing behind it is empty, and one that is the text itself stays.
+    expect(shape(fromText('-\n◦ \n- -\n- a'))).toEqual(['', '', '-', 'a']);
     // A title above a list with dashes, when that is asked for.
     expect(shape(fromText('Packing\n- Boots\n  - Laces\n- Hat\nLater', true))).toEqual([['Packing', [['Boots', ['Laces']], 'Hat']], 'Later']);
     expect(shape(fromText('Packing\n- Boots'))).toEqual(['Packing', 'Boots']);

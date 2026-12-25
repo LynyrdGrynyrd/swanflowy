@@ -1,14 +1,15 @@
-import { randomUUID } from 'node:crypto';
-import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync, type Dirent } from 'node:fs';
-import { access, copyFile, mkdir, readdir, rename, stat, unlink } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { constants, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync, type Dirent } from 'node:fs';
+import { access, mkdir, readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { pipeline } from 'node:stream/promises';
 import { DAY, formatDate, type BackupStatus } from '@swanflowy/core';
 import { Agents } from './agents.ts';
 import { Auth } from './auth.ts';
-import { ACCESS, makeTables, type Database } from './db.ts';
+import { goOnFrom, makeTables, type Database } from './db.ts';
 import { Desk } from './desk.ts';
-import { Files, flush } from './files.ts';
+import { Files, flush, putInPlace } from './files.ts';
 
 const HOUR = 3_600_000;
 
@@ -69,23 +70,35 @@ export class Backups {
     // A disk that is not mounted must not look like an empty folder that can be filled.
     await access(to, constants.W_OK);
     const names = (entries: Dirent[]) => entries.filter((e) => e.isFile() && !e.name.endsWith('.partial')).map((e) => e.name);
-    const copyMissing = async (folder: string, wanted: (name: string) => boolean) => {
+    const copyMissing = async (folder: string, isMissing: (name: string, file: string, copy: string | null) => boolean | Promise<boolean>) => {
       const [source, target] = [join(this.db.dir, folder), join(to, folder)];
       await mkdir(target, { recursive: true });
       const there = new Set(names(await readdir(target, { withFileTypes: true })));
       for (const name of names(await readdir(source, { withFileTypes: true }))) {
-        if (there.has(name) || !wanted(name)) continue;
-        const partial = join(target, `${name}.partial`);
-        await copyFile(join(source, name), partial);
-        if ((await stat(partial)).size !== (await stat(join(source, name))).size) throw new Error(`${name} was not copied completely`);
-        await rename(partial, join(target, name));
+        const [file, copy] = [join(source, name), join(target, name)];
+        if (!(await isMissing(name, file, there.has(name) ? copy : null))) continue;
+        const partial = `${copy}.partial`;
+        // Flushed on the way, because the server would stand still for as long as that takes for a large file.
+        await pipeline(createReadStream(file), createWriteStream(partial, { flush: true }));
+        if (!(await isAsLarge(partial, file))) throw new Error(`${name} was not copied completely`);
+        putInPlace(partial, copy);
       }
     };
-    for (const folder of new Files(this.db.dir).folders()) await copyMissing(join('files', folder), () => true);
-    await copyMissing('backups', (name) => nameOf(name) !== undefined);
+    // A copy of another size is damaged, such as half of it after a power cut. The name says what has to be in it: only that takes its place.
+    for (const folder of new Files(this.db.dir).folders()) {
+      await copyMissing(join('files', folder), async (name, file, copy) => !copy || (!(await isAsLarge(copy, file)) && (await hashOf(file)) === name));
+    }
+    await copyMissing('backups', (name, _, copy) => !copy && nameOf(name) !== undefined);
     const there = await readdir(join(to, 'backups'));
     for (const name of staleBackups(there)) await unlink(join(to, 'backups', name));
   }
+}
+
+const isAsLarge = async (one: string, other: string) => (await stat(one)).size === (await stat(other)).size;
+async function hashOf(file: string): Promise<string> {
+  const digest = createHash('sha256');
+  for await (const chunk of createReadStream(file)) digest.update(chunk as Buffer);
+  return digest.digest('hex');
 }
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -111,9 +124,7 @@ export function makeBackup(db: Database, name = formatDate(new Date())): string 
     const before = extentOf(db.sql);
     db.sql.prepare('VACUUM INTO ?').run(partial);
     checkBackup(partial, before);
-    flush(partial);
-    renameSync(partial, file);
-    flush(folderOf(db.dir));
+    putInPlace(partial, file);
     // Only to read without Swanflowy. If this one fails, the backup is there.
     writeFileSync(file.replace(/\.db$/, '.opml'), db.toOpml());
   } catch (error) {
@@ -207,23 +218,7 @@ export function restoreBackup(dir: string, backup: string, keepNewer = false): s
   for (const suffix of ['-wal', '-shm']) rmSync(live + suffix, { force: true });
   copyFileSync(backup, live);
   const db = new DatabaseSync(live);
-  makeTables(db);
-  // A new identity tells every device to compare notes with the server from scratch. Those with the old one went on from here.
-  db.exec(`
-    DELETE FROM meta WHERE key IN ('went_back', 'lost');
-    INSERT INTO meta SELECT 'lost', value FROM meta WHERE key = 'epoch';
-    DELETE FROM versions WHERE node LIKE '~%';
-  `);
-  db.prepare(`UPDATE meta SET value = ? WHERE key = 'epoch'`).run(randomUUID());
-  if (!keepNewer) db.prepare(`INSERT INTO meta VALUES ('went_back', '1')`).run();
-  if (replaced) {
-    // The outline goes back in time, but not who may get in: a device, passkey or agent that was removed since has to stay out,
-    // and the others go on.
-    db.prepare('ATTACH ? AS replaced').run(aside);
-    for (const table of ACCESS.tables) db.exec(`DELETE FROM main.${table}; INSERT INTO main.${table} SELECT * FROM replaced.${table}`);
-    const keys = `key IN ('${ACCESS.keys.join("', '")}')`;
-    db.exec(`DELETE FROM main.meta WHERE ${keys}; INSERT INTO main.meta SELECT * FROM replaced.meta WHERE ${keys}`);
-  }
+  goOnFrom(db, keepNewer, replaced ? aside : null);
   db.close();
   flush(live);
   flush(dir);

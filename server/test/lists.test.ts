@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { CHECK_INS, GOALS, IDEAS, INBOX, JOURNAL, MOMENTS, NEWER, NOTES, OWN, PRIVATE, VALUES } from '@swanflowy/core';
-import { hiddenFrom, isHidden } from '../src/private.ts';
+import { CHECK_INS, GOALS, hiddenFrom, IDEAS, INBOX, JOURNAL, MOMENTS, NEWER, NOTES, OWN, PRIVATE, VALUES } from '@swanflowy/core';
+import { isHidden } from '../src/private.ts';
 
 it('which of the app’s own lists agents see: always, when the owner lets them, or never', () => {
   const [allowed, other] = [{ journal: true }, { journal: false }];

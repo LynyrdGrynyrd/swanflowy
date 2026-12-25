@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cars, HANDED_ON, isHandedOn, WAS_THERE, type Car, type FillUp, type LubeLoggerSettings } from '@swanflowy/core';
 import type { Database } from './db.ts';
 import type { Desk } from './desk.ts';
 import { HttpError, isObject } from './http.ts';
-import { keepSecret } from './secrets.ts';
+import { keepSecret, readAddress, readKey, readSecret } from './secrets.ts';
 
 /** A fill-up may still be changed or taken back: it goes out when nothing has changed for this long. */
 const QUIET = 5000;
@@ -34,7 +33,7 @@ export class LubeLogger {
   readonly #quiet: number;
   readonly #file: string;
   readonly #stop = new AbortController();
-  #kept: Kept | null = null;
+  #kept: Kept | null;
   /** The last change it knows of. */
   #seen = 0;
   /** What went wrong the last time, and until when nothing is sent. */
@@ -46,11 +45,7 @@ export class LubeLogger {
     this.#desk = desk;
     this.#quiet = quiet;
     this.#file = join(db.dir, 'lubelogger.json');
-    try {
-      this.#kept = JSON.parse(readFileSync(this.#file, 'utf8')) as Kept;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error(`Could not read ${this.#file}; set up LubeLogger again.`, error);
-    }
+    this.#kept = readSecret<Kept>(this.#file, 'set up LubeLogger again');
   }
 
   /** Never includes the key. */
@@ -65,14 +60,10 @@ export class LubeLogger {
       this.#keep(null);
     } else {
       const { url: typed, key: given } = isObject(to) ? to : {};
-      const at = URL.parse(String(typed ?? '').trim());
-      if (!at || !/^https?:$/.test(at.protocol) || at.username) throw new HttpError(400, 'The address has to start with https:// or http://');
+      const at = readAddress(typed);
       // It may be copied from one of its pages.
       const url = (at.origin + at.pathname).replace(/\/(Home|Vehicle|Login|api)(\/.*)?$/i, '').replace(/\/+$/, '');
-      // A key is only ever sent to the address it was entered for.
-      const old = this.#kept && new URL(this.#kept.url).origin === at.origin ? this.#kept.key : '';
-      const key = typeof given === 'string' ? given.trim() : old;
-      if (!/^[\x21-\x7e]{0,200}$/.test(key)) throw new HttpError(400, 'That does not look like a key');
+      const key = readKey(given, at, this.#kept);
       const signal = this.#stop.signal;
       try {
         const vehicles = await vehiclesOf({ url, key }, signal);

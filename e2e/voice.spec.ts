@@ -98,15 +98,24 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
 test('several keys: the next one is tried when one does not work', async ({ app, server, service, problems }) => {
   await app.goto(`${server.url}/#/settings`);
   await part(app, 'Voice notes');
+  const form = app.locator('form', { has: app.getByLabel(/^Key/) });
   const add = async (name: string, url: string) => {
     if (name) await app.getByRole('button', { name: 'Add another key' }).click();
-    await app.getByText('Another service').click();
+    await app.getByText('Another service', { exact: true }).click();
     await app.getByLabel(/^Key/).fill(`k-${name}`);
     if (name) await app.getByLabel('Name').fill(name);
     await app.getByLabel('Address').fill(url);
-    await app.locator('form.service').getByRole('button', { name: 'Save' }).click();
-    await expect(app.locator('form.service')).toHaveCount(0);
+    await form.getByRole('button', { name: 'Save' }).click();
   };
+  // What goes wrong is said in the form, which keeps what was filled in.
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form.getByRole('alert')).toContainText('Enter a key');
+  await add('', 'ftp://127.0.0.1/v1');
+  await expect(form.getByRole('alert')).toContainText('has to start with');
+  await expect(form.getByLabel('Key from OpenAI')).toHaveValue('k-');
+  problems.splice(0, problems.length, ...problems.filter((p) => !/status of 400/.test(p)));
+  await app.reload();
+  await part(app, 'Voice notes');
   // Nothing answers at the first one.
   await add('', 'http://127.0.0.1:9/v1');
   await add('Second', service.url);

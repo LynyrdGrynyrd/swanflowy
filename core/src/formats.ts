@@ -2,6 +2,7 @@ import type { Tree } from './commands.ts';
 import type { Outline } from './outline.ts';
 import { link, oneLine } from './text.ts';
 import { isKind, type Kind, type Node, type Priority } from './types.ts';
+import { readFileRef } from './validate.ts';
 
 /** What export needs; lets the server export straight from its database. */
 export type Source = Pick<Outline, 'get' | 'children'>;
@@ -84,7 +85,7 @@ export function fromOpml(xml: string): Tree[] {
     if (attrs._mirrorOf) tree.mirrorRef = attrs._mirrorOf;
     if (attrs._files) {
       try {
-        tree.files = (JSON.parse(attrs._files) as Node['files']).filter((f) => /^[\da-f]{64}$/.test(f.hash) && typeof f.id === 'string');
+        tree.files = (JSON.parse(attrs._files) as unknown[]).map(readFileRef).filter((f) => f !== null);
       } catch { /* leave the bullet without its attachments */ }
     }
     (stack.at(-1)?.children ?? top).push(tree);
@@ -148,7 +149,9 @@ export function toText(o: Source, ids: readonly string[]): string {
   return lines.join('\n');
 }
 
-const DASH = /^[-*+•◦▪‣–][ \t\u00a0]+/;
+/** What stands in front of the lines of a list, in the text of other programs. */
+export const DASHES = '-*+•◦▪‣–';
+const DASH = new RegExp(`^[${DASHES}](?:[ \\t\\u00a0]+|$)`);
 
 /** Indented or bulleted text to a tree. Blank lines are dropped. With `titled`, a line without a dash is the title of the ones with a dash below it. */
 export function fromText(text: string, titled = false): Tree[] {
@@ -172,7 +175,7 @@ export function fromText(text: string, titled = false): Tree[] {
       tree.kind = 'quote';
       rest = quote[1]!;
     } else {
-      rest = rest.replace(DASH, '').replace(/^[-•]$/, '');
+      rest = rest.replace(DASH, '');
       const box = rest.match(/^\[( |x|X|\?|COMPLETE)\] ?/);
       if (box) {
         rest = rest.slice(box[0].length);

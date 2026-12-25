@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Flag } from 'lucide-react';
 import {
-  addDays, addTo, describeDate, describeDue, dueIn, formatDate, INBOX, isFirst, joinDue, letGo, newFirst, putFirst, takeBack, titleOf, toClose, type Node,
+  addDays, addTo, describeDate, describeDue, dueIn, formatDate, INBOX, isFirst, joinDue, letGo, newFirst, putFirst, takeBack, toClose, type Node,
 } from '@swanflowy/core';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { AboutToday } from '../journal/CheckLine.tsx';
 import { undo } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
 import { leave } from '../outline/motion.ts';
-import { nameOf } from '../outline/names.ts';
+import { labelOf, nameOf } from '../outline/names.ts';
 import { CheckMark } from '../outline/RowView.tsx';
 import { rowOf, run } from '../screen.ts';
 import { useStore } from '../store.ts';
@@ -23,7 +23,6 @@ const HANDFUL = 4;
 const NOTHING = 'That was all of it.';
 const STEPS = ['left', 'inbox', 'tomorrow', 'journal', 'end'] as const;
 const close = () => ui.set({ closing: null });
-const name = (n: Node) => titleOf(n.text) || 'Untitled';
 
 /** The end of a day, one step after the other. What is decided is kept at once, so it can be stopped anywhere, and begun again with what is left. */
 export function CloseDay() {
@@ -56,7 +55,7 @@ function Steps({ now }: { now: Date }) {
     leave(entry, false);
     run([letGo(node, now)]);
     const due = dueIn(outline.get(node.id)!);
-    toast(due ? `Skipped. Next: ${describeDate(due.date)}` : `No date any more. It is still in ${nameOf(node.parent)}`, { label: 'Undo', run: undo });
+    toast(due ? `Skipped. Next: ${describeDate(due.date, now)}` : `No date any more. It is still in ${nameOf(node.parent)}`, { label: 'Undo', run: undo });
   };
   return (
     <Veil close={close}>
@@ -71,7 +70,7 @@ function Steps({ now }: { now: Date }) {
         {step === 'journal' && <Step key={step} title="How was today?"><AboutToday day={formatDate(now)} /></Step>}
         {isEnd && (
           <Step key={step} title="Done for today" about={first.length
-            ? <>Tomorrow begins with {first.map((n, i) => <span key={n.id}>{i > 0 && (i < first.length - 1 ? ', ' : ' and ')}<b>{name(n)}</b></span>)}. The rest can wait.</>
+            ? <>Tomorrow begins with {first.map((n, i) => <span key={n.id}>{i > 0 && (i < first.length - 1 ? ', ' : ' and ')}<b>{labelOf(n.id)}</b></span>)}. The rest can wait.</>
             : 'The rest can wait until tomorrow.'} />
         )}
         <div className="actions">
@@ -118,11 +117,11 @@ function Choice({ node, now, drop }: { node: Node; now: Date; drop?: (node: Node
   const due = dueIn(node);
   const when = due && describeDue(joinDue(due.date, due.repeat), now);
   const small = [when !== 'Today' && when, listOf(node)].filter(Boolean).join('  ·  ');
-  const way = (label: string, act: (entry: HTMLElement) => void) => <button aria-label={`${label}: ${name(node)}`} onClick={() => act(entry.current!)}>{label}</button>;
+  const way = (label: string, act: (entry: HTMLElement) => void) => <button aria-label={`${label}: ${labelOf(node.id)}`} onClick={() => act(entry.current!)}>{label}</button>;
   return (
     <div className={`entry${node.priority ? ` p${node.priority}` : ''}`} ref={entry} data-later="Tomorrow" onPointerDown={(e) => swipe(e, () => complete(node, entry.current!), () => later(node, entry.current!, now))}>
-      <button className="check" role="checkbox" aria-checked={false} aria-label={`Complete ${name(node)}`} onClick={() => complete(node, entry.current!)}><CheckMark /></button>
-      <button className="what" onClick={() => ui.set({ sheet: node.id })}><span>{name(node)}</span>{small && <small>{small}</small>}</button>
+      <button className="check" role="checkbox" aria-checked={false} aria-label={`Complete ${labelOf(node.id)}`} onClick={() => complete(node, entry.current!)}><CheckMark /></button>
+      <button className="what" onClick={() => ui.set({ sheet: node.id })}><span>{labelOf(node.id)}</span>{small && <small>{small}</small>}</button>
       <div className="buttons">
         {way('Tomorrow', (el) => later(node, el, now))}
         {way('Another day', () => addDate(rowOf(node.id)!))}
@@ -184,7 +183,7 @@ function Tomorrow({ nodes, count, now }: { nodes: Node[]; count: number; now: Da
         return (
           <button key={n.id} className={`entry${n.priority ? ` p${n.priority}` : ''}`} aria-pressed={isIt} disabled={isFull && !isIt} onClick={() => choose(n)}>
             <Flag size={17} />
-            <span className="what"><span>{name(n)}</span>{listOf(n) && <small>{listOf(n)}</small>}</span>
+            <span className="what"><span>{labelOf(n.id)}</span>{listOf(n) && <small>{listOf(n)}</small>}</span>
             {due && <span className="when">{describeDate(due.date, now)}</span>}
           </button>
         );

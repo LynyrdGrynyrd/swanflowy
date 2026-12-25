@@ -7,7 +7,7 @@ export const nameOf = (id: string) => (id === ROOT ? 'Home' : inWords(outline.ge
 const inWords = (text: string) =>
   parseInline(text).map((s) => (s.syntax ? '' : s.date ? describeDue(joinDue(s.date, s.repeat ?? null)) : s.text)).join('');
 
-/** What a link to it says. It stays in the text, and "Today" is wrong tomorrow. */
+/** The same without its dates: where they are shown next to it, and in the text of a link, which would still say "Today" tomorrow. */
 export const labelOf = (id: string) => titleOf(outline.get(id)?.text ?? '') || nameOf(id);
 
 /** Where a bullet is: the names of all that it is in, from the top. */

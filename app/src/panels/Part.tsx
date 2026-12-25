@@ -68,7 +68,39 @@ export function useDevice<T>(ask: () => Promise<T>) {
   return [now, setNow] as const;
 }
 
-/** For a form that waits for an answer, and says itself what went wrong. */
+interface AskFormProps {
+  /** What the button says. */
+  label: string;
+  /** What to do with what was filled in. */
+  send: (typed: Record<string, string>) => Promise<void>;
+  /** Null when there is nothing to go back to. */
+  close: (() => void) | null;
+  /** In a frame, between other things. */
+  isBanner?: boolean;
+  children: React.ReactNode;
+}
+
+/** A form that waits for an answer. When something goes wrong it says so, and keeps what was filled in. */
+export function AskForm({ label, send, close, isBanner = false, children }: AskFormProps) {
+  const { busy, error, attempt } = useAttempt();
+  const submit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const typed = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+    void attempt(() => send(typed));
+  };
+  return (
+    <form className={isBanner ? 'stack banner' : 'stack'} onSubmit={submit}>
+      {children}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="buttons">
+        <button className="primary" disabled={busy}>{busy ? 'One moment…' : label}</button>
+        {close && <button type="button" onClick={close}>Cancel</button>}
+      </div>
+    </form>
+  );
+}
+
+/** For what waits for an answer, and says itself what went wrong. */
 export function useAttempt() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

@@ -535,6 +535,25 @@ describe('a second backup folder', () => {
     expect(existsSync(join(second, 'my own file.txt'))).toBe(true);
   });
 
+  it('replaces a damaged attachment there, but never by one that is damaged here', async () => {
+    await setUp();
+    const second = join(dir, 'second');
+    const [here, copy] = [join(dir, 'data', 'files', hash.slice(0, 2)), join(second, 'files', hash.slice(0, 2))];
+    mkdirSync(here, { recursive: true });
+    mkdirSync(second);
+    writeFileSync(join(here, hash), content);
+    const backups = new Backups(db, second);
+    await backups.run();
+    writeFileSync(join(copy, hash), '');
+    await backups.run();
+    expect(readFileSync(join(copy, hash))).toEqual(content);
+    writeFileSync(join(here, hash), 'half');
+    await backups.run();
+    expect(readFileSync(join(copy, hash))).toEqual(content);
+    expect(listed(copy)).toEqual([hash]);
+    expect(backups.status().problem).toBeNull();
+  });
+
   it('says so when the folder is not there, instead of filling an empty place', async () => {
     const second = join(dir, 'not mounted');
     const backups = new Backups(db, second);

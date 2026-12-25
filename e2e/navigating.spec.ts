@@ -38,6 +38,41 @@ test('open a bullet, go back, and follow the trail', async ({ app }) => {
   await expect(app.locator('.title .text')).toHaveText('House');
 });
 
+test('links in the menu and the trail begin at the top, and open in another tab with Ctrl', async ({ app }) => {
+  await write(app, `
+    House
+      Kitchen
+        ${Array.from({ length: 60 }, (_, i) => `Tile ${i + 1}`).join('\n        ')}
+  `);
+  await bullet(app, 'Kitchen').locator('> .line .bullet').click();
+  await app.evaluate(() => scrollTo(0, 900));
+  await app.getByRole('navigation').getByText('House').click();
+  await expect(app.locator('.title .text')).toHaveText('House');
+  expect(await app.evaluate(() => scrollY)).toBe(0);
+  const upcoming = app.locator('aside').getByRole('link', { name: 'Upcoming' });
+  const [tab] = await Promise.all([app.context().waitForEvent('page'), upcoming.click({ modifiers: ['ControlOrMeta'] })]);
+  await expect(tab.getByRole('heading', { name: 'Upcoming' })).toBeVisible();
+  await expect(app.locator('.title .text')).toHaveText('House');
+  await upcoming.click();
+  await expect(app.getByRole('heading', { name: 'Upcoming' })).toBeVisible();
+});
+
+test('closing the menu in a narrow window does not hide it in a wide one', async ({ app }) => {
+  await app.setViewportSize({ width: 800, height: 800 });
+  await app.reload();
+  await app.getByRole('button', { name: 'Menu', exact: true }).click();
+  await app.locator('aside').getByRole('link', { name: 'Today' }).click();
+  await expect(app.locator('aside.open')).toHaveCount(0);
+  await app.setViewportSize({ width: 1300, height: 800 });
+  await app.reload();
+  await expect(app.locator('aside.open')).toBeVisible();
+  // There it is a choice, which stays.
+  await app.getByRole('button', { name: 'Menu', exact: true }).click();
+  await app.reload();
+  await expect(app.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await expect(app.locator('aside.open')).toHaveCount(0);
+});
+
 test('the title can be edited, but not moved, copied, selected or deleted from its own page', async ({ app }) => {
   await write(app, HOUSE);
   await caretIn(app, 'Kitchen');

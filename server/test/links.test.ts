@@ -77,6 +77,8 @@ describe('reading a page', () => {
   let site: Server;
   let url: string;
   let seen: Record<string, unknown>[];
+  // Packing it takes a while, and the clock of who reads it is not to run meanwhile.
+  const bomb = gzipSync(Buffer.alloc(200 * 1024 * 1024));
   /** Everything is at home in a test, so what may be opened is not asked. */
   const readAll = (path: string, withText: boolean, wait = 3000) => readPage(url + path, withText, AbortSignal.timeout(wait), () => true);
   const read = async (path: string, wait?: number) => (await readAll(path, false, wait))?.title ?? null;
@@ -103,7 +105,7 @@ describe('reading a page', () => {
         '/endless': () => { res.writeHead(200, { 'content-type': 'text/html' }); res.write(page); },
         '/long': () => { res.writeHead(200, { 'content-type': 'text/html' }); res.write(page); setTimeout(() => res.end('<body><p>All about it'), 30); },
         '/silent': () => {},
-        '/bomb': () => html(gzipSync(Buffer.alloc(200 * 1024 * 1024)), { 'content-encoding': 'gzip' }),
+        '/bomb': () => html(bomb, { 'content-encoding': 'gzip' }),
       };
       (paths[req.url!] ?? (() => res.writeHead(404).end()))();
     });

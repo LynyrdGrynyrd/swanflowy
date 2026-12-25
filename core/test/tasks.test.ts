@@ -237,6 +237,7 @@ describe('writing a task down', () => {
     const texts = (s: string, as: 'todo' | 'note' | 'idea' = 'idea') => captured(s, as, { now: NOW }).map((t) => [t.kind, t.text, ...t.children.map((k) => k.text)].join(' / '));
     // This is how Chrome shares several tabs at once.
     expect(texts('1. https://a.com/x\n2. https://b.org/?q=1\n3. https://a.com/x')).toEqual(['idea / https://a.com/x', 'idea / https://b.org/?q=1']);
+    expect(texts('◦ https://a.com/x\n– https://b.org/?q=1')).toEqual(['idea / https://a.com/x', 'idea / https://b.org/?q=1']);
     expect(texts('https://a.com/tomorrow\n\n- https://b.org', 'todo')).toEqual(['todo / https://a.com/tomorrow', 'todo / https://b.org']);
     expect(texts('Heat pumps [2026]\nhttps://a.com/x_(y)\nThey are quiet.', 'note')).toEqual(['bullet / [Heat pumps 2026](https://a.com/x_(y)) / They are quiet.']);
     expect(texts('https://a.com\nis nice')).toEqual(['idea / https://a.com / is nice']);

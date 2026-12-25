@@ -9,7 +9,7 @@ import { Calendars } from './calendar.ts';
 import type { Database } from './db.ts';
 import { Desk } from './desk.ts';
 import { Files } from './files.ts';
-import { bearerOf, HttpError, isSecure, json, readBody, readJson } from './http.ts';
+import { bearerOf, HttpError, isSecure, json, readBody, readJson, textOf } from './http.ts';
 import { Keys } from './keys.ts';
 import { Links, type LinkOptions } from './links.ts';
 import { LubeLogger, type LubeLoggerOptions } from './lubelogger.ts';
@@ -101,7 +101,7 @@ export function createApp(options: AppOptions): Server {
       const body = await readJson(req);
       if (auth.isSetUp) throw new HttpError(409, 'This server already has a password');
       const password = goodPassword(body.password);
-      await guard(req, () => auth.checkSetupCode(String(body.code ?? '')), 'That setup code is not right');
+      await guard(req, () => auth.checkSetupCode(textOf(body.code)), 'That setup code is not right');
       if (auth.isSetUp) throw new HttpError(409, 'This server already has a password');
       await auth.setPassword(password);
       // The `reset-password` of an older server leaves them.
@@ -180,7 +180,7 @@ export function createApp(options: AppOptions): Server {
     },
     'POST /api/passkeys': async ({ req, res, session }) => {
       const body = await readJson(req, 20_000);
-      return json(req, res, 201, passkeys.add(typeof body.name === 'string' ? body.name : '', body.passkey, addressAsked(req), `add ${session.id}`));
+      return json(req, res, 201, passkeys.add(textOf(body.name), body.passkey, addressAsked(req), `add ${session.id}`));
     },
     'POST /api/passkeys/only': async ({ req, session }) => {
       const { only, passkey = null } = await readJson(req);
@@ -196,7 +196,7 @@ export function createApp(options: AppOptions): Server {
     'POST /api/agents': async ({ req, res }) => {
       const body = await readJson(req);
       if (!isAccess(body.access)) throw new HttpError(400, 'Choose what it may do');
-      return json(req, res, 201, agents.create(String(body.name ?? ''), body.access));
+      return json(req, res, 201, agents.create(textOf(body.name), body.access));
     },
     'POST /api/agents/([0-9a-f]{16})': async ({ req, id }) => {
       const body = await readJson(req);
@@ -238,7 +238,7 @@ export function createApp(options: AppOptions): Server {
     'GET /api/calendars': () => calendars.list,
     'POST /api/calendars': async ({ req }) => calendars.change(await readJson(req)),
     'GET /api/appointments': ({ url }) => calendars.appointments(url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''),
-    'POST /api/import/todoist': async ({ req }) => readTodoist(String((await readJson(req)).token ?? '').trim(), options.todoist),
+    'POST /api/import/todoist': async ({ req }) => readTodoist(textOf((await readJson(req)).token).trim(), options.todoist),
   };
 
   const server = createServer((req, res) => {
@@ -349,7 +349,7 @@ export function createApp(options: AppOptions): Server {
   async function checkOwner(req: IncomingMessage, given: { password?: unknown; passkey?: unknown }, purpose: string, status = 401) {
     if (given.passkey !== undefined) return guard(req, () => passkeys.check(given.passkey, purpose), 'That passkey did not work. It may be for another address, or removed here.', status);
     if (passkeys.only) throw new HttpError(403, 'Only passkeys are allowed. In the Android app, that needs the newest version of it.');
-    await guard(req, () => auth.checkPassword(String(given.password ?? '').slice(0, 1000)), 'Wrong password', status);
+    await guard(req, () => auth.checkPassword(textOf(given.password).slice(0, 1000)), 'Wrong password', status);
   }
 
   /** What a passkey is asked for in place of the password by somebody who is signed in. */
@@ -358,7 +358,7 @@ export function createApp(options: AppOptions): Server {
   }
 
   function signIn(req: IncomingMessage, res: ServerResponse, body: Record<string, unknown>) {
-    const token = auth.createSession(String(body.device ?? ''));
+    const token = auth.createSession(textOf(body.device));
     if (body.token === true) return json(req, res, 200, { token });
     res.setHeader('Set-Cookie', cookie(req, token, COOKIE_DAYS));
     return json(req, res, 200, {});

@@ -3,7 +3,7 @@ import type { Place, Services } from '@swanflowy/core';
 import { api } from '../data/engine.ts';
 import { WeatherSource } from '../journal/WeatherSource.tsx';
 import { fail } from '../ui.ts';
-import { ServerPart, type OnServer } from './Part.tsx';
+import { AskForm, ServerPart, type OnServer } from './Part.tsx';
 
 /** The place of which the journal gets the weather. A server before version 0.14 has no such thing, and then neither has this page. */
 export function Weather({ now, send }: OnServer<Services>) {
@@ -14,11 +14,7 @@ export function Weather({ now, send }: OnServer<Services>) {
     setFound(null);
   };
   const choose = (weather: Place | null) => void send({ json: { weather } }).then(done, fail);
-  const find = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const name = String(new FormData(e.currentTarget).get('name'));
-    void api.json<Place[]>(`/api/services/places?name=${encodeURIComponent(name)}`).then(setFound, fail);
-  };
+  const find = async ({ name }: Record<string, string>) => setFound(await api.json<Place[]>(`/api/services/places?name=${encodeURIComponent(name!)}`));
   return (
     <ServerPart title="Weather" value={now && (now.weather ?? false)} now={({ place }) => (place ? place.split(',')[0] : 'Off')}>
       {({ place, problem }) => (
@@ -30,13 +26,9 @@ export function Weather({ now, send }: OnServer<Services>) {
           {place && !changing ? (
             <div className="buttons"><button onClick={() => change(true)}>Another place</button><button onClick={() => choose(null)}>Turn off</button></div>
           ) : (
-            <form className="stack" onSubmit={find}>
+            <AskForm label="Find" send={find} close={changing ? done : null}>
               <label>Town<input name="name" required minLength={2} maxLength={100} autoComplete="off" autoFocus={changing} placeholder="Name or ZIP code" /></label>
-              <div className="buttons">
-                <button className="primary">Find</button>
-                {changing && <button type="button" onClick={done}>Cancel</button>}
-              </div>
-            </form>
+            </AskForm>
           )}
           {found && !found.length && <p>No such place was found. Try the nearest larger town.</p>}
           {found && found.length > 0 && (

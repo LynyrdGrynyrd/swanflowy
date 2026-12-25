@@ -126,10 +126,14 @@ export function applyTheme() {
   if (isNative) void SystemBars.setStyle({ style: { auto: SystemBarsStyle.Default, light: SystemBarsStyle.Light, dark: SystemBarsStyle.Dark }[theme] });
 }
 
+/** Where the menu lies over the page. What is done to it there says nothing about a wide window. */
+export const NARROW = matchMedia('(max-width: 900px)');
+export const isNarrow = () => NARROW.matches;
+
 export function setPreference(patch: Partial<Pick<UiState, 'showDone' | 'theme' | 'sidebar'>>) {
   ui.set(patch);
   if (patch.showDone !== undefined) save('showDone', patch.showDone ? 'yes' : 'no');
-  if (patch.sidebar !== undefined) save('sidebar', patch.sidebar ? 'yes' : 'no');
+  if (patch.sidebar !== undefined && !isNarrow()) save('sidebar', patch.sidebar ? 'yes' : 'no');
   if (patch.theme !== undefined) {
     save('theme', patch.theme);
     applyTheme();
