@@ -155,9 +155,9 @@ the page. This is off until you turn it on in the same place. Then your server s
 the page to OpenAI, which [does not train on them, but may keep them for up to 30
 days](https://developers.openai.com/api/docs/guides/your-data). It never sends the address, your notes or your tags: the
 server itself picks from the answer the tags that you use already, or one new one. A page that anybody can open who
-knows its address, such as a shared document, is sent like any other. Links that have a tag or a note are left alone. In
-December 2026, about forty pages cost a cent. *What they did* under *Settings → Agents* undoes one, or all of them at
-once.
+knows its address, such as a shared document, is sent like any other. Links that you saved before get them too; those that
+have a tag or a note are left alone. In December 2026, about forty pages cost a cent. *What they did* under *Settings →
+Agents* undoes one, or all of them at once.
 
 ## Calendars
 

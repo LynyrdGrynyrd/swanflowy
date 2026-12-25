@@ -74,6 +74,8 @@ test('tags and a line about each page: with a key from OpenAI, and only when tha
   await part(app, 'Links');
   const box = app.getByLabel('Add a tag and a line about it');
   await expect(box).toBeDisabled();
+  // Before that is turned on, it says what is sent, and to whom.
+  await expect(app.locator('.part .part').filter({ hasText: 'Links' }).locator('p').last()).toContainText('the words of the page, and nothing else, go to OpenAI');
   await app.getByRole('button', { name: 'Add a key' }).click();
   await app.getByLabel('Key from OpenAI').fill('k-123');
   await app.locator('form', { has: app.getByLabel('Key from OpenAI') }).getByRole('button', { name: 'Save' }).click();
