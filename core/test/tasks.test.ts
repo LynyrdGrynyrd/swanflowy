@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  addTo, agenda, captured, datesIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, isPages, layout, moveDue, nextDue, NOTES, Outline, postpone, setDone, splitDue, parseDue, parseInline, parseQuery,
+  addTo, agenda, captured, datesIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, isPages, layout, mirror, moveDue, nextDue, nextStep, NOTES, Outline, postpone, setDone, splitDue, parseDue, parseInline, parseQuery,
   purge, readTask, remindersIn, remove, ROOT, spoken, toggleDone, toOpml, fromOpml, toText, withDue, withoutSaved, withWords, type Tree,
 } from '../src/index.ts';
 
@@ -388,6 +388,34 @@ describe('what is due', () => {
     // A date that is typed is another one, and can be taken out again.
     expect(type('Call', 'Call @2026-12-25', 'Call @2026-12-25 mom', 'Call @2026-12-2')).toBe('Call @2026-12-2');
     expect(type('Call @2026-12-31', 'Call @2026-12-25', 'Call @2026-12-25 mom')).toBe('Call @2026-12-25 mom @2026-12-31');
+  });
+});
+
+describe('what comes next in a project', () => {
+  const next = (text: string) => {
+    const o = build(fromText(text));
+    return nextStep(o, o.children(ROOT)[0]!)?.text;
+  };
+  it('is the first open to-do in it, in the order of its owner, however deep', () => {
+    expect(next('- Kitchen\n  - Colors\n    - green\n  - [ ] Call the plumber\n  - [ ] !1 Pay @2026-12-01')).toBe('Call the plumber');
+    expect(next('- Kitchen\n  - Walls\n    - North\n      - [ ] Paint\n  - [ ] Call the plumber')).toBe('Paint');
+    expect(next('- Kitchen\n  - [ ] Order tiles\n    - [ ] Measure')).toBe('Order tiles');
+  });
+  it('is nothing that is done, or in something that is done', () => {
+    expect(next('- Kitchen\n  - [x] Measure\n  - [x] First try\n    - [ ] Buy a saw\n  - [ ] Order tiles')).toBe('Order tiles');
+    expect(next('- Kitchen\n  - [x] Measure')).toBeUndefined();
+  });
+  it('is nothing without a to-do: not a date, an idea, or an empty box', () => {
+    for (const text of ['- Kitchen', '- [ ] Kitchen', '- Kitchen\n  - Dinner @2026-12-24\n  - [?] Skylight\n  - [ ] ']) expect(next(text)).toBeUndefined();
+  });
+  it('can be a mirror of a to-do from elsewhere, for as long as that is not in the trash', () => {
+    const o = build(fromText('- Kitchen\n- [ ] Call Ana\n- Kitchen again'));
+    const [card, ana] = o.children(ROOT) as [string, string];
+    o.run(mirror(o, ana, card, null).drafts);
+    expect(nextStep(o, card)?.id).toBe(ana);
+    // Deleted with the mirror still there, it would live on in its place. Another device may not know the mirror.
+    o.run([{ t: 'set', id: ana, f: 'deleted', v: 5 }]);
+    expect(nextStep(o, card)).toBeUndefined();
   });
 });
 

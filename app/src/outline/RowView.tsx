@@ -1,6 +1,6 @@
 import { memo, useCallback, useState, useSyncExternalStore } from 'react';
 import { Download, File as FileIcon, Lightbulb, Play, X } from 'lucide-react';
-import { checkIns, describeDate, formatDate, isDay, isMoments, isOnlyCheckIns, nodeLink, NOTES, titleOf, type FileRef, type Node, type Row } from '@swanflowy/core';
+import { checkIns, describeDate, dueIn, formatDate, isDay, isMoments, isOnlyCheckIns, nextStep, nodeLink, NOTES, titleOf, type FileRef, type Node, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { openFile, showsInline, useFileUrl } from '../data/files.ts';
 import { DayInWords } from '../journal/CheckLine.tsx';
@@ -69,6 +69,7 @@ export function RowParts({ row, count }: { row: Row; count?: boolean }) {
         <Texts row={row} node={node} readOnly={broken} />
         {broken && <p className="hint">The original is in the trash. <button data-act="restore-original">Restore it</button></p>}
         <Files node={node} />
+        {count && node.done === null && <NextStep of={row.cid} />}
       </div>
       {kids > 0 && <span className="count">{kids}</span>}
       <More name={name} />
@@ -98,6 +99,13 @@ export function Texts({ row, node, readOnly, title }: { row: Row; node: Node; re
 function FirstLine({ of }: { of: string }) {
   const line = useSyncExternalStore(outline.subscribe, () => titleOf(outline.content(outline.children(of)[0] ?? '')?.text ?? ''));
   return line && <p className="hint first-line" data-act="open">{line}</p>;
+}
+
+/** What to do next in a card, and when. The card itself is not drawn again when something in it changes. */
+function NextStep({ of }: { of: string }) {
+  const next = useSyncExternalStore(outline.subscribe, () => nextStep(outline, of));
+  const due = next && dueIn(next);
+  return next && <p className="hint next" data-act="open"><span>Next: {labelOf(next.id)}</span>{due && <span><i> · </i>{describeDate(due.date)}</span>}</p>;
 }
 
 export function Files({ node }: { node: Node }) {

@@ -1,4 +1,4 @@
-import { isDay, isMoments, OWN, ROOT, type Capture, type CheckIn, type FileRef, type TextField } from '@swanflowy/core';
+import { isDay, isMoments, isPlan, OWN, ROOT, type Capture, type CheckIn, type FileRef, type TextField } from '@swanflowy/core';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { isNative, messageOf } from './data/api.ts';
 import { outline } from './data/engine.ts';
@@ -61,6 +61,8 @@ export interface UiState {
   checkIn: { id?: string } | null;
   /** Writing down a fill-up, for this car or that of last time. */
   fillUp: { car?: string } | null;
+  /** A new card or account, for this page. */
+  newCard: string | null;
   /** Choosing a page to add to the menu. */
   addPage: boolean;
   /** The page with goals or values that begins again. */
@@ -95,7 +97,7 @@ export const save = (key: string, value: string) => {
 };
 
 /** The boxes that lie over the page, all closed, the lowest last. Two are not among them: the quick box stays open below the others, and the end of the day below that. */
-export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, fillUp: null, addPage: false, newYear: null, picture: null, help: false, sheet: null } satisfies Partial<UiState>;
+export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, fillUp: null, newCard: null, addPage: false, newYear: null, picture: null, help: false, sheet: null } satisfies Partial<UiState>;
 
 /** Nothing selected, in either way. */
 export const UNSELECTED = { selection: null, picked: null } satisfies Partial<UiState>;
@@ -174,7 +176,7 @@ function captureFor({ page, root }: UiState): CaptureRequest {
   if (page === 'ideas') return { as: 'idea' };
   if (page === 'today') return { as: 'todo', today: true };
   const kind = OWN[root]?.takes;
-  return kind || root === ROOT ? { as: kind ?? 'todo' } : { as: isDay(root) || ADDED.includes(root) || isMoments(outline, root) ? 'note' : 'todo', to: root };
+  return kind || root === ROOT ? { as: kind ?? 'todo' } : { as: isDay(root) || isPlan(root) || ADDED.includes(root) || isMoments(outline, root) ? 'note' : 'todo', to: root };
 }
 
 /** Opens the quick box, set up for the page it is opened from. */

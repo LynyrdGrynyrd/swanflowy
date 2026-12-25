@@ -1,5 +1,5 @@
 import { addDays, formatDate, isDay, parseDate } from './dates.ts';
-import { isBlank } from './id.ts';
+import { isBlank, isPlan } from './id.ts';
 import { openList } from './lists.ts';
 import type { Outline } from './outline.ts';
 import { fold } from './search.ts';
@@ -195,7 +195,8 @@ export const questions = (o: Outline) => checkIns(o).filter((c) => c.kind === 'w
 export function readDay(o: Outline, day: string, asked = questions(o)): Day {
   const node = o.get(day);
   if (!node || o.isDeleted(day)) return { day, values: NOTHING, written: [] };
-  const written = o.children(day).map((id) => o.content(id)).filter((n): n is Node => n !== undefined && !isBlank(n));
+  // What was planned is not what happened.
+  const written = o.children(day).map((id) => o.content(id)).filter((n): n is Node => n !== undefined && !isBlank(n) && !isPlan(n.id));
   const answered = asked.filter((c) => written.some((n) => isAnswer(n, c)));
   return { day, values: answered.length ? new Map([...valuesOf(node), ...answered.map((c) => [c.key, 1] as const)]) : valuesOf(node), written };
 }

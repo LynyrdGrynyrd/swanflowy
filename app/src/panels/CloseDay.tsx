@@ -3,6 +3,7 @@ import { Flag } from 'lucide-react';
 import {
   addDays, addTo, describeDate, describeDue, dueIn, formatDate, INBOX, isFirst, joinDue, letGo, newFirst, putFirst, takeBack, toClose, type Node,
 } from '@swanflowy/core';
+import { openPlan } from '../address.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { AboutToday } from '../journal/CheckLine.tsx';
 import { undo } from '../outline/actions.ts';
@@ -74,7 +75,7 @@ function Steps({ now }: { now: Date }) {
             : 'The rest can wait until tomorrow.'} />
         )}
         <div className="actions">
-          {!isEnd && <button onClick={close}>Stop here</button>}
+          {isEnd ? <button onClick={() => openPlan(formatDate(addDays(now, 1)))}>Plan tomorrow…</button> : <button onClick={close}>Stop here</button>}
           <button className="primary" onClick={isEnd ? close : goOn}>{isEnd ? 'Done' : 'Next'}</button>
         </div>
       </div>

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { bullet, choose, day, expect, expectOutline, inMenu, menu, part, test, write } from './fixtures.ts';
+import { bullet, choose, day, expect, expectOutline, inMenu, menu, outlineOf, part, test, write } from './fixtures.ts';
 
 const side = (page: Page, name: string | RegExp) => page.locator('aside').getByRole('link', { name });
 const today = () => new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
@@ -102,6 +102,54 @@ test('a page for plans comes with a to-do for every week', async ({ app }) => {
   await expect(date).toContainText('19:00 every sun');
   await date.click();
   await expect(app.getByLabel('Repeat')).toHaveValue('every sun');
+  // The quarter comes back too, on its first day.
+  await expect(bullet(app, 'Write the quarter').locator('> .line .date')).toContainText('every 3 months');
+});
+
+test('the week is planned on one page, and the next one begins there', async ({ app }) => {
+  // Made with version 0.14, and changed since.
+  await write(app, `
+    Plans
+      This quarter
+      This week
+        Finish the slides
+        Call Ana @${day(1)} 15:00
+      Earlier
+    Chores
+      Garden @${day(-2)}
+      Bins @${day(0)}
+      Far away @${day(8)}`);
+  for (const text of ['Call Ana', 'Garden', 'Bins', 'Far away']) await menu(app, text, 'To-do');
+  // Not on every page.
+  await bullet(app, 'Chores').locator('> .line .bullet').click();
+  await expect(app.getByRole('button', { name: 'Begin a new week' })).toHaveCount(0);
+  await app.goBack();
+  await bullet(app, 'Plans').locator('> .line .bullet').click();
+  const days = app.getByRole('list', { name: 'The next days' }).getByRole('listitem');
+  await expect(days).toHaveCount(8);
+  await expect(days.nth(0)).toHaveText('Today Bins');
+  await expect(days.nth(1)).toHaveText('Tomorrow Call Ana 3:00 PM');
+  await expect(days.nth(2)).toHaveText(/–$/);
+  await expect(app.getByRole('link', { name: 'Overdue 1' })).toHaveAttribute('href', '#/today');
+  // It keeps up with what is written below it.
+  await app.getByRole('checkbox', { name: 'Call Ana' }).click();
+  await expect(days.nth(1)).toHaveText('Tomorrow –');
+  await app.keyboard.press('Control+z');
+  await expect(days.nth(1)).toHaveText('Tomorrow Call Ana 3:00 PM');
+
+  const begin = app.getByRole('button', { name: 'Begin a new week' });
+  const written = () => outlineOf(app).then((all) => all.map((line) => line.replace(/ @?(Tomorrow|\d{4}-).*/, '')));
+  const before = ['This quarter', 'This week', '  Finish the slides', '  Call Ana', 'Earlier'];
+  await expect.poll(written).toEqual(before);
+  await begin.click();
+  await expect(app.locator('.toast')).toContainText('is under Earlier');
+  await expect.poll(written).toEqual(['This quarter', 'This week', '  Call Ana', 'Earlier', `  + Until ${today()}`]);
+  await app.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(written).toEqual(before);
+  await begin.click();
+  await begin.click();
+  await expect(app.locator('.toast')).toContainText('There is nothing to put away');
+  await expect.poll(written).toHaveLength(5);
 });
 
 test('the journal goes to a spreadsheet, and comes back from it', async ({ app, server }) => {

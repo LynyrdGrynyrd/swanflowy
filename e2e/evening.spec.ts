@@ -128,6 +128,74 @@ test('the day is closed on a phone, one step after the other and without a netwo
   await isTime(phone);
 });
 
+test('tomorrow is planned after that, without a network, and is on Today in the morning', async ({ device }) => {
+  const [phone, laptop] = [await device(devices['Pixel 7']), await device()];
+  await phone.clock.setFixedTime(new Date(`${TODAY}T10:00:00`));
+  await todos(phone, `Read the contract @${TOMORROW}`, `Call Ana @${TOMORROW} 15:00`);
+  await track(phone);
+  await synced(phone);
+  const toTheEnd = async (page: Page) => {
+    await at(page, TODAY, '20:00');
+    await line(page).click();
+    for (const name of ['Three for tomorrow', 'How was today?']) {
+      await expect(step(page)).toHaveText(name);
+      await press(page, 'Next');
+    }
+    await expect(step(page)).toHaveText('Done for today');
+  };
+  // Nobody has to. Then there is nothing of it.
+  await toTheEnd(laptop);
+  await press(laptop, 'Done');
+  await go(laptop, `#/${TOMORROW}`);
+  await expect(laptop.locator('.title .text')).toContainText('June 12');
+  expect(await outlineOf(laptop)).toEqual([]);
+  // Nor is there anything to check in on a day that did not begin.
+  await expect(laptop.getByRole('group', { name: 'Check-ins' })).toHaveCount(0);
+
+  await phone.context().setOffline(true);
+  await toTheEnd(phone);
+  await press(phone, 'Plan tomorrow…');
+  await expect(box(phone)).toHaveCount(0);
+  await expect(phone.locator('.title .text')).toHaveText('Plan');
+  await expect(phone.getByRole('list', { name: 'What is there already' }).getByRole('listitem')).toHaveText(['Tomorrow Call Ana 3:00 PM, Read the contract']);
+  // One line is there to write on.
+  await expect(phone.locator('.rows > .row')).toHaveCount(1);
+  await phone.locator('.rows .text').tap();
+  await phone.keyboard.type('9-10:30 Report');
+  await phone.keyboard.press('Enter');
+  await phone.keyboard.type('Something small');
+  // Back, and into the plan again: there is one.
+  await phone.goBack();
+  await go(phone, `#/${TOMORROW}`);
+  await expect.poll(() => outlineOf(phone)).toEqual(['Plan', '  9-10:30 Report', '  Something small']);
+
+  await at(phone, TOMORROW, '07:00');
+  const blocks = (page: Page) => page.locator('.appointments li');
+  await expect(blocks(phone)).toHaveText(['9:00 AMReport until 10:30 AM']);
+  await expect(phone.getByRole('button', { name: 'Plan the day…' })).toHaveCount(0);
+  await phone.context().setOffline(false);
+  await synced(phone);
+  await at(laptop, TOMORROW, '07:00');
+  await expect(blocks(laptop)).toHaveText(['9:00 AMReport until 10:30 AM']);
+  // The day changes: a tap on a block is where to change it.
+  await blocks(laptop).getByRole('link', { name: /^Report/ }).click();
+  await expect(laptop.locator('.title .text')).toHaveText('Plan');
+  await expect(laptop.getByRole('list', { name: 'What is there already' }).getByRole('listitem')).toHaveText(['Today Call Ana 3:00 PM, Read the contract']);
+  // What is added there is another line, and not a to-do. Each line is one.
+  await laptop.keyboard.press('Control+j');
+  await laptop.keyboard.type('11-12 Mail');
+  await laptop.keyboard.press('Shift+Enter');
+  await laptop.keyboard.type('2-3 Slides');
+  await laptop.keyboard.press('Control+Enter');
+  await expect(said(laptop)).toHaveText('Added to Plan');
+  await go(laptop, '#/today');
+  await expect(blocks(laptop)).toHaveText(['9:00 AMReport until 10:30 AM', '11:00 AMMail until 12:00 PM', '2:00 PMSlides until 3:00 PM']);
+  // In the journal it is not something that happened.
+  await go(laptop, '#/journal');
+  await expect(laptop.locator('.journal')).toBeVisible();
+  await expect(laptop.locator('main')).not.toContainText('Plan');
+});
+
 test('stopped in the middle, with the keyboard and before the evening: what was done stays, and it goes on with what is left', async ({ app }) => {
   await app.clock.setFixedTime(new Date(`${TODAY}T10:00:00`));
   await todos(app, `Call Ana @${TODAY}`, `Return the books @${TODAY}`);

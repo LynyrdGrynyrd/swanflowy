@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addDays, addTo, agenda, byWeekday, CHECK_INS, checkedOn, checkIn, checkIns, clearest, fold, formatDate, fromText, GOALS, historyOf, INBOX, isDay, isMoments, isOnlyCheckIns, JOURNAL, journal, keptIn, lately, levels, merge3, MOMENTS,
-  newKey, noteOf, openList, Outline, parseQuery, purge, readCheckIn, readDay, readNumber, remove, restore, ROOT, soFar, streak, tagsIn, toText, trend, undoCheckIns, VALUES, valuesOf, weekOf, type CheckIn, type Day,
+  addDays, addTo, agenda, byWeekday, CHECK_INS, checkedOn, checkIn, checkIns, clearest, fold, formatDate, fromText, GOALS, historyOf, INBOX, isDay, isMoments, isOnlyCheckIns, JOURNAL, journal, keptIn, lately, levels, makePlan, merge3, MOMENTS,
+  newKey, noteOf, openList, Outline, parseQuery, planOf, purge, readCheckIn, readDay, readNumber, remove, restore, ROOT, soFar, streak, tagsIn, toText, trend, undoCheckIns, VALUES, valuesOf, weekOf, type CheckIn, type Day,
 } from '../src/index.ts';
 import { MemoryServer, settle } from './memory-server.ts';
 
@@ -18,6 +18,27 @@ const dayAgo = (n: number) => formatDate(addDays(NOW, -n));
 /** Days from their notes, today first. */
 const days = (notes: string[]): Day[] =>
   notes.map((note, i) => ({ day: dayAgo(i), values: valuesOf({ note } as never), written: [] })).filter((d) => d.values.size);
+
+describe('the plan of a day', () => {
+  it('says nothing about the day: with only that, it is as empty as before', () => {
+    const o = device();
+    o.run(checkIn(o, dayAgo(5), walk, 1));
+    const before = journal(o);
+    for (const day of [dayAgo(2), TODAY, dayAgo(-1)]) {
+      o.run(makePlan(o, day));
+      o.run(addTo(o, planOf(day), fromText('9-10 Report\n11-12 Mail')).drafts);
+      expect(readDay(o, day)).toMatchObject({ day, written: [] });
+      expect(readDay(o, day).values.size).toBe(0);
+    }
+    expect(journal(o)).toEqual(before);
+    // Not checking "yes" on a day that has something else means no, and this is nothing else.
+    expect([...historyOf(journal(o), walk, TODAY)]).toEqual([[dayAgo(5), 1]]);
+    // What is written next to it counts as always, and a mirror of a plan does not.
+    o.run(addTo(o, dayAgo(2), [...fromText('Rain'), { mirrorOf: planOf(TODAY), children: [] }]).drafts);
+    expect(readDay(o, dayAgo(2)).written.map((n) => n.text)).toEqual(['Rain']);
+    expect([...historyOf(journal(o), walk, TODAY)]).toEqual([[dayAgo(2), 0], [dayAgo(5), 1]]);
+  });
+});
 
 describe('days in the journal', () => {
   it('knows a day from other ids', () => {
