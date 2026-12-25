@@ -1,6 +1,7 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { isObject } from '@swanflowy/core';
 import { putInPlace } from './files.ts';
-import { HttpError, isObject, textOf } from './http.ts';
+import { HttpError, textOf } from './http.ts';
 
 // The services that the owner has set up, each in a file that only the server can read. Such files are not part of the backups.
 

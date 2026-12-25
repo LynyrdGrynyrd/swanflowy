@@ -1,8 +1,8 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import { describeMoment, type BackupStatus, type ServerStatus, type Services, type SessionList } from '@swanflowy/core';
 import { version } from '../../package.json';
 import { isNative } from '../data/api.ts';
-import { api, disconnect, outline, sync } from '../data/engine.ts';
+import { api, disconnect, sync, usePendingCount } from '../data/engine.ts';
 import { phone } from '../phone.ts';
 import { askPermission, permissionState, type Permission } from '../reminders.ts';
 import { useStore } from '../store.ts';
@@ -157,7 +157,7 @@ function Lock() {
 
 function Devices() {
   const { now: list, load } = useServer<SessionList>('/api/sessions');
-  const edits = useSyncExternalStore(outline.subscribe, () => outline.pendingCount);
+  const edits = usePendingCount();
   const files = useStore(sync, (s) => s.files);
   const losing = [edits && `${edits} unsynced edit${edits > 1 ? 's' : ''}`, files && `${files} attachment${files > 1 ? 's' : ''}`].filter(Boolean).join(' and ');
   const [sure, setSure] = useState(false);

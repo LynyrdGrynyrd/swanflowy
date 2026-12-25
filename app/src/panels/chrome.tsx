@@ -3,10 +3,10 @@ import {
   ArrowDown, ArrowUp, CalendarDays, CloudAlert, CloudCheck, CloudOff, Heart, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
   Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
 } from 'lucide-react';
-import { agenda, isDay, INBOX, LISTS, MOMENTS, nodeLink, NOTES, ROOT, searchLink, searchOf, type Node } from '@swanflowy/core';
+import { agenda, INBOX, inList, isDay, LISTS, MOMENTS, nodeLink, NOTES, ROOT, searchLink, searchOf, type Node } from '@swanflowy/core';
 import { comesFrom, endSearch, linkProps, linkTo, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
-import { outline, sync, syncNow, useOutlineVersion, type SyncState } from '../data/engine.ts';
+import { outline, sync, syncNow, useOutlineVersion, usePendingCount, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
 import { indentRows, outdentRows, pickFiles, setKind, shiftRows, undo } from '../outline/actions.ts';
 import { addDate, commandsFor, editNote } from '../outline/commands.ts';
@@ -27,7 +27,7 @@ const SYNC: Record<SyncState, [typeof CloudCheck, string]> = {
 
 function SyncBadge() {
   const { state, message, diskProblem, files, fileProblem } = useStore(sync, (s) => s);
-  const waiting = useSyncExternalStore(outline.subscribe, () => outline.pendingCount);
+  const waiting = usePendingCount();
   const refused = useSyncExternalStore(outline.subscribe, () => outline.refusedCount);
   // Once when the network goes, and once when it is back. In between it is tried again all the time.
   const last = useRef<SyncState>(null);
@@ -146,7 +146,7 @@ export function Sidebar() {
     const isHere = page === 'trends' || (page === 'outline' && isDay(root)) ? at === 'journal' : page === at && (at !== 'outline' || (root === ROOT && !kept));
     return link(to, isHere, <Icon size={17} />, name, count);
   };
-  const waiting = outline.children(INBOX).filter((id) => outline.content(id)?.done === null).length;
+  const waiting = inList(outline, INBOX).filter((id) => outline.content(id)?.done === null).length;
   const list = (id: string, count = 0) => {
     const { icon: Icon } = FIXED[id]!;
     return link(nodeLink(id), page === 'outline' && root === id, <Icon size={17} />, nameOf(id), count);

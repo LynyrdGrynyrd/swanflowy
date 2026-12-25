@@ -1,10 +1,10 @@
 import {
-  addDays, blankNode, CHECK_INS, checkIns, DAY, fold, formatDate, isDay, JOURNAL, newId, newKey, noteOf, openList, ordersAt, parseDate, readDay, tagOf, valuesOf, WEATHER,
+  hasSomething, isObject, addDays, blankNode, CHECK_INS, checkIns, DAY, fold, formatDate, isDay, JOURNAL, newId, newKey, noteOf, openList, ordersAt, parseDate, readDay, tagOf, valuesOf, WEATHER,
   type CheckIn, type Draft, type Outline, type Place, type WeatherSettings,
 } from '@swanflowy/core';
 import type { Database } from './db.ts';
 import type { Desk } from './desk.ts';
-import { HttpError, isObject, type Json } from './http.ts';
+import { HttpError, type Json } from './http.ts';
 
 const FORECAST = 'https://api.open-meteo.com/v1/forecast';
 const PLACES = 'https://geocoding-api.open-meteo.com/v1/search';
@@ -107,7 +107,7 @@ export class Weather {
     const today = todayIn(place.timezone);
     const first = formatDate(addDays(parseDate(today), -MOST));
     const o = this.#desk.readFor({ journal: true });
-    const days = o.children(JOURNAL).filter((day) => isDay(day) && day >= first && day < today && !this.#kept.done.includes(day) && hasSomething(o, day)).sort();
+    const days = o.children(JOURNAL).filter((day) => isDay(day) && day >= first && day < today && !this.#kept.done.includes(day) && hasSomething(readDay(o, day))).sort();
     if (!days.length) return;
     const known = readForecast(await ask(this.#forecast, {
       latitude: place.latitude, longitude: place.longitude, timezone: place.timezone, temperature_unit: 'fahrenheit', daily: DAILY.join(),
@@ -138,11 +138,6 @@ export class Weather {
 
 /** The day that it is there. */
 const todayIn = (timeZone: string) => new Date().toLocaleDateString('sv-SE', { timeZone });
-
-function hasSomething(o: Outline, day: string): boolean {
-  const { values, written } = readDay(o, day);
-  return values.size > 0 || written.length > 0;
-}
 
 /** The edits for these days, with what can be checked in where that is not there yet; `made` gets the bullets for it. */
 function checkInAll(o: Outline, days: Map<string, Conditions>, made: Record<string, string>): Draft[] {

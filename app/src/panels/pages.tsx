@@ -36,14 +36,15 @@ export function later(node: Node, entry: HTMLElement, now?: Date) {
 /** One bullet outside the outline: check it off, change its date, or go to where it is. */
 const Entry = memo(function Entry({ node, when, repeat, detail, path, done = false }: { node: Node; when?: string; repeat?: string | null; detail?: string; path: string; done?: boolean }) {
   const title = labelOf(node.id);
-  const canSwipe = node.kind !== 'idea' && !done;
+  const isIdea = node.kind === 'idea';
+  const isOpen = !isIdea && !done;
   const isLater = dayOf(dueIn(node)?.date ?? '') > formatDate(new Date());
   const menu = (x: number, y: number) => ui.set({ menu: { key: node.id, x, y } });
-  const page = node.kind === 'idea' && !done ? addressesIn(node.text)[0] : undefined;
+  const page = isIdea && !done ? addressesIn(node.text)[0] : undefined;
   const small = [page && page !== title && new URL(page).hostname.replace(/^www\./, ''), detail, path, node.by && `added by ${node.by}`].filter(Boolean).join('  ·  ');
   return (
-    <div className={`entry${node.priority ? ` p${node.priority}` : ''}${done ? ' done' : ''}`} data-id={node.id} data-later={isLater ? 'A day later' : 'Tomorrow'} onPointerDown={canSwipe ? (e) => { const el = e.currentTarget; swipe(e, () => complete(node, el), () => later(node, el)); } : undefined} onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
-      {node.kind === 'idea' ? <Lightbulb className="idea" size={17} aria-label="Idea" /> : (
+    <div className={`entry${node.priority ? ` p${node.priority}` : ''}${done ? ' done' : ''}`} data-id={node.id} data-later={isLater ? 'A day later' : 'Tomorrow'} onPointerDown={isOpen ? (e) => { const el = e.currentTarget; swipe(e, () => complete(node, el), () => later(node, el)); } : undefined} onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
+      {isIdea ? <Lightbulb className="idea" size={17} aria-label="Idea" /> : (
         <button className="check" role="checkbox" aria-checked={done} aria-label={`${done ? 'Reopen' : 'Complete'} ${title}`}
           onClick={(e) => {
             if (done) return void run(setDone(outline, [node.id], false));
@@ -52,12 +53,12 @@ const Entry = memo(function Entry({ node, when, repeat, detail, path, done = fal
           <CheckMark />
         </button>
       )}
-      <button className="what" onClick={() => (node.kind === 'idea' ? openBullet(node.id) : ui.set({ sheet: node.id }))}>
+      <button className="what" onClick={() => (isIdea ? openBullet(node.id) : ui.set({ sheet: node.id }))}>
         {/* An idea has the first line of its note below. */}
-        <span>{title}{node.kind !== 'idea' && titleOf(node.note) && <i>&nbsp;<StickyNote size={13} aria-label="Has a note" /></i>}</span>
+        <span>{title}{!isIdea && titleOf(node.note) && <i>&nbsp;<StickyNote size={13} aria-label="Has a note" /></i>}</span>
         {small && <small>{small}</small>}
       </button>
-      {node.kind !== 'idea' && !done && (
+      {isOpen && (
         <button className="when" title={repeat ? describeRepeat(repeat) : 'Change the date'} aria-label={[`Date of ${title}`, when].filter(Boolean).join(': ')} onClick={() => addDate(rowOf(node.id)!)}>
           {repeat && <Repeat size={13} aria-label={describeRepeat(repeat)} />}{when || (!repeat && <CalendarDays size={16} />)}
         </button>

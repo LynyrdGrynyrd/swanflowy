@@ -18,6 +18,6 @@ public class AddWidget extends AppWidgetProvider {
     }
 
     private static PendingIntent opening(Context context, int code, boolean voice) {
-        return PendingIntent.getActivity(context, code, Incoming.add(context, "todo", voice), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return PendingIntent.getActivity(context, code, Incoming.add(context, voice), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 }

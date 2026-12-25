@@ -15,7 +15,7 @@ export function VoiceNotes({ onChange }: { onChange: () => void }) {
   /** Null where the phone cannot do it by itself. */
   const [onPhone, setOnPhone] = useState<boolean | null>(null);
   useEffect(() => {
-    void phoneCanListen().then(async (can) => setOnPhone(can ? await usesPhone() : null));
+    void phoneCanListen.then(async (can) => setOnPhone(can ? await usesPhone() : null));
   }, []);
   const choose = (phone: boolean) => {
     usePhone(phone);

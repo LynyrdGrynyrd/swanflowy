@@ -40,8 +40,8 @@ public class IncomingTest {
     public void ignoresWhatIsNotNew() {
         assertNull(Incoming.read(new Intent(Intent.ACTION_MAIN), OWN));
         assertNull(Incoming.read(new Intent(Intent.ACTION_SEND), OWN));
-        assertNull(Incoming.read(Incoming.add(app, "todo", true).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY), OWN));
-        assertTrue(Incoming.read(Incoming.add(app, "todo", true), OWN).voice());
+        assertNull(Incoming.read(Incoming.add(app, true).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY), OWN));
+        assertTrue(Incoming.read(Incoming.add(app, true), OWN).voice());
     }
 
     /** The link of server/src/phone.ts, read as browsers do. The page gets it from Capacitor's own plugin. */

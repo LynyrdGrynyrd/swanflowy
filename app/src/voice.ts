@@ -26,11 +26,10 @@ export class VoiceError extends Error {
   }
 }
 
-const canPhone = isNative ? phone.speech().then((s) => s.available, () => false) : Promise.resolve(false);
-export const phoneCanListen = () => canPhone;
+export const phoneCanListen = isNative ? phone.speech().then((s) => s.available, () => false) : Promise.resolve(false);
 
 /** Which of the two this device uses. The phone needs no connection and sends nothing anywhere. */
-export const usesPhone = async () => (await canPhone) && saved('voice') !== 'server';
+export const usesPhone = async () => (await phoneCanListen) && saved('voice') !== 'server';
 export const usePhone = (on: boolean) => save('voice', on ? 'phone' : 'server');
 
 /** Whether there is something that turns speech into text. What was found last is remembered: speaking works without a connection too. */

@@ -1,5 +1,5 @@
-import { useSyncExternalStore } from 'react';
-import { Outline, SYNC_VERSION, type Pending, type SyncResponse } from '@swanflowy/core';
+import { useMemo, useSyncExternalStore } from 'react';
+import { journal, Outline, SYNC_VERSION, type Pending, type SyncResponse } from '@swanflowy/core';
 import { createStore } from '../store.ts';
 import { Api, ApiError, deviceName, isNative, messageOf } from './api.ts';
 import { Disk } from './disk.ts';
@@ -17,6 +17,12 @@ export type SyncState =
 export const outline = new Outline();
 /** For what shows more than one bullet. */
 export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
+export const useJournal = () => {
+  const version = useOutlineVersion();
+  return useMemo(() => journal(outline), [version]);
+};
+/** How many edits the server does not have yet. */
+export const usePendingCount = () => useSyncExternalStore(outline.subscribe, () => outline.pendingCount);
 export let disk: Disk;
 export let api = new Api();
 
@@ -47,11 +53,9 @@ export async function openEngine(onEdit: () => void): Promise<void> {
   // Held for as long as this tab lives, so that others can tell.
   void navigator.locks?.request(`tab:${outline.tab}`, () => new Promise(() => {}));
   outline.load(await disk.load());
-  if (await disk.getMeta('reupload')) void disk.reuploadAll();
   void disk.waitingUploads().then((files) => sync.set({ files: files.length }), () => {});
   outline.onChange = (change) => {
     disk.save(change);
-    if (change.clearRows) void disk.reuploadAll();
     if (change.putOps.length || change.delOps.length) {
       channel?.postMessage({ ops: change.putOps, confirmed: change.delOps } satisfies TabMessage);
     }

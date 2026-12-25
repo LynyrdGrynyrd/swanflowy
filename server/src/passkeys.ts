@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { Passkey, PasskeyInvite, PasskeyList } from '@swanflowy/core';
+import { isObject, type Passkey, type PasskeyInvite, type PasskeyList } from '@swanflowy/core';
 import type { Database } from './db.ts';
-import { HttpError, isObject } from './http.ts';
+import { HttpError } from './http.ts';
 import { ALGORITHMS, checkAnswer, readNew, userAt, type PublicPasskey } from './webauthn.ts';
 
 const LIFE = 5 * 60_000;

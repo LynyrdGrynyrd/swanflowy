@@ -1,10 +1,8 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { formatDate } from '@swanflowy/core';
-import { bullet, expect, expectOutline, inMenu, menu, part, test, write } from './fixtures.ts';
+import { bullet, choose, day, expect, expectOutline, inMenu, menu, part, test, write } from './fixtures.ts';
 
 const side = (page: Page, name: string | RegExp) => page.locator('aside').getByRole('link', { name });
-const day = (n: number) => { const d = new Date(); return formatDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
 const today = () => new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 
 test('something that repeats keeps a log of when it was done', async ({ app }) => {
@@ -111,8 +109,7 @@ test('the journal goes to a spreadsheet, and comes back from it', async ({ app, 
   const load = async (csv: string) => {
     await settings('Bring things over');
     await app.locator('summary', { hasText: 'A journal, from a spreadsheet' }).click();
-    const [chooser] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('button', { name: 'Import a journal' }).click()]);
-    await chooser.setFiles({ name: 'journal.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+    await choose(app, () => app.getByRole('button', { name: 'Import a journal' }).click(), { name: 'journal.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
   };
   const csv = '\ufeffdate,Walk (yes or no),Thanks (words: What was good?),text\r\n2026-03-01,yes,Snow,"\'=1+1 is two\nSoup"\r\n2026-03-02,,,Rain\r\n';
   await load(csv);

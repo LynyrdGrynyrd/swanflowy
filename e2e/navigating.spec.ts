@@ -409,8 +409,7 @@ test('Back closes what lies over the page before it leaves the page', async ({ d
 });
 
 test('the button to add something is not in front of what one scrolls down to', async ({ device }) => {
-  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
-  const phone = await device({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
+  const phone = await device(devices['Pixel 7']);
   await write(phone, Array.from({ length: 60 }, (_, i) => `Line ${i}`).join('\n'));
   await phone.locator('.text').first().evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   const add = phone.getByRole('button', { name: 'Quick add' });

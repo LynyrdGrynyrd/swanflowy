@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, FileText, Fuel, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, cars, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, LIST_FOR, readTask, spoken, withoutSaved, type Capture, type Found } from '@swanflowy/core';
+import { addTo, captured, cars, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, LIST_FOR, readTask, spoken, withoutSaved, type Capture, type Tree, type Found } from '@swanflowy/core';
 import { go, openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { outline } from '../data/engine.ts';
@@ -23,6 +23,8 @@ const KINDS: [Capture, string, typeof FileText, string][] = [
   ['note', 'Note', FileText, 'The first line is the title'],
   ['idea', 'Idea', Lightbulb, 'Something to come back to'],
 ];
+
+const dueOf = (t: Tree) => dueIn({ text: t.text ?? '', note: t.note ?? '' });
 
 /** On a phone, one thing often comes after another. A line for a day or a person is one, and so is what was shared or said to the phone from outside. */
 const staysOpen = ({ to, text, files, voice }: CaptureRequest, as: Capture) =>
@@ -66,7 +68,8 @@ function Box({ request }: { request: CaptureRequest }) {
   // Later, the voice says more than the words.
   const isMoment = isMoments(outline, to);
   const canSpeak = canWrite || (isMoment && canRecord());
-  const voice = useVoice(text, as, change, () => latest.current(), isMoment ? (recording) => setFiles((f) => [...f, recording]) : undefined);
+  const attach = (more: File[]) => setFiles((f) => [...f, ...more]);
+  const voice = useVoice(text, as, change, () => latest.current(), isMoment ? (recording) => attach([recording]) : undefined);
 
   const save = () => {
     // What is being said belongs to it. This runs again when it is written down.
@@ -79,17 +82,17 @@ function Box({ request }: { request: CaptureRequest }) {
     if (known.length && !trees.length) {
       change('');
       close();
-      return toast(known.length > 1 ? 'They are all in Ideas already' : 'That is in Ideas already', { label: 'Show', run: () => (known.length > 1 ? openBullet(to) : openBullet(known[0]!)) });
+      return toast(known.length > 1 ? 'They are all in Ideas already' : 'That is in Ideas already', { label: 'Show', run: () => openBullet(known.length > 1 ? to : known[0]!) });
     }
     if (!trees.length && attached.length) trees.push({ text: isMoment && attached[0]!.type.startsWith('audio/') ? 'Voice note' : attached[0]!.name, kind: as === 'note' ? 'bullet' : as, children: [] });
     if (!trees.length) return close();
     if (request.answers) for (const t of trees) t.note = [t.note, `#${request.answers.key}`].filter(Boolean).join(' ');
-    if (usesToday) for (const t of trees) if (!dueIn({ text: t.text ?? '', note: t.note ?? '' })) t.text = `${t.text} @${formatDate(now)}`;
+    if (usesToday) for (const t of trees) if (!dueOf(t)) t.text = `${t.text} @${formatDate(now)}`;
     const { drafts, ids } = addTo(outline, to, trees);
     outline.run(drafts);
     if (attached.length) void attachFiles({ cid: ids[0]! }, attached);
     // What is due today is easier to find there than in the inbox.
-    const isToday = !request.to && as === 'todo' && trees.every((t) => dayOf(dueIn({ text: t.text ?? '', note: t.note ?? '' })?.date ?? '9') <= formatDate(now));
+    const isToday = !request.to && as === 'todo' && trees.every((t) => dayOf(dueOf(t)?.date ?? '9') <= formatDate(now));
     const count = as === 'idea' && trees.length > 1 ? `${trees.length} ` : '';
     const left = known.length ? `. ${known.length} ${known.length > 1 ? 'were' : 'was'} there already` : '';
     const said = `Added ${count}to ${place}${isToday ? ', for today' : ''}${left}`;
@@ -111,7 +114,7 @@ function Box({ request }: { request: CaptureRequest }) {
   latest.current = save;
 
   const hint = request.answers ? 'A line is enough' : as === 'note' && isDay(to) ? 'How was it?' : as === 'note' && isMoment ? 'What happened?' : KINDS.find(([k]) => k === as)![3];
-  const pick = () => chooseFiles((more) => setFiles((f) => [...f, ...more]));
+  const pick = () => chooseFiles(attach);
 
   return (
     <Veil close={() => voice.state === 'off' && close()} escape={() => voice.cancel() || close()}>
@@ -131,8 +134,7 @@ function Box({ request }: { request: CaptureRequest }) {
           onPaste={(e) => {
             if (!e.clipboardData.files.length) return;
             e.preventDefault();
-            const pasted = [...e.clipboardData.files];
-            setFiles((f) => [...f, ...pasted]);
+            attach([...e.clipboardData.files]);
           }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;

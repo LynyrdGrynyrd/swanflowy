@@ -3,7 +3,7 @@ import {
   addDays, addTo, agenda, byWeekday, CHECK_INS, checkedOn, checkIn, checkIns, clearest, fold, formatDate, fromText, GOALS, historyOf, INBOX, isDay, isMoments, isOnlyCheckIns, JOURNAL, journal, keptIn, lately, levels, merge3, MOMENTS,
   newKey, noteOf, openList, Outline, parseQuery, purge, readCheckIn, readDay, readNumber, remove, restore, ROOT, soFar, streak, tagsIn, toText, trend, undoCheckIns, VALUES, valuesOf, weekOf, type CheckIn, type Day,
 } from '../src/index.ts';
-import { MemoryServer } from './memory-server.ts';
+import { MemoryServer, settle } from './memory-server.ts';
 
 const NOW = new Date(2026, 11, 23, 10, 0); // a Wednesday
 const TODAY = '2026-12-23';
@@ -13,15 +13,6 @@ const walk = check('#walk yes or no, at least 3 a week');
 const coffee = check('#coffee count, at most 3 a day');
 const sleep = check('#sleep number in h');
 const device = () => new Outline({ now: () => NOW.getTime() });
-const sync = (o: Outline, server: MemoryServer) => {
-  for (let i = 0; i < 100; i++) {
-    const request = o.nextRequest();
-    const response = server.sync(structuredClone(request));
-    o.receive(request, response);
-    if (!response.more && !response.reset && !o.pendingCount) return;
-  }
-  throw new Error('sync did not settle');
-};
 const text = (o: Outline) => toText(o, o.children(ROOT));
 const dayAgo = (n: number) => formatDate(addDays(NOW, -n));
 /** Days from their notes, today first. */
@@ -107,7 +98,7 @@ describe('days in the journal', () => {
     b.run(checkIn(b, TODAY, walk, 1));
     b.run(checkIn(b, TODAY, coffee, 2));
     b.run(addTo(b, TODAY, fromText('On the laptop')).drafts);
-    for (const o of [a, b, a]) sync(o, server);
+    for (const o of [a, b, a]) settle(o, server);
     expect(text(a)).toBe(text(b));
     const day = readDay(a, TODAY);
     expect(Object.fromEntries(day.values)).toEqual({ mood: 4, walk: 1, coffee: 2 });
@@ -121,12 +112,12 @@ describe('days in the journal', () => {
     const server = new MemoryServer(() => NOW.getTime());
     const [a, b] = [device(), device()];
     b.run(addTo(b, TODAY, fromText('On the laptop')).drafts);
-    sync(b, server);
+    settle(b, server);
     a.run(checkIn(a, TODAY, mood, 4));
-    sync(a, server);
+    settle(a, server);
     a.undo();
-    sync(a, server);
-    sync(b, server);
+    settle(a, server);
+    settle(b, server);
     expect(checkedOn(b, TODAY, mood)).toBeNull();
     expect(readDay(b, TODAY).written.map((n) => n.text)).toEqual(['On the laptop']);
   });
@@ -145,11 +136,11 @@ describe('days in the journal', () => {
     expect(journal(o)).toHaveLength(1);
     expect(o.children(JOURNAL)).toEqual([TODAY]);
     o.run(remove(o, [JOURNAL]));
-    sync(o, server);
+    settle(o, server);
     o.run(purge(o, JOURNAL), { undo: false });
-    sync(o, server);
+    settle(o, server);
     o.run(checkIn(o, TODAY, mood, 5));
-    sync(o, server);
+    settle(o, server);
     expect(o.children(JOURNAL)).toEqual([TODAY]);
     expect(o.get(TODAY)).toMatchObject({ text: 'Wednesday, December 23, 2026', note: '#mood:5' });
   });
@@ -336,7 +327,7 @@ describe('goals, values and moments', () => {
     const kim = b.children(MOMENTS)[0]!;
     for (const t of ['First steps', 'First word']) b.run(addTo(b, kim, [{ text: t, children: [] }]).drafts);
     for (const t of ['Kind', 'Curious']) b.run(addTo(b, VALUES, [{ text: t, children: [] }]).drafts);
-    sync(a, server); sync(b, server); sync(a, server);
+    settle(a, server); settle(b, server); settle(a, server);
     expect(text(a)).toBe(text(b));
     expect(a.children(GOALS)).toHaveLength(2);
     expect(a.children(kim).map((id) => a.get(id)!.text)).toEqual(['First word', 'First steps']);

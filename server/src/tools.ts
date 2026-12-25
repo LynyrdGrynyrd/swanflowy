@@ -137,12 +137,12 @@ function bullet(o: Outline, given: string): Node {
   const id = lookUp(o, given);
   const node = id === null || id === ROOT ? undefined : o.get(id);
   if (id === ROOT) throw new ToolError('That is the top of the outline, not a bullet');
-  if (!node || node.purged) {
+  if (!node) {
     if (id !== null && isDay(id)) throw new ToolError(`There is nothing in the journal for ${id}`);
     if (id !== null && id in LISTS) throw new ToolError(`There is no ${LISTS[id]!.toLowerCase()}${id === INBOX || id === JOURNAL ? '' : ' list'} yet. It appears when something is added to it.`);
   }
   // By nothing but what was sent: a bullet that was deleted can live on in a mirror that the agent does not see.
-  if (!node || node.purged || o.isDeleted(node.id)) {
+  if (!node || o.isDeleted(node.id)) {
     throw new ToolError(`There is no bullet with the id ${cutAt(given, 60)}. ${isLikeId(idIn(given))
       ? 'If there was one, it is in the trash, and only the owner can restore it.' : 'Ids are what lines end with in {braces}: find it with search, or with fetch "top".'}`);
   }
@@ -340,10 +340,10 @@ function checkHidden(agent: Agent, given: string): void {
 }
 
 /** The owner can put a list, or a day, into a page that the agent does not see. Then nothing of the agent gets in there. */
-function checkPlace(o: Outline, agent: Agent, id: string): string {
+function checkPlace({ o, desk, agent }: Pick<Context, 'desk' | 'agent'> & { o: Outline }, id: string): string {
   // One that is not there yet would be made in another one.
   const places = [id, ...openList(o, id).flatMap((d) => (d.t === 'create' ? [d.id, d.node.parent] : [d.id]))];
-  if (hiddenFrom(agent).some((p) => places.some((place) => o.isInside(place, p)))) throw new ToolError(`“${nameOfList(id)}” is in a page that is private. No agent can see it or put something in it.`, 403);
+  if (places.some((place) => desk.hides(agent, place))) throw new ToolError(`“${nameOfList(id)}” is in a page that is private. No agent can see it or put something in it.`, 403);
   return id;
 }
 
@@ -379,7 +379,7 @@ function addCheckIn(args: Args, { o, desk, agent, now = new Date() }: Context & 
   const day = to === JOURNAL ? today : to;
   if (!isDay(day)) throw new ToolError('A check-in is for a day: "to" has to be one such as 2026-12-25. Leave it out for today.');
   if (day > today) throw new ToolError(`${day} is still to come. Today is ${today}.`);
-  checkPlace(o, agent, day);
+  checkPlace({ o, desk, agent }, day);
 
   const all = checkIns(o);
   if (!all.length) throw new ToolError('There is nothing to check in yet. The owner chooses what, on the page Journal.');
@@ -615,7 +615,7 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
         t[field] = v;
       }
       const kinds = new Set(trees.map((t): Capture => (t.kind === 'todo' || t.kind === 'idea' ? t.kind : 'note')));
-      const parent = checkPlace(o, agent, args.to === undefined ? LIST_FOR[kinds.size > 1 ? 'todo' : [...kinds][0]!] : target(o, args.to as string, now));
+      const parent = checkPlace({ o, desk, agent }, args.to === undefined ? LIST_FOR[kinds.size > 1 ? 'todo' : [...kinds][0]!] : target(o, args.to as string, now));
       checkLevels(o, parent, levels);
       // The first one with a tag is the one that counts, and that is the owner's.
       const taken = parent === CHECK_INS && trees.map((t) => readCheckIn(blankNode('x', ROOT, 'a', t))).find(({ key }) => checkIns(o).some((c) => c.key === key));
@@ -725,7 +725,7 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
     }, ['ids', 'to']),
     run(args, { o, desk, agent, now = new Date() }) {
       const ids = topmost(o, (args.ids as string[]).map((id) => bullet(o, id).id));
-      const parent = checkPlace(o, agent, target(o, args.to as string, now));
+      const parent = checkPlace({ o, desk, agent }, target(o, args.to as string, now));
       if (!canMove(o, ids, parent)) throw new ToolError('A bullet cannot be moved inside itself');
       checkLevels(o, parent, Math.max(...ids.map((id) => levelsIn(o, id))));
       let after = args.position === 'first' ? null : (o.children(parent).filter((k) => !ids.includes(k)).at(-1) ?? null);
@@ -766,7 +766,7 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
 ];
 
 /** A tool as this agent gets to see it. What it may not know of is not in there, so using that is a mistake like any other. */
-const asShownTo = (agent: Agent | null, t: Tool): Tool => (!agent?.journal || !t.journal ? t : {
+const asShownTo = (agent: Agent, t: Tool): Tool => (!agent.journal || !t.journal ? t : {
   ...t, description: `${t.description} ${t.journal.description}`, input: { ...t.input, properties: { ...t.input.properties, ...t.journal.properties } },
 });
 const MAY: Partial<Record<Access, string>> = { read: 'The owner lets you read, not change anything', add: 'The owner lets you read and add, not change what is there' };

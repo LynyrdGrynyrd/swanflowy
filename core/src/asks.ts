@@ -1,7 +1,7 @@
 import { addDays, DAY, formatDate, isDay } from './dates.ts';
 import { isBlank } from './id.ts';
 import { checkIns, readDay, type Day } from './journal.ts';
-import { YEARLY } from './lists.ts';
+import { inList, YEARLY } from './lists.ts';
 import type { Outline } from './outline.ts';
 import { JOURNAL, MOMENTS } from './types.ts';
 import { yearToEnd } from './years.ts';
@@ -29,7 +29,7 @@ const newYear: Find = (o, now, off) => {
   return page ? { about: 'year', key: `${page}-${year}`, page, year } : null;
 };
 
-const people = (o: Outline) => (o.isDeleted(MOMENTS) ? [] : o.children(MOMENTS).map((id) => o.get(id)!).filter((n) => n.text && n.done === null));
+const people = (o: Outline) => inList(o, MOMENTS).map((id) => o.get(id)!).filter((n) => n.text && n.done === null);
 
 /** Who nothing was written about for the longest time, when that is a month. Whoever was added has that month too. */
 const quiet: Find = (o, now, off) => {

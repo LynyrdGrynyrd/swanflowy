@@ -1,6 +1,6 @@
 import { devices, type Page } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
-import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, menu, outlineOf, synced, test, write } from './fixtures.ts';
+import { attach, bullet, caretIn, expect, expectOutline, focusedText, inMenu, menu, outlineOf, synced, test, write } from './fixtures.ts';
 
 /** Silence of a certain length, by which a song can be told from the others. */
 function song(seconds: number) {
@@ -23,9 +23,8 @@ function song(seconds: number) {
 }
 const sound = (name: string, buffer: Buffer) => ({ name, mimeType: 'audio/wav', buffer });
 
-async function attach(page: Page, text: string, files: { name: string; mimeType: string; buffer: Buffer }[]) {
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menu(page, text, 'Attach file…')]);
-  await chooser.setFiles(files);
+async function attachSongs(page: Page, text: string, files: ReturnType<typeof sound>[]) {
+  await attach(page, text, files);
   await expect(bullet(page, text).locator('.attachment')).toHaveCount(files.length);
 }
 
@@ -154,8 +153,8 @@ test('music: every song once, on every page, and also without a connection', asy
     Songs
       More of them
     Plans`);
-  await attach(app, 'Songs', [sound('One.wav', song(31)), sound('Two.wav', song(32)), sound('Broken.mp3', Buffer.from('no music'))]);
-  await attach(app, 'More of them', [sound('Three.wav', song(33))]);
+  await attachSongs(app, 'Songs', [sound('One.wav', song(31)), sound('Two.wav', song(32)), sound('Broken.mp3', Buffer.from('no music'))]);
+  await attachSongs(app, 'More of them', [sound('Three.wav', song(33))]);
   await synced(app);
   // Only where there is something to play.
   await bullet(app, 'Plans').locator('.bullet').click({ button: 'right' });
@@ -208,7 +207,7 @@ test('music: every song once, on every page, and also without a connection', asy
 
 test('music on a device that has only some of the songs, when the server does not answer', async ({ app, device, server }) => {
   await write(app, 'Songs');
-  await attach(app, 'Songs', [31, 32, 33].map((n) => sound(`${n}.wav`, song(n))));
+  await attachSongs(app, 'Songs', [31, 32, 33].map((n) => sound(`${n}.wav`, song(n))));
   await synced(app);
   const other = await device();
   await listenIn(other);
@@ -235,7 +234,7 @@ test('music on a device that has only some of the songs, when the server does no
 test('when none of the songs can be played, the music says so and stops', async ({ app }) => {
   await listenIn(app);
   await write(app, 'Songs');
-  await attach(app, 'Songs', ['A', 'B', 'C'].map((name) => sound(`${name}.mp3`, Buffer.from(`no music ${name}`))));
+  await attachSongs(app, 'Songs', ['A', 'B', 'C'].map((name) => sound(`${name}.mp3`, Buffer.from(`no music ${name}`))));
   await menu(app, 'Songs', 'Play as music');
   await expect(app.locator('.toast')).toContainText('None of this music can be played');
   await expect(app.getByRole('group', { name: 'Music' })).toHaveCount(0);
@@ -249,7 +248,7 @@ test('when none of the songs can be played, the music says so and stops', async 
 test('the music waits while someone speaks, or something else is played', async ({ app }) => {
   await listenIn(app);
   await write(app, 'Songs');
-  await attach(app, 'Songs', [sound('One.wav', song(31)), sound('Two.wav', song(32))]);
+  await attachSongs(app, 'Songs', [sound('One.wav', song(31)), sound('Two.wav', song(32))]);
   await menu(app, 'Songs', 'Play as music');
   await expect.poll(() => playing(app)).toBeGreaterThan(30);
 

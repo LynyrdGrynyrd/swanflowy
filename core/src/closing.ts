@@ -2,6 +2,7 @@ import { postpone, redate, type Tree } from './commands.ts';
 import { addDays, DAY, dayOf, formatDate, joinDue, nextDue, splitDue } from './dates.ts';
 import { isBlank } from './id.ts';
 import { checkIns, readDay } from './journal.ts';
+import { inList } from './lists.ts';
 import type { Outline } from './outline.ts';
 import { agenda, readTask } from './tasks.ts';
 import { dueIn, duesIn, withDue } from './text.ts';
@@ -34,7 +35,7 @@ export function toClose(o: Outline, now = new Date(), gone: ReadonlySet<string> 
   const { values } = readDay(o, formatDate(now));
   return {
     left: overdue.map((t) => t.node),
-    inbox: o.children(INBOX).map((id) => o.content(id)!).filter((n) => n.done === null && n.kind !== 'idea' && !isBlank(n) && !dueIn(n) && !gone.has(n.id)),
+    inbox: inList(o, INBOX).map((id) => o.content(id)!).filter((n) => n.done === null && n.kind !== 'idea' && !isBlank(n) && !dueIn(n) && !gone.has(n.id)),
     // Eight are quick to choose from.
     tomorrow: [...planned, ...[...free.filter((n) => n.priority), ...recent].slice(0, Math.max(0, 8 - planned.length))],
     journal: checkIns(o).some((c) => !values.has(c.key)),

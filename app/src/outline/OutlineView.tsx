@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, SquareCheck } from 'lucide-react';
 import { isMoments, layout, parseQuery, respelling, ROOT, searching, YEARLY, type Query, type SearchResult, type Steps } from '@swanflowy/core';
 import { reveal, searchIn } from '../address.ts';
-import { outline } from '../data/engine.ts';
+import { outline, useOutlineVersion } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
 import { FIXED } from '../places.ts';
 import { isApart, linger, live, peekFocus, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
@@ -102,9 +102,8 @@ export function OutlineView() {
   useLayoutEffect(() => {
     const focus = takeFocus();
     if (!focus) return;
-    const keys = [...view.byKey.values()].filter((r) => r.id === focus.id).map((r) => r.key);
-    const key = focus.id === TITLE || focus.key === TITLE ? TITLE : focus.key && view.byKey.has(focus.key) ? focus.key : (keys[0] ?? null);
-    if (key === null) return;
+    const key = focus.id === TITLE || focus.key === TITLE ? TITLE : focus.key && view.byKey.has(focus.key) ? focus.key : [...view.byKey.values()].find((r) => r.id === focus.id)?.key;
+    if (key === undefined) return;
     const field = focus.field ?? 'text';
     let el = editableOf(container.current!, key, field);
     if (!el && field === 'note') el = editableOf(container.current!, key, 'text');
@@ -195,7 +194,7 @@ const Hints = () => {
 
 /** The bullets that point to the opened one. */
 function LinkedFrom({ id }: { id: string }) {
-  useSyncExternalStore(outline.subscribe, () => outline.version);
+  useOutlineVersion();
   const found = outline.linkedFrom(id);
   if (!found.length) return null;
   return (

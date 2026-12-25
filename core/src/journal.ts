@@ -16,7 +16,7 @@ import { CHECK_INS, JOURNAL, type Draft, type Node } from './types.ts';
 // ---- what can be checked in -------------------------------------------------------
 
 /** Five faces, yes or no, something to count, a number to fill in, or a question that is answered in words. */
-export const CHECK_KINDS = ['faces', 'yes', 'count', 'number', 'words'] as const;
+const CHECK_KINDS = ['faces', 'yes', 'count', 'number', 'words'] as const;
 export type CheckKind = (typeof CHECK_KINDS)[number];
 
 /** Whether it is only known that it was done, or not. A question is one of those: it was answered. */
@@ -203,10 +203,12 @@ export function readDay(o: Outline, day: string, asked = questions(o)): Day {
 /** Whether a bullet of a day answers this question. */
 export const isAnswer = (node: Node, { key }: Pick<CheckIn, 'key'>) => valuesOf(node).has(key);
 
+export const hasSomething = (d: Day) => d.values.size > 0 || d.written.length > 0;
+
 /** The days that have something, the newest first. */
 export function journal(o: Outline): Day[] {
   const asked = questions(o);
-  return o.children(JOURNAL).filter(isDay).sort().reverse().map((day) => readDay(o, day, asked)).filter((d) => d.values.size > 0 || d.written.length > 0);
+  return o.children(JOURNAL).filter(isDay).sort().reverse().map((day) => readDay(o, day, asked)).filter(hasSomething);
 }
 
 // ---- looking back -------------------------------------------------------------------

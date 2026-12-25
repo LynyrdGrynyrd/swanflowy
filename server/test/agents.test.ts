@@ -540,6 +540,16 @@ describe('tools', () => {
     expect(await me.text()).toBe(before);
   });
 
+  it('put nothing into a list that is in a day, when they may not see the journal', async () => {
+    const me = await new Device().write('- Trip');
+    for (const list of [INBOX, '2026-01-02']) me.o.run(addTo(me.o, list, fromText('first')).drafts);
+    me.o.run(moveTo(me.o, ['2026-01-02'], me.id('Trip'), null));
+    me.o.run(moveTo(me.o, [INBOX], '2026-01-02', null));
+    const before = await me.text();
+    expect(await use(await newKey('write'))('add', { text: '[ ] x' })).toMatchObject({ status: 403, error: expect.stringMatching(/in a page that is private/) });
+    expect(await me.text()).toBe(before);
+  });
+
   it('see no day of the journal, wherever the owner has put it, and don’t delete what it is in', async () => {
     const me = await new Device().write('- Trip');
     const trip = me.id('Trip');

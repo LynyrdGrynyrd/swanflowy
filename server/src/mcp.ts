@@ -1,7 +1,7 @@
 import type { IncomingHttpHeaders } from 'node:http';
-import type { FileRef } from '@swanflowy/core';
+import { isObject, type FileRef } from '@swanflowy/core';
 import { FULL, isFull } from './db.ts';
-import { isObject, textOf, type Json } from './http.ts';
+import { textOf, type Json } from './http.ts';
 import { instructions, LIMIT, runTool, ToolError, TOOLS, toolsFor, type Context } from './tools.ts';
 
 /**

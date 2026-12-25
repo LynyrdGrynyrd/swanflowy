@@ -1,11 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { devices } from '@playwright/test';
-import { bullet, caretIn, expect, expectOutline, focusedText, outlineOf, pasteFiles, synced, test, write } from './fixtures.ts';
+import { bullet, caretIn, day, expect, expectOutline, focusedText, outlineOf, pasteFiles, synced, test, write } from './fixtures.ts';
 
 // What people ran into who used it for the first time, and what went wrong on a bad day.
 
-const iso = (days = 0) => new Date(Date.now() + days * 864e5).toLocaleDateString('sv');
 const search = (page: import('@playwright/test').Page) => page.locator('.search input');
 
 test('a search looks everywhere, and in one list when asked to', async ({ app }) => {
@@ -169,7 +168,7 @@ test('a board moves along when a card is taken to its edge', async ({ app }) => 
 test('on a phone the date dialog fits, and boxes are easy to hit', async ({ device }) => {
   const phone = await device({ ...devices['Pixel 7'] });
   await phone.getByRole('button', { name: 'Start writing' }).tap();
-  await phone.keyboard.type(`Call Ana @${iso(1)} 09:00 every week`);
+  await phone.keyboard.type(`Call Ana @${day(1)} 09:00 every week`);
   const row = bullet(phone, 'Call Ana');
   await phone.locator('h1').first().evaluate(() => (document.activeElement as HTMLElement).blur());
   await row.locator('.date').tap();
@@ -218,7 +217,7 @@ test('reminders that are off are asked about until there is an answer', async ({
   await app.addInitScript(() => Object.defineProperty(Notification, 'permission', { get: () => 'default' }));
   await app.addInitScript(noteFirst);
   await app.reload();
-  await write(app, `Medicine @${iso(1)} 09:00`);
+  await write(app, `Medicine @${day(1)} 09:00`);
   await expect(app.locator('.toast')).toContainText('Get a notification');
   await app.keyboard.press('Control+j');
   await app.keyboard.type('Milk');
@@ -263,7 +262,7 @@ test('Today says at once that reminders are off, and does not move when the phon
   const phone = await context.newPage();
   await phone.goto(`${server.url}/#/`);
   await phone.getByRole('button', { name: 'Use it on this phone only for now' }).click();
-  await write(phone, `Medicine @${iso(1)} 09:00`);
+  await write(phone, `Medicine @${day(1)} 09:00`);
   const hint = phone.getByText('Reminders are off on this device.');
   await phone.evaluate(() => { location.hash = '#/today'; });
   await expect(hint).toBeVisible();
@@ -290,11 +289,11 @@ test('a laptop that slept through a reminder shows it when it wakes up', async (
     ServiceWorkerRegistration.prototype.showNotification = async (title) => void shown.push(title);
   });
   // The clock can be moved without its timers going off, as during sleep.
-  await laptop.clock.install({ time: new Date(`${iso()}T08:50:00`) });
+  await laptop.clock.install({ time: new Date(`${day()}T08:50:00`) });
   await laptop.reload();
-  await write(laptop, `Medicine @${iso()} 09:00`);
+  await write(laptop, `Medicine @${day()} 09:00`);
   await laptop.clock.runFor(3000);
-  await laptop.clock.setSystemTime(new Date(`${iso()}T09:40:00`));
+  await laptop.clock.setSystemTime(new Date(`${day()}T09:40:00`));
   await laptop.clock.runFor(61_000);
   await expect.poll(() => laptop.evaluate(() => (window as unknown as { shown: string[] }).shown)).toEqual(['Medicine']);
   await laptop.clock.runFor(130_000);
@@ -389,7 +388,7 @@ test('one Back is enough after a search', async ({ app }) => {
 });
 
 test('a to-do that is moved to another day says so, and can come back', async ({ app }) => {
-  await write(app, `Call Ana @${iso(0)}`);
+  await write(app, `Call Ana @${day(0)}`);
   await app.locator('aside').getByText('Today').click();
   await app.getByRole('button', { name: /^Date of Call Ana/ }).click();
   await app.getByRole('button', { name: /^Tomorrow/ }).click();

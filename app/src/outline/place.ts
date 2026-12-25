@@ -1,4 +1,4 @@
-import { insertTrees, mirror, moveTo, openList, remove, type Draft, type Row } from '@swanflowy/core';
+import { insertTrees, isBlank, mirror, moveTo, openList, remove, type Draft, type Row } from '@swanflowy/core';
 import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { isTitle, run } from '../screen.ts';
@@ -12,7 +12,7 @@ export function mirrorInto(row: Row, text: string, source: string) {
   if (parent === undefined || isTitle(row)) return toast('Start a new bullet for the mirror');
   if (outline.isInside(parent, outline.contentId(source))) return toast('A bullet can’t be mirrored inside itself');
   const made = mirror(outline, source, parent, row.id);
-  const empty = !text && !node.note && !node.files.length && !outline.children(row.cid).length && row.id === row.cid;
+  const empty = isBlank({ ...node, text }) && !outline.children(row.cid).length && row.id === row.cid;
   const tidy: Draft[] = empty ? remove(outline, [row.id]) : [{ t: 'text', id: row.cid, f: 'text', base: node.text, v: text }];
   run([...made.drafts, ...tidy], { id: made.id, at: 'end' });
 }

@@ -63,8 +63,7 @@ async function check(page: Page, where: string): Promise<string[]> {
   return found;
 }
 
-const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
-for (const [size, options] of Object.entries({ phone: { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch }, wide: {} })) {
+for (const [size, options] of Object.entries({ phone: devices['Pixel 7'], wide: {} })) {
   test(`everything has a name, a role and enough contrast: ${size}`, async ({ device, server }) => {
     test.slow();
     const page = await device({ ...options, reducedMotion: 'reduce' });

@@ -4,12 +4,15 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test as base, expect, type BrowserContextOptions, type Page } from '@playwright/test';
-import type { Outline } from '@swanflowy/core';
+import { test as base, expect, type BrowserContextOptions, type FileChooser, type Page } from '@playwright/test';
+import { addDays, formatDate, type Outline } from '@swanflowy/core';
 
 export { expect };
 export const PASSWORD = 'correct horse battery';
 export const HERE = fileURLToPath(new URL('..', import.meta.url));
+
+/** So many days from today. */
+export const day = (days = 0) => formatDate(addDays(new Date(), days));
 
 const freePort = () => new Promise<number>((done) => {
   const probe = createServer().listen(0, () => {
@@ -202,6 +205,14 @@ export async function menu(page: Page, text: string, command: string) {
   if (!(await inMenu(page, command).isVisible())) await inMenu(page, 'More…').click();
   await inMenu(page, command).click();
 }
+
+type Files = Parameters<FileChooser['setFiles']>[0];
+/** Does what opens the window to choose files, and chooses these. */
+export async function choose(page: Page, act: () => Promise<unknown>, files: Files) {
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), act()]);
+  await chooser.setFiles(files);
+}
+export const attach = (page: Page, text: string, files: Files) => choose(page, () => menu(page, text, 'Attach file…'), files);
 
 /** Syncs an outline that a test made without a browser, as a device of whoever is signed in here. */
 export async function exchange(o: Outline, page: Page, server: TestServer) {

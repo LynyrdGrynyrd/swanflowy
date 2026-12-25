@@ -12,7 +12,6 @@ export class HttpError extends Error {
 }
 
 export type Json = Record<string, unknown>;
-export const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** What was sent where a text belongs. `String` throws for something like {"toString":1}. */
 export const textOf = (v: unknown): string => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
 

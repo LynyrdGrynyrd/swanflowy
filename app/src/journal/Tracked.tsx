@@ -1,16 +1,14 @@
-import { useMemo } from 'react';
-import { checkIns, describeGoal, formatDate, historyOf, journal, keptIn, soFar } from '@swanflowy/core';
+import { checkIns, describeGoal, formatDate, historyOf, keptIn, soFar } from '@swanflowy/core';
 import { linkProps } from '../address.ts';
-import { outline, useOutlineVersion } from '../data/engine.ts';
+import { outline, useJournal } from '../data/engine.ts';
 import { firstDayOfWeek } from '../locale.ts';
 import { PLACES } from '../places.ts';
 import { withUnit } from './Calendar.tsx';
 
 /** On top of the page with goals: how those are going that can be told from the journal. */
 export function Tracked() {
-  const version = useOutlineVersion();
   const today = formatDate(new Date());
-  const days = useMemo(() => journal(outline), [version]);
+  const days = useJournal();
   const tracked = checkIns(outline).flatMap((c) => (c.goal ? [{ ...c, goal: c.goal }] : []));
   if (!tracked.length) {
     return <p className="hint">What you check in can have a goal too, like three walks a week. It is then followed here. <a {...linkProps(PLACES.journal.to)}>Open the journal</a></p>;

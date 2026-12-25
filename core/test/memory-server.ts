@@ -1,6 +1,18 @@
 import { goBack, receiveOp, waitsFor, withoutUnseen, type Content, type Store } from '../src/apply.ts';
 import { newId } from '../src/id.ts';
+import type { Outline } from '../src/outline.ts';
 import type { Node, Op, SyncRequest, SyncResponse } from '../src/types.ts';
+
+/** Syncs until neither side has anything left. */
+export function settle(o: Outline, server: MemoryServer): void {
+  for (let i = 0; i < 100; i++) {
+    const request = o.nextRequest();
+    const response = server.sync(structuredClone(request));
+    o.receive(request, response);
+    if (!response.more && !response.reset && !o.pendingCount) return;
+  }
+  throw new Error('It never finishes syncing');
+}
 
 /** The server's sync rules without a database or network. Used by the tests. */
 export class MemoryServer implements Store {

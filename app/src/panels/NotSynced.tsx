@@ -1,6 +1,6 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import { DAY, describeDate, formatDate } from '@swanflowy/core';
-import { connected, onSynced, outline, sync, syncNow } from '../data/engine.ts';
+import { connected, onSynced, sync, syncNow, usePendingCount } from '../data/engine.ts';
 import { useStore } from '../store.ts';
 import { save, saved } from '../ui.ts';
 
@@ -14,7 +14,7 @@ onSynced(() => save('synced', String(Date.now())));
  */
 export function NotSynced({ day }: { day: string }) {
   const { state, message } = useStore(sync, (s) => s);
-  const waiting = useSyncExternalStore(outline.subscribe, () => outline.pendingCount);
+  const waiting = usePendingCount();
   const [late, setLate] = useState<{ since: number; why: string } | null>(null);
   const [hidden, setHidden] = useState('');
   useEffect(() => {

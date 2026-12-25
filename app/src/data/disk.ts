@@ -73,10 +73,12 @@ export class Disk {
 
   async load(): Promise<Snapshot> {
     const tx = (await this.connect()).transaction(['nodes', 'ops', 'meta']);
-    const [rows, ops, cursor, epoch] = await Promise.all([
-      tx.objectStore('nodes').getAll(), tx.objectStore('ops').getAll(),
-      tx.objectStore('meta').get('cursor'), tx.objectStore('meta').get('epoch'),
+    const meta = tx.objectStore('meta');
+    const [rows, ops, cursor, epoch, reupload] = await Promise.all([
+      tx.objectStore('nodes').getAll(), tx.objectStore('ops').getAll(), meta.get('cursor'), meta.get('epoch'), meta.get('reupload'),
     ]);
+    // It was closed before it got to that.
+    if (reupload) void this.reuploadAll();
     return {
       rows, pending: ops.map(({ n, op, tab }) => ({ n, op, tab })),
       cursor: (cursor as number | undefined) ?? 0, epoch: (epoch as string | undefined) ?? null,
@@ -90,6 +92,11 @@ export class Disk {
   save(change: Change): void {
     if (this.stopped) return;
     if (change.clearRows) this.reupload = true;
+    this.write(change);
+    if (change.clearRows) void this.reuploadAll();
+  }
+
+  private write(change: Change): void {
     if (this.behind || !this.db) return this.catchUp();
     try {
       const tx = this.db.transaction(['nodes', 'ops', 'meta'], 'readwrite', { durability: 'relaxed' });
@@ -216,7 +223,7 @@ export class Disk {
   }
 
   /** Not together with the rows: this can take long, and edits would have to wait for it. */
-  async reuploadAll(): Promise<void> {
+  private async reuploadAll(): Promise<void> {
     const tx = (await this.connect()).transaction('blobs', 'readwrite');
     for await (const cursor of tx.store) void cursor.update({ ...cursor.value, upload: 1 });
     await tx.done;
@@ -225,8 +232,8 @@ export class Disk {
     await this.setMeta('reupload', undefined);
   }
 
-  /** Drops the longest unused downloads. Files that only exist here are never dropped. */
-  async trimBlobs(limit = 500 * 1024 * 1024): Promise<void> {
+  /** Drops the longest unused downloads when they take up more than 500 MB. Files that only exist here are never dropped. */
+  async trimBlobs(): Promise<void> {
     const found: { hash: string; size: number; used: number }[] = [];
     let total = 0;
     for await (const { value: v } of (await this.connect()).transaction('blobs').store) {
@@ -234,7 +241,7 @@ export class Disk {
       if (!v.upload) found.push({ hash: v.hash, size: v.blob.size, used: v.used });
     }
     for (const b of found.sort((x, y) => x.used - y.used)) {
-      if (total <= limit) return;
+      if (total <= 500 * 1024 * 1024) return;
       await (await this.connect()).delete('blobs', b.hash);
       total -= b.size;
     }

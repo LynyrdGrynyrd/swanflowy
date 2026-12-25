@@ -259,8 +259,7 @@ test('over plain http, what is typed while the page is busy is kept when another
 });
 
 test('a phone: touch, toolbar, long texts fit', async ({ device }) => {
-  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
-  const phone = await device({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
+  const phone = await device(devices['Pixel 7']);
   await write(phone, `
     Groceries
       Milk
@@ -289,8 +288,7 @@ test('a phone: touch, toolbar, long texts fit', async ({ device }) => {
 });
 
 test('phone keyboards that build words letter by letter', async ({ device }) => {
-  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['Pixel 7'];
-  const phone = await device({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
+  const phone = await device(devices['Pixel 7']);
   const other = await device();
   await write(phone, `
     Buy

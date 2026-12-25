@@ -3,7 +3,7 @@ import {
   addTo, agenda, checkIn, checkIns, CHECK_INS, fromText, GOALS, MOMENTS, nodeLink, openList, Outline, remove, ROOT, startYear, toAsk, toText, VALUES, yearToEnd,
   type Tree,
 } from '../src/index.ts';
-import { MemoryServer } from './memory-server.ts';
+import { MemoryServer, settle } from './memory-server.ts';
 
 const on = (day: string) => new Date(`${day}T10:00:00`);
 const DECEMBER = on('2026-12-28');
@@ -123,14 +123,7 @@ describe('a new year for goals and values', () => {
   it('loses nothing when two devices do it, or when it is undone after another one wrote there', () => {
     const [a, b] = [device(), device()];
     const server = new MemoryServer(() => on('2027-02-01').getTime());
-    const sync = (...all: Outline[]) => {
-      for (const o of [...all, ...all]) for (let more = true; more;) {
-        const request = o.nextRequest();
-        const response = server.sync(structuredClone(request));
-        o.receive(request, response);
-        more = response.more || response.reset === true || o.pendingCount > 0;
-      }
-    };
+    const sync = (...all: Outline[]) => { for (const o of [...all, ...all]) settle(o, server); };
     a.write(GOALS, '- ## Mine\n  - Run 10 km\n  - Read more');
     sync(a.o, b.o);
     a.clock.now = b.clock.now = DECEMBER;

@@ -1,12 +1,9 @@
-import { formatDate, fromText, parseDue, type Tree } from '@swanflowy/core';
+import { addDays, formatDate, fromText, parseDue, type Tree } from '@swanflowy/core';
 
 export interface Ready { name: string; page: () => Tree[] }
 
 /** So many days from now, as it is written in a bullet. */
-const inDays = (days: number) => {
-  const now = new Date();
-  return `@${formatDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days))}`;
-};
+const inDays = (days: number) => `@${formatDate(addDays(new Date(), days))}`;
 
 /** Next to the page and not in it: who gets the page has nothing to do with it. */
 const look = (name: string) => `- [ ] Read “${name}” again: is it all still right? ${inDays(365)} every year`;
