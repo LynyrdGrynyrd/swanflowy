@@ -582,6 +582,24 @@ describe('tools', () => {
     for (const id of ['toString', 'constructor', '__proto__']) expect(await ask('fetch', { id })).toEqual([400, expect.stringContaining('There is no bullet')]);
   });
 
+  it.each([['the edit', 'nodes'], ['its entry in the log', 'agent_log']])('add something once when there was no room on the disk for %s at first', async (_, table) => {
+    const act = use(await newKey('add'));
+    const me = await new Device().write('- Milk');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.sql.exec(`CREATE TEMP TRIGGER no_room BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'no room'); END`);
+    expect(await act('add', { text: 'Bread', kind: 'todo' })).toMatchObject({ status: 500 });
+    db.sql.exec('DROP TRIGGER no_room');
+    log.mockRestore();
+    await act('add', { text: 'Bread', kind: 'todo' });
+    await me.sync();
+    expect(me.o.children(INBOX).map((id) => me.o.get(id)!.text)).toEqual(['Bread']);
+    const { log: entries } = (await asOwner('GET', '/api/agents')).body;
+    expect(entries).toHaveLength(1);
+    await asOwner('POST', `/api/agents/log/${entries[0].n}/undo`);
+    await me.sync();
+    expect(me.o.children(INBOX)).toEqual([]);
+  });
+
   it('do nothing that is out of reach for undoing later', async () => {
     const log = db.sql.prepare('INSERT INTO agent_log (at, agent, what, node, undo) VALUES (?, ?, ?, NULL, ?)');
     for (let hour = 130; hour > 0; hour--) for (const agent of ['Helper', 'Mail']) log.run(Date.now() - hour * 3_600_000, agent, 'Changed', '[]');

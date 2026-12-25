@@ -14,13 +14,20 @@ export type Seen = Map<string, Partial<Record<TextField, string>>>;
  */
 export class Desk {
   private db: Database;
-  private outline = new Outline({ tab: 'server' });
-  private withJournal = without(this.outline, hiddenFrom({ journal: true }));
-  private withoutJournal = without(this.outline, hiddenFrom({ journal: false }));
+  private outline!: Outline;
+  private withJournal!: Outline;
+  private withoutJournal!: Outline;
   private seen = new Map<string, Seen>();
 
   constructor(db: Database) {
     this.db = db;
+    this.begin();
+  }
+
+  private begin(): void {
+    this.outline = new Outline({ tab: 'server' });
+    this.withJournal = without(this.outline, hiddenFrom({ journal: true }));
+    this.withoutJournal = without(this.outline, hiddenFrom({ journal: false }));
   }
 
   /** The outline as it is now, as far as this agent may see it. */
@@ -47,10 +54,11 @@ export class Desk {
       .filter((d) => !(d.t === 'set' && d.f === 'deleted' && d.v !== null && isShared(d.id)));
     // What it moved says itself when that was: `whereItWasPut` compares it.
     const at = undo.reduce((last, d) => (d.t === 'move' ? Math.max(last, this.movedAt(d.id)) : last), 0) || Date.now();
-    this.sync();
-    if (!undo.length) return;
-    this.db.query('INSERT INTO agent_log (at, agent, what, node, undo) VALUES (?, ?, ?, ?, ?)')
-      .run(at, agent, what.slice(0, 300), node, JSON.stringify(undo));
+    this.save(() => {
+      if (!undo.length) return;
+      this.db.query('INSERT INTO agent_log (at, agent, what, node, undo) VALUES (?, ?, ?, ?, ?)')
+        .run(at, agent, what.slice(0, 300), node, JSON.stringify(undo));
+    });
   }
 
   /** Whether it changed this before, also when that was undone. */
@@ -62,7 +70,7 @@ export class Desk {
   edit(make: (o: Outline) => Draft[]): void {
     this.sync();
     this.outline.run(make(this.outline), { undo: false });
-    this.sync();
+    this.save();
   }
 
   log(limit = 100): LogEntry[] {
@@ -115,8 +123,9 @@ export class Desk {
       const drafts = this.withoutUnhiding(all, agent, untouched);
       this.outline.run([...this.moveOut(drafts), ...drafts.map((d) => undoCheckIns(this.outline, d))], { undo: false });
     }
-    this.sync();
-    for (const { n } of entries) this.db.query('UPDATE agent_log SET undo = NULL WHERE n = ?').run(n);
+    this.save(() => {
+      for (const { n } of entries) this.db.query('UPDATE agent_log SET undo = NULL WHERE n = ?').run(n);
+    });
     return entries.length;
   }
 
@@ -153,6 +162,20 @@ export class Desk {
       while (going.has(top.parent)) top = o.get(top.parent)!;
       return moveTo(o, others, top.parent, top.id);
     });
+  }
+
+  /** Has the database take the edits, together with what is written down about them. */
+  private save(note = () => {}): void {
+    try {
+      this.db.transaction(() => {
+        this.sync();
+        note();
+      });
+    } catch (error) {
+      // Such as with a full disk. Whoever made these is told that it did not work, so they must not go along with the next ones.
+      this.begin();
+      throw error;
+    }
   }
 
   private sync(): void {

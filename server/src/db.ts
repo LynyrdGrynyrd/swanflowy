@@ -123,7 +123,9 @@ export class Database implements Store {
     return s;
   }
 
+  /** All of it or nothing. One inside of another is a part of that. */
   transaction<T>(fn: () => T): T {
+    if (this.sql.isTransaction) return fn();
     this.sql.exec('BEGIN IMMEDIATE');
     const seq = this.seq;
     try {
