@@ -3,21 +3,17 @@ import { addTo, cars, connectCar, hiddenFrom, isWithin, listNamed, ROOT, vehicle
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { run } from '../screen.ts';
 import { fail, toast } from '../ui.ts';
-import { ServerPart, type OnServer } from './Part.tsx';
+import { AskForm, ServerPart, type OnServer } from './Part.tsx';
 
 type Vehicle = LubeLoggerSettings['vehicles'][number];
 
 /** Where fill-ups are handed on to. A server before version 0.14 has no such thing, and then neither has this page. */
 export function LubeLogger({ now, send }: OnServer<Services>) {
   const [changing, change] = useState(false);
-  const connect = (lubelogger: { url: string; key?: string } | null, done: string) => void send({ json: { lubelogger } }).then(() => {
+  const connect = async (lubelogger: Record<string, string> | null) => {
+    await send({ json: { lubelogger } });
     change(false);
-    toast(done);
-  }, fail);
-  const save = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const { url, key } = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-    connect({ url: url!, ...(key ? { key } : {}) }, 'Connected');
+    toast(lubelogger ? 'Connected' : 'Turned off');
   };
   return (
     <ServerPart title="LubeLogger" value={now && (now.lubelogger ?? false)} now={({ url }) => (url ? new URL(url).host : 'Off')}>
@@ -28,18 +24,14 @@ export function LubeLogger({ now, send }: OnServer<Services>) {
           {url && !changing ? (
             <>
               <Vehicles all={vehicles} address={url} />
-              <div className="buttons"><button onClick={() => change(true)}>Change</button><button onClick={() => connect(null, 'Turned off')}>Turn off</button></div>
+              <div className="buttons"><button onClick={() => change(true)}>Change</button><button onClick={() => void connect(null).catch(fail)}>Turn off</button></div>
             </>
           ) : (
-            <form className="stack" onSubmit={save}>
+            <AskForm label="Connect" send={({ key, ...rest }) => connect({ ...rest, ...(key ? { key } : {}) })} close={changing ? () => change(false) : null}>
               <label>Address<input name="url" type="url" required autoFocus={changing} defaultValue={url} placeholder="http://192.168.1.20:8080" /></label>
               <label>Key<input name="key" type="password" autoComplete="off" placeholder={hasKey ? 'Saved on your server' : ''} /></label>
               <p>Make one in LubeLogger, under <i>Profile</i> and <i>Manage API Keys</i>, with the role <i>Editor</i>. If it has no sign-in, leave this empty. The key stays on your server.</p>
-              <div className="buttons">
-                <button className="primary">Connect</button>
-                {changing && <button type="button" onClick={() => change(false)}>Cancel</button>}
-              </div>
-            </form>
+            </AskForm>
           )}
         </>
       )}

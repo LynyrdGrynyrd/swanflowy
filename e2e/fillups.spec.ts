@@ -83,7 +83,7 @@ test('LubeLogger gets the fill-ups of a car that is connected, and the app never
     await settings.getByLabel('Address').fill(`http://${host}`);
     await settings.getByLabel('Key').fill('wrong');
     await settings.getByRole('button', { name: 'Connect' }).click();
-    await expect(app.locator('.toast')).toContainText(`${host} does not accept the key`);
+    await expect(settings.getByRole('alert')).toContainText(`${host} does not accept the key`);
     await settings.getByLabel('Key').fill('made-up');
     const [answer] = await Promise.all([app.waitForResponse('**/api/services'), settings.getByRole('button', { name: 'Connect' }).click()]);
     expect(await answer.text()).not.toContain('made-up');

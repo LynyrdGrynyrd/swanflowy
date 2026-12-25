@@ -3,7 +3,7 @@ import { connectClaude, describeMoment, type Access, type AgentList, type AgentR
 import { reveal } from '../address.ts';
 import { outline, api } from '../data/engine.ts';
 import { fail, toast } from '../ui.ts';
-import { NoAnswer, useServer } from './Part.tsx';
+import { AskForm, NoAnswer, useServer } from './Part.tsx';
 
 const ACCESS: Record<Access, string> = { write: 'Read and change', add: 'Read and add', read: 'Only read' };
 const day = (t: number) => describeMoment(t, false);
@@ -29,17 +29,11 @@ export function Agents() {
   }, []);
   const send = (path: string, init: Parameters<typeof api.send>[1]) => api.send(path, init).then(load, fail);
 
-  const create = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    try {
-      const { agent, token } = await api.json<NewAgent>('/api/agents', { json: { name: data.get('name'), access: data.get('access') } });
-      setMade({ name: agent.name, token });
-      setAdding(false);
-      load();
-    } catch (error) {
-      fail(error);
-    }
+  const create = async ({ name, access }: Record<string, string>) => {
+    const { agent, token } = await api.json<NewAgent>('/api/agents', { json: { name, access } });
+    setMade({ name: agent.name, token });
+    setAdding(false);
+    load();
   };
 
   const undoRun = async ({ agent, from, to }: UndoRun) => {
@@ -94,14 +88,13 @@ export function Agents() {
         </div>
       )}
       {adding ? (
-        <form className="stack banner" onSubmit={(e) => void create(e)}>
+        <AskForm isBanner label="Create key" send={create} close={() => setAdding(false)}>
           <label>Name<input name="name" required maxLength={60} autoFocus placeholder="Claude Code on the laptop" /></label>
           <fieldset>
             <legend>It may</legend>
             {(Object.entries(ACCESS) as [Access, string][]).map(([v, label]) => <label key={v}><input type="radio" name="access" value={v} defaultChecked={v === 'add'} />{label}</label>)}
           </fieldset>
-          <div className="buttons"><button className="primary">Create key</button><button type="button" onClick={() => setAdding(false)}>Cancel</button></div>
-        </form>
+        </AskForm>
       ) : <div className="buttons"><button onClick={() => { setMade(null); setAdding(true); }}>New key</button></div>}
       <details className="connectors">
         <summary>Claude and ChatGPT apps</summary>
