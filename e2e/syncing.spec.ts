@@ -305,6 +305,78 @@ test('phone keyboards that build words letter by letter', async ({ device }) => 
   await expect.poll(async () => (await outlineOf(phone)).slice(1)).toEqual(['  LaterMilk']);
 });
 
+test('the Android app asks the server for nothing while something else is in front of it', async ({ app, server, browser }) => {
+  const context = await browser.newContext(devices['Pixel 7']);
+  // As much of Android as this takes: what the app calls there does nothing.
+  await context.addInitScript(() => {
+    const methods = ['addListener', 'schedule', 'connect', 'answered', 'permission', 'speech', 'setStyle'].map((name) => ({ name, rtype: name === 'addListener' ? 'callback' : 'promise' }));
+    Object.assign(window, {
+      androidBridge: {},
+      Capacitor: {
+        PluginHeaders: ['App', 'Phone', 'Reminders', 'SystemBars'].map((name) => ({ name, methods })),
+        nativePromise: () => Promise.resolve({ done: [] }), nativeCallback: () => Promise.resolve('id'),
+      },
+    });
+  });
+  // The app is at https://localhost on a phone, and the server at an address of its own.
+  const asked: string[] = [];
+  let isDown = false;
+  await context.route(/^https:\/\/(localhost|notes\.example\.com)\//, async (route) => {
+    const { host, pathname, search } = new URL(route.request().url());
+    if (host !== 'localhost') asked.push(pathname);
+    if (host !== 'localhost' && isDown) return route.abort();
+    const response = await route.fetch({ url: server.url + pathname + search, headers: { ...(await route.request().allHeaders()), host, 'x-forwarded-proto': 'https' } });
+    await (host === 'localhost' ? route.fulfill({ body: await response.body(), contentType: response.headers()['content-type'] }) : route.fulfill({ response }));
+  });
+  const phone = await context.newPage();
+  await phone.clock.install();
+  await phone.goto('https://localhost/');
+  await phone.getByLabel('Server address').fill('notes.example.com');
+  await phone.getByRole('button', { name: 'Continue' }).click();
+  await phone.getByLabel('Password').fill(PASSWORD);
+  await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect.poll(() => asked).toContain('/api/wait');
+  await phone.evaluate(() => { location.hash = '#/'; });
+  await write(phone, 'From the phone');
+  const show = (state: 'hidden' | 'visible') => phone.evaluate((state) => {
+    Object.defineProperty(document, 'visibilityState', { get: () => state, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+
+  // What was typed last still goes out.
+  await show('hidden');
+  await expectOutline(app, 'From the phone');
+  asked.length = 0;
+  await app.keyboard.press('Control+j');
+  await app.keyboard.type('From the laptop');
+  await app.keyboard.press('Enter');
+  await synced(app);
+  const wait = async (minutes: number) => {
+    for (let i = 0; i < minutes; i++) {
+      await phone.clock.fastForward('01:00');
+      await phone.waitForTimeout(400);
+    }
+  };
+  await wait(2);
+  expect(asked).toEqual([]);
+
+  await show('visible');
+  await phone.evaluate(() => { location.hash = '#/inbox'; });
+  await expectOutline(phone, 'From the laptop');
+  await expect.poll(() => asked).toContain('/api/wait');
+  // Away from home, where the server can't be reached: after one more try it is left alone too.
+  isDown = true;
+  await show('visible');
+  await expect(phone.locator('.sync')).toHaveAttribute('aria-label', /^Offline/);
+  await show('hidden');
+  await wait(1);
+  asked.length = 0;
+  await wait(2);
+  expect(asked).toEqual([]);
+  await context.unrouteAll({ behavior: 'ignoreErrors' });
+  await context.close();
+});
+
 test('the page is locked down', async ({ page, server }) => {
   const answer = await page.request.get(server.url);
   const policy = answer.headers()['content-security-policy'] ?? '';
