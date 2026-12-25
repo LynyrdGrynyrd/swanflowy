@@ -550,13 +550,14 @@ export class Outline {
     }
     // This tab may have missed that it was confirmed, but not the bullet itself.
     const isUnmade = ({ op, tab }: Pending) => op.t === 'create' && tab !== this.tab && !this.confirmedElsewhere.has(op.op) && !isLive(this.base.get(op.id));
+    this.refuseTooLarge();
     const held = this.heldBack(isUnmade);
     const ops: Op[] = [];
     let size = 0;
     for (const entry of this.pending.values()) {
       if (entry.tab !== this.tab || this.acked.has(entry.op.op) || entry.n > barrier || held.has(entry.op.op)) continue;
       size += weight(entry.op);
-      if (ops.length === limit || (ops.length && size > MAX_BATCH)) break;
+      if (ops.length === limit || size > MAX_BATCH) break;
       ops.push(entry.op);
       this.inFlight.add(entry.op.op);
     }
@@ -648,6 +649,17 @@ export class Outline {
     }
   }
 
+  /** No server takes an edit that is larger than a whole request, and nothing after it would ever arrive. */
+  private refuseTooLarge() {
+    const large = [...this.pending.values()].filter(({ op, tab }) => tab === this.tab && weight(op) > MAX_BATCH).map(({ op }) => op.op);
+    if (!large.length) return;
+    const change = emptyChange();
+    this.keepRefused(new Set(large), change);
+    // Joined with what was typed since, it may be small enough.
+    for (const id of large) if (this.pending.has(id) && weight(this.pending.get(id)!.op) <= MAX_BATCH) this.refused.delete(id);
+    if (change.putOps.length) this.onChange(change);
+  }
+
   private keepRefused(ids: Set<string>, change: Change) {
     for (const id of ids) if (this.pending.has(id)) this.refused.add(id);
     for (const id of ids) {
@@ -715,7 +727,7 @@ export class Outline {
   /** Queues edits before those that wait already, which may build on them. */
   private putFirst(ops: Op[], change: Change) {
     const older = [...this.pending.values()];
-    let n = Math.min(...older.map((e) => e.n), this.now()) - ops.length - 1;
+    let n = older.reduce((first, e) => Math.min(first, e.n), this.now()) - ops.length - 1;
     const first = ops.map((op): Pending => ({ n: n++, op, tab: this.tab }));
     // Not all at once: there can be more than fit into one call.
     for (const entry of first) change.putOps.push(entry);

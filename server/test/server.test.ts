@@ -762,8 +762,8 @@ describe('a backup that went wrong', () => {
   it('is not one of which only the .opml could not be written, and what is old goes then too', async () => {
     const folder = join(dir, 'data', 'backups');
     mkdirSync(folder);
-    for (let d = 1; d <= 28; d++) writeFileSync(join(folder, `swanflowy-2025-01-${String(d).padStart(2, '0')}.db`), '');
-    writeFileSync(join(folder, `swanflowy-${formatDate(new Date(Date.now() - 86_400_000))}.db`), '');
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2025-02-01T12:00') });
+    for (let d = 3; d <= 31; d++) writeFileSync(join(folder, `swanflowy-2025-01-${String(d).padStart(2, '0')}.db`), '');
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     // As with an outline that is thousands of levels deep.
     vi.spyOn(db, 'toOpml').mockImplementation(() => { throw new RangeError('Maximum call stack size exceeded'); });
@@ -774,6 +774,7 @@ describe('a backup that went wrong', () => {
     log.mockRestore();
     expect(readdirSync(folder)).toContain(`swanflowy-${formatDate(new Date())}.db`);
     expect(readdirSync(folder)).toHaveLength(1 + 14);
+    vi.useRealTimers();
   });
 
   it('is announced by a disk that is almost full', () => {
@@ -1002,11 +1003,13 @@ describe('the daily clean-up', () => {
     const backups = new Backups(db, null);
     await backups.run();
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 800 * 86_400_000 });
-    await backups.run();
+    for (let day = 0; day < 14; day++) {
+      await backups.run();
+      vi.setSystemTime(Date.now() + 86_400_000);
+    }
     expect(db.versions(id).map((v) => v.text)).toEqual(['Short', 'A long first version']);
     expect(new Auth(db).sessions()).toHaveLength(1);
-    // It was right after all.
-    vi.setSystemTime(Date.now() + 86_400_000);
+    // Two weeks later nobody has set it back: it was right after all.
     await backups.run();
     expect(new Auth(db).sessions()).toHaveLength(0);
     vi.useRealTimers();
