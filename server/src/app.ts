@@ -216,7 +216,8 @@ export function createApp(options: AppOptions): Server {
       return { undone: desk.undoRun({ agent, from: from as number, to: to as number }) };
     },
     'POST /api/agents/log/(\\d+)/undo': ({ id }) => {
-      if (!desk.undo(Number(id))) throw new HttpError(409, 'That was undone already');
+      const problem = desk.undo(Number(id));
+      if (problem) throw new HttpError(409, problem);
       return {};
     },
 
