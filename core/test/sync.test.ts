@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  checkIn, create, indent, insertTrees, link, mirror, moveTo, newId, nodeLink, openList, orderAfter, Outline, outdent, plainText, PRIVATE, purge, remove, restore, ROOT, shift,
+  checkIn, create, indent, insertTrees, JOURNAL, link, mirror, moveTo, newId, nodeLink, openList, orderAfter, Outline, outdent, plainText, PRIVATE, purge, remove, restore, ROOT, shift,
   toggleDone, type Change, type Node, type Op, type Pending, type Snapshot, type SyncRequest,
 } from '../src/index.ts';
 import { MemoryServer } from './memory-server.ts';
@@ -926,6 +926,97 @@ describe('sync', () => {
       o.receive(next, server.sync(structuredClone(next)));
     }
     expect([server.rows.get(id)!.text, page.get(id)!.text]).toEqual(['Milk and bread', 'Milk and bread']);
+  });
+
+  it('sends what is written in a bullet of another tab once the server has it, also when it missed that that was confirmed', () => {
+    const server = new MemoryServer();
+    const [one, two] = [new Outline(), new Outline()];
+    const { draft, id } = create(ROOT, orderAfter(one, ROOT, null), { text: 'Milk' });
+    one.run([draft]);
+    two.importPending(structuredClone(one.snapshot().pending));
+    two.run([{ t: 'text', id, f: 'text', base: 'Milk', v: 'Milk and bread' }]);
+    const sync = (o: Outline) => {
+      const request = o.nextRequest();
+      o.receive(request, server.sync(structuredClone(request)));
+      return request.ops.length;
+    };
+    expect(sync(two)).toBe(0);
+    sync(one);
+    sync(two);
+    expect(sync(two)).toBe(1);
+    expect(server.rows.get(id)!.text).toBe('Milk and bread');
+  });
+
+  it('has a word once when two tabs take turns in a new bullet while there is no server', () => {
+    const server = new MemoryServer();
+    const [one, two] = [new Outline(), new Outline()];
+    for (const [o, other] of [[one, two], [two, one]] as const) o.onChange = (c) => { other.importPending(structuredClone(c.putOps)); other.noteConfirmedElsewhere(c.delOps); };
+    const { draft, id } = create(ROOT, orderAfter(one, ROOT, null), { text: 'milk' });
+    one.run([draft]);
+    two.run([{ t: 'text', id, f: 'text', base: 'milk', v: 'milk bread' }]);
+    one.run([{ t: 'text', id, f: 'text', base: 'milk bread', v: 'oat milk, bread and eggs' }]);
+    for (const o of [one, two, one, two]) {
+      const confirmed = o.confirmedSoFar();
+      const request = o.nextRequest(500, true);
+      o.receive(request, server.sync(structuredClone(request)), confirmed);
+    }
+    expect([server.rows.get(id)!.text, one.get(id)!.text, two.get(id)!.text]).toEqual(Array(3).fill('oat milk, bread and eggs'));
+  });
+
+  it('keeps a word that another tab sent just before the server went back to a backup', () => {
+    let server = new MemoryServer();
+    const [closed, open] = [new Outline(), new Outline()];
+    closed.onChange = (c) => { open.importPending(structuredClone(c.putOps)); open.noteConfirmedElsewhere(c.delOps); };
+    const sync = (o: Outline) => {
+      const confirmed = o.confirmedSoFar();
+      const request = o.nextRequest();
+      o.receive(request, server.sync(structuredClone(request)), confirmed);
+    };
+    const { draft, id } = create(ROOT, orderAfter(closed, ROOT, null), { text: 'milk' });
+    closed.run([draft]);
+    for (const o of [closed, open]) sync(o);
+    const backup = server.copy();
+    closed.run([{ t: 'text', id, f: 'text', base: 'milk', v: 'milk bread' }]);
+    sync(closed);
+    server = backup;
+    for (let i = 0; i < 3; i++) sync(open);
+    expect([server.rows.get(id)!.text, open.get(id)!.text, open.pendingCount]).toEqual(['milk bread', 'milk bread', 0]);
+  });
+
+  it('leaves the Journal deleted when another tab hears late of a check-in from before that', () => {
+    const { a, b } = pair();
+    const said: Change[] = [];
+    a.outline.onChange = (c) => said.push(structuredClone(c));
+    const tell = () => { for (const c of said.splice(0)) b.outline.importPending(c.putOps); };
+    const heard: Change[] = [];
+    b.outline.onChange = (c) => heard.push(structuredClone(c));
+    a.outline.run(checkIn(a.outline, '2026-12-01', { key: 'coffee', kind: 'count' }, 1));
+    tell();
+    b.outline.adopt(() => true);
+    a.outline.run(checkIn(a.outline, '2026-12-01', { key: 'mood', kind: 'count' }, 5));
+    a.outline.run(remove(a.outline, [JOURNAL]));
+    for (const c of heard) a.outline.importPending(c.putOps);
+    tell();
+    b.outline.adopt(() => true);
+    const request = b.outline.nextRequest();
+    expect(request.ops.map((op) => op.t)).toEqual(['create', 'create', 'text', 'text', 'set']);
+    b.outline.receive(request, b.server.sync(structuredClone(request), 100));
+    expect(b.outline.isDeleted(JOURNAL)).toBe(true);
+  });
+
+  it('goes on showing a day that was made again right after the trash was emptied', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { a } = pair();
+    const check = () => a.outline.run(checkIn(a.outline, '2026-12-01', { key: 'coffee', kind: 'count' }, 4));
+    check();
+    a.outline.run(remove(a.outline, [JOURNAL]));
+    a.outline.run(purge(a.outline, JOURNAL), { undo: false });
+    check();
+    const request = a.outline.nextRequest();
+    a.outline.receive(request, a.server.sync(structuredClone(request), 100));
+    expect(shape(a.outline).map((x) => x.id)).toEqual([JOURNAL, '2026-12-01']);
+    expect(a.outline.pendingCount).toBe(0);
+    vi.useRealTimers();
   });
 
   it('sends edits that build on those of another tab after them', () => {

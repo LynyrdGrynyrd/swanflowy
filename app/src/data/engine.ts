@@ -72,10 +72,9 @@ export async function openEngine(onEdit: () => void): Promise<void> {
       }
       if ('tab' in data) return void answers.add(data.tab);
       if (data.ops.length) outline.importPending(data.ops);
-      if (data.confirmed.length) {
-        outline.noteConfirmedElsewhere(data.confirmed);
-        schedule();
-      }
+      outline.noteConfirmedElsewhere(data.confirmed);
+      // With nothing in it, it says that another tab waits for this one.
+      if (data.confirmed.length || !data.ops.length) schedule();
     };
   }
 
@@ -192,8 +191,10 @@ async function exchange() {
       if (!outline.hasUnsent) waitingSince = Infinity;
       else if (waiting) {
         if (waitingSince === Infinity) waitingSince = Date.now();
-        // What still waits after that is about a bullet that the other tab has not sent yet. It tells when it has.
-        again ||= patient;
+        // The other tab may be taking a break after it failed a few times.
+        if (patient) channel?.postMessage({ ops: [], confirmed: [] } satisfies TabMessage);
+        // What still waits after that is about a bullet that the server did not have yet.
+        again ||= patient || response.rows.length > 0;
       } else continue;
       break;
     }

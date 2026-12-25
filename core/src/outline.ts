@@ -425,7 +425,11 @@ export class Outline {
       let folded: Op | null = null;
       // Another device may have made the same day or list. Of two that are made one stays, so what is in it has to be an edit.
       // The same goes for what a server gets back that lost something: other devices have that too.
-      if (prev.t === 'create' && !prev.again && !isMadeAlike(op.id) && (op.t === 'text' || op.t === 'set' || op.t === 'file+' || op.t === 'file-')) {
+      // And for text that goes on from what another tab wrote: that arrives by itself.
+      if (
+        prev.t === 'create' && !prev.again && !isMadeAlike(op.id) &&
+        (op.t === 'text' ? prev.node[op.f] === op.base : op.t === 'set' || op.t === 'file+' || op.t === 'file-')
+      ) {
         folded = { ...prev, node: applyToRow(prev.node, op)! };
       } else if (prev.t === 'text' && op.t === 'text' && prev.f === op.f && prev.v === op.base) {
         // When another device's edit came in between, this one does not continue from the last, and stays separate.
@@ -463,6 +467,13 @@ export class Outline {
     let set = this.pendingById.get(entry.op.id);
     if (!set) this.pendingById.set(entry.op.id, (set = new Set()));
     set.add(entry.op.op);
+  }
+
+  /** Puts all that waits in this order. */
+  private lineUp(entries: Pending[]) {
+    this.pending.clear();
+    this.pendingById.clear();
+    for (const entry of entries) this.addPending(entry);
   }
 
   private dropPending(opId: string): string | undefined {
@@ -519,7 +530,7 @@ export class Outline {
    *
    * With `patient`, edits wait for older ones that another tab still has to
    * send. They may build on those, and would clash if they arrived first. What is about a bullet that the other tab made
-   * always waits: a server that does not have the bullet yet would drop it.
+   * always waits until the server has that bullet: it would drop it.
    */
   nextRequest(limit = 500, patient = false): SyncRequest {
     let barrier = Infinity;
@@ -528,7 +539,9 @@ export class Outline {
         if (entry.tab !== this.tab && !this.confirmedElsewhere.has(id)) barrier = Math.min(barrier, entry.n);
       }
     }
-    const held = this.heldBack(({ op, tab }) => op.t === 'create' && tab !== this.tab && !this.confirmedElsewhere.has(op.op));
+    // This tab may have missed that it was confirmed, but not the bullet itself.
+    const isUnmade = ({ op, tab }: Pending) => op.t === 'create' && tab !== this.tab && !this.confirmedElsewhere.has(op.op) && !isLive(this.base.get(op.id));
+    const held = this.heldBack(isUnmade);
     const ops: Op[] = [];
     let size = 0;
     for (const entry of this.pending.values()) {
@@ -555,7 +568,7 @@ export class Outline {
     this.keepRefused(refused, change);
     for (const row of response.rows) this.spare(row, change);
     const sent: Op[] = [];
-    const purges: Op[] = [];
+    let purges: Op[] = [];
     if (!response.more) {
       for (const opId of [...this.acked, ...confirmedBefore]) {
         this.inFlight.delete(opId);
@@ -566,6 +579,8 @@ export class Outline {
         this.dropPending(opId);
         sent.push(op);
         if (op.t === 'purge' && entry.tab === this.tab) purges.push(op);
+        // A day that was made again since is a new one.
+        if (op.t === 'create') purges = purges.filter(({ id }) => id !== op.id);
         touched.add(op.id);
         change.delOps.push(opId);
       }
@@ -655,6 +670,15 @@ export class Outline {
     // What was sent before stays closed: the server may still know that edit, and would not look at what was added to it.
     this.acked.clear();
     this.refused.clear();
+    // What another tab sent may be lost now, and that tab closed.
+    for (const id of this.confirmedElsewhere) {
+      const entry = this.pending.get(id);
+      if (!entry) continue;
+      entry.tab = this.tab;
+      this.inFlight.add(id);
+      change.putOps.push(entry);
+    }
+    this.confirmedElsewhere.clear();
     this.was.clear();
     this.unseen.clear();
     for (const entry of [...this.pending.values()]) {
@@ -682,15 +706,11 @@ export class Outline {
   /** Queues edits before those that wait already, which may build on them. */
   private putFirst(ops: Op[], change: Change) {
     const older = [...this.pending.values()];
-    this.pending.clear();
-    this.pendingById.clear();
     let n = Math.min(...older.map((e) => e.n), this.now()) - ops.length - 1;
-    for (const op of ops) {
-      const entry: Pending = { n: n++, op, tab: this.tab };
-      this.addPending(entry);
-      change.putOps.push(entry);
-    }
-    for (const entry of older) this.addPending(entry);
+    const first = ops.map((op): Pending => ({ n: n++, op, tab: this.tab }));
+    // Not all at once: there can be more than fit into one call.
+    for (const entry of first) change.putOps.push(entry);
+    this.lineUp([...first, ...older]);
   }
 
   // ---- other tabs of the same browser -------------------------------------
@@ -699,15 +719,21 @@ export class Outline {
   importPending(entries: Pending[]): void {
     const touched = new Set<string>();
     const change = emptyChange();
+    let isLate = false;
     for (const entry of entries) {
       if (entry.tab === this.tab) continue;
       const known = this.pending.get(entry.op.op);
       if (known?.tab === this.tab) this.splitFrom(known, entry.op, change);
       else if (known) known.op = entry.op;
-      else this.addPending(entry);
+      else {
+        this.addPending(entry);
+        isLate ||= entry.n < this.lastN;
+      }
       this.sawOp(entry);
       touched.add(entry.op.id);
     }
+    // What another tab had to split off goes to where it was made.
+    if (isLate) this.lineUp([...this.pending.values()].sort((a, b) => a.n - b.n));
     const changed = [...touched].filter((id) => this.setView(id, this.compute(id)));
     this.breakLoops(changed);
     if (change.putOps.length) this.onChange(change);
@@ -724,19 +750,12 @@ export class Outline {
     if (!since.length) return;
     mine.op = sent;
     change.putOps.push(mine);
-    const all = [...this.pending.values()];
-    this.pending.clear();
-    this.pendingById.clear();
-    for (const entry of all) {
-      this.addPending(entry);
-      if (entry !== mine) continue;
-      for (const [i, op] of since.entries()) {
-        const next: Pending = { n: mine.n + (i + 1) / (since.length + 1), op, tab: this.tab };
-        this.addPending(next);
-        // What is typed next has to be later than this, also in a bullet from an import that says it was changed in the future.
-        this.sawOp(next);
-        change.putOps.push(next);
-      }
+    const rest = since.map((op, i): Pending => ({ n: mine.n + (i + 1) / (since.length + 1), op, tab: this.tab }));
+    this.lineUp([...this.pending.values()].flatMap((entry) => (entry === mine ? [mine, ...rest] : [entry])));
+    for (const next of rest) {
+      // What is typed next has to be later than this, also in a bullet from an import that says it was changed in the future.
+      this.sawOp(next);
+      change.putOps.push(next);
     }
   }
 
