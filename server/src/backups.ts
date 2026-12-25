@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { constants, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statfsSync, writeFileSync, type Dirent } from 'node:fs';
+import {
+  chownSync, constants, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statfsSync, statSync, writeFileSync, type Dirent,
+} from 'node:fs';
 import { access, mkdir, readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -143,20 +145,24 @@ const folderOf = (dir: string) => {
   return folder;
 };
 
+/** What SQLite puts next to a database. Left there, it would be taken for a part of the next one with that name. */
+const NEXT_TO_IT = ['-journal', '-wal', '-shm'];
+const discard = (file: string) => { for (const end of ['', ...NEXT_TO_IT]) rmSync(file + end, { force: true }); };
+
 /** Writes today's backup unless it exists. Returns its path, or null when there was nothing to do. */
 export function makeBackup(db: Database, name = formatDate(new Date())): string | null {
   const file = join(folderOf(db.dir), `swanflowy-${name}.db`);
   if (existsSync(file)) return null;
   // Write under another name first, so a half-written file is never mistaken for a backup.
   const partial = `${file}.partial`;
-  rmSync(partial, { force: true });
+  discard(partial);
   try {
     const before = extentOf(db.sql);
     db.sql.prepare('VACUUM INTO ?').run(partial);
     checkBackup(partial, before);
     putInPlace(partial, file);
   } catch (error) {
-    rmSync(partial, { force: true });
+    discard(partial);
     throw error;
   }
   // Only to read without Swanflowy. If this one fails, the backup is there.
@@ -225,38 +231,64 @@ export function restoreBackup(dir: string, backup: string, keepNewer = false): s
     throw new Error(`${backup} is damaged, or not a backup. Take another one. Nothing was changed.`, { cause: error });
   }
   const live = join(dir, 'swanflowy.db');
-  const aside = join(folderOf(dir), `before-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
   const existed = existsSync(live);
-  let replaced = existed;
-  if (existed) {
-    const old = new DatabaseSync(live);
-    try {
-      // This only works when nobody else has it open. A running server would go on writing to what is replaced below.
-      old.exec('PRAGMA journal_mode = DELETE');
-    } catch (error) {
-      if (error instanceof Error && /locked|busy/i.test(error.message)) {
-        old.close();
-        throw new Error('The server is still running. Stop it first, with "docker compose stop". Nothing was changed.');
-      }
+  const aside = join(folderOf(dir), `before-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
+  // Both are made under another name. When this is cut short, everything is as before: in a database that is half done, devices
+  // that were signed out could get in again, and the old password would count.
+  const partials = [join(folderOf(dir), 'before-restore.db.partial'), `${live}.new`] as const;
+  const [asidePartial, fresh] = partials;
+  partials.forEach(discard);
+  try {
+    const isReadable = existed && copyAside(live, asidePartial);
+    if (existed) putInPlace(asidePartial, aside);
+    copyFileSync(backup, fresh);
+    if (existed && process.getuid?.() === 0) {
+      // The server may run as somebody else, who has to be able to write to it.
+      const { uid, gid } = statSync(live);
+      chownSync(fresh, uid, gid);
     }
+    const db = new DatabaseSync(fresh);
     try {
-      makeTables(old);
-      old.prepare('VACUUM INTO ?').run(aside);
-    } catch {
-      // It is damaged, which may be why somebody restores. Keep it as it is, and go on without it.
-      replaced = false;
+      // Nothing of it may be in a second file, which would stay behind.
+      db.exec('PRAGMA journal_mode = DELETE');
+      goOnFrom(db, keepNewer, isReadable ? aside : null);
+    } finally {
+      db.close();
     }
-    old.close();
-    if (!replaced) copyFileSync(live, aside);
+    for (const end of NEXT_TO_IT) rmSync(live + end, { force: true });
+    flush(dir);
+    putInPlace(fresh, live);
+  } catch (error) {
+    [...partials, aside].forEach(discard);
+    if (isFull(error)) throw new Error('There is not enough room on the disk. Nothing was changed.', { cause: error });
+    throw error;
   }
-  flush(aside);
-  flush(folderOf(dir));
-  for (const suffix of ['-wal', '-shm']) rmSync(live + suffix, { force: true });
-  copyFileSync(backup, live);
-  const db = new DatabaseSync(live);
-  goOnFrom(db, keepNewer, replaced ? aside : null);
-  db.close();
-  flush(live);
-  flush(dir);
   return existed ? aside : null;
+}
+
+/** Copies the database as it is before it is replaced. Returns whether it could be read. */
+function copyAside(live: string, to: string): boolean {
+  const old = new DatabaseSync(live);
+  try {
+    // This only works when nobody else has it open. A running server would go on writing to what is replaced.
+    old.exec('PRAGMA journal_mode = DELETE');
+  } catch (error) {
+    if (error instanceof Error && /locked|busy/i.test(error.message)) {
+      old.close();
+      throw new Error('The server is still running. Stop it first, with "docker compose stop". Nothing was changed.');
+    }
+  }
+  let isReadable = true;
+  try {
+    makeTables(old);
+    old.prepare('VACUUM INTO ?').run(to);
+  } catch (error) {
+    if (isFull(error)) throw error;
+    // It is damaged, which may be why somebody restores. Keep it as it is, and go on without it.
+    isReadable = false;
+  } finally {
+    old.close();
+  }
+  if (!isReadable) copyFileSync(live, to);
+  return isReadable;
 }

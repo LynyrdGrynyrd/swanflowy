@@ -791,6 +791,103 @@ describe('going back to a backup that is damaged', () => {
   });
 });
 
+describe('going back to a backup, when that is cut short', () => {
+  /** What a folder with data has when the server starts there. */
+  const look = (at: string) => {
+    const found = new Database(at);
+    const { note } = [...found.query('SELECT data FROM nodes').all()].map((row) => JSON.parse(row.data as string) as { note: string })[0]!;
+    const is = { note, password: found.meta('password'), devices: new Auth(found).sessions().map((s) => s.name), again: found.meta('lost') !== undefined };
+    found.close();
+    return is;
+  };
+
+  it.each([['a plain one', false], ['with what is newer', true]])('is all of it or nothing, and lets nobody in who was signed out: %s', async (_, keepNewer) => {
+    const token = await setUp();
+    const o = new Outline();
+    const id = add(o, 'Plan');
+    await sync(o, token);
+    const auth = new Auth(db);
+    auth.createSession('stolen');
+    const file = makeBackup(db, 'manual')!.slice(join(dir, 'data').length);
+    auth.endSession(auth.sessions().find((s) => s.name === 'stolen')!.id);
+    await auth.setPassword('a new and better one');
+    o.run([{ t: 'text', id, f: 'note', base: '', v: 'since then' }]);
+    await sync(o, token);
+    await stop();
+    const before = look(join(dir, 'data'));
+    expect(before).toMatchObject({ note: 'since then', devices: ['first'], again: false });
+
+    // The power goes before each step, and when only half of a file is copied.
+    const cuts: string[] = [];
+    let busy = false;
+    const cut = (half?: string) => {
+      if (busy) return;
+      busy = true;
+      const at = join(dir, `cut ${cuts.length}`);
+      cpSync(join(dir, 'data'), at, { recursive: true });
+      if (half) truncateSync(join(at, half.slice(join(dir, 'data').length)), statSync(half).size / 2);
+      cuts.push(at);
+      busy = false;
+    };
+    const { exec, prepare } = DatabaseSync.prototype;
+    const { copyFileSync: copy, renameSync, rmSync: remove } = fs;
+    const spies = [
+      vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql) { cut(); exec.call(this, sql); }),
+      vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (this: DatabaseSync, sql) { cut(); return prepare.call(this, sql); }),
+      vi.spyOn(fs, 'copyFileSync').mockImplementation((from, to) => { copy(from, to); cut(String(to)); }),
+      vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => { cut(); renameSync(from, to); }),
+      vi.spyOn(fs, 'rmSync').mockImplementation((path, options) => { cut(); remove(path, options); }),
+    ];
+    syncBuiltinESMExports();
+    restoreBackup(join(dir, 'data'), join(dir, 'data', file), keepNewer);
+    for (const spy of spies) spy.mockRestore();
+    syncBuiltinESMExports();
+
+    const after = look(join(dir, 'data'));
+    expect(after).toEqual({ note: '', password: before.password, devices: ['first'], again: true });
+    expect(cuts.length).toBeGreaterThan(15);
+    for (const at of cuts) {
+      expect([before, after]).toContainEqual(look(at));
+      // Those that are there under their name are whole.
+      for (const name of readdirSync(join(at, 'backups')).filter((f) => f.endsWith('.db'))) {
+        const sql = new DatabaseSync(join(at, 'backups', name), { readOnly: true });
+        expect(sql.prepare('PRAGMA quick_check(1)').get()!.quick_check, name).toBe('ok');
+        sql.close();
+      }
+      restoreBackup(at, join(at, file), keepNewer);
+      expect(look(at)).toEqual(after);
+      expect(readdirSync(at).filter((f) => f.startsWith('swanflowy.db'))).toEqual(['swanflowy.db']);
+    }
+    await start();
+  });
+
+  it('changes nothing when there is no room for it', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    add(o, 'Plan');
+    await sync(o, token);
+    const file = makeBackup(db, 'manual')!;
+    add(o, 'Later');
+    await sync(o, token);
+    await stop();
+    const there = () => readdirSync(join(dir, 'data'), { recursive: true }).filter((f) => f !== 'swanflowy.db-wal' && f !== 'swanflowy.db-shm').sort();
+    const before = there();
+    const disk = vi.spyOn(fs, 'copyFileSync').mockImplementation((_, to) => {
+      writeFileSync(to, 'half');
+      throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    });
+    syncBuiltinESMExports();
+    expect(() => restoreBackup(join(dir, 'data'), file)).toThrow('There is not enough room on the disk. Nothing was changed.');
+    disk.mockRestore();
+    syncBuiltinESMExports();
+    expect(there()).toEqual(before);
+    await start();
+    const other = new Outline();
+    await sync(other, token);
+    expect(texts(other)).toEqual(['Plan', 'Later']);
+  });
+});
+
 describe('the daily clean-up', () => {
   it('forgets devices, programs and log entries after their time, and keeps the rest', async () => {
     const token = await setUp();
