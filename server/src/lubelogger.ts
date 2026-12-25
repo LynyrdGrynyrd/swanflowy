@@ -149,12 +149,12 @@ export class LubeLogger {
   }
 
   #mark(id: string, line: string): void {
-    this.#desk.edit((o) => {
+    this.#desk.tend(id, () => this.#desk.edit((o) => {
       // An edit would bring back one that was deleted meanwhile. When the owner does, LubeLogger is asked about it again.
       if (o.isDeleted(id)) return [];
       const { note } = o.get(id)!;
       return [{ t: 'text', id, f: 'note', base: note, v: [note, line].filter(Boolean).join('\n') }];
-    });
+    }));
   }
 }
 
