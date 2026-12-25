@@ -21,7 +21,7 @@ export function useCopy(): { busy: string; copy: () => Promise<boolean> } {
       const { saved: done, missing } = await saveCopy(setBusy);
       if (done) {
         save('copied', String(Date.now()));
-        toast(missing ? `Saved a copy without ${missing} ${missing === 1 ? 'file, which is' : 'files, which are'} not on this device` : 'Saved a copy of everything');
+        toast(missing ? `Saved a copy without ${missing} ${missing === 1 ? 'file, which is' : 'files, which are'} damaged or not on this device` : 'Saved a copy of everything');
       }
       return done;
     } catch (error) {

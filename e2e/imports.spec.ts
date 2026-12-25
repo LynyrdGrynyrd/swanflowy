@@ -176,4 +176,14 @@ test('a damaged file in a copy is left out, and it says so', async ({ app, serve
   await synced(app);
   const statuses = await Promise.all(files.map(async ({ hash }) => (await app.request.get(`${server.url}/api/files/${hash}`)).status()));
   expect(statuses).toEqual([404, 404, 200]);
+
+  // A second copy, in which one of them is whole. Its bullet is here by now.
+  await app.goto(`${server.url}/#/settings`);
+  await part(app, 'Bring things over');
+  await app.getByText('From a copy of Swanflowy').click();
+  const [again] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('button', { name: 'Choose the copy' }).click()]);
+  const whole = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }), [contract]: 'a contract', [letter]: 'A letter', [recipe]: 'a recipe' });
+  await again.setFiles({ name: 'copy.zip', mimeType: 'application/zip', buffer: whole });
+  await expect(app.locator('.toast')).toHaveText(/^Brought back 1 file of bullets that are here\. 1 damaged file left out/);
+  await expect.poll(async () => (await app.request.get(`${server.url}/api/files/${files[0]!.hash}`)).text()).toBe('a contract');
 });

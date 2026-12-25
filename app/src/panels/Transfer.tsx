@@ -42,14 +42,15 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
   const copy = async (file: File) => {
     setBusy('Reading…');
     try {
-      const { bullets, damaged, damagedFiles, missing } = await bringBack(file, setBusy);
+      const { bullets, files, damaged, damagedFiles, missing } = await bringBack(file, setBusy);
       if (bullets) go(START);
       const left = [
         damaged && `${damaged} damaged ${damaged === 1 ? 'bullet' : 'bullets'} left out`,
         damagedFiles && `${damagedFiles} damaged ${damagedFiles === 1 ? 'file' : 'files'} left out`,
         missing && `${missing} ${missing === 1 ? 'file was' : 'files were'} not in it`,
       ].filter(Boolean);
-      const what = bullets ? `Brought back ${bullets} ${bullets === 1 ? 'bullet' : 'bullets'}` : 'All of that copy is here already, or in the trash';
+      const back = [bullets && `${bullets} ${bullets === 1 ? 'bullet' : 'bullets'}`, files && `${files} ${files === 1 ? 'file' : 'files'} of bullets that are here`].filter(Boolean);
+      const what = back.length ? `Brought back ${back.join(' and ')}` : 'All of that copy is here already, or in the trash';
       toast([what, ...left].join('. '), bullets ? { label: 'Undo', run: undo } : undefined, 12_000);
     } finally {
       setBusy('');
