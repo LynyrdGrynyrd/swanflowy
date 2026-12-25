@@ -266,7 +266,7 @@ export class Desk {
       const changed = new Set<Entry>();
       for (const entry of entries) {
         const gone = this.withoutReviving(entry.drafts);
-        const drafts = [...this.moveOut(gone, entry), ...gone.map((d) => undoCheckIns(this.outline, d))];
+        const drafts = this.withoutReviving([...this.moveOut(gone, entry), ...gone.map((d) => undoCheckIns(this.outline, d))]);
         const run = () => this.outline.run(drafts, { undo: false });
         for (const line of this.quietly(drafts.map(({ id }) => id), lines, run, { ...entry, drafts: gone })) changed.add(line);
       }
@@ -355,17 +355,20 @@ export class Desk {
       return [...inside].slice(1).map((kid) => o.get(kid)!);
     };
     const isOut = (id: string) => isPage(id, hiddenFrom({ journal: false }));
-    /** Whether taking it out of a hidden page shows agents what somebody did there since. */
-    const wouldShow = (d: Undo & { t: 'move' }, { at }: Entry) => {
+    /** What it is in on a hidden page, when this takes it out of there. Where the page itself is says nothing about what is in it. */
+    const leaves = (d: Undo & { t: 'move' }) => {
       const path = pathOf(d.id).slice(1);
-      if (!path.some(isOut) || pathOf(d.parent).some(isOut)) return false;
+      return path.some(isOut) && !pathOf(d.parent).some(isOut) ? path.slice(0, path.findLastIndex(isOut)) : null;
+    };
+    /** Whether that shows agents what somebody did there since. */
+    const wouldShow = (d: Undo & { t: 'move' }, { at }: Entry) => {
+      const around = leaves(d);
+      if (!around) return false;
       const isNewer = (key: string, now: number) => (found.get(key) ?? now) > at;
-      // Where the page itself is says nothing about what is in it.
-      const around = path.slice(0, path.findLastIndex(isOut));
       // What came into it later says so by its number, whatever the clocks say. After an undo, its own number is no longer from the move.
       const { seq } = o.get(d.id)!;
       const isLater = (n: Node) => !ids.has(n.id) && (n.seq > seq || (d.whole?.[1] ?? 0) > at);
-      return byOthers.whole.has(d) || around.some((id) => later.has(`${id} move`) || isNewer(`${id} move`, o.get(id)!.st.move ?? 0))
+      return byOthers.whole.has(d) || around.some((id) => isNewer(`${id} move`, o.get(id)!.st.move ?? 0))
         || insideOf(d.id).some((n) => isNewer(n.id, touchedAt(n)) || isLater(n));
     };
     const isBuiltOn = (d: Undo) => (d.t === 'set' || d.t === 'move' ? later.has(partOf(d))
@@ -376,7 +379,7 @@ export class Desk {
       if (d.t === 'set') return false;
       const path = pathOf(d.t === 'move' ? d.parent : d.id);
       return path.some((id) => o.get(id)?.deleted && later.has(`${id} deleted`))
-        || (d.t === 'move' && path.includes(d.id) && path.some((id) => later.has(`${id} move`)));
+        || (d.t === 'move' && [...path.includes(d.id) ? path : [], ...leaves(d) ?? []].some((id) => later.has(`${id} move`)));
     };
     return since.flatMap((entry) => {
       const rest: Undo[] = [];

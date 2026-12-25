@@ -415,6 +415,18 @@ describe('tools', () => {
       }
     });
 
+    it('leave a list in the trash where the owner put it, with what they did in it', async () => {
+      const [a, { change, added }] = [me.id('A'), await act('add', { text: '- Shop\n  - Bread', to: me.id('A') })];
+      await me.sync();
+      me.o.run([{ t: 'set', id: me.id('Bread'), f: 'done', v: 1 }]);
+      me.o.run(remove(me.o, [a]));
+      await me.sync();
+      expect(await undoAll('Robo', change, change)).toBe(0);
+      expect([a, added[0].id].map((id) => me.o.isDeleted(id))).toEqual([true, true]);
+      await me.sync();
+      expect(me.o.isDeleted(a)).toBe(true);
+    });
+
     it('wait for each other when one has no place without the other', async () => {
       const start = await me.text();
       const [milk, a, b] = ['Milk', 'A', 'B'].map(me.id) as [string, string, string];
@@ -444,6 +456,18 @@ describe('tools', () => {
       const [second, first] = await log();
       expect([await undo(second!.n), (await me.sync()).o.get(milk)!.parent]).toEqual([200, '2020-01-01']);
       expect([await undo(first!.n), await me.sync() && toText(me.o, me.o.children(ROOT).filter((id) => id !== JOURNAL))]).toEqual([200, start]);
+    });
+
+    it('wait when what it is in went into the journal later', async () => {
+      const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Diarist', access: 'write' })).body;
+      await asOwner('POST', `/api/agents/${agent.id}`, { journal: true });
+      const start = await me.text();
+      await use(token)('move', { ids: [me.id('Milk')], to: me.id('A') });
+      await use(token)('move', { ids: [me.id('A')], to: '2020-01-01' });
+      const [second, first] = await log();
+      expect([await undo(first!.n), await undo(second!.n), await undo(first!.n)]).toEqual([409, 200, 200]);
+      await me.sync();
+      expect(toText(me.o, me.o.children(ROOT).filter((id) => id !== JOURNAL))).toBe(start);
     });
 
     it('bring nothing out of the journal that the owner wrote there in between', async () => {
