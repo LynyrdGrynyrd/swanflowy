@@ -1,5 +1,5 @@
-import { devices } from '@playwright/test';
-import { bullet, caretIn, expect, expectOutline, focusedText, lines, menu, outlineOf, paste, processorTime, test, write } from './fixtures.ts';
+import { devices, type Page } from '@playwright/test';
+import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, lines, menu, outlineOf, paste, pasteFiles, processorTime, synced, test, write } from './fixtures.ts';
 
 const HOUSE = `
   House
@@ -258,6 +258,100 @@ test('move and mirror through the picker', async ({ app }) => {
       New tap
       Report
   `));
+});
+
+/** A mirror in *Work* that came back from the trash, while its original is still in there. */
+async function withoutOriginal(app: Page) {
+  const mirror = app.locator('.row').filter({ has: app.locator('> .line.mirror') });
+  await write(app, `
+    Call Ana
+      5551234
+    Work
+  `);
+  await menu(app, 'Call Ana', 'To-do');
+  await menu(app, 'Call Ana', 'Mirror to');
+  await app.keyboard.type('work');
+  await app.keyboard.press('Enter');
+  await expect(mirror).toHaveCount(1);
+  await mirror.locator('.more').click();
+  await inMenu(app, 'Delete').click();
+  await menu(app, 'Call Ana', 'Delete');
+  await app.locator('aside').getByRole('link', { name: 'Trash' }).click();
+  await app.locator('.entry').filter({ hasText: '(mirror)' }).getByRole('button', { name: /^Restore/ }).click();
+  await app.goBack();
+  await expect(mirror.locator('.hint')).toContainText('The original is in the trash.');
+  return mirror;
+}
+
+test('a mirror whose original is in the trash only shows it, until that is restored', async ({ app, device }) => {
+  const mirror = await withoutOriginal(app);
+  const box = mirror.getByRole('checkbox');
+  const actions = app.getByRole('menuitem').locator('span');
+  const left = `
+    Work
+      +~ Call Ana
+  `;
+  await expectOutline(app, left);
+  await mirror.locator('.more').click();
+  await expect(actions).toHaveText(['Move to…', 'More…', 'Delete']);
+  await inMenu(app, 'More…').click();
+  await expect(actions).toHaveText(['Move to…', 'Copy as text', 'Delete']);
+  await expect(app.getByRole('menu').getByRole('group')).toHaveCount(0);
+  await app.keyboard.press('Escape');
+
+  await box.click();
+  await expect(app.locator('.toast')).toContainText('The original is in the trash');
+  for (const act of [
+    () => app.keyboard.press('Control+Enter'), () => app.keyboard.press('Control+b'), () => app.keyboard.press('Enter'), () => app.keyboard.press('Shift+Enter'),
+    () => paste(app, 'Bo'), () => pasteFiles(app, 'list.txt'),
+  ]) {
+    await caretIn(app, 'Call Ana', 4);
+    await act();
+    await expectOutline(app, left);
+  }
+  await expect(app.locator('.toast')).toContainText('The original is in the trash');
+  await expect(box).not.toBeChecked();
+  await expect(app.locator('.attachment, .note')).toHaveCount(0);
+  // The buttons of a phone don't offer it either.
+  const phone = await device(devices['Pixel 7']);
+  await phone.locator('.mirror .text').tap();
+  for (const name of ['To-do', 'Date', 'Note', 'Attach']) await expect(phone.getByRole('toolbar').getByRole('button', { name })).toBeDisabled();
+  await expect(phone.getByRole('button', { name: 'Move up' })).toBeEnabled();
+
+  // What does not change it goes on, and so does everything once it is back.
+  await caretIn(app, 'Call Ana');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('Call Bo');
+  await expectOutline(app, `${left.trimEnd()}
+      Call Bo
+  `);
+  await mirror.getByRole('button', { name: 'Restore it' }).click();
+  await box.click();
+  await expect(box).toBeChecked();
+});
+
+test('what is in a mirror brings the original back from the trash when it is changed', async ({ app }) => {
+  const mirror = await withoutOriginal(app);
+  await mirror.getByRole('button', { name: 'Expand' }).click();
+  await caretIn(app, '5551234', 3);
+  await app.keyboard.press('Enter');
+  await expectOutline(app, `
+    Work
+      ~ Call Ana
+        555
+        1234
+  `);
+  await synced(app);
+  await expect(mirror.locator('.hint')).toHaveCount(0);
+  await expect(bullet(app, 'Call Ana')).toBeVisible();
+});
+
+test('the page of something in the trash is like any other', async ({ app }) => {
+  const mirror = await withoutOriginal(app);
+  await mirror.locator('.bullet').click();
+  await expect(app.locator('.title .text')).toHaveText('Call Ana');
+  await app.locator('.title').getByRole('checkbox').click();
+  await expect(app.locator('.title').getByRole('checkbox')).toBeChecked();
 });
 
 test('link to a bullet with [[ and mirror one with ((', async ({ app }) => {

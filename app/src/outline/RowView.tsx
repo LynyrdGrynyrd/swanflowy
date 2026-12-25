@@ -114,7 +114,7 @@ function Remove({ file, id }: OfBullet) {
   const remove = (e: React.MouseEvent) => {
     const row = rowAt(e.currentTarget);
     // With the keyboard, the focus would go away together with the file.
-    run([{ t: 'file-', id, file }], row && !e.detail ? { id: row.id, key: row.key, at: 'end' } : undefined);
+    if (!run([{ t: 'file-', id, file }], row && !e.detail ? { id: row.id, key: row.key, at: 'end' } : undefined)) return;
     toast(`Removed ${file.name}`, { label: 'Undo', run: () => run([{ t: 'file+', id, file }]) });
   };
   return <button tabIndex={-1} onClick={remove} aria-label={`Remove ${file.name}`}><X size={14} /></button>;

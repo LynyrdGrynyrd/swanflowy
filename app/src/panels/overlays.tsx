@@ -103,7 +103,7 @@ export function ContextMenu() {
     } else return;
     e.preventDefault();
   };
-  const strip = (name: Command['strip'], label: string) => (
+  const strip = (name: Command['strip'], label: string) => commands.some((c) => c.strip === name) && (
     <div className="strip" role="group" aria-label={label}>
       {commands.filter((c) => c.strip === name).map((c) => (
         <button key={c.id} role="menuitemradio" aria-checked={c.current} className={c.id} data-command={c.id} onClick={() => choose(c)}><c.icon size={18} /><small>{c.label}</small></button>
@@ -263,7 +263,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
     ui.set({ datePicker: null });
     const text = target.seen;
     const lead = target.start > 0 && !/\s$/.test(text.slice(0, target.start)) ? ' ' : '';
-    replaceText(row, target.field, target.start, target.end, `${lead}@${v}`, true, text);
+    if (!replaceText(row, target.field, target.start, target.end, `${lead}@${v}`, true, text)) return;
     // On the other pages the bullet may go out of sight.
     if (ui.get().page !== 'outline') toast(describeDue(v, now), { label: 'Undo', run: undo });
     else say(describeDue(v, now));

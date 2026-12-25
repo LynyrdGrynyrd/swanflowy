@@ -13,7 +13,7 @@ import { ADDED } from '../places.ts';
 import { focusLater, isTitle, outermost, run } from '../screen.ts';
 import { fail, toast, ui } from '../ui.ts';
 import {
-  duplicateRows, pickFiles, removeRows, setKind, setPriority, textOf, toggleBoard, toggleDoneRows, toggleStar, undo,
+  duplicateRows, isBroken, pickFiles, removeRows, setKind, setPriority, textOf, toggleBoard, toggleDoneRows, toggleStar, undo,
 } from './actions.ts';
 import { setQuiet } from './motion.ts';
 import { labelOf } from './names.ts';
@@ -36,6 +36,9 @@ export interface Command {
 
 /** These need the bullet to be in its place in the outline. */
 const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'expand', 'collapse', 'several', 'duplicate', 'quiet']);
+
+/** What is left to do with a mirror whose original is in the trash. The row itself offers to restore that. */
+const FOR_BROKEN = new Set(['several', 'move', 'copy', 'delete']);
 
 /** What the menu of a bullet shows at first, in this order; `share` only on its own page. *More…* shows everything. */
 export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'music', 'several', 'move', 'year', 'quiet', 'share', 'more', 'delete'];
@@ -103,7 +106,8 @@ export function commandsFor(rows: Row[]): Command[] {
     canDelete && { id: 'delete', icon: Trash2, group: 4, label: 'Delete', words: 'remove trash', keys: title ? undefined : `${MOD}${SHIFT}⌫`, run: title ? () => removeOpened(row) : (r) => removeRows(r) },
   ];
   const inOutline = ui.get().page === 'outline';
-  return list.filter((c) => c !== false && (inOutline || !OUTLINE_ONLY.has(c.id))) as Command[];
+  const broken = rows.some(isBroken);
+  return list.filter((c) => c !== false && (inOutline || !OUTLINE_ONLY.has(c.id)) && (!broken || FOR_BROKEN.has(c.id))) as Command[];
 }
 
 async function share(id: string) {
@@ -131,6 +135,7 @@ function removeOpened({ id }: Row) {
 }
 
 export function editNote(row: Row) {
+  if (isBroken(row)) return;
   ui.set({ editing: { key: row.key, field: 'note' } });
   focusLater({ id: row.id, key: row.key, field: 'note' });
 }

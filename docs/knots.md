@@ -173,7 +173,6 @@ difference to 0.14.0.
 - One constant for the *Undo* of a message (17 places), and splitting `Agents.tsx`, `createApp` or the date box: more names, not less code.
 - A Journal that is deleted for good and made again right then, while another tab takes over, can end differently: one in 30,000 made-up stories. The repair
   would change how edits are put together.
-- A mirror whose original is in the trash still offers *Date* and *Attach file…*. Found by reading, not yet seen.
 - Emptying the trash saves once per bullet: 0.6 s for 2,000. All in one go is a risk that this is not worth.
 
 **Could not be checked here**

@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import { LISTS, ROOT, siblingsBetween, type Draft, type Layout, type Row, type SearchResult, type TextField } from '@swanflowy/core';
 import { outline } from './data/engine.ts';
 import { createStore } from './store.ts';
-import { redraw, ui } from './ui.ts';
+import { redraw, toast, ui } from './ui.ts';
 
 /** What is on screen right now. Set by the outline view; read by keyboard and pointer handlers. */
 export const live: { layout: Layout; search: SearchResult | null } = {
@@ -112,9 +112,21 @@ export const peekFocus = () => wanted;
 /** Where the caret is, to come back to. */
 export const caretNow = () => outline.focusProbe() as FocusTarget | null;
 
-/** Makes an edit, and then puts the caret where it belongs. */
+/**
+ * A mirror can be back while its original is still in the trash. What is done to it would change the original in there. That is
+ * only for the page of the original itself, and for an edit that also takes something out of the trash, like a day.
+ */
+const isForTrash = (drafts: Draft[]) => !drafts.some((d) => d.t === 'set' && d.f === 'deleted' && d.v === null) && drafts.some((d) =>
+  (d.t === 'text' || d.t === 'file+' || d.t === 'file-' || (d.t === 'set' && d.f !== 'deleted' && d.f !== 'collapsed')) &&
+  outline.mirrorsOf(d.id).length > 0 && outline.isDeleted(d.id) && d.id !== ui.get().root);
+
+/** Makes an edit, and then puts the caret where it belongs. Returns whether it did. */
 export function run(drafts: Draft[], focus?: FocusTarget): boolean {
   if (!drafts.length) return false;
+  if (isForTrash(drafts)) {
+    toast('The original is in the trash');
+    return false;
+  }
   for (const d of drafts) if (d.t === 'create' || d.t === 'move') live.search?.keep.add(d.id);
   outline.run(drafts);
   if (focus) focusLater(focus);
