@@ -381,7 +381,7 @@ test('all that an agent did in one go can be undone with one tap', async ({ app,
   await app.goto(`${server.url}/#/settings`);
   await part(app, 'Agents');
   await app.getByRole('button', { name: 'Undo the other 2' }).click();
-  await expect(app.locator('.toast')).toHaveText('Took back 1 change by Wild. One stays, because it was changed since: undo it by itself');
+  await expect(app.locator('.toast')).toHaveText('Took back 1 change by Wild. One stays, because it was changed since');
   await app.goto(`${server.url}/#/`);
   await expect.poll(async () => (await outlineOf(app)).at(-1)).toBe('Tent for two');
   expect(await outlineOf(app)).toHaveLength(13);
