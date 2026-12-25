@@ -15,7 +15,7 @@ import { nameOf } from '../outline/names.ts';
 import { ADDED, FIXED, PLACES, type Page } from '../places.ts';
 import { caretNow, focusLater, isTitle, live, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
-import { openCapture, setPreference, toast, ui, UNSELECTED } from '../ui.ts';
+import { openCapture, say, setPreference, toast, ui, UNSELECTED } from '../ui.ts';
 import { keepCaret, Music } from './Music.tsx';
 
 const SYNC: Record<SyncState, [typeof CloudCheck, string]> = {
@@ -27,6 +27,13 @@ function SyncBadge() {
   const { state, message, diskProblem, files, fileProblem } = useStore(sync, (s) => s);
   const waiting = useSyncExternalStore(outline.subscribe, () => outline.pendingCount);
   const refused = useSyncExternalStore(outline.subscribe, () => outline.refusedCount);
+  // Once when the network goes, and once when it is back. In between it is tried again all the time.
+  const last = useRef<SyncState>(null);
+  useEffect(() => {
+    if (state === last.current || (state !== 'synced' && !(state === 'offline' && last.current))) return;
+    if (last.current) say(SYNC[state][1]);
+    last.current = state;
+  }, [state]);
   // The last keystrokes are on their way for a moment.
   const sending = state === 'synced' && waiting > refused;
   const stuck = state === 'synced' && (refused > 0 || fileProblem !== '');

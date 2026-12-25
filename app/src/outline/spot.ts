@@ -1,6 +1,7 @@
 import type { Row, TextField } from '@swanflowy/core';
-import { rowOf, takeFocus, TITLE } from '../screen.ts';
-import { ui } from '../ui.ts';
+import { rowOf, selectedRows, takeFocus, TITLE } from '../screen.ts';
+import { say, ui } from '../ui.ts';
+import { nameOf } from './names.ts';
 
 /** The part of the page with the outline in it, and how to listen to it for as long as it is there. */
 export interface Area {
@@ -45,7 +46,13 @@ export function selectBetween(root: HTMLElement, anchor: string, head: string) {
   (document.activeElement as HTMLElement | null)?.blur();
   getSelection()?.removeAllRanges();
   ui.set({ selection: { anchor, head } });
-  root.querySelector(`[data-key="${CSS.escape(head)}"]`)?.scrollIntoView({ block: 'nearest' });
+  const rows = selectedRows();
+  // The head can be inside of one that is selected as a whole.
+  let last = rowOf(head)!;
+  while (last.parent && !rows.includes(last)) last = last.parent;
+  say(`${nameOf(last.cid)}, ${rows.length} selected`);
+  // Not the row: Tab goes on from what was scrolled to, and the text of the first row would be next, again and again.
+  editableOf(root, head, 'text')?.scrollIntoView({ block: 'nearest' });
 }
 
 /** Selects one more bullet by touch, wherever it is, or takes it out again. The first one starts this, without the last it ends. */

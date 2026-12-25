@@ -177,6 +177,8 @@ export interface SearchResult {
   expanded: Set<string>;
   /** Bullets created or edited since searching; they stay even if they no longer match. */
   keep: Set<string>;
+  /** How many bullets match, without those that only lead to them. */
+  hits: number;
 }
 
 /**
@@ -201,6 +203,7 @@ export function* searching(o: Outline, rootCid: string, query: Query, showDone: 
   // Content reached through several mirrors is listed once. If it did not match in one place, it may in another, where less is missing.
   const seen = new Map<string, number>([[rootCid, 0]]);
   let n = 0;
+  let hits = 0;
   const visit = function* (cid: string, under: string, missing: Part[]): Steps<boolean> {
     let any = false;
     // A copy, because edits can come in during a pause.
@@ -212,6 +215,7 @@ export function* searching(o: Outline, rootCid: string, query: Query, showDone: 
       if (++n % STEP === 0) yield;
       const key = under + id;
       const hit = query.testInside(node, missing);
+      if (hit) hits++;
       seen.set(own, hit ? 0 : missing.length);
       const below = o.children(own).length > 0 && (yield* visit(own, keysUnder({ key, id, cid: own }), query.missingInside(node, missing)));
       if (hit || below) {
@@ -224,7 +228,7 @@ export function* searching(o: Outline, rootCid: string, query: Query, showDone: 
   // The opened bullet and those above it are not in the results, but say what these are about.
   const above = [...o.ancestors(rootCid), o.get(rootCid)].filter((node) => node !== undefined);
   yield* visit(rootCid, '', above.reduce((missing, node) => query.missingInside(node, missing), query.parts));
-  return { shown, expanded: new Set(), keep: new Set() };
+  return { shown, expanded: new Set(), keep: new Set(), hits };
 }
 
 /** Reads every bullet once, so that the first letter of a search does not have to wait for it. */

@@ -10,7 +10,7 @@ import { isApart, linger, live, peekFocus, selectedRows, takeFocus, TITLE, title
 import { AboutPage } from '../panels/AboutPage.tsx';
 import { KeepSearch } from '../panels/KeepSearch.tsx';
 import { useStore } from '../store.ts';
-import { setPreference, ui, UNSELECTED } from '../ui.ts';
+import { say, setPreference, ui, UNSELECTED } from '../ui.ts';
 import { addChild } from './actions.ts';
 import { Board } from './Board.tsx';
 import { endIn, setCaret } from './caret.ts';
@@ -65,6 +65,13 @@ export function OutlineView() {
     return inPieces(finding(root, query, q, showDone), setLatest);
   }, [query, root, showDone]);
   const found = query && latest?.root === root ? latest : null;
+
+  // Once the typing is over.
+  useEffect(() => {
+    if (!found) return;
+    const timer = setTimeout(() => say(`${found.result.hits || 'Nothing'} found${found.instead ? ` for “${found.instead.trim()}”` : ''}`), 1000);
+    return () => clearTimeout(timer);
+  }, [found]);
 
   const view = useMemo(() => {
     live.search = found?.result ?? null;
@@ -156,6 +163,7 @@ export function OutlineView() {
       )}
       {!query && nothing && root === ROOT && <Hints />}
       {!query && root !== ROOT && <LinkedFrom key={root} id={root} />}
+      <p id="about-bullet" hidden />
     </div>
   );
 }

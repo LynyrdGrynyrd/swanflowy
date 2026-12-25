@@ -5,7 +5,7 @@ import {
 import { outline } from '../data/engine.ts';
 import { chooseFiles, storeFile } from '../data/files.ts';
 import { focusLater, isCard, isTitle, linger, live, outermost, run, visible } from '../screen.ts';
-import { fail, redraw, toast, ui, UNSELECTED } from '../ui.ts';
+import { fail, redraw, say, toast, ui, UNSELECTED } from '../ui.ts';
 import { unfolded } from './motion.ts';
 
 const nodeOf = (row: Row) => outline.get(row.cid)!;
@@ -111,18 +111,24 @@ const keepFocus = (rows: Row[]) => {
 
 export function indentRows(rows: Row[]) {
   if (rows.some(isTitle)) return;
-  if (run(indent(outline, ids(rows), visible))) keepFocus(rows);
+  if (!run(indent(outline, ids(rows), visible))) return;
+  keepFocus(rows);
+  say('Moved in');
 }
 
 export function outdentRows(rows: Row[]) {
   const parent = rows[0]!.parent;
   if (!parent) return;
-  if (run(outdent(outline, ids(rows), parent.id))) keepFocus(rows);
+  if (!run(outdent(outline, ids(rows), parent.id))) return;
+  keepFocus(rows);
+  say('Moved out');
 }
 
 export function shiftRows(rows: Row[], dir: -1 | 1) {
   if (rows.some(isTitle)) return;
-  if (run(shift(outline, ids(rows), dir, rows[0]!.parent?.id ?? null, visible))) keepFocus(rows);
+  if (!run(shift(outline, ids(rows), dir, rows[0]!.parent?.id ?? null, visible))) return;
+  keepFocus(rows);
+  say(dir < 0 ? 'Moved up' : 'Moved down');
 }
 
 export function toggleDoneRows(rows: Row[]) {
@@ -138,12 +144,13 @@ export function toggleDoneRows(rows: Row[]) {
   }
   run(toggleDone(outline, ids(real)));
   ui.set({ picked: null });
-  if (!open.length) return;
+  if (!open.length) return say('Reopened');
   navigator.vibrate?.(12);
   // What repeats is still open, with its next date.
   const again = open.map(nodeOf).find((n) => n.done === null && dueIn(n)?.repeat);
   if (again) toast(`Done. Next: ${describeDate(dueIn(again)!.date)}`, { label: 'Undo', run: undo });
   else if (ui.get().page !== 'outline') toast('Completed', { label: 'Undo', run: undo });
+  else say('Completed');
 }
 
 export function removeRows(selected: Row[], focus?: Row) {
@@ -171,11 +178,12 @@ export function toggleCollapsed(row: Row, open = !row.open) {
     if (open) live.search.expanded.add(row.key);
     else live.search.expanded.delete(row.key);
     redraw();
-    return;
+    return say(open ? 'Expanded' : 'Collapsed');
   }
   const collapsed = outline.get(row.id)!.collapsed;
   if (!row.hasChildren || collapsed !== open) return;
   outline.run([{ t: 'set', id: row.id, f: 'collapsed', v: !open }], { undo: false });
+  say(open ? 'Expanded' : 'Collapsed');
   if (open) unfolded(row);
 }
 
@@ -234,13 +242,14 @@ export async function attachFiles(row: Pick<Row, 'cid'>, files: Iterable<File>) 
 export const pickFiles = (row: Row) => chooseFiles((files) => void attachFiles(row, files));
 
 export function undo() {
-  restoreFocus(outline.undo());
+  restoreFocus(outline.undo(), 'Undone');
 }
 export function redo() {
-  restoreFocus(outline.redo());
+  restoreFocus(outline.redo(), 'Redone');
 }
-function restoreFocus(result: { focus: unknown } | undefined) {
+function restoreFocus(result: { focus: unknown } | undefined, what: string) {
   if (!result) return;
+  say(what);
   const focus = result.focus as { id: string; key: string; field: 'text' | 'note'; at: number } | null;
   // On a phone, undo from the toolbar should not make the keyboard jump up.
   if (focus && (ui.get().editing || !matchMedia('(pointer: coarse)').matches)) focusLater(focus);

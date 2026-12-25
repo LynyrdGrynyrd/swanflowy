@@ -1,11 +1,12 @@
 import type { TextField } from '@swanflowy/core';
 import { hasMod, hasMove } from '../keys.ts';
 import { focusLater, isTitle, live, rowOf, selectedRows, TITLE } from '../screen.ts';
-import { openBox, ui } from '../ui.ts';
+import { openBox, say, ui } from '../ui.ts';
 import { duplicateRows, indentRows, outdentRows, removeRows, shiftRows, toggleCollapsed, toggleDoneRows, toggleMark } from './actions.ts';
 import { atEdgeLine, caretIn, caretRect, endIn, offsetNear, selectAll, setCaret } from './caret.ts';
 import { editNote } from './commands.ts';
-import { editableOf, rowBeside, selectBetween, spotOf, type Area, type Spot } from './spot.ts';
+import { openLinkAt } from './links.ts';
+import { editableOf, rowAt, rowBeside, selectBetween, spotOf, type Area, type Spot } from './spot.ts';
 import { suggestKey } from './suggest.ts';
 import { join, pressEnter, removeDate } from './typing.ts';
 
@@ -45,6 +46,7 @@ export function attachTextKeys({ root, on }: Area) {
     const handled = (): boolean => {
       if (e.key === 'Enter') {
         if (mod) toggleDoneRows([row]);
+        else if (e.altKey && !e.shiftKey) openLinkAt(spot);
         else if (e.shiftKey) {
           if (field === 'note') focusLater({ id: row.id, key: row.key, at: 'end' });
           else editNote(row);
@@ -133,6 +135,24 @@ export function attachTextKeys({ root, on }: Area) {
   });
 }
 
+/** Keys pressed on a photo or a file. Tab only stops once at each, and the arrows go on to what else can be done with it. Escape goes back to the text. */
+export function attachFileKeys({ on }: Area) {
+  on('keydown', (e) => {
+    const target = e.target as HTMLElement;
+    const files = target.closest('.files');
+    const row = files && rowAt(files);
+    if (!row || target.matches('audio')) return;
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (step) {
+      const all = [...files.querySelectorAll<HTMLElement>('button, [role=button]')];
+      all[all.indexOf(target) + step]?.focus();
+    } else if (e.key === 'Escape') focusLater({ id: row.id, key: row.key, at: 'end' });
+    else if (target.matches('img') && (e.key === 'Enter' || e.key === ' ')) target.click();
+    else return;
+    e.preventDefault();
+  });
+}
+
 /** Keys pressed while whole bullets are selected. */
 export function attachSelectionKeys({ root, signal }: Area) {
   const selectionKey = (e: KeyboardEvent) => {
@@ -171,6 +191,7 @@ export function attachSelectionKeys({ root, signal }: Area) {
           else {
             ui.set({ selection: null });
             if (e.key === 'Enter') focusLater({ id: head.id, key: head.key, at: 'end' });
+            else say('Nothing selected');
           }
           return true;
         case 'Tab':
