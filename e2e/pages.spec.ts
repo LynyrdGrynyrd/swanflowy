@@ -246,6 +246,87 @@ test('the private page: hidden from agents that see everything else, with pages 
   await synced(phone);
 });
 
+test('a page for cards and bonuses: a name is enough, also without a network, and no day is missed', async ({ device, app, server }) => {
+  const TODAY = `${new Date().getFullYear() - 1}-06-10`;
+  const phone = await device(devices['Pixel 7']);
+  await phone.clock.setFixedTime(new Date(`${TODAY}T10:00:00`));
+  await phone.getByRole('button', { name: 'Menu' }).tap();
+  await press(phone, 'Add a page…');
+  await press(phone, 'Cards and bonuses');
+  await expect(phone.locator('.title .text')).toHaveText('Cards and bonuses');
+  await phone.context().setOffline(true);
+
+  const form = phone.getByRole('dialog', { name: 'New card or account' });
+  const start = () => press(phone, 'New card or account');
+  const words = (month: number, day: number, year = 0) => new Date(new Date().getFullYear() - 1 + year, month - 1, day).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  await start();
+  await expect(form.getByLabel('Name')).toBeFocused();
+  await expect(form.getByLabel('Opened on')).toHaveValue(TODAY);
+  await expect(form.getByLabel('Spend by')).toHaveValue(TODAY.replace('-06-', '-09-'));
+  // A space is no name.
+  await phone.keyboard.type(' ');
+  await phone.keyboard.press('Enter');
+  await expect(form).toBeVisible();
+  await phone.keyboard.type('Blue card');
+  await phone.keyboard.press('Enter');
+  await expect(form).toHaveCount(0);
+  const toast = phone.locator('.toast');
+  await expect(toast).toContainText('Added to Working on it');
+  // The board says what comes next, and the card has all of it.
+  await expect(phone.locator('.next')).toContainText('Meet the spending');
+  await toast.getByRole('button', { name: 'Open' }).tap();
+  await expect(phone.locator('.title .text')).toHaveText('Blue card');
+  const lines = phone.locator('.rows > .row > .line .text');
+  await expect(lines).toHaveCount(5);
+  await expect(lines.nth(1)).toHaveText(`Opened: ${words(6, 10)}`);
+  await expect(lines.nth(2)).toContainText(`Meet the spending by ${words(9, 10)}`);
+  await go(phone, '#/upcoming');
+  // 30 days before the last day, a month after it, and a month before the fee.
+  for (const [what, day] of [['Meet the spending', 'Aug 11'], ['Is the bonus there?', 'Oct 10'], ['Keep, downgrade or cancel', 'May 10']] as const) {
+    await expect(phone.locator('.page section').filter({ hasText: what })).toContainText(new RegExp(day.replace(' ', '.* ')));
+  }
+
+  // The dates hang together, until one is changed. An amount alone says nothing about when.
+  await phone.goBack();
+  await phone.goBack();
+  await expect(phone.locator('.title .text')).toHaveText('Cards and bonuses');
+  await start();
+  await form.getByLabel('Name').fill('Green account');
+  await form.getByLabel('Opened on').fill(TODAY.replace('-06-', '-05-'));
+  await expect(form.getByLabel('Spend by')).toHaveValue(TODAY.replace('-06-', '-08-'));
+  await form.getByLabel('Opened on').fill(TODAY.replace('-06-', '-01-'));
+  await expect(form.getByLabel('Spend by')).toHaveValue('');
+  await form.getByLabel('Amount').fill('$4,000');
+  // Beside it is easy to tap, and that loses nothing.
+  await phone.touchscreen.tap(5, 300);
+  await press(phone, 'Add');
+  await expect(form).toBeVisible();
+  expect(await form.getByLabel('Spend by').evaluate((el: HTMLInputElement) => el.validity.valueMissing)).toBe(true);
+  await form.getByLabel('Spend by').fill(TODAY.replace('-06-', '-07-'));
+  await form.getByLabel('Opened on').fill(TODAY.replace('-06-', '-04-'));
+  await expect(form.getByLabel('Spend by')).toHaveValue(TODAY.replace('-06-', '-07-'));
+  await form.getByLabel('Yearly fee').uncheck();
+  await press(phone, 'Add');
+  const card = (name: string) => phone.locator('.row').filter({ has: phone.getByText(name, { exact: true }) }).last();
+  await expect(card('Green account')).toContainText(`Meet the spending: $4,000 by ${words(7, 10)}`);
+  await expect(phone.locator('.board')).not.toContainText('Untitled');
+  await phone.keyboard.press('Control+z');
+  await expect(phone.getByText('Green account')).toHaveCount(0);
+  await expect(phone.getByText('Blue card', { exact: true })).toHaveCount(1);
+
+  // It stands in the private page, and no agent finds it.
+  await phone.context().setOffline(false);
+  await synced(phone);
+  await write(app, 'Paint the blue door');
+  await synced(app);
+  const headers = { 'x-swanflowy': '1' };
+  const { token, agent } = await (await app.request.post(`${server.url}/api/agents`, { data: { name: 'Robo', access: 'read' }, headers })).json();
+  await app.request.post(`${server.url}/api/agents/${agent.id}`, { data: { journal: true }, headers });
+  const total = async (query: string) => (await (await app.request.post(`${server.url}/api/v1/search`, { data: { query }, headers: { authorization: `Bearer ${token}` } })).json()).total;
+  await expect.poll(() => total('blue')).toBe(1);
+  expect(await total('spending')).toBe(0);
+});
+
 test('a page as one file, for somebody without Swanflowy', async ({ app, browser }, info) => {
   await write(app, `
     Weekend

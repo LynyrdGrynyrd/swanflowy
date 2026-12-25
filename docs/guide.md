@@ -143,6 +143,13 @@ evening; tap its date for another day. On top are the next eight days with what 
 what stands under *This week* into *Earlier*, and leaves the to-dos there that are still open. Any page with a bullet *This
 week* directly in it has that.
 
+*Cards and bonuses*, in the same place, is a board for credit cards and bank accounts with a bonus. What goes wrong with those
+is a day that was missed, so *New card or account* asks for the days, and makes the to-dos: meet the spending, from 30 days
+before the last day; look whether the bonus is there; and keep, downgrade or cancel, a month before the yearly fee, every year.
+For one that was opened today, a name is enough. A name that stands in *Interested* moves over from there. When you close a
+card, delete its yearly to-do. The columns can have other names, but *Bonus received* is how the page is known. Card and account
+numbers belong in a password manager.
+
 *Share as a file* in the menu of any bullet makes one file of it and all that is in it. It opens in every browser, on any
 phone, without a connection, and prints well. Phone numbers in it can be tapped. Pictures are in it, made smaller and without
 the place where they were taken, and other files up to 18 MB together. It is a copy: what you change later is not in it, and

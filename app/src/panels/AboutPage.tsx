@@ -1,5 +1,5 @@
-import { Fuel, PenLine } from 'lucide-react';
-import { formatDate, GOALS, isCar, isDay, isMoments, isPlan, thisWeekIn } from '@swanflowy/core';
+import { CreditCard, Fuel, PenLine } from 'lucide-react';
+import { cardColumn, formatDate, GOALS, isCar, isDay, isMoments, isPlan, thisWeekIn } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { CheckLine, Questions } from '../journal/CheckLine.tsx';
 import { Tracked } from '../journal/Tracked.tsx';
@@ -8,7 +8,7 @@ import { isOff, setOff } from './OneThing.tsx';
 import { openCapture, ui } from '../ui.ts';
 import { AroundPlan, Planning } from './Planning.tsx';
 
-/** Below the title of an opened bullet, when that is more than a list: a day, its plan, the goals, a car, a page for plans, or moments with someone. */
+/** Below the title of an opened bullet, when that is more than a list: a day, its plan, the goals, a car, a page for plans or for cards, or moments with someone. */
 export function AboutPage({ id }: { id: string }) {
   // On a day that is still to come there is nothing to check in.
   if (isDay(id)) return id <= formatDate(new Date()) && <><CheckLine day={id} /><Questions day={id} /></>;
@@ -16,6 +16,7 @@ export function AboutPage({ id }: { id: string }) {
   if (id === GOALS) return <Tracked />;
   if (isCar(outline, id)) return <div className="keep"><button className="primary" onClick={() => ui.set({ fillUp: { car: id } })}><Fuel size={16} />Add a fill-up</button></div>;
   if (thisWeekIn(outline, id)) return <Planning page={id} />;
+  if (cardColumn(outline, id)) return <div className="keep"><button className="primary" onClick={() => ui.set({ newCard: id })}><CreditCard size={16} />New card or account</button></div>;
   if (!isMoments(outline, id)) return null;
   return (
     <div className="keep">

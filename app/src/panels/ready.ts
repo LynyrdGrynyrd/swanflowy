@@ -133,4 +133,11 @@ ${look('Emergency binder')}`) },
   - ## This week
     -
   - ## Earlier`).map((page) => ({ ...page, starred: Date.now() })) },
+  { name: 'Cards and bonuses', page: () => fromText(`
+- Cards and bonuses
+  > No card numbers, no account numbers, no passwords.
+  - Interested
+  - Working on it
+  - Bonus received
+  - Closed`).map((page) => ({ ...page, view: 'board', starred: Date.now() })) },
 ];

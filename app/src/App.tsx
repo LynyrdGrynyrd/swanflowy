@@ -23,6 +23,7 @@ import { ConnectForm, Welcome, type Ways } from './panels/Connect.tsx';
 import { ContextMenu, DatePicker, Enlarged, Help, History, Picker, SuggestList, Toast } from './panels/overlays.tsx';
 import { NewYear } from './panels/NewYear.tsx';
 import { FillUpBox } from './panels/FillUp.tsx';
+import { NewCardBox } from './panels/NewCard.tsx';
 import { NotSynced } from './panels/NotSynced.tsx';
 import { OnlyHere } from './panels/OnlyHere.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
@@ -169,6 +170,7 @@ function Main() {
       <History />
       <CheckInDialog />
       <FillUpBox />
+      <NewCardBox />
       <AddPage />
       <NewYear />
       <Help />
