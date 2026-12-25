@@ -48,6 +48,18 @@ When the number in `package.json` is higher than what `git ls-remote --tags --so
 done already. It is in five files: `package.json`, the one of `core`, `server` and `app`, and `package-lock.json`, also where
 they name each other. Android's version follows from it. What changed since the last one goes into the pull request.
 
+## Taking a feature out
+
+- Ask first, and say what happens to what its owner wrote with it. Never delete words: a list becomes an ordinary bullet.
+- Begin with what can be seen: the page (`PLACES`), the part of the settings (`PartName`), lines in menus, keys (`KEYS`) and the
+  guide. Then come the routes and the agents' tools, and the core at the end.
+- Keep reading what is old: edits of phones that were offline, tables in old backups, `#/…` addresses. Leave a table empty
+  rather than dropping it.
+- Take a line out of `OWN` (`core/src/types.ts`) or `ACCESS` (`server/src/db.ts`) last. Agents see what is in a list that is no longer
+  in `OWN`, and a restore brings back who was removed when their table is not in `ACCESS`. Then run `private.test.ts` and
+  `e2e/older.spec.ts`.
+- One pull request for one feature, so that one revert brings it back. The middle number goes up.
+
 ## There is one of these already
 
 New features often brought their own copy of something, and then only one of the two was right. Before you write one of

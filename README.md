@@ -196,6 +196,12 @@ else. *Settings → Copy and export → Save a copy* makes one .zip with everyth
 *Bring things over* adds what is missing from it on any device, without changing what is there. Anyone who has the file
 can read it.
 
+**In the course of 2027, Android begins to refuse apps whose maker is not registered with Google**, and their updates too. To go
+on with this one, turn on *Developer options* and choose *Settings → System → Developer options → Allow apps from unverified
+developers*. The phone restarts, and a day later you can allow them *indefinitely*
+([how it works](https://support.google.com/android/answer/17588095)). Then *Developer options* can be off again. Don't uninstall
+Swanflowy to get around it: without a server, the phone has the only copy.
+
 Reminders come from the phone itself, also when the app is closed. A reminder that you set on another device reaches a
 closed app within about 15 minutes, or later when Android is saving battery, so set last-minute ones on the phone.
 On the notification you can mark it as done, or have it come back in an hour.
@@ -388,3 +394,8 @@ When a push to `main` passes all checks and its `version` is new, GitHub publish
 2. Add the secret `SIGNING_KEY` to that environment: a zip of `swanflowy.jks` and `keystore.properties`, in base64
    (`base64 -w0 key.zip`). Until it is there, only the server is published. After you add it, run *Checks* again on `main`
    under *Actions*, and the app joins the release.
+
+## License
+
+There is none: you may read this, but not reuse it. It comes without any warranty. The packages in it have their own
+licenses: see *Licenses* at the bottom of the settings.
