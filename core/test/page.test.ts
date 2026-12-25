@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addTo, fromText, insertTrees, mirror, MOMENTS, Outline, ROOT, setDone, toPage, type FileRef } from '../src/index.ts';
 
 const NOW = new Date(2026, 11, 24);
@@ -10,6 +10,9 @@ const build = (text: string) => {
 const body = (html: string) => html.slice(html.indexOf('<body'));
 
 describe('a page to share', () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: NOW }));
+  afterEach(() => void vi.useRealTimers());
+
   it('has everything in the bullet, and nothing from elsewhere', () => {
     const { o, id } = build(`
 - Secret plan

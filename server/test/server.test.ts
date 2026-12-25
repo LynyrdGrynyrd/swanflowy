@@ -694,6 +694,26 @@ describe('the daily clean-up', () => {
     expect(agents.find(key.token)).not.toBeNull();
     expect(new Desk(db).log().map((l) => l.what)).toEqual(['lately']);
   });
+
+  it('waits when the clock is suddenly years ahead', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    const id = add(o, 'A long first version');
+    await sync(o, token);
+    o.run([{ t: 'text', id, f: 'text', base: 'A long first version', v: 'Short' }]);
+    await sync(o, token);
+    const backups = new Backups(db, null);
+    await backups.run();
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 800 * 86_400_000 });
+    await backups.run();
+    expect(db.versions(id).map((v) => v.text)).toEqual(['Short', 'A long first version']);
+    expect(new Auth(db).sessions()).toHaveLength(1);
+    // It was right after all.
+    vi.setSystemTime(Date.now() + 86_400_000);
+    await backups.run();
+    expect(new Auth(db).sessions()).toHaveLength(0);
+    vi.useRealTimers();
+  });
 });
 
 describe('a server that went back in time', () => {

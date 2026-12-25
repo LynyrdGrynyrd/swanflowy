@@ -3,7 +3,7 @@ import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync
 import { access, copyFile, mkdir, readdir, rename, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { formatDate, type BackupStatus } from '@swanflowy/core';
+import { DAY, formatDate, type BackupStatus } from '@swanflowy/core';
 import { Agents } from './agents.ts';
 import { Auth } from './auth.ts';
 import { ACCESS, makeTables, type Database } from './db.ts';
@@ -92,6 +92,8 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 
 /** "2026-12-25" for "swanflowy-2026-12-25.db", and nothing for other files. One made by hand has a longer name. */
 const nameOf = (file: string) => file.match(/^swanflowy-(.*)\.(?:db|opml)$/)?.[1];
+/** The same, but only for one that was made by itself. */
+const dayOf = (file: string) => nameOf(file)?.match(/^\d{4}-\d{2}-\d{2}$/)?.[0];
 const folderOf = (dir: string) => {
   const folder = join(dir, 'backups');
   mkdirSync(folder, { recursive: true });
@@ -141,6 +143,9 @@ function checkBackup(file: string, before = { bullets: 0, edits: 0 }): void {
 
 /** Once a day, after the backup: everything that keeps something for a time clears out what is older. */
 function cleanUp(db: Database): void {
+  // By a clock that is years ahead, everything is old. So when the last backup was long ago, this can wait for the next one.
+  const last = readdirSync(folderOf(db.dir)).flatMap((f) => dayOf(f) ?? []).sort().findLast((day) => day < formatDate(new Date()));
+  if (last && Date.now() - Date.parse(last) > 60 * DAY) return;
   pruneBackups(db.dir);
   new Files(db.dir).prune(db.filesInUse());
   for (const part of [db, new Auth(db), new Agents(db), new Desk(db)]) part.clearOld();
@@ -154,7 +159,6 @@ export function pruneBackups(dir: string): void {
 
 /** Which files in a folder of backups have had their time. */
 function staleBackups(files: string[]): string[] {
-  const dayOf = (file: string) => nameOf(file)?.match(/^\d{4}-\d{2}-\d{2}$/)?.[0];
   const days = [...new Set(files.flatMap((f) => dayOf(f) ?? []))].sort();
   const firsts = new Map<string, string>();
   for (const day of days) if (!firsts.has(day.slice(0, 7))) firsts.set(day.slice(0, 7), day);
