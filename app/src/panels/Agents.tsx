@@ -43,7 +43,7 @@ export function Agents() {
       const stay = left - undone;
       toast([
         `Took back ${undone} ${undone === 1 ? 'change' : 'changes'} by ${agent}`,
-        stay === 1 ? 'One stays, because it was changed since: undo it by itself' : stay > 1 && `${stay} stay, because they were changed since: undo them one by one`,
+        stay === 1 ? 'One stays, because it was changed since' : stay > 1 && `${stay} stay, because they were changed since`,
       ].filter(Boolean).join('. '));
     } catch (error) {
       fail(error);

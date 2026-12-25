@@ -382,10 +382,132 @@ describe('tools', () => {
       expect([await undo(added!.n), (await me.sync()).o.isDeleted(id)]).toEqual([200, true]);
     });
 
+    it('leave what the owner chose again by hand, also when the agent had chosen the same', async () => {
+      await rate(1);
+      await rateMyself(2);
+      await rateMyself(1);
+      const [first] = await log();
+      expect([await undoAll('Robo', first!.n, first!.n), await rated()]).toEqual([1, 1]);
+    });
+
+    it('put nothing in the trash that the owner wrote in what was added', async () => {
+      const wild = use(await newKey('write', 'Wild'));
+      const later: [string, (id: string) => Promise<unknown>][] = [
+        ['rated', (id) => act('update', { id, priority: 1 })],
+        ['deleted', (id) => act('delete', { ids: [id] })],
+        ['deleted by another', (id) => wild('delete', { ids: [id] })],
+        ['its list deleted', () => act('delete', { ids: [me.id('Shop')] })],
+      ];
+      for (const [how, change] of later) {
+        const { change: from } = await act('add', { text: '- Shop\n  - Bread', to: 'top' });
+        await me.sync();
+        const bread = me.id('Bread');
+        me.o.run([{ t: 'text', id: bread, f: 'note', base: '', v: 'The dark one' }]);
+        await me.sync();
+        await change(bread);
+        const to = (await log())[0]!.n;
+        await undoAll('Wild', from, to);
+        await undoAll('Robo', from, to);
+        await me.sync();
+        expect([how, me.o.isDeleted(bread), me.o.get(bread)!.note]).toEqual([how, false, 'The dark one']);
+        me.o.run(remove(me.o, [bread, ...[...me.o.walk()].filter((n) => n.text === 'Shop').map((n) => n.id)]));
+        await me.sync();
+      }
+    });
+
+    it('wait for each other when one has no place without the other', async () => {
+      const start = await me.text();
+      const [milk, a, b] = ['Milk', 'A', 'B'].map(me.id) as [string, string, string];
+      const added = async () => (await act('add', { text: 'Shop', to: 'top' })).added[0].id as string;
+      const both: [string, () => Promise<void>][] = [
+        ['reworded, then deleted', async () => { await act('update', { id: milk, text: 'Oat milk' }); await act('delete', { ids: [milk] }); }],
+        ['moved in, and that deleted', async () => { await act('move', { ids: [milk], to: a }); await act('delete', { ids: [a] }); }],
+        ['added, and moved into it', async () => { await act('move', { ids: [milk], to: await added() }); }],
+        ['one into the other', async () => { await act('move', { ids: [b], to: a }); await act('move', { ids: [a], to: milk }); }],
+      ];
+      for (const [how, change] of both) {
+        await change();
+        const [second, first] = await log();
+        const early = await undo(first!.n);
+        expect([how, await undo(second!.n)]).toEqual([how, 200]);
+        if (early !== 200) expect([how, await undo(first!.n)]).toEqual([how, 200]);
+        expect([how, await me.text()]).toEqual([how, start]);
+      }
+    });
+
+    it('go back one by one when they went through the journal', async () => {
+      const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Diarist', access: 'write' })).body;
+      await asOwner('POST', `/api/agents/${agent.id}`, { journal: true });
+      const start = await me.text();
+      const milk = me.id('Milk');
+      for (const to of ['2020-01-01', '2020-01-02']) await use(token)('move', { ids: [milk], to });
+      const [second, first] = await log();
+      expect([await undo(second!.n), (await me.sync()).o.get(milk)!.parent]).toEqual([200, '2020-01-01']);
+      expect([await undo(first!.n), await me.sync() && toText(me.o, me.o.children(ROOT).filter((id) => id !== JOURNAL))]).toEqual([200, start]);
+    });
+
+    it('bring nothing out of the journal that the owner wrote there in between', async () => {
+      const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Diarist', access: 'write' })).body;
+      await asOwner('POST', `/api/agents/${agent.id}`, { journal: true });
+      const diarist = use(token);
+      const list = me.id('A');
+      const [pear] = (await diarist('add', { text: 'Pear', to: list })).added;
+      const from = (await log())[0]!.n + 1;
+      await diarist('move', { ids: [list], to: '2020-01-01' });
+      await me.sync();
+      me.o.run([{ t: 'text', id: pear.id, f: 'note', base: '', v: 'My secret' }]);
+      await me.sync();
+      await diarist('update', { id: pear.id, priority: 1 });
+      await diarist('move', { ids: [pear.id], to: '2020-01-01' });
+      await undoAll('Diarist', from, (await log())[0]!.n);
+      expect((await act('search', { query: 'secret' })).total).toBe(0);
+      expect((await me.sync()).o.get(pear.id)).toMatchObject({ note: 'My secret', deleted: null });
+      // What nobody wrote in goes back.
+      expect(me.o.get(me.id('B'))!.parent).toBe(ROOT);
+    });
+
+    it('keep the mirror of what only waits', async () => {
+      const wild = use(await newKey('write', 'Wild'));
+      const milk = me.id('Milk');
+      me.o.run(mirror(me.o, milk, me.id('B'), null).drafts);
+      await me.sync();
+      const start = await me.text();
+      const { change: from } = await act('delete', { ids: [milk] });
+      await me.sync();
+      await wild('move', { ids: [milk], to: me.id('C') });
+      const to = (await log())[0]!.n;
+      await undoAll('Robo', from, to);
+      await undoAll('Wild', from, to);
+      await undoAll('Robo', from, to);
+      expect(await me.text()).toBe(start);
+    });
+
+    it('take back all that was added once the later changes are undone by themselves', async () => {
+      const start = await me.text();
+      const { change, added: [{ id }] } = await act('add', { text: 'Bread', to: me.id('A') });
+      const rating = (await act('update', { id, priority: 1 })).change;
+      expect(await undo(rating)).toBe(200);
+      expect([await undoAll('Robo', change, change), await me.text()]).toEqual([1, start]);
+    });
+
+    it('of something that repeats have its date in the end that it had', async () => {
+      const wild = use(await newKey('write', 'Wild'));
+      await me.write('- [ ] Water the plants @2026-01-05 every day');
+      const start = await me.text();
+      const plants = me.id('Water');
+      const { change: from } = await act('complete', { ids: [plants] });
+      await wild('complete', { ids: [plants] });
+      const to = (await log())[0]!.n;
+      expect(await undoAll('Robo', from, to)).toBe(0);
+      await undoAll('Wild', from, to);
+      await undoAll('Robo', from, to);
+      expect(await me.text()).toBe(start);
+    });
+
     it('are compared by their time when they are from before an update', async () => {
       const forget = () => {
         for (const { n, undo } of db.query('SELECT n, undo FROM agent_log WHERE undo IS NOT NULL').all() as { n: number; undo: string }[]) {
-          db.query('UPDATE agent_log SET undo = ? WHERE n = ?').run(JSON.stringify(JSON.parse(undo).map(({ left, ...d }: any) => d)), n);
+          db.query('UPDATE agent_log SET undo = ? WHERE n = ?').run(JSON.stringify(JSON.parse(undo).map(({ part, whole, ...d }: any) => d)), n);
         }
       };
       await rate(1);
