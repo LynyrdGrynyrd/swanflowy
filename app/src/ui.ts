@@ -140,7 +140,7 @@ export function setPreference(patch: Partial<Pick<UiState, 'showDone' | 'theme' 
 
 /** `n` tells a message from the same one before it. */
 export const said = createStore({ text: '', n: 0 });
-/** For screen readers: what changed, when it is not where the caret is and nothing else says it. Toasts are said as well. */
+/** For screen readers: what changed, when it is not where the caret is and nothing else says it, like a toast. */
 export const say = (text: string) => said.set({ text, n: said.get().n + 1 });
 
 // ---- toasts --------------------------------------------------------------------
@@ -149,7 +149,6 @@ let toastTimer: ReturnType<typeof setTimeout>;
 export function toast(text: string, action?: { label: string; run: () => void }, ms = 6000) {
   clearTimeout(toastTimer);
   ui.set({ toast: { text, action } });
-  say(text);
   if (ms) toastTimer = setTimeout(() => ui.set({ toast: null }), ms);
 }
 

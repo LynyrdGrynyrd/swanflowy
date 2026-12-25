@@ -24,11 +24,12 @@ const about = (page: Page) => heard(page).then((it) => it.about);
 
 /** Writes down all that the live region says from now on. What it returns gives that, and begins again. */
 async function listen(page: Page) {
-  const region = page.locator('p[role=status]');
+  const region = page.locator('[role=status]');
   await expect(region, 'there before it has something to say').toHaveCount(1);
   await region.evaluate((el) => {
     const all: string[] = (window as unknown as { heard: string[] }).heard = [];
-    new MutationObserver(() => all.push(el.textContent!)).observe(el, { childList: true, characterData: true, subtree: true });
+    const text = (n: Node) => [...(n as Element).querySelectorAll('span, button')].map((it) => it.textContent).join(', ') || n.textContent!;
+    new MutationObserver((list) => { for (const { addedNodes } of list) all.push(...[...addedNodes].map(text)); }).observe(el, { childList: true, subtree: true });
   });
   return () => page.evaluate(() => (window as unknown as { heard: string[] }).heard.splice(0));
 }
@@ -128,10 +129,9 @@ test('what changes where the caret stays is said once, and nothing while one typ
   await app.keyboard.press('ArrowDown');
   expect(await about(app)).toBe('Heading 2');
 
-  // A message on the screen is said by the same region, and only there.
-  expect(await after('Control+Shift+Backspace')).toEqual(['Deleted']);
-  await expect(app.locator('.toast')).toContainText('Deleted');
-  await expect(app.locator('main [role=status], .toast[role=status]')).toHaveCount(0);
+  // A message on the screen is in the same region, and nowhere a second time.
+  expect(await after('Control+Shift+Backspace')).toEqual(['Deleted, Undo']);
+  await expect(app.getByText('Deleted')).toBeVisible();
 
   await app.getByLabel('Search', { exact: true }).pressSequentially('plant', { delay: 40 });
   await expect(bullet(app, 'plants')).toBeVisible();

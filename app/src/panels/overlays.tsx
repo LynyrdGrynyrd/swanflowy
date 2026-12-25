@@ -403,15 +403,15 @@ export function Toast() {
   const toast = useStore(ui, (s) => s.toast);
   const { text, n } = useStore(said, (s) => s);
   return (
-    <>
-      {/* It is here all the time, because what comes together with its region is often not read out. */}
-      <p className="unseen" role="status">{n > 0 && <span key={n}>{text}</span>}</p>
+    // It is here all the time, because what comes together with its region is often not read out. Only what is new in it is said.
+    <div role="status" aria-atomic="false">
+      {n > 0 && <span className="unseen" key={n}>{text}</span>}
       {toast && (
         <div className="toast" key={toast.text}>
           <span>{toast.text}</span>
           {toast.action && <button onPointerDown={(e) => e.preventDefault()} onClick={() => { ui.set({ toast: null }); toast.action!.run(); }}>{toast.action.label}</button>}
         </div>
       )}
-    </>
+    </div>
   );
 }
