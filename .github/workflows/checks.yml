@@ -48,6 +48,24 @@ jobs:
         if: failure()
         with: { name: browser-tests, path: test-results, if-no-files-found: ignore, retention-days: 7 }
 
+  # `publish` does not wait for this one yet: these tests were written where neither browser could be tried. Once all of them
+  # have passed here, it belongs in its `needs`.
+  other-browsers:
+    name: Some browser tests in WebKit and Firefox
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps webkit firefox
+      - run: npx playwright test --config e2e/other-browsers.config.ts
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: other-browsers, path: test-results, if-no-files-found: ignore, retention-days: 7 }
+
   android:
     name: Android app
     runs-on: ubuntu-latest
