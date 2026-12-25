@@ -18,6 +18,7 @@ import { OAuth, type Proof } from './oauth.ts';
 import { openApi } from './openapi.ts';
 import { Passkeys } from './passkeys.ts';
 import { PhoneSignIn } from './phone.ts';
+import { Push, type PushOptions } from './push.ts';
 import { Static } from './static.ts';
 import { readTodoist } from './todoist.ts';
 import { runTool, ToolError } from './tools.ts';
@@ -41,6 +42,7 @@ export interface AppOptions {
   links?: LinkOptions;
   weather?: WeatherOptions;
   lubelogger?: LubeLoggerOptions;
+  push?: PushOptions;
 }
 
 /** Where the Android app's pages run. They sign in with a token, never with cookies. */
@@ -87,6 +89,7 @@ export function createApp(options: AppOptions): Server {
   const phone = new PhoneSignIn(signIns);
   const weather = new Weather(db, desk, options.weather);
   const lubelogger = new LubeLogger(db, desk, options.lubelogger);
+  const push = new Push(db, auth, options.push);
   const services = (): Services => ({ ...links.settings, weather: weather.settings, lubelogger: lubelogger.settings });
   let toldAboutProxy = false;
 
@@ -151,6 +154,8 @@ export function createApp(options: AppOptions): Server {
       for (const d of readAnswered(body.done)) desk.edit((o) => finishReminder(o, d, parseDate(d.now), d.time));
       return db.reminders();
     },
+    'GET /api/push': ({ session }) => push.status(session.id),
+    'POST /api/push': async ({ req, session }) => push.add(session.id, await readJson(req, 10_000)),
     '(?:GET|HEAD) /api/files/([0-9a-f]{64})': ({ req, res, id }) => files.send(req, res, id),
     'PUT /api/files/([0-9a-f]{64})': ({ req, res, id }) => files.receive(req, res, id, options.maxUpload),
 
@@ -256,7 +261,7 @@ export function createApp(options: AppOptions): Server {
   });
   // Slow uploads over a phone connection are fine; the default would cut them off after 5 minutes.
   server.requestTimeout = 60 * 60 * 1000;
-  for (const [job, what] of [[links, 'Looking up links'], [weather, 'Looking up the weather'], [lubelogger, 'Handing on fill-ups']] as const) {
+  for (const [job, what] of [[links, 'Looking up links'], [weather, 'Looking up the weather'], [lubelogger, 'Handing on fill-ups'], [push, 'Sending reminders']] as const) {
     server.on('listening', () => void job.run().catch((error: unknown) => console.error(`${what} stopped:`, error)));
     server.on('close', () => job.stop());
   }

@@ -1,5 +1,5 @@
 import { registerPlugin } from '@capacitor/core';
-import { DAY, describeDate, finishReminder, formatDate, parseDate, remindersAround, remindersIn, type Answered, type Reminder } from '@swanflowy/core';
+import { DAY, describeTime, finishReminder, formatDate, parseDate, remindersAround, remindersIn, type Answered, type PushStatus, type Reminder } from '@swanflowy/core';
 import { reveal } from './address.ts';
 import { isNative } from './data/api.ts';
 import { api, onSynced, outline, sync } from './data/engine.ts';
@@ -44,6 +44,7 @@ export const minutesAhead = () => Number(saved('ahead'));
 export function remindAhead(minutes: string) {
   save('ahead', minutes);
   plan();
+  void tellServer();
 }
 
 let offered = false;
@@ -98,11 +99,39 @@ function plan() {
 }
 
 async function show(r: Ring) {
-  // The tag keeps several open tabs from each showing their own copy.
-  const options = { body: r.of ? describeDate(r.of) : 'Swanflowy', tag: `${r.id} ${r.at}`, icon: '/icon-192.png', data: r.id };
+  // The tag keeps several open tabs, and the server, from each showing their own copy.
+  const options = { body: r.of ? describeTime(r.of) : 'Swanflowy', tag: `${r.id} ${r.at}`, icon: '/icon-192.png', data: r.id };
   const worker = await navigator.serviceWorker?.getRegistration();
   if (worker) await worker.showNotification(r.title, options);
   else new Notification(r.title, options).onclick = () => { focus(); reveal(r.id); };
+}
+
+let told: { to: typeof api; about: string; done: Promise<void> } | undefined;
+
+/**
+ * Has the server send the reminders to this browser too, so that they come while no window is open. An older server does
+ * not know how, and neither do some browsers. Those are only asked again when the app starts.
+ */
+export function tellServer(): Promise<void> {
+  if (isNative || browserPermission() !== 'granted') return Promise.resolve();
+  const about = { zone: Intl.DateTimeFormat().resolvedOptions().timeZone, ahead: minutesAhead() };
+  if (told?.to !== api || told.about !== JSON.stringify(about)) {
+    const done = subscribe(about).catch((error: unknown) => console.warn('Reminders only come while Swanflowy is open:', error));
+    told = { to: api, about: JSON.stringify(about), done };
+  }
+  return told.done;
+}
+
+async function subscribe(about: object) {
+  const { key } = await api.json<PushStatus>('/api/push');
+  const { pushManager } = await navigator.serviceWorker.ready;
+  const wanted = { userVisibleOnly: true, applicationServerKey: key };
+  const found = await pushManager.subscribe(wanted).catch(async () => {
+    // The server had another key once.
+    await (await pushManager.getSubscription())?.unsubscribe();
+    return pushManager.subscribe(wanted);
+  });
+  await api.send('/api/push', { json: { ...found.toJSON(), ...about } });
 }
 
 export function startReminders() {
@@ -139,6 +168,7 @@ export function startReminders() {
     });
   } else {
     setInterval(plan, 60_000);
+    onSynced(() => void tellServer());
     navigator.serviceWorker?.addEventListener('message', (e: MessageEvent<{ reveal?: string }>) => e.data?.reveal && reveal(e.data.reveal));
   }
 }
@@ -160,6 +190,7 @@ export async function askPermission(): Promise<Permission> {
   else {
     await Notification.requestPermission();
     plan();
+    void tellServer();
   }
   return permissionState();
 }

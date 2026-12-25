@@ -1,6 +1,6 @@
 import { lookup } from 'node:dns';
-import { get as getPlain, type IncomingMessage } from 'node:http';
-import { get as getSecure } from 'node:https';
+import { request as askPlain, type IncomingMessage } from 'node:http';
+import { request as askSecure } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { pipeline } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
@@ -45,6 +45,8 @@ const lookupOnly = (allowed: typeof isPublic): LookupFunction => (host, options,
 
 interface Opening {
   headers: Record<string, string>;
+  /** What to send there. Then it is not followed anywhere else. */
+  body?: Buffer;
   signal: AbortSignal;
   /** Only tests open others than public addresses. */
   allowed?: typeof isPublic;
@@ -53,7 +55,7 @@ interface Opening {
 }
 
 /** Opens an address on the internet, and follows where it leads. `host` is where it ended up. */
-export async function open(address: string, { headers: asked, signal, allowed = isPublic, chosen = false }: Opening): Promise<{ response: IncomingMessage; host: string }> {
+export async function open(address: string, { headers: asked, body, signal, allowed = isPublic, chosen = false }: Opening): Promise<{ response: IncomingMessage; host: string }> {
   let url = new URL(address);
   const own = chosen ? url.hostname : null;
   for (let left = REDIRECTS; ; left--) {
@@ -61,12 +63,12 @@ export async function open(address: string, { headers: asked, signal, allowed = 
     const isOwn = url.hostname === own;
     // For a number there is nothing to look up.
     if (!isOwn && isIP(url.hostname.replace(/^\[|\]$/g, '')) && !allowed(url.hostname)) throw new Error('It is not on the internet');
-    const get = url.protocol === 'https:' ? getSecure : getPlain;
+    const ask = url.protocol === 'https:' ? askSecure : askPlain;
     const response = await new Promise<IncomingMessage>((done, fail) => {
-      get(url, { ...(isOwn ? {} : { lookup: lookupOnly(allowed) }), signal, agent: false, headers: { ...asked, 'Accept-Encoding': 'gzip, br' } }, done).on('error', fail);
+      ask(url, { method: body ? 'POST' : 'GET', ...(isOwn ? {} : { lookup: lookupOnly(allowed) }), signal, agent: false, headers: { ...asked, 'Accept-Encoding': 'gzip, br' } }, done).on('error', fail).end(body);
     });
     const { statusCode = 0, headers } = response;
-    if (statusCode < 300 || statusCode > 399 || !headers.location) return { response, host: url.hostname };
+    if (body || statusCode < 300 || statusCode > 399 || !headers.location) return { response, host: url.hostname };
     response.destroy();
     if (!left) throw new Error('It leads from one address to the next');
     url = new URL(headers.location, url);

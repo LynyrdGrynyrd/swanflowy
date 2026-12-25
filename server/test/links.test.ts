@@ -10,7 +10,7 @@ import { Database } from '../src/db.ts';
 import { Desk } from '../src/desk.ts';
 import { Keys } from '../src/keys.ts';
 import { Links, readAnswer, type LinkOptions } from '../src/links.ts';
-import { isPublic, readPage, textIn, titleIn } from '../src/webpage.ts';
+import { isPublic, open, readPage, textIn, titleIn } from '../src/webpage.ts';
 import { runTool, type Context } from '../src/tools.ts';
 import { listen, shut } from './helpers.ts';
 
@@ -69,8 +69,24 @@ describe('opening a page', () => {
     for (const host of ['127.0.0.1', 'localhost', '127.1', '2130706433', '0x7f.1', '0', '[::1]', '[::ffff:127.0.0.1]', '[::ffff:7f00:1]', 'user:pw@127.0.0.1']) {
       await expect(readPage(`http://${host}:${port}/`, false, AbortSignal.timeout(3000)), host).rejects.toThrow();
     }
+    const sending = { headers: {}, body: Buffer.from('hello'), signal: AbortSignal.timeout(3000) };
+    for (const host of ['127.0.0.1', 'localhost']) await expect(open(`http://${host}:${port}/`, sending)).rejects.toThrow('It is not on the internet');
     expect(visits).toBe(0);
     await shut(home);
+  });
+  it('can send something, which goes to that address and to no other', async () => {
+    const got: unknown[] = [];
+    const site = createServer(async (req, res) => {
+      const parts: Buffer[] = [];
+      for await (const part of req) parts.push(part as Buffer);
+      got.push([req.method, req.url, req.headers['content-length'], req.headers.ttl, Buffer.concat(parts).toString()]);
+      res.writeHead(307, { location: '/elsewhere' }).end();
+    });
+    const url = await listen(site);
+    const { response } = await open(`${url}/one`, { headers: { TTL: '60' }, body: Buffer.from('hello'), signal: AbortSignal.timeout(3000), allowed: () => true });
+    response.destroy();
+    expect([response.statusCode, got]).toEqual([307, [['POST', '/one', '5', '60', 'hello']]]);
+    await shut(site);
   });
 });
 

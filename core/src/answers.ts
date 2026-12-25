@@ -155,6 +155,19 @@ export interface Services {
   lubelogger?: LubeLoggerSettings;
 }
 
+/**
+ * GET /api/push, and POST with what the browser's `PushSubscription` says, the time zone as `zone`, and `ahead`, how many
+ * minutes earlier it reminds as well.
+ */
+export interface PushStatus {
+  /** What a browser has to ask for, so that only this server can send it something. */
+  key: string;
+  /** Whether this device gets its reminders from the server too. */
+  on: boolean;
+  /** Why the last one did not arrive. */
+  problem?: string;
+}
+
 /** The LubeLogger that fill-ups are handed on to. */
 export interface LubeLoggerSettings {
   /** Empty when there is none. */
