@@ -1,19 +1,25 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { putInPlace } from './files.ts';
-import { HttpError, textOf } from './http.ts';
+import { HttpError, isObject, textOf } from './http.ts';
 
 // The services that the owner has set up, each in a file that only the server can read. Such files are not part of the backups.
 
 /** What is in such a file, or null. When it can't be read, the log says what to do, but not what is in it: that may be a key. */
-export function readSecret<T>(file: string, whatToDo: string): T | null {
+export function readSecret<T>(file: string, whatToDo: string, isRight: (it: unknown) => boolean = () => true): T | null {
   try {
-    return JSON.parse(readFileSync(file, 'utf8')) as T | null;
+    const it: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    if (it !== null && !isRight(it)) throw new Error('This is something else');
+    return it as T | null;
   } catch (error) {
     const { code = 'It is damaged' } = error as NodeJS.ErrnoException;
     if (code !== 'ENOENT') console.error(`Could not read ${file}; ${whatToDo}. ${code}`);
     return null;
   }
 }
+
+/** Whether what is known of a service can be used: all of it is text, and its address is one. */
+export const isService = (it: unknown): it is { url?: string; more?: unknown } =>
+  isObject(it) && ['id', 'name', 'url', 'model', 'key'].every((f) => it[f] === undefined || typeof it[f] === 'string') && (it.url === undefined || URL.canParse(it.url as string));
 
 /** Writes such a file, or removes it with null. */
 export function keepSecret(file: string, value: object | null): void {

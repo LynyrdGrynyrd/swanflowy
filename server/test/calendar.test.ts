@@ -122,6 +122,18 @@ describe('the calendars of the owner', () => {
     expect(await titles(calendars)).toEqual(['Dentist']);
   });
 
+  it('are added again when their file has something else in it', async () => {
+    const file = join(dir, 'calendars.json');
+    for (const odd of [5, {}, [null], [{ id: 'a', name: 'b' }], [{ id: 'a', name: 'b', url: 'nonsense' }]]) {
+      writeFileSync(file, JSON.stringify(odd));
+      const calendars = new Calendars(dir);
+      expect(calendars.list, JSON.stringify(odd)).toEqual([]);
+      expect(logged.splice(0)).toEqual([`Could not read ${file}; add the calendars again. It is damaged`]);
+      expect(await titles(calendars)).toEqual([]);
+      expect(await calendars.change({ name: 'Work', address: url })).toHaveLength(1);
+    }
+  });
+
   it('can have an address that begins with webcal', async () => {
     const said: (string | number)[] = [];
     feed.on('connection', (socket) => socket.once('data', (data) => said.push(data[0]!)));

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { newId, type VoiceSettings } from '@swanflowy/core';
 import { HttpError, textOf } from './http.ts';
-import { keepSecret, readAddress, readKey, readSecret } from './secrets.ts';
+import { isService, keepSecret, readAddress, readKey, readSecret } from './secrets.ts';
 
 const OPENAI = 'https://api.openai.com/v1';
 const MODEL = 'gpt-transcribe';
@@ -24,7 +24,8 @@ export class Keys {
 
   constructor(dir: string) {
     this.#file = join(dir, 'voice.json');
-    const kept = readSecret<Partial<Service> & { more?: Partial<Service>[] }>(this.#file, 'set up voice notes again');
+    const kept = readSecret<Partial<Service> & { more?: Partial<Service>[] }>(this.#file, 'set up voice notes again',
+      (it) => isService(it) && (it.more === undefined || (Array.isArray(it.more) && it.more.every(isService))));
     if (!kept) return;
     const { more = [], ...first } = kept;
     this.#services = [first, ...more].map((s) => ({ id: 'first', name: '', url: OPENAI, model: MODEL, key: '', ...s }));
