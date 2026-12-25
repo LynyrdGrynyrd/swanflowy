@@ -187,7 +187,7 @@ function Backups() {
   const { now } = useServer<BackupStatus>('/api/backups');
   const when = (at: number | null) => (at === null ? 'not yet' : describeMoment(at));
   return (
-    <ServerPart title="Backups" value={now} now={({ problem, second }) => (problem ? <b className="error">Need attention</b> : second ? 'On two disks' : 'On one disk')}>
+    <ServerPart title="Backups" value={now} now={({ second }) => (second ? 'On two disks' : 'On one disk')}>
       {({ problem, made, second }) => (
         <>
           {problem && <p className="error" role="alert">{problem}</p>}

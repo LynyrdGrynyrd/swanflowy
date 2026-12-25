@@ -15,7 +15,7 @@ export function Links({ now, send }: OnServer<Services>) {
           <label className="switch"><input type="checkbox" checked={titles && tags === true} disabled={!titles || (!canTag && !tags)} onChange={(e) => change({ tags: e.target.checked })} />Add a tag and a line about it</label>
           <p>For that, the words of the page, and nothing else, go to OpenAI, which may keep them for up to 30 days. Links that you saved before get them too.</p>
           {!canTag && <div className="buttons"><button onClick={() => openSettings('Voice notes')}>Add a key from OpenAI</button></div>}
-          {titles && tags && problem && <p className="error">Last time: {problem}</p>}
+          {problem && <p className="error">Last time: {problem}</p>}
         </>
       )}
     </ServerPart>

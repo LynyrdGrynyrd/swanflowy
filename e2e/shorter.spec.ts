@@ -54,6 +54,18 @@ test('settings: one line for each part, which says how it stands', async ({ app,
   await expect(app.locator('.part', { hasText: 'Backups' }).locator('small')).toHaveText('Need attention');
   await part(app, 'Backups');
   await expect(app.getByRole('alert')).toContainText('disk full');
+  // So does what the server gets from others, or hands on to them.
+  const problem = 'The key is not right any more';
+  await app.route('**/api/services', (r) => r.fulfill({ json: {
+    titles: true, tags: true, canTag: true, problem, weather: { place: 'Springfield, Ohio, United States', problem }, lubelogger: { url: 'http://cars.example', hasKey: true, vehicles: [], problem },
+  } }));
+  await app.reload();
+  await part(app, 'Other services');
+  for (const name of ['Weather', 'Links', 'LubeLogger'] as const) {
+    await expect(app.locator('.part .part', { hasText: name }).locator('small').first()).toHaveText('Need attention');
+    await part(app, name);
+    await expect(app.locator('.part .part', { hasText: name })).toContainText(`Last time: ${problem}`);
+  }
 });
 
 test('words that are spread over a list and what is in it', async ({ app }) => {

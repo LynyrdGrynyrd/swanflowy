@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { CalendarList } from '@swanflowy/core';
 import { askForAppointments } from '../appointments.ts';
 import { fail, toast } from '../ui.ts';
-import { AskForm, ServerPart, useServer } from './Part.tsx';
+import { AskForm, Attention, ServerPart, useServer } from './Part.tsx';
 
 /** A server before version 0.14 has no such thing, and then neither has this page. */
 export function Calendars() {
@@ -18,7 +18,7 @@ export function Calendars() {
     toast('Its appointments are on Today and in Upcoming');
   };
   return (
-    <ServerPart title="Calendars" value={now} now={(list) => (list.some((c) => c.problem) ? <b className="error">Need attention</b> : list.map((c) => c.name).join(', ') || 'None')}>
+    <ServerPart title="Calendars" value={now} now={(list) => (list.some((c) => c.problem) ? <Attention /> : list.map((c) => c.name).join(', ') || 'None')}>
       {(list) => (
         <>
           <p>Shows your appointments on <i>Today</i> and in <i>Upcoming</i>. They are only to look at. What you change in your calendar shows here a little later.</p>
