@@ -3,7 +3,7 @@ import { allows } from './agents.ts';
 import { sha256 } from './auth.ts';
 import type { Database } from './db.ts';
 import { without } from './private.ts';
-import { asLeft, closeUp, isDeleting, moveOut, withoutReviving, withTimes, type Entry, type Undo } from './undo.ts';
+import { asLeft, closeUp, isDeleting, moveOut, withoutReviving, withTimes, type Entry, type Left, type Undo } from './undo.ts';
 
 /** An agent that did nothing for this long has begun something new. */
 const PAUSE = 10 * 60_000;
@@ -244,13 +244,14 @@ export class Desk {
   private takeBack(isAsked: (e: Entry) => boolean, isCareful = false): number {
     this.sync();
     const lines = this.openLines();
-    const entries = asLeft(this.outline, lines, isAsked, isCareful);
-    // Not half of one that was asked for by itself.
-    if (!isCareful && entries.some(({ rest }) => rest.length)) return 0;
+    const entries: Left[] = [];
     this.save(() => {
       const gone = new Set<Undo>();
       this.write(this.quietly(lines, gone, (about) => {
-        for (const entry of entries) {
+        for (const entry of asLeft(this.outline, lines, isAsked, isCareful)) {
+          // Not half of one that was asked for by itself.
+          if (!isCareful && entry.rest.length) return;
+          entries.push(entry);
           const back = withoutReviving(this.outline, entry.drafts);
           for (const d of back) gone.add(d);
           const drafts = moveOut(this.outline, back, entry).map((d) => undoCheckIns(this.outline, d));

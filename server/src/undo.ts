@@ -35,8 +35,10 @@ const isRestoring = (d: Draft) => d.t === 'set' && d.f === 'deleted' && d.v === 
  * Only what is still as the agent left it. What was moved, set or deleted again since then was the owner, and stays so. What
  * is on a page that agents do not see also stays there when somebody wrote in it since, or moved what it is in. And what
  * was changed again later by an agent waits for that to be undone.
+ *
+ * The latest first. Each has to be undone before the next one is asked for, which looks at what is there then.
  */
-export function asLeft(o: Outline, lines: Entry[], isAsked: (e: Entry) => boolean, isCareful: boolean): Left[] {
+export function* asLeft(o: Outline, lines: Entry[], isAsked: (e: Entry) => boolean, isCareful: boolean): Generator<Left> {
   const asked = new Set(lines.filter(isAsked));
   const since = lines.slice(0, lines.findLastIndex((e) => asked.has(e)) + 1);
   const ids = new Set([...asked].flatMap(({ drafts }) => drafts.map(({ id }) => id)));
@@ -59,23 +61,15 @@ export function asLeft(o: Outline, lines: Entry[], isAsked: (e: Entry) => boolea
   const wentOn = (d: Undo) => isDeleting(d) && !byOthers.part.has(d) && byOthers.whole.has(d);
   const kept = new Set(isCareful ? [...asked].flatMap(({ drafts }) => drafts.filter(wentOn).map(({ id }) => id)) : []);
 
-  // How it was before what is looked at: the times, what of the later things stands, and what is in another place by then.
+  // How it was before what is looked at: the times, and what of the later things stands.
   const found = new Map<string, number>();
   const later = new Map<string, Undo[]>();
-  const places = new Map<string, string>();
-  const guests = new Map<string, string[]>();
-  const back: Draft[] = [];
-  const placeOf = (id: string) => places.get(id) ?? o.get(id)?.parent;
   const pathOf = (id: string) => {
-    const path = new Set<string>();
-    for (let at: string | undefined = id; at !== undefined && !path.has(at); at = placeOf(at)) path.add(at);
-    return [...path];
+    const path: string[] = [];
+    for (let at: string | undefined = id; at !== undefined; at = o.get(at)?.parent) path.push(at);
+    return path;
   };
-  const insideOf = (id: string) => {
-    const inside = new Set([id, ...o.deletedInside(id)]);
-    for (const at of inside) for (const kid of [...o.children(at), ...guests.get(at) ?? []]) if (placeOf(kid) === at) inside.add(kid);
-    return [...inside].slice(1).map((kid) => o.get(kid)!);
-  };
+  const insideOf = (id: string) => [...o.walk(id), ...o.deletedInside(id).flatMap((kid) => [o.get(kid)!, ...o.walk(kid)])];
   const isOut = (id: string) => isPage(id, hiddenFrom({ journal: false }));
   /** What it is in on a hidden page, when this takes it out of there. Where the page itself is says nothing about what is in it. */
   const leaves = (d: Undo & { t: 'move' }) => {
@@ -109,7 +103,7 @@ export function asLeft(o: Outline, lines: Entry[], isAsked: (e: Entry) => boolea
     return [...path, ...isDeleting(d) ? trashed.filter((id) => o.isInside(id, d.id)) : []].some((id) => o.get(id)?.deleted && later.has(`${id} deleted`))
       || (d.t === 'move' ? [...path.includes(d.id) ? path : [], ...leaves(d) ?? []] : isDeleting(d) ? o.children(d.id) : []).some((id) => later.has(`${id} move`));
   };
-  return since.flatMap((entry) => {
+  for (const entry of since) {
     const rest: Undo[] = [];
     const drafts: Undo[] = [];
     for (const d of entry.drafts) {
@@ -123,27 +117,22 @@ export function asLeft(o: Outline, lines: Entry[], isAsked: (e: Entry) => boolea
         rest.push(d);
         later.set(partOf(d), later.get(partOf(d)) ?? []);
         later.get(partOf(d))!.push(d);
-      } else if (d.t !== 'move' || !(wouldShow(d, entry) || pathOf(d.parent).includes(d.id) || isGone(o, d.parent, [...back, ...entry.drafts]))) {
+      } else if (d.t !== 'move' || !(wouldShow(d, entry) || pathOf(d.parent).includes(d.id) || isGone(o, d.parent, entry.drafts))) {
         drafts.push(d);
-        if (isRestoring(d)) back.push(d);
-        if (d.t !== 'move') continue;
-        places.set(d.id, d.parent);
-        guests.set(d.parent, guests.get(d.parent) ?? []);
-        guests.get(d.parent)!.push(d.id);
       }
     }
     goBack(found, entry);
-    if (!asked.has(entry)) return [];
+    if (!asked.has(entry)) continue;
     // What is not undone is still there.
     for (const d of entry.drafts) if (!drafts.includes(d)) found.set(d.id, Infinity);
     // What stays gets no mirror in its old place either. What only waits does, later.
     const isMirrorOf = (moves: readonly Undo[]) => (d: Draft) => isRestoring(d) && moves.some((m) => m.t === 'move' && m.id === o.get(d.id)?.mirrorOf);
     const isWaiting = isMirrorOf(rest);
     const isLost = isMirrorOf(entry.drafts.filter((d) => !drafts.includes(d)));
-    return {
+    yield {
       ...entry, ids: new Set(entry.drafts.map((d) => d.id)), rest: [...rest, ...drafts.filter(isWaiting)], drafts: drafts.filter((d) => !isLost(d)),
     };
-  });
+  }
 }
 
 /** Whether that is in the trash, and these don't take it out again. */
