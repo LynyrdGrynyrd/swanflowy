@@ -1,5 +1,5 @@
 import { registerPlugin } from '@capacitor/core';
-import { DAY, describeTime, finishReminder, formatDate, parseDate, remindersAround, remindersIn, type Answered, type PushStatus, type Reminder } from '@swanflowy/core';
+import { DAY, describeTime, finishReminder, formatDate, parseDate, remindersAround, remindersIn, ringsOf, type Answered, type PushStatus, type Reminder, type Ring } from '@swanflowy/core';
 import { reveal } from './address.ts';
 import { isNative } from './data/api.ts';
 import { api, onSynced, outline, sync } from './data/engine.ts';
@@ -60,8 +60,6 @@ async function offer() {
 /** Whether the app on the phone has heard from the server since it last came to the front. */
 let isCurrent = false;
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
-/** What a browser shows, and when. One that comes earlier says in `of` when it is for. */
-type Ring = Reminder & { of?: string };
 
 function plan() {
   const list = upcoming();
@@ -74,9 +72,7 @@ function plan() {
     return;
   }
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  const early: Ring[] = ahead ? list.map((r) => ({ ...r, at: formatDate(new Date(parseDate(r.at).getTime() - ahead * 60_000), true), of: r.at })) : [];
-  // When another date of the same bullet is at that very minute, that one counts.
-  const wanted = new Map([...early, ...list].map((r: Ring) => [`${r.id} ${r.at}`, r]));
+  const wanted = new Map(ringsOf(list, ahead).map((r) => [`${r.id} ${r.at}`, r]));
   for (const [key, timer] of timers) {
     if (wanted.has(key)) continue;
     clearTimeout(timer);

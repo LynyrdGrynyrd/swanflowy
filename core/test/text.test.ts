@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
   addressesIn, compareTexts, create, dateInside, datesIn, describeDate, finish, formatDate, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, linksWritten, mirror, nodeLink, oneLine, Outline, ordersBetween, orderBetween, parseInline,
-  parseDue, parseQuery, parseWhen, plainText, relink, remindersAround, remindersIn, respelling, ROOT, search, searchLink, searchOf, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
+  parseDue, parseQuery, parseWhen, plainText, relink, remindersAround, remindersIn, respelling, ringsOf, ROOT, search, searchLink, searchOf, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
 } from '../src/index.ts';
 
 const styled = (s: string) => parseInline(s).filter((x) => !x.syntax).map((x) => [x.text, x.styles.join('+')]);
@@ -61,6 +61,15 @@ describe('markup', () => {
     const list = remindersAround([at('2026-12-26 09:00'), ...past, at('2026-12-24 08:00'), at('2026-12-24 12:00'), at('2026-12-23 08:00')], new Date(2026, 11, 24, 9));
     expect(list).toHaveLength(52);
     expect(list.slice(-3).map((r) => r.title)).toEqual(['2026-12-24 08:00', '2026-12-24 12:00', '2026-12-26 09:00']);
+  });
+  it('rings some minutes earlier as well, also over midnight, and once in each minute', () => {
+    const at = (at: string, id = 'x') => ({ id, at, title: 'Tea' });
+    expect(ringsOf([at('2026-12-26 09:00'), at('2026-12-26 00:05')], 0)).toEqual([at('2026-12-26 00:05'), at('2026-12-26 09:00')]);
+    const rings = ringsOf([at('2026-12-26 00:05'), at('2026-12-26 00:15'), at('2026-12-26 00:15', 'y')], 10);
+    expect(rings.map((r) => [r.at, r.id, r.of])).toEqual([
+      ['2026-12-25 23:55', 'x', '2026-12-26 00:05'], ['2026-12-26 00:05', 'x', undefined], ['2026-12-26 00:05', 'y', '2026-12-26 00:15'],
+      ['2026-12-26 00:15', 'x', undefined], ['2026-12-26 00:15', 'y', undefined],
+    ]);
   });
 });
 

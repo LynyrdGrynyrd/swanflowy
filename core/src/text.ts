@@ -303,6 +303,21 @@ export function remindersIn(node: { id: string; text: string; note: string }): R
   return [...times].map((at) => ({ id: node.id, at, title: titleOf(node.text) || 'Reminder' }));
 }
 
+/** When a reminder rings. One that comes some minutes earlier says in `of` when it is for. */
+export type Ring = Reminder & { of?: string };
+
+/**
+ * What rings when, the first one first, for who is also reminded some minutes `ahead`. When another date of the same bullet
+ * is at the minute of an early one, that one counts. This goes by the clock on the wall, like the dates: an open window and
+ * the server have to come to the same, or both of them ring.
+ */
+export function ringsOf(reminders: Reminder[], ahead: number): Ring[] {
+  const before = (at: string) => new Date(Date.parse(`${at.replace(' ', 'T')}Z`) - ahead * 60_000).toISOString().slice(0, 16).replace('T', ' ');
+  const early = ahead ? reminders.map((r) => ({ ...r, at: before(r.at), of: r.at })) : [];
+  const all = new Map([...early, ...reminders].map((r: Ring) => [`${r.at} ${r.id}`, r]));
+  return [...all].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, r]) => r);
+}
+
 /**
  * The reminders that a device has to know, the first one first. With those of the last day: Android may deliver its alarm
  * late, and a laptop may have been asleep. However many of those there are, they don't take the place of what is to come.

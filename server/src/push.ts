@@ -1,7 +1,7 @@
 import { createCipheriv, createECDH, createPrivateKey, generateKeyPairSync, hkdfSync, randomBytes, sign, type ECDH, type webcrypto } from 'node:crypto';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { isObject, type PushStatus, type Reminder } from '@swanflowy/core';
+import { isObject, ringsOf, type PushStatus, type Reminder, type Ring } from '@swanflowy/core';
 import type { Auth } from './auth.ts';
 import type { Database } from './db.ts';
 import { HttpError, textOf } from './http.ts';
@@ -30,8 +30,6 @@ interface Device extends Keys {
   problem?: string;
 }
 interface Kept { key: webcrypto.JsonWebKey; devices: Device[] }
-/** One that comes earlier says in `of` when it is for, just as in the app. */
-type Ring = Reminder & { of?: string };
 
 export interface PushOptions { post?: typeof post }
 
@@ -179,13 +177,6 @@ export class Push {
 const clockIn = (timeZone: string, at = Date.now()) => new Date(at).toLocaleString('sv-SE', { timeZone, dateStyle: 'short', timeStyle: 'short' });
 /** Such a time in milliseconds, only to compare it with another one. */
 const read = (time: string) => Date.parse(`${time.replace(' ', 'T')}Z`);
-
-/** What there is to send, the first one first. When another date of the same bullet is at the minute of an early one, that one counts. */
-function ringsOf(reminders: Reminder[], ahead: number): Ring[] {
-  const early: Ring[] = ahead ? reminders.map((r) => ({ ...r, at: new Date(read(r.at) - ahead * 60_000).toISOString().slice(0, 16).replace('T', ' '), of: r.at })) : [];
-  const all = new Map([...early, ...reminders].map((r: Ring) => [`${r.at} ${r.id}`, r]));
-  return [...all].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, r]) => r);
-}
 
 /** Whether something can be sent with what a browser told. */
 function works(d: Keys & { zone: string }): boolean {
