@@ -1,5 +1,5 @@
 import {
-  addDays, agenda, appointmentsOn, blocksOn, checkIns, describeDate, describeTime, formatDate, GOALS, INBOX, nextWeek, nodeLink, openIn, planOfWeek, ROOT, VALUES, type Task,
+  addDays, agendaOfDates, appointmentsOn, blocksOn, checkIns, describeDate, describeTime, formatDate, GOALS, INBOX, nextWeek, nodeLink, openIn, planOfWeek, ROOT, VALUES, type Task,
 } from '@swanflowy/core';
 import { linkProps } from '../address.ts';
 import { useAppointments } from '../appointments.ts';
@@ -18,7 +18,7 @@ function useDays() {
   useOutlineVersion();
   const appointments = useAppointments()?.appointments ?? [];
   const now = new Date();
-  const { overdue, today, later } = agenda(outline, now, [...outline.walkMarked()].filter((n) => n.done === null).sort((a, b) => outline.compare(a.id, b.id)));
+  const { overdue, today, later } = agendaOfDates(outline, now);
   const tasks = new Map<string, Task[]>([[formatDate(now), today], ...later.map((d) => [d.day, d.tasks] as const)]);
   const line = (day: string, most?: number) => {
     const all = [

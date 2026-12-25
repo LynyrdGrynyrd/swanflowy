@@ -1,7 +1,7 @@
 import { memo, useEffect, useState } from 'react';
 import { CalendarDays, ExternalLink, Lightbulb, Plus, Repeat, StickyNote } from 'lucide-react';
 import {
-  addressesIn, agenda, appointmentsOn, blocksOn, dateInside, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
+  addressesIn, agenda, agendaOfDates, appointmentsOn, blocksOn, dateInside, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
   openList, plainText, postpone, purge, redate, setDone, splitDue, tagsIn, titleOf, withAppointments, type Node, type Task,
 } from '@swanflowy/core';
 import { openBullet, openSettings, reveal } from '../address.ts';
@@ -94,8 +94,7 @@ function RemindersOff() {
 
 export function Today() {
   useOutlineVersion();
-  const marked = [...outline.walkMarked()].filter((n) => n.done === null).sort((a, b) => outline.compare(a.id, b.id));
-  const { overdue, today } = agenda(outline, new Date(), marked);
+  const { overdue, today } = agendaOfDates(outline);
   const finished = finishedToday(outline);
   const day = formatDate(new Date());
   const appointments = appointmentsOn([...(useAppointments()?.appointments ?? []), ...blocksOn(outline, day)], day);
