@@ -318,6 +318,16 @@ describe('import and export', () => {
     // An unfinished mark on one line says nothing about the next.
     expect(styled('**a\n**b** ==c').filter(([, s]) => s)).toEqual([['b', 'b']]);
   });
+  it('is quick with OPML in which nothing is ever closed', () => {
+    const start = performance.now();
+    for (const bad of ['<a href="', '<a href="" ', '<a ', '<time ', '<time>', '<b>', '<b', '<br ']) {
+      const text = bad.repeat(Math.ceil(100_000 / bad.length)).replace(/</g, '&lt;').replace(/"/g, '&quot;');
+      expect(fromOpml(`<outline text="${text} the end"/>`)[0]!.text).toMatch(/the end$/);
+    }
+    for (const bad of ['<!--', '<outline ', '<outline text="" ']) expect(fromOpml(`${bad.repeat(10_000)}<outline text="the end"/>`).at(-1)!.text).toBe('the end');
+    // It takes less than a second. A file of 45 KB took 17.
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
   it('reads pasted lists of many styles', () => {
     const shape = (ts: Tree[]): unknown => ts.map((t) => (t.children.length ? [t.text, shape(t.children)] : t.text));
     expect(shape(fromText('one\n\ttwo\n\t\tthree\nfour'))).toEqual([['one', [['two', ['three']]]], 'four']);

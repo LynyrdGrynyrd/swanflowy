@@ -157,8 +157,9 @@ function Tomorrow({ nodes, count, now }: { nodes: Node[]; count: number; now: Da
     run(putFirst(n, now));
   };
   const add = () => {
-    if (!typed.trim() || isFull) return;
-    const made = addTo(outline, INBOX, [newFirst(typed, now)]);
+    if (!typed.trim()) return;
+    // When the third was chosen meanwhile, it is still for tomorrow.
+    const made = addTo(outline, INBOX, [{ ...newFirst(typed, now), ...(isFull && { priority: null }) }]);
     run(made.drafts);
     setIds([...made.ids, ...ids]);
     setTyped('');
@@ -173,7 +174,7 @@ function Tomorrow({ nodes, count, now }: { nodes: Node[]; count: number; now: Da
       <AppointmentLine day={formatDate(addDays(now, 1))} />
       {/* Above the others, where the keyboard of a phone does not cover it. */}
       <form onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <input value={typed} readOnly={isFull} placeholder={isFull ? 'Three are enough' : 'Something new, or choose below'} aria-label="Something new for tomorrow" autoCapitalize="sentences" enterKeyHint="done" onChange={(e) => setTyped(e.target.value)} />
+        <input value={typed} readOnly={isFull && !typed} placeholder={isFull ? 'Three are enough' : 'Something new, or choose below'} aria-label="Something new for tomorrow" autoCapitalize="sentences" enterKeyHint="done" onChange={(e) => setTyped(e.target.value)} />
         {typed.trim() && <button>Add</button>}
       </form>
       <p className="unseen" role="status">{isFull && 'Three are enough'}</p>

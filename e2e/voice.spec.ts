@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { devices } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
 import { expect, expectOutline, part, synced, test as base } from './fixtures.ts';
 
@@ -171,4 +172,45 @@ test('a moment keeps the voice itself, also when nothing can write it down', asy
   await expect(app.locator('.attachment')).toHaveCount(2);
   await app.getByRole('button', { name: /^Play Voice note/ }).first().click();
   await expect.poll(() => app.locator('audio').evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThan(0);
+});
+
+test('on a phone, one to-do after another is spoken, and a recording belongs to one of them', async ({ device, server, service, problems }) => {
+  const phone = await device(devices['Pixel 7']);
+  await phone.request.post(`${server.url}/api/voice`, { data: { url: service.url, key: 'k' }, headers: { 'x-swanflowy': '1' } });
+  await phone.reload();
+  const box = phone.getByRole('dialog', { name: 'Quick add' });
+  const added = box.locator('.added');
+  await phone.getByRole('button', { name: 'Quick add' }).tap();
+  const speak = async (end: 'Add' | 'Stop') => {
+    await box.getByRole('button', { name: 'Speak' }).tap();
+    await expect(box.locator('.voice-state')).toHaveText('0:01');
+    await box.getByRole('button', { name: end, exact: true }).tap();
+  };
+  for (const text of ['Buy milk', 'Call Ana']) {
+    service.text = `${text}.`;
+    await speak('Add');
+    await expect(box.locator('.voice-state')).toHaveCount(0);
+    await expect(added).toHaveText('Added to Inbox');
+    await expect(box.getByRole('textbox')).toHaveValue('');
+  }
+
+  // Nobody could write it down, so the recording goes along with the to-do it was made for, and with no other.
+  service.text = null;
+  await box.getByRole('textbox').fill('Water the plants');
+  await speak('Stop');
+  await expect(box.getByRole('alert')).toContainText('error 500');
+  await box.getByRole('button', { name: 'Add', exact: true }).tap();
+  await expect(added).toBeVisible();
+  await expect(box.getByRole('alert')).toHaveCount(0);
+  await box.getByRole('textbox').fill('Return the books');
+  await box.getByRole('button', { name: 'Add', exact: true }).tap();
+  await expect(added).toBeVisible();
+  await phone.goto(`${server.url}/#/inbox`);
+  await expectOutline(phone, `
+    Return the books
+    Water the plants
+    Call Ana
+    Buy milk`);
+  await expect(phone.locator('.outline .attachment')).toHaveCount(1);
+  problems.splice(0, problems.length, ...problems.filter((p) => !/status of 424/.test(p)));
 });

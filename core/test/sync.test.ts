@@ -863,6 +863,36 @@ describe('sync', () => {
     );
   });
 
+  it('loses nothing that is typed while another tab takes over what waits, however late this one hears of it', () => {
+    const server = new MemoryServer();
+    let time = 1_000_000;
+    const now = () => time;
+    const [page, other] = [0, 1].map(() => new Outline({ now })) as [Outline, Outline];
+    page.onChange = (c) => { other.importPending(structuredClone(c.putOps)); other.noteConfirmedElsewhere(c.delOps); };
+    const write = (id: string, v: string) => page.run([{ t: 'text', id, f: 'text', base: page.get(id)!.text, v }], { typing: true });
+    const { draft, id } = create(ROOT, orderAfter(page, ROOT, null), {});
+    page.run([draft]);
+    for (const text of ['M', 'Mi', 'Milk']) { time += 100; write(id, text); }
+    expect(page.pendingCount).toBe(1);
+
+    // The other one asks who is there, gets no answer, and sends it. What it says about that waits here, behind the keys.
+    const said: Change[] = [];
+    other.onChange = (c) => said.push(structuredClone(c));
+    other.adopt(() => true);
+    const request = other.nextRequest();
+    other.receive(request, server.sync(structuredClone(request)));
+    time += 700;
+    write(id, 'Milk ');
+    write(id, 'Milk and bread');
+    for (const c of said) { page.importPending(c.putOps); page.noteConfirmedElsewhere(c.delOps); }
+    for (const o of [page, other]) {
+      const next = o.nextRequest();
+      o.receive(next, server.sync(structuredClone(next)), o.confirmedSoFar());
+    }
+    for (const o of [page, other]) expect(o.get(id)!.text).toBe('Milk and bread');
+    expect(server.rows.get(id)!.text).toBe('Milk and bread');
+  });
+
   it('sends edits that build on those of another tab after them', () => {
     const { a, b } = pair();
     const id = add(a, 'one');

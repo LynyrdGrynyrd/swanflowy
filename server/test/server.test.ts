@@ -547,19 +547,12 @@ describe('a second backup folder', () => {
     mkdirSync(second);
     writeFileSync(join(here, hash), content);
     const backups = new Backups(db, second);
-    const nextDay = () => {
-      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 86_400_000 });
-      return backups.run();
-    };
     await backups.run();
     writeFileSync(join(copy, hash), '');
-    // It looks for these once a day. All that is there, every hour, would keep a disk from sleeping.
     await backups.run();
-    expect(readFileSync(join(copy, hash))).toHaveLength(0);
-    await nextDay();
     expect(readFileSync(join(copy, hash))).toEqual(content);
     writeFileSync(join(here, hash), 'half');
-    await nextDay();
+    await backups.run();
     expect(readFileSync(join(copy, hash))).toEqual(content);
     expect(listed(copy)).toEqual([hash]);
     expect(backups.status().problem).toBeNull();

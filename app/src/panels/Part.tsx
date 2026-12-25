@@ -36,6 +36,8 @@ export type OnServer<T> = ReturnType<typeof useServer<T>>;
 /** In the place of what the server did not tell, or not yet. */
 export const NoAnswer = ({ now }: { now: undefined | null | false }) => <p>{now === undefined ? 'One moment…' : 'This shows when the server can be reached.'}</p>;
 
+export const Attention = () => <b className="error">Need attention</b>;
+
 interface ServerPartProps<T> {
   title: PartName;
   value: Answer<T>;
@@ -45,7 +47,8 @@ interface ServerPartProps<T> {
 
 /**
  * A part about something on the server. It is there before the server has answered, so that nothing moves then. Only a
- * server that is too old for it has no such part. This device remembers that for the next time.
+ * server that is too old for it has no such part. This device remembers that for the next time. What went wrong is seen
+ * without opening it.
  */
 export function ServerPart<T extends object>({ title, value, now, children }: ServerPartProps<T>) {
   const key = `without.${title}`;
@@ -53,7 +56,8 @@ export function ServerPart<T extends object>({ title, value, now, children }: Se
   const isMissing = value === undefined || value === null ? wasMissing : value === false;
   useEffect(() => { if (isMissing !== wasMissing) save(key, isMissing ? 'yes' : 'no'); });
   if (isMissing) return null;
-  return <Part title={title} now={value ? now(value) : null}>{() => (value ? children(value) : <NoAnswer now={value} />)}</Part>;
+  const line = value && ('problem' in value && value.problem ? <Attention /> : now(value));
+  return <Part title={title} now={line || null}>{() => (value ? children(value) : <NoAnswer now={value} />)}</Part>;
 }
 
 /** What the device says, also when its owner comes back from the settings of the device. */

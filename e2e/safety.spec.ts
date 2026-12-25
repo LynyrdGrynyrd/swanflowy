@@ -1,7 +1,8 @@
-import { cpSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { bullet, caretIn, expect, expectOutline, menu, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, HERE, menu, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
 
 const attach = async (app: Page, text: string, buffer = Buffer.from('hello')) => {
   const row = bullet(app, text);
@@ -309,4 +310,52 @@ test('an earlier version of a bullet can be put back', async ({ app }) => {
   await app.context().setOffline(true);
   await menu(app, 'Call Ben', 'History…');
   await expect(history).toContainText('Can’t reach the server');
+});
+
+test('a new version: Reload is only for the tab in which it is pressed, and it is offered again', async ({ app, server }) => {
+  await app.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await app.clock.install();
+  await app.reload();
+  await app.waitForSelector('.outline');
+  const other = await app.context().newPage();
+  await other.goto(`${server.url}/#/today`);
+  await expect(other.locator('.page h1')).toHaveText('Today');
+  const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
+  await other.keyboard.press('Control+j');
+  await box(other).getByRole('textbox').fill('A longer thought');
+  const next = mkdtempSync(join(tmpdir(), 'swanflowy-next-'));
+  try {
+    cpSync(join(HERE, 'app/dist'), join(next, 'app/dist'), { recursive: true });
+    appendFileSync(join(next, 'app/dist/sw.js'), '\n// The next version.');
+    await server.stop();
+    server.builtIn.app = next;
+    await server.start();
+    const offer = (page: Page) => page.locator('.toast', { hasText: 'A new version is ready' });
+    await app.clock.fastForward('01:00:00');
+    await expect(offer(app)).toBeVisible();
+    await expect(offer(other)).toBeVisible();
+
+    // Another message takes its place, for as long as that is there.
+    await app.keyboard.press('Control+j');
+    await box(app).getByRole('textbox').fill('Buy milk');
+    await app.keyboard.press('Enter');
+    await expect(app.locator('.toast')).toContainText('Added to Inbox');
+    await app.clock.fastForward('10:00');
+    await expect(app.locator('.toast')).toHaveCount(0);
+    await app.clock.fastForward('01:00:00');
+    await expect(offer(app)).toBeVisible();
+
+    for (const page of [app, other]) await page.evaluate(() => { document.body.dataset.old = 'yes'; });
+    const isOld = (page: Page) => page.locator('body[data-old]');
+    await offer(app).getByRole('button', { name: 'Reload' }).click();
+    await expect(isOld(app)).toHaveCount(0);
+    await expect(app.locator('.outline')).toBeVisible();
+    await expect(box(other).getByRole('textbox')).toHaveValue('A longer thought');
+    await expect(isOld(other)).toHaveCount(1);
+    await box(other).getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(other.locator('.toast')).toContainText('Added to Inbox');
+    await expect(app.locator('aside').getByRole('link', { name: 'Inbox' })).toContainText('2');
+  } finally {
+    rmSync(next, { recursive: true, force: true });
+  }
 });

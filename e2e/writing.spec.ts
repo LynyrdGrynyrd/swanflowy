@@ -1,3 +1,4 @@
+import { formatDate } from '@swanflowy/core';
 import { bullet, caretIn, expect, expectOutline, focusedText, menu, outlineOf, paste, test, write } from './fixtures.ts';
 
 test('type an outline with the keyboard only', async ({ app }) => {
@@ -545,4 +546,26 @@ test('a bullet with a date is called by it in words, and a link to it leaves the
   await menu(app, 'Dentist', 'Delete');
   await app.locator('aside').getByRole('link', { name: 'Trash' }).click();
   await expect(app.locator('main')).toContainText('Dentist Fri, Jan 3, 2031');
+});
+
+test('at midnight the page begins again, and the writing goes on', async ({ app }) => {
+  await app.clock.install({ time: new Date(new Date().setHours(23, 58, 30, 0)) });
+  await app.reload();
+  const all = Array.from({ length: 200 }, (_, i) => `Line ${i}`);
+  all[180] += ` @${formatDate(new Date())}`;
+  await write(app, all.join('\n'));
+  await caretIn(app, 'Line 180', 8);
+  await app.keyboard.type(' late');
+  const date = bullet(app, 'Line 180').locator('.date');
+  await expect(date).toHaveAttribute('data-label', 'Today');
+  const place = () => app.evaluate(() => Math.round(document.activeElement!.getBoundingClientRect().top));
+  const before = await place();
+  // Within a minute after it.
+  await app.clock.fastForward('01:00');
+  await app.clock.fastForward('01:00');
+  await app.keyboard.type(' at night');
+  await expect(bullet(app, 'Line 180')).toContainText('Line 180 late at night');
+  expect(await place()).toBe(before);
+  await app.keyboard.press('Escape');
+  await expect(date).toHaveAttribute('data-label', 'Yesterday');
 });

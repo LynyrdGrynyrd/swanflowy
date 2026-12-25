@@ -60,14 +60,14 @@ export function fromOpml(xml: string): Tree[] {
   const top: Tree[] = [];
   const stack: Tree[] = [];
   const now = Date.now();
-  for (const m of xml.matchAll(/<!--[\s\S]*?-->|<outline\b((?:[^>"']|"[^"]*"|'[^']*')*)>|<\/outline\s*>/g)) {
+  for (const m of xml.matchAll(/<!--(?:(?!<!--)[\s\S])*?-->|<outline\b((?:(?!<outline\b)[^>"']|"[^"]*"|'[^']*')*)>|<\/outline\s*>/g)) {
     if (m[0].startsWith('<!--')) continue;
     if (m[0].startsWith('</')) {
       stack.pop();
       continue;
     }
     const attrs: Record<string, string> = {};
-    for (const a of m[1]!.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]!] = unescapeXml(a[2] ?? a[3] ?? '');
+    for (const a of m[1]!.matchAll(/(?<![\w:.-])([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]!] = unescapeXml(a[2] ?? a[3] ?? '');
     const own = '_id' in attrs;
     const text = own ? (attrs.text ?? '') : fromHtml(attrs.text ?? attrs.title ?? '');
     const tree: Tree = {
@@ -99,26 +99,27 @@ function fromHtml(html: string): string {
   if (!/<\/?[a-z]|&\w+;/i.test(html)) return html;
   const pad = (s: string | undefined) => (s ?? '').padStart(2, '0');
   const wrap = (mark: string) => (_: string, _tag: string, inner: string) => {
-    const [, lead, core, trail] = inner.match(/^(\s*)([\s\S]*?)(\s*)$/)!;
-    return core ? `${lead}${mark}${core}${mark}${trail}` : inner;
+    const core = inner.trim();
+    return core ? inner.replace(core, () => `${mark}${core}${mark}`) : inner;
   };
+  // Each is looked at up to the next one like it. With many that are never closed, going on to the end each time would take ages.
   return unescapeXml(
     html
-      .replace(/<time\b([^>]*)>([\s\S]*?)<\/time>/gi, (_, attrs: string, inner: string) => {
+      .replace(/<time\b((?:(?!<time\b)[^>])*)>((?:(?!<time\b)[\s\S])*?)<\/time>/gi, (_, attrs: string, inner: string) => {
         const get = (k: string) => attrs.match(new RegExp(`${k}="(\\d+)"`, 'i'))?.[1];
         if (!get('startYear') || !get('startMonth') || !get('startDay')) return inner;
         const day = `@${get('startYear')}-${pad(get('startMonth'))}-${pad(get('startDay'))}`;
         return get('startHour') ? `${day} ${pad(get('startHour'))}:${pad(get('startMinute'))}` : day;
       })
-      .replace(/<a\b[^>]*?href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href: string, label: string) =>
+      .replace(/<a\b(?:(?!<a\b|href=")[^>])*href="([^"]*)"(?:(?!<a\b)[^>])*>((?:(?!<a\b)[\s\S])*?)<\/a>/gi, (_, href: string, label: string) =>
         !label || label === href ? href : link(label, href))
-      .replace(/<(b|strong)>([\s\S]*?)<\/\1>/gi, wrap('**'))
-      .replace(/<(i|em)>([\s\S]*?)<\/\1>/gi, wrap('*'))
-      .replace(/<(s|strike|del)>([\s\S]*?)<\/\1>/gi, wrap('~~'))
-      .replace(/<(code)>([\s\S]*?)<\/\1>/gi, wrap('`'))
-      .replace(/<(mark)>([\s\S]*?)<\/\1>/gi, wrap('=='))
+      .replace(/<(b|strong)>((?:(?!<\1>)[\s\S])*?)<\/\1>/gi, wrap('**'))
+      .replace(/<(i|em)>((?:(?!<\1>)[\s\S])*?)<\/\1>/gi, wrap('*'))
+      .replace(/<(s|strike|del)>((?:(?!<\1>)[\s\S])*?)<\/\1>/gi, wrap('~~'))
+      .replace(/<(code)>((?:(?!<\1>)[\s\S])*?)<\/\1>/gi, wrap('`'))
+      .replace(/<(mark)>((?:(?!<\1>)[\s\S])*?)<\/\1>/gi, wrap('=='))
       .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/?[a-z][^>]*>/gi, ''),
+      .replace(/<\/?[a-z](?:(?!<\/?[a-z])[^>])*>/gi, ''),
   );
 }
 

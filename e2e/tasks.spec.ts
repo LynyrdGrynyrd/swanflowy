@@ -231,6 +231,25 @@ test('a to-do is changed without leaving Today', async ({ app }) => {
   await expect(app.getByText('Done today')).toHaveCount(0);
 });
 
+test('a to-do that is deleted on another device takes its box along, and Undo is for the page again', async ({ app, device }) => {
+  await write(app, `
+    Call Ana @${day(0)}
+    Pay the rent @${day(0)}`);
+  const other = await device();
+  await app.evaluate(() => { location.hash = '#/upcoming'; });
+  await app.evaluate(() => { location.hash = '#/today'; });
+  await app.locator('.entry .what', { hasText: 'Call Ana' }).click();
+  await expect(sheet(app)).toBeVisible();
+  await menu(other, 'Call Ana', 'Delete');
+  await expect(sheet(app)).toHaveCount(0);
+  const left = app.locator('.entry .what span');
+  await expect(left).toHaveText(['Pay the rent']);
+  await app.locator('.entry .check').click();
+  await expect(left).toHaveCount(0);
+  await app.keyboard.press('Control+z');
+  await expect(left).toHaveText(['Pay the rent']);
+});
+
 test('an idea opens as its own page, and leads back to all of them', async ({ app }) => {
   await app.keyboard.press('Control+j');
   await app.getByRole('radio', { name: 'Idea' }).click();
