@@ -148,10 +148,8 @@ function bullet(o: Outline, given: string): Node {
 /** The bullet that holds the content, when the one given is a mirror. */
 const original = (o: Outline, given: string) => o.get(o.contentId(bullet(o, given).id))!;
 
-const title = (n: Node | undefined) => {
-  const text = n ? titleOf(n.text) || n.text : '';
-  return text.length > 80 ? `${text.slice(0, 79)}…` : text || 'Untitled';
-};
+const cutAt = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
+const title = (n: Node | undefined) => cutAt(n ? titleOf(n.text) || n.text : '', 80) || 'Untitled';
 const placeOf = (o: Outline, id: string) => o.ancestors(id).map(title);
 const pathOf = (o: Outline, id: string) => ['Home', ...placeOf(o, id)].join(' > ');
 /** A list or a day may not exist yet when this is needed. */
@@ -256,7 +254,7 @@ function readArgs(schema: Schema, given: unknown): Args {
 function readDue(input: string, now: Date): string | null {
   if (/^(|none|no date|never)$/i.test(input.trim())) return null;
   const due = parseDue(input, now);
-  if (!due) throw new ToolError(`Could not read “${input}” as a date. Try 2026-12-25, 2026-12-25 09:00, "tomorrow 5pm", "every mon 9:00" or "none".`);
+  if (!due) throw new ToolError(`Could not read “${cutAt(input, 60)}” as a date. Try 2026-12-25, 2026-12-25 09:00, "tomorrow 5pm", "every mon 9:00", "every 1st" or "none".`);
   return due;
 }
 
