@@ -109,8 +109,10 @@ export const test = base.extend<Fixtures>({
       page.on('pageerror', (e) => problems.push(String(e.stack)));
       page.on('console', (m) => { if (m.type() === 'error' && !EXPECTED.test(m.text())) problems.push(m.text()); });
       // Without an address a phone starts on Today.
-      // Not until it is loaded: that news from Firefox gets lost now and then, with all of the page there.
-      await page.goto(`${server.url}/#/`, { waitUntil: 'commit' });
+      const loaded = page.goto(`${server.url}/#/`);
+      // Now and then Playwright misses that a page has arrived in Firefox, with all of it there, and would wait until the test is over.
+      if (browserName === 'firefox') loaded.catch(() => {});
+      else await loaded;
       await page.waitForSelector('.outline');
       return page;
     });

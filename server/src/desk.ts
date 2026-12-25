@@ -1,4 +1,4 @@
-import { DAY, hiddenFrom, isShared, isWithin, moveTo, Outline, undoCheckIns, type Agent, type AgentRun, type Draft, type LogEntry, type Node, type TextField, type UndoRun } from '@swanflowy/core';
+import { DAY, hiddenFrom, isShared, isWithin, moveTo, Outline, ROOT, undoCheckIns, type Agent, type AgentRun, type Draft, type LogEntry, type Node, type TextField, type UndoRun } from '@swanflowy/core';
 import type { Database } from './db.ts';
 import { without } from './private.ts';
 
@@ -7,6 +7,14 @@ const PAUSE = 10 * 60_000;
 
 /** What an agent was last shown of a bullet. */
 export type Seen = Map<string, Partial<Record<TextField, string>>>;
+
+/** Something that an agent did, and what undoes it. */
+interface Entry { n: number; at: number; drafts: Draft[] }
+
+const partOf = (d: Draft) => `${d.id} ${d.t === 'set' ? d.f : d.t}`;
+/** When that part of a bullet was changed last. */
+const changedAt = (node: Node | undefined, d: Draft) => (d.t === 'set' ? node?.st[d.f] : d.t === 'move' ? node?.st.move : node?.updated) ?? 0;
+const isRestoring = (d: Draft) => d.t === 'set' && d.f === 'deleted' && d.v === null;
 
 /**
  * The outline as agents work on it. It is a device like any other, only inside
@@ -52,10 +60,10 @@ export class Desk {
     // A list or a day stays when the first thing in it goes again: by then there is more in it.
     const undo = this.outline.run(drafts, { undo: false })
       .filter((d) => !(d.t === 'set' && d.f === 'deleted' && d.v !== null && isShared(d.id)));
-    // What it moved says itself when that was: `whereItWasPut` compares it.
-    const at = undo.reduce((last, d) => (d.t === 'move' ? Math.max(last, this.movedAt(d.id)) : last), 0) || Date.now();
     this.save(() => {
       if (!undo.length) return;
+      // The bullets say themselves when that was: `asLeft` compares it.
+      const at = Math.max(...undo.map((d) => changedAt(this.outline.get(d.id), d))) || Date.now();
       this.db.query('INSERT INTO agent_log (at, agent, what, node, undo) VALUES (?, ?, ?, ?, ?)')
         .run(at, agent, what.slice(0, 300), node, JSON.stringify(undo));
     });
@@ -107,20 +115,19 @@ export class Desk {
   }
 
   undo(n: number): boolean {
-    return this.takeBack(this.db.query('SELECT n, at, agent, undo FROM agent_log WHERE n = ? AND undo IS NOT NULL').all(n)) > 0;
+    return this.takeBack(this.db.query('SELECT n, at, undo FROM agent_log WHERE n = ? AND undo IS NOT NULL').all(n)) > 0;
   }
 
   undoRun({ agent, from, to }: UndoRun): number {
-    return this.takeBack(this.db.query('SELECT n, at, agent, undo FROM agent_log WHERE agent = ? AND n BETWEEN ? AND ? AND undo IS NOT NULL ORDER BY n DESC').all(agent, from, to));
+    return this.takeBack(this.db.query('SELECT n, at, undo FROM agent_log WHERE agent = ? AND n BETWEEN ? AND ? AND undo IS NOT NULL ORDER BY n DESC').all(agent, from, to));
   }
 
   /** The latest first: what came after something was built on it. */
   private takeBack(rows: Record<string, unknown>[]): number {
     this.sync();
-    const entries = rows.map(({ n, at, agent, undo }) => ({ n: n as number, at: at as number, agent: agent as string, drafts: JSON.parse(undo as string) as Draft[] }));
-    const untouched = this.whereItWasPut(entries);
-    for (const { agent, drafts: all } of entries) {
-      const drafts = this.withoutUnhiding(all, agent, untouched);
+    const entries = this.asLeft(rows.map(({ n, at, undo }) => ({ n: n as number, at: at as number, drafts: JSON.parse(undo as string) as Draft[] })));
+    for (const { drafts: all } of entries) {
+      const drafts = this.withoutReviving(all);
       this.outline.run([...this.moveOut(drafts), ...drafts.map((d) => undoCheckIns(this.outline, d))], { undo: false });
     }
     this.save(() => {
@@ -129,28 +136,40 @@ export class Desk {
     return entries.length;
   }
 
-  private movedAt(id: string): number {
-    return this.outline.get(id)?.st.move ?? 0;
-  }
-
-  /** Of the bullets that the agent moved, those that are still where it put them: neither they nor what they are in were moved since. */
-  private whereItWasPut(entries: { at: number; drafts: Draft[] }[]): Set<string> {
-    const last = new Map<string, number>();
-    for (const { at, drafts } of entries) for (const d of drafts) if (d.t === 'move' && !last.has(d.id)) last.set(d.id, at);
-    const isAsLeft = (id: string, at: number) => this.movedAt(id) <= Math.max(at, last.get(id) ?? 0);
-    return new Set([...last].flatMap(([id, at]) => ([id, ...this.outline.ancestors(id).map((n) => n.id)].every((i) => isAsLeft(i, at)) ? [id] : [])));
-  }
-
   /**
-   * What the owner has put on a page that the agent does not see stays there, and does not get a mirror elsewhere either. Only
-   * what is there because of the agent comes back: it saw the journal then, or it deleted a bullet and a mirror there took over.
+   * Only what is still as the agent left it. What was moved, set or deleted again since then was the owner, and stays so. What
+   * is on a page that agents do not see also stays there when somebody wrote in it since, or moved what it is in.
    */
-  private withoutUnhiding(drafts: Draft[], agent: string, untouched: ReadonlySet<string>): Draft[] {
+  private asLeft(entries: Entry[]): Entry[] {
     const o = this.outline;
-    const pages = hiddenFrom({ journal: this.db.query('SELECT 1 FROM agents WHERE name = ? AND journal = 1').get(agent) !== undefined });
-    const staying = new Set(drafts.flatMap((d) =>
-      (d.t === 'move' && !untouched.has(d.id) && pages.some((p) => isWithin(o, d.id, [p]) && !isWithin(o, d.parent, [p])) ? [d.id] : [])));
-    return drafts.filter((d) => !(d.t === 'move' ? staying.has(d.id) : d.t === 'set' && d.f === 'deleted' && d.v === null && staying.has(o.get(d.id)?.mirrorOf ?? '')));
+    // When they last did something to a bullet, and to each part of it.
+    const last = new Map<string, number>();
+    for (const { at, drafts } of entries) for (const d of drafts) for (const key of [d.id, partOf(d)]) if (!last.has(key)) last.set(key, at);
+    const hidden = hiddenFrom({ journal: false });
+    const isLeft = (d: Draft) => {
+      const at = last.get(partOf(d))!;
+      if ((d.t === 'set' || d.t === 'move') && changedAt(o.get(d.id), d) > at) return false;
+      if (d.t !== 'move' || !isWithin(o, d.id, hidden) || isWithin(o, d.parent, hidden)) return true;
+      const path = o.ancestors(d.id);
+      // Where the page itself is says nothing about what is in it.
+      const around = path.slice(path.findIndex((n) => hidden.includes(n.id)) + 1);
+      return around.every((n) => (n.st.move ?? 0) <= Math.max(at, last.get(`${n.id} move`) ?? 0))
+        && [o.get(d.id)!, ...o.walk(d.id)].every((n) => n.updated <= Math.max(at, last.get(n.id) ?? 0));
+    };
+    return entries.map((entry) => {
+      const drafts = entry.drafts.filter(isLeft);
+      // What stays gets no mirror in its old place either.
+      const staying = new Set(entry.drafts.flatMap((d) => (d.t === 'move' && !drafts.includes(d) ? [d.id] : [])));
+      return { ...entry, drafts: drafts.filter((d) => !(isRestoring(d) && staying.has(o.get(d.id)?.mirrorOf ?? ''))) };
+    });
+  }
+
+  /** Words and places bring back what is in the trash. The owner put it there, unless this takes it out again. */
+  private withoutReviving(drafts: Draft[]): Draft[] {
+    const o = this.outline;
+    const back = new Set(drafts.filter(isRestoring).map((d) => d.id));
+    const isGone = (id: string) => id !== ROOT && [...o.ancestors(id), o.get(id)].some((n) => !n || (n.deleted !== null && !back.has(n.id)));
+    return drafts.filter((d) => d.t === 'set' || !isGone(d.t === 'move' ? d.parent : d.id));
   }
 
   /** What others have put into bullets that are about to go stays, in their place. */

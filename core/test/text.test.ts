@@ -111,9 +111,10 @@ describe('dates', () => {
     ['27/1', '2027-01-27'], ['25/12/2027', '2027-12-25'], ['9/11 @ 15:00', '2027-09-11 15:00'], ['today @ 3pm', '2026-12-23 15:00'],
     ['2026-12-31T09:00', '2026-12-31 09:00'], ['2026-12-31 09:00:30', '2026-12-31 09:00'],
     ['2026-12-31T09:00:00.000Z', formatDate(new Date(Date.UTC(2026, 11, 31, 9)), true)], ['2026-12-31t09:00+0100', formatDate(new Date(Date.UTC(2026, 11, 31, 8)), true)],
-    ['feb 29', '2028-02-29'], ['the 5th', '2027-01-05'], ['31st', '2026-12-31'],
+    ['mon, jan 4', '2027-01-04'], ['saturday 16 january', '2027-01-16'], ['sat 2027-01-16 at 9', '2027-01-16 09:00'], ['monday the 4th', '2027-01-04'], ['jan 4, 9am', '2027-01-04 09:00'],
+    ['the 5th of june', '2027-06-05'], ['1st of may 2028', '2028-05-01'], ['feb 29', '2028-02-29'], ['the 5th', '2027-01-05'], ['31st', '2026-12-31'],
   ])('%s', (input, want) => expect(parseWhen(input, now)).toBe(want));
-  it.each(['', 'someone', 'feb 30', '25:00', 'ma', '13/45', 'maybe', '2027-13-05', '2027-02-29', '13/13', 'in two minds', '2026-12-31 09:00-10:00', '2027-02-29T09:00Z', '2026-12-31T25:00Z'])('rejects %j', (input) => expect(parseWhen(input, now)).toBeNull());
+  it.each(['', 'someone', 'feb 30', '25:00', 'ma', '13/45', 'maybe', '2027-13-05', '2027-02-29', '13/13', 'in two minds', 'mon 2 weeks', 'monthly 1st', '2 of us', '2026-12-31 09:00-10:00', '2027-02-29T09:00Z', '2026-12-31T25:00Z'])('rejects %j', (input) => expect(parseWhen(input, now)).toBeNull());
   it('reads 5/1 in the order that is usual where somebody lives', () => {
     expect(['5/1', '5/1/27', '5/25', '25/5'].map((s) => parseWhen(s, now))).toEqual(['2027-05-01', '2027-05-01', '2027-05-25', '2027-05-25']);
     setDayFirst(true);

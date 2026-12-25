@@ -244,9 +244,9 @@ export function restoreBackup(dir: string, backup: string, keepNewer = false): s
     if (existed) putInPlace(asidePartial, aside);
     copyFileSync(backup, fresh);
     if (existed && process.getuid?.() === 0) {
-      // The server may run as somebody else, who has to be able to write to it.
-      const { uid, gid } = statSync(live);
-      chownSync(fresh, uid, gid);
+      // The server may run as somebody else, who has to be able to write to it. Some network folders have one owner for all, and allow no other.
+      const [{ uid, gid }, is] = [statSync(live), statSync(fresh)];
+      if (uid !== is.uid || gid !== is.gid) chownSync(fresh, uid, gid);
     }
     const db = new DatabaseSync(fresh);
     try {

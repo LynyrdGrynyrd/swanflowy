@@ -321,7 +321,11 @@ test('a new version: Reload is only for the tab in which it is pressed, and it i
   await other.goto(`${server.url}/#/today`);
   await expect(other.locator('.page h1')).toHaveText('Today');
   const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
-  await other.keyboard.press('Control+j');
+  // A page that has just appeared may not listen to keys yet.
+  await expect(async () => {
+    await other.keyboard.press('Control+j');
+    await expect(box(other)).toBeVisible({ timeout: 500 });
+  }).toPass();
   await box(other).getByRole('textbox').fill('A longer thought');
   const next = mkdtempSync(join(tmpdir(), 'swanflowy-next-'));
   try {

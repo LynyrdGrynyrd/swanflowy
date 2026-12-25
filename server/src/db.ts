@@ -373,6 +373,7 @@ function isMuchGone(old: string, now: string): boolean {
   return gone > 20 || (gone > 5 && gone >= old.length / 2);
 }
 
+export const FULL = 'The disk of your server is full';
 /** Whether there was no room left on the disk, for the database or for another file. */
 export const isFull = (error: unknown): boolean => {
   const { code, errcode } = (error ?? {}) as { code?: unknown; errcode?: unknown };

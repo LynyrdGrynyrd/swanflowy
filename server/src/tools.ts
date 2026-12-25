@@ -265,8 +265,10 @@ function readDue(input: string, now: Date): string | null {
   return due;
 }
 
-/** Behind an @, these are more often a person or a tag of the owner than a day. */
-const NO_DAY = /^(?:tom|tod)\b|^(?:morning|afternoon|evening|night|noon|midnight|daily|(?:bi)?weekly|monthly|yearly|annually)$|\d [ap]$/i;
+const MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
+/** How a day, a time or a rhythm begins behind an @. Anything else there is a person, a tag or a number: "@Tom", "@evening", "@2A", "@1/2 cup". */
+const LIKE_A_DAY = new RegExp(`^(?:\\d{4}-\\d|\\d+[/.]\\d+[/.]\\d|\\d+(?::\\d\\d| ?[ap]\\.?m\\b)|\\d+(?:st|nd|rd|th)? (?:of )?${MONTH}|${MONTH} \\d`
+  + '|(?:today|tonight|tomorrow|next|in|every|each)\\b|(?:mon|tue|wed|thu|fri|sat|sun))', 'i');
 /** What gives a day a time or lets it repeat. "@2026-12-25 night shift" says neither. */
 const MORE = /^[\d-]+T\d|^\S+\s+(?:at |noon|midnight|\d)|\b(?:every|each|daily|(?:bi)?weekly|monthly|yearly|annually)\b/i;
 
@@ -289,8 +291,10 @@ function withDates(text: string, now: Date, before = ''): string {
       for (const word of words.reverse()) {
         const phrase = text.slice(at, at + word.index + word[0].length).replace(/(?<![ap]\.m)[.,;:!?)]+$/i, '');
         if (s.date && (phrase.length < s.text.length || !MORE.test(phrase))) break;
-        const due = NO_DAY.test(phrase) ? null : parseDue(phrase.replace(/^([\d-]+),/, '$1'), now);
+        const due = !LIKE_A_DAY.test(phrase) ? null : parseDue(phrase.replace(/^([\d-]+),/, '$1'), now);
         if (!due || before.includes(`@${phrase}`)) continue;
+        // "Friday 13 of us": a day that may go on is better no date than a wrong one.
+        if (/^,? (?:\d|of\b)/.test(text.slice(at + phrase.length))) break;
         out += `${text.slice(from, at)}${due}`;
         from = at + phrase.length;
         break;
@@ -586,14 +590,16 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
       const trees = fromText(args.text as string);
       if (!trees.length) throw new ToolError('There is nothing in "text"');
       const due = args.due === undefined ? null : readDue(args.due as string, now);
+      // In code, an @ means something else.
+      const read = (text: string) => ((args.text as string).includes('```') ? text : withDates(text, now));
       let [count, levels] = [0, 0];
       const finish = (list: Tree[], level = 1) => {
         for (const t of list) {
           count++;
           levels = Math.max(levels, level);
           t.by = agent.name;
-          t.text = withDates(withoutId(o, t.text ?? ''), now);
-          if (t.note) t.note = withDates(t.note, now);
+          t.text = read(withoutId(o, t.text ?? ''));
+          if (t.note) t.note = read(t.note);
           finish(t.children, level + 1);
         }
       };

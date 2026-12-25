@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { Client, StreamableHTTPClientTransport, type OAuthClientProvider } from '@modelcontextprotocol/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  addTo, blankNode, CHECK_INS, checkIn, checkIns, formatDate, fromText, IDEAS, INBOX, insertTrees, isDay, JOURNAL, MOMENTS, mirror, moveTo, newId, NEWER, nodeLink, Outline, PRIVATE, readDay, ROOT, toText,
+  addTo, blankNode, CHECK_INS, checkIn, checkIns, formatDate, fromText, IDEAS, INBOX, insertTrees, isDay, JOURNAL, MOMENTS, mirror, moveTo, newId, NEWER, nodeLink, Outline, PRIVATE, readDay, ROOT, remove, restore, setDone, toText,
   type Access, type AgentList, type FileRef, type SyncResponse,
 } from '@swanflowy/core';
 import { Agents } from '../src/agents.ts';
@@ -309,8 +309,9 @@ describe('tools', () => {
     const tomorrow = formatDate(new Date(Date.now() + 86_400_000));
     expect((await add('Call @tomorrow 9am and Kim')).text).toBe(`Call @${tomorrow} 09:00 and Kim`);
     expect(await add('Pay @2099-12-31 9am every 1st of the month')).toMatchObject({ due: '2100-01-01 09:00', repeat: 'every 1st' });
-    // People, tags, code, and what is only behind a day.
-    for (const text of ['Ask @Tom 5pm', 'Rest @evening', 'Run `@tomorrow`', 'Write to kim@friday', 'Work @2099-12-31 night shift', 'See [the @friday list](https://x.y)']) expect((await add(text)).text).toBe(text);
+    for (const at of ['@Jan 5', '@Tue, Jan 5', '@5th of January']) expect((await add(`Party ${at}`)).due).toMatch(/^\d{4}-01-05$/);
+    // People, tags, numbers, code, and what is only behind a day.
+    for (const text of ['Ask @Tom 5pm', 'Ask @May', 'Rest @evening', 'Resistor 5V @2A', 'Leave it @3d', 'Mix @1/2 cup', 'Printer @1st floor', 'Party @Friday 13 of us', '```@every 5 days```', 'Run `@tomorrow`', 'Write to kim@friday', 'Work @2099-12-31 night shift', 'See [the @friday list](https://x.y)']) expect((await add(text)).text).toBe(text);
 
     const { added: [{ id }] } = await act('add', { text: 'Plan\n  > at @2099-12-31 9:00', to: 'top' });
     expect((await act('fetch', { id })).metadata.note).toBe('at @2099-12-31 09:00');
@@ -606,6 +607,97 @@ describe('tools', () => {
     expect(me.o.isDeleted(list)).toBe(false);
     expect(me.o.children(health)).toEqual([]);
     expect((await act('search', { query: 'blood' })).total).toBe(0);
+  });
+
+  it('get nothing back out of there either when the clock of the server was ahead for a while', async () => {
+    const me = new Device();
+    // As a device was that did not know the clock of the server yet.
+    me.o = new Outline({ now: () => Date.now() });
+    await me.write('- Work\n  - Blood test\n- Other');
+    const act = use(await newKey('write'));
+    const [test, other] = ['Blood test', 'Other'].map(me.id) as [string, string];
+    me.o.run(addTo(me.o, PRIVATE, fromText('Mine')).drafts);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 30 * 86_400_000 });
+    me.o.run([{ t: 'set', id: other, f: 'collapsed', v: true }]);
+    await me.sync();
+    vi.useRealTimers();
+    await act('move', { ids: [test], to: other });
+    await me.sync();
+    me.o.run(moveTo(me.o, [test], PRIVATE, null));
+    await me.sync();
+    const [run] = (await asOwner('GET', '/api/agents')).body.runs;
+    expect(run.at - Date.now()).toBeLessThan(120_000);
+    await asOwner('POST', '/api/agents/undo', { agent: 'Robo', from: run.from, to: run.to });
+    await me.sync();
+    expect(me.o.get(test)!.parent).toBe(PRIVATE);
+    expect((await act('search', { query: 'blood' })).total).toBe(0);
+  });
+
+  it('give back what they deleted when only the page with its mirror was moved since', async () => {
+    const me = await new Device().write('- Work\n  - Blood test\n- Old');
+    const act = use(await newKey('write'));
+    const [work, test, old] = ['Work', 'Blood test', 'Old'].map(me.id) as [string, string, string];
+    me.o.run(addTo(me.o, PRIVATE, fromText('Mine')).drafts);
+    me.o.run(mirror(me.o, test, PRIVATE, null).drafts);
+    await me.sync();
+    await act('delete', { ids: [test] });
+    await me.sync();
+    me.o.run(moveTo(me.o, [PRIVATE], ROOT, old));
+    await me.sync();
+    const [run] = (await asOwner('GET', '/api/agents')).body.runs;
+    await asOwner('POST', '/api/agents/undo', { agent: 'Robo', from: run.from, to: run.to });
+    await me.sync();
+    expect(me.o.get(test)!.parent).toBe(work);
+  });
+
+  it('are only undone where the owner has not changed the same thing since', async () => {
+    const me = await new Device().write('- One\n  - moved\n  - moved out\n- Two\n- Three\n- rated\n- [ ] done\n- deleted\n- worded');
+    const act = use(await newKey('write'));
+    const [one, moved, out, two, three, rated, done, deleted, worded] = ['One', 'moved', 'moved out', 'Two', 'Three', 'rated', 'done', 'deleted', 'worded'].map(me.id) as string[];
+    await act('move', { ids: [moved, out], to: two });
+    await act('update', { id: rated, priority: 1 });
+    await act('update', { id: worded, text: 'reworded' });
+    await act('complete', { ids: [done] });
+    await act('delete', { ids: [deleted] });
+    await me.sync();
+    me.o.run(moveTo(me.o, [moved!], three!, null));
+    me.o.run([{ t: 'set', id: rated!, f: 'priority', v: 2 }]);
+    for (const is of [false, true]) me.o.run(setDone(me.o, [done!], is));
+    me.o.run(restore(me.o, deleted!));
+    me.o.run(remove(me.o, [one!, deleted!, worded!]));
+    await me.sync();
+    const [run] = (await asOwner('GET', '/api/agents')).body.runs;
+    await asOwner('POST', '/api/agents/undo', { agent: 'Robo', from: run.from, to: run.to });
+    await me.sync();
+    expect(me.o.get(moved!)!.parent).toBe(three);
+    // Its old place is in the trash.
+    expect(me.o.get(out!)!.parent).toBe(two);
+    expect(me.o.get(rated!)!.priority).toBe(2);
+    expect(me.o.get(done!)!.done).not.toBeNull();
+    expect([one, deleted, worded].map((id) => me.o.isDeleted(id!))).toEqual([true, true, true]);
+  });
+
+  it('leave on a page that they do not see what the owner wrote there since', async () => {
+    const me = await new Device().write('- Projects\n  - Tax papers\n  - Passport\n- Old list\n  - Blood test');
+    const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Robo', access: 'write' })).body;
+    const act = use(token);
+    const [projects, papers, passport, list, test] = ['Projects', 'Tax papers', 'Passport', 'Old list', 'Blood test'].map(me.id) as [string, string, string, string, string];
+    me.o.run(addTo(me.o, PRIVATE, fromText('Mine')).drafts);
+    me.o.run(mirror(me.o, test, PRIVATE, null).drafts);
+    await me.sync();
+    await asOwner('POST', `/api/agents/${agent.id}`, { journal: true });
+    await act('move', { ids: [papers, passport], to: 'journal' });
+    await act('delete', { ids: [list] });
+    await asOwner('POST', `/api/agents/${agent.id}`, { journal: false });
+    await me.sync();
+    for (const id of [papers, test]) me.o.run(insertTrees(me.o, fromText('A secret'), id, null).drafts);
+    await me.sync();
+    const [run] = (await asOwner('GET', '/api/agents')).body.runs;
+    await asOwner('POST', '/api/agents/undo', { agent: 'Robo', from: run.from, to: run.to });
+    await me.sync();
+    expect((await act('search', { query: 'secret' })).total).toBe(0);
+    expect([papers, passport, test].map((id) => me.o.ancestors(id)[0]!.id)).toEqual([JOURNAL, projects, PRIVATE]);
+    expect(me.o.isDeleted(list)).toBe(false);
   });
 
   it.each(['the agent is removed', 'the journal is hidden from it'])('give back what they moved into the journal, also when %s by then', async (how) => {
@@ -1126,6 +1218,17 @@ describe('MCP', () => {
       await expect(client.callTool({ name: 'explode', arguments: {} })).rejects.toThrow(/Unknown tool/);
       await client.close();
     });
+
+  it('says so when the disk of the server is full', async () => {
+    const client = await connect(await newKey('add'), { mode: 'auto' });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const disk = vi.spyOn(db, 'transaction').mockImplementationOnce(() => { throw Object.assign(new Error('database or disk is full'), { errcode: 13 }); });
+    await expect(client.callTool({ name: 'add', arguments: { text: 'Hello' } })).rejects.toThrow('The disk of your server is full');
+    expect(log.mock.calls).toEqual([[expect.any(String), 'The disk of your server is full']]);
+    disk.mockRestore();
+    log.mockRestore();
+    await client.close();
+  });
 
   it('lists only the tools that the agent may use', async () => {
     const client = await connect(await newKey('add'), { mode: 'auto' });

@@ -74,7 +74,7 @@ export function parseWhen(input: string, now = new Date()): string | null {
     const t = m && read(m);
     if (!m || !t || t[0] > 23 || t[1] > 59) return;
     time = t;
-    s = (s.slice(0, m.index) + ' ' + s.slice(m.index! + m[0].length)).trim().replace(/\s+/g, ' ');
+    s = (s.slice(0, m.index).replace(/,$/, '') + ' ' + s.slice(m.index! + m[0].length)).trim().replace(/\s+/g, ' ');
   };
   takeTime(/(?:^| )(?:at )?(\d{1,2})(?::(\d{2}))? ?([ap]\.m\.|am|pm|a|p)(?![a-z])/, (m) => {
     const h = Number(m[1]);
@@ -97,6 +97,10 @@ export function parseWhen(input: string, now = new Date()): string | null {
     return formatDate(new Date(now.getTime() + n * (wait[2]!.startsWith('h') ? 3_600_000 : 60_000)), true);
   }
   s = s.replace(/^in an? /, 'in 1 ').replace(/^(?:on|by) /, '');
+  // The weekday in "Mon, Jan 4" says nothing more, and neither do the small words in "the 5th of June".
+  const weekday = s.match(/^([a-z]+),? (?=(?:the )?\d{1,2}(?:st|nd|rd|th)\b|\d{1,2} (?!day|week|month|year)[a-z]{3}|[a-z]{3,}\.? \d|\d{4}-|\d{1,2}\/)/);
+  if (weekday && lookup(DAYS, weekday[1]!) >= 0) s = s.slice(weekday[0].length);
+  s = s.replace(/^(?:the )?(\d{1,2}(?:st|nd|rd|th)?) (?:of )?(?=[a-z]{3})/, '$1 ');
 
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const plus = (days: number) => addDays(today, days);

@@ -1,5 +1,6 @@
 import type { IncomingHttpHeaders } from 'node:http';
 import type { FileRef } from '@swanflowy/core';
+import { FULL, isFull } from './db.ts';
 import { isObject, textOf, type Json } from './http.ts';
 import { instructions, LIMIT, runTool, ToolError, TOOLS, toolsFor, type Context } from './tools.ts';
 
@@ -62,8 +63,9 @@ function one(message: unknown, headers: IncomingHttpHeaders, ctx: Context, versi
     return { status: 200, body: { jsonrpc: '2.0', id, result: modern ? { resultType: 'complete', ...result } : result } };
   } catch (error) {
     if (error instanceof RpcError) return failure(id, error);
-    console.error('An agent\'s request failed:', error);
-    return failure(id, new RpcError(500, -32603, 'Something went wrong on the server'));
+    const why = isFull(error) ? FULL : null;
+    console.error('An agent\'s request failed:', why ?? error);
+    return failure(id, new RpcError(500, -32603, why ?? 'Something went wrong on the server'));
   }
 }
 
