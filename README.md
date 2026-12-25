@@ -242,6 +242,7 @@ up to date again, and what two of them changed in one bullet is merged. When the
 before, one version stays in its place and the other goes to that list. The same happens when an older copy of the `data`
 folder was put back: the server notices when a device connects that has seen more. Words that were replaced are also in the
 bullet's *History…*. No agent sees the list, because some of it can come from the page *Private*.
+Before you go back a second time, open Swanflowy on every device and wait for *Everything is synced*. Otherwise words can be lost.
 
 ## Agents
 
