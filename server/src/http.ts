@@ -37,14 +37,14 @@ export async function readBody(req: IncomingMessage, limit: number, seconds = 30
   return Buffer.concat(chunks);
 }
 
-/** Small unless a route says otherwise. */
-export async function readJson(req: IncomingMessage, limit = 10_000): Promise<Record<string, unknown>> {
+/** Small unless a route says otherwise, and `empty` is what no body at all stands for. */
+export async function readJson(req: IncomingMessage, limit = 10_000, empty = ''): Promise<Record<string, unknown>> {
   const body = await readBody(req, limit);
   try {
-    const value: unknown = JSON.parse(body.toString('utf8'));
+    const value: unknown = JSON.parse(body.toString('utf8') || empty);
     if (typeof value === 'object' && value !== null) return value as Record<string, unknown>;
   } catch { /* reported below */ }
-  throw new HttpError(400, 'Expected JSON');
+  throw new HttpError(400, 'Expected a JSON object, such as {"text":"Buy milk"}');
 }
 
 export function json(req: IncomingMessage, res: ServerResponse, status: number, value: unknown, headers: Record<string, string> = {}) {

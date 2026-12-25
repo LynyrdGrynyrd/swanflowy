@@ -58,6 +58,13 @@ export function setDayFirst(is: boolean) {
 export function parseWhen(input: string, now = new Date()): string | null {
   let s = input.trim().toLowerCase().replace(/\s+/g, ' ');
   if (!s) return null;
+  // As programs write it: "2026-12-25T09:00:00". With a time zone, it is what the clock says here at that moment. Without the T, "09:00-10:00" is from when to when.
+  const [, on = '', at, zone] = s.match(/^(\d{4}-\d{2}-\d{2})[t ](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?((?<=t\S+)(?:z|[+-]\d{2}:?\d{2}))?$/) ?? [];
+  if (zone && isDay(on)) {
+    const moment = new Date(`${on}T${at}${zone.toUpperCase()}`);
+    return Number.isNaN(moment.getTime()) ? null : formatDate(moment, true);
+  }
+  if (on) s = `${on} ${at}`;
   // "today @ 3pm"
   s = s.replace(/(^| )@ ?(?=\d|noon|midnight)/, '$1at ').replace(new RegExp(`^(in) (${NUMBERS.join('|')})\\b`), toDigits);
   let time: [number, number] | null = null;
@@ -320,8 +327,9 @@ const ORDINALS: Record<string, string> = { first: '1st', second: '2nd', third: '
 export function parseDue(input: string, now = new Date()): string | null {
   let s = input.trim().toLowerCase().replace(/^@/, '').replace(/\s+/g, ' ');
   s = s.replace(/\b(?:each|ev)\b/g, 'every').replace(new RegExp(`\\b(every!?) (${NUMBERS.join('|')})\\b`), toDigits);
-  if (!/\b(every|daily|weekly|monthly|yearly|annually)\b/.test(s)) return parseWhen(s, now);
-  s = s.replace(/\b(first|second|third|fourth|fifth)\b/g, (w) => ORDINALS[w]!);
+  if (!/\b(every|daily|weekly|biweekly|monthly|yearly|annually)\b/.test(s)) return parseWhen(s, now);
+  s = s.replace(/\b(first|second|third|fourth|fifth)\b/g, (w) => ORDINALS[w]!)
+    .replace(/\b(\d{1,2}(?:st|nd|rd|th)|last day|(?:\d(?:st|nd|rd|th)|last) [a-z]+day)(?: day)? of the month\b/, '$1').replace(/\bbiweekly\b/, 'every 2 weeks');
   s = s.replace(/\b(?:every |on )?(?:the )?(\d{1,2}(?:st|nd|rd|th)|last day|(?:\d(?:st|nd|rd|th)|last) [a-z]+day) of every month\b/, 'every $1')
     .replace(/\bevery(!?) month on (?:the )?(\d{1,2}(?:st|nd|rd|th)|last day)\b/, 'every$1 $2');
   s = s.replace(/\b(daily|weekly|monthly|yearly|annually)\b/, (w) => `every ${{ daily: 'day', weekly: 'week', monthly: 'month' }[w] ?? 'year'}`)

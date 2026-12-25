@@ -302,6 +302,86 @@ describe('tools', () => {
     expect(JSON.stringify(added)).not.toContain(IDEAS);
   });
 
+  it('make a date of what an agent writes behind an @, however it does that', async () => {
+    const act = use(await newKey('write'));
+    const add = async (text: string) => (await act('add', { text: `- [ ] ${text}` })).added[0];
+    for (const at of ['@2099-12-31 09:00', '@2099-12-31 9:00', '@2099-12-31 9am', '@2099-12-31, 9 a.m.', '@2099-12-31T09:00:00', '@12/31/2099 at 9']) expect(await add(`Call ${at}, not later`)).toMatchObject({ text: 'Call @2099-12-31 09:00, not later', due: '2099-12-31 09:00' });
+    const tomorrow = formatDate(new Date(Date.now() + 86_400_000));
+    expect((await add('Call @tomorrow 9am and Kim')).text).toBe(`Call @${tomorrow} 09:00 and Kim`);
+    expect(await add('Pay @2099-12-31 9am every 1st of the month')).toMatchObject({ due: '2100-01-01 09:00', repeat: 'every 1st' });
+    // People, tags, code, and what is only behind a day.
+    for (const text of ['Ask @Tom 5pm', 'Rest @evening', 'Run `@tomorrow`', 'Write to kim@friday', 'Work @2099-12-31 night shift', 'See [the @friday list](https://x.y)']) expect((await add(text)).text).toBe(text);
+
+    const { added: [{ id }] } = await act('add', { text: 'Plan\n  > at @2099-12-31 9:00', to: 'top' });
+    expect((await act('fetch', { id })).metadata.note).toBe('at @2099-12-31 09:00');
+    expect((await act('update', { id, text: 'Plan it @2099-12-30 9am' })).updated.text).toBe('Plan it @2099-12-30 09:00');
+    // What was there before an agent changed something else is the owner's.
+    const me = await new Device().write('- Phone Ana @friday');
+    expect((await act('update', { id: me.id('Phone'), text: 'Phone Anna @friday' })).updated.text).toBe('Phone Anna @friday');
+  });
+
+  it('say what in a to-do is only words, and which note will pass', async () => {
+    const [act, adder] = [use(await newKey('write')), use(await newKey('add', 'Adder'))];
+    const said = async (args: object, by = act) => (await by('add', args)).text.split('\n\n').slice(1);
+    const text = '- [ ] Water plants every friday 3pm p1';
+    expect(await said({ text })).toEqual(['Only words in the text, so not set: “p1”, “every friday 3pm”. If you mean them, give them as due and priority with update.']);
+    expect(await said({ text }, adder)).toEqual([expect.stringMatching(/as due and priority next time\.$/)]);
+    expect(await said({ text: '- [ ] Dentist @2099-12-31 09:00-10:00' })).toEqual([expect.stringContaining('“09:00-10:00”')]);
+    for (const args of [{ text, due: 'every fri 15:00', priority: 1 }, { text: 'We met on friday' }, { text: '- [ ] !1 Milk @2099-12-31 09:00' }]) expect(await said(args)).toEqual([]);
+
+    expect(await said({ text: 'Return the drill', due: 'tomorrow' })).toEqual([expect.stringMatching(/^A note leaves the tasks after that day.*kind "todo"/)]);
+    for (const more of [{ kind: 'todo' }, { kind: 'note' }, { due: 'every fri' }]) expect(await said({ text: 'Return the drill', due: 'tomorrow', ...more })).toEqual([]);
+  });
+
+  it('say that a new text left out the date, and take only the text of a line', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- [ ] Renew @2099-01-15 every year\n- [ ] Coffee friday\n- Tea');
+    const change = async (id: string, args: object) => (await act('update', { id, ...args })).text;
+    const [renew, coffee] = [me.id('Renew'), me.id('Coffee')];
+    expect(await change(renew, { text: 'Renew it online' })).toBe(`Changed: - [ ] Renew it online {${renew.slice(0, 7)}}\n\nIts date @2099-01-15 every year is gone. Set it again with due.`);
+    expect(await change(renew, { due: '2099-01-15' })).not.toContain('gone');
+    expect(await change(renew, { text: 'Renew it', due: 'none' })).not.toContain('gone');
+    expect(await change(renew, { text: 'Renew it monday' })).toContain('not set: “monday”');
+    expect(await change(coffee, { text: '- [ ] !1 Coffee beans friday' })).toBe(`Changed: - [ ] Coffee beans friday {${coffee.slice(0, 7)}}`);
+    expect(await change(me.id('Tea'), { text: '-5 [ ] is text' })).toContain('- -5 [ ] is text {');
+  });
+
+  it('say which filter there is not, and what a misspelled word may be', async () => {
+    const act = use(await newKey('read'));
+    const me = await new Device().write('- [ ] Call the plumber\n- Kitchen\n- What is:odd means');
+    const note = async (query: string) => (await act('search', { query })).note;
+    expect(await note('date:nextweek')).toBe('There is no filter date:nextweek, so it was read as a word. date: takes today, overdue, week or a day such as 2026-12-25 or next_friday.');
+    expect(await note('status:open')).toMatch(/^There is no filter status:open, .* The filters are is: .*by:\.$/);
+    expect(await note('kitchen is:foo')).toMatch(/^Nothing has all of these words\. These have some of them\. There is no filter is:foo/);
+    // Something was found, but not by all that was asked.
+    expect(await act('search', { query: 'kitchen -is:foo' })).toMatchObject({ total: 1, note: expect.stringMatching(/^There is no filter is:foo/) });
+    expect(await note('plumbr is:todo')).toBe('Words have to be spelled as they are there. Did you mean “plumber is:todo”?');
+    for (const query of ['is:odd', 'plumber', 'plumbr is:idea', 'zebra', 'https://x.y', 'after:2099-01-01']) expect(await note(query), query).toBeUndefined();
+
+    // Nothing of what is private, nor that there is something.
+    me.o.run([...addTo(me.o, PRIVATE, fromText('The zephyr plan\nis:hidden')).drafts, ...addTo(me.o, formatDate(new Date()), fromText('Met a violinist')).drafts]);
+    await me.sync();
+    for (const query of ['zephr', 'violinst']) expect(await act('search', { query })).toEqual({ results: [], total: 0, text: '{"results":[],"total":0}' });
+    expect(await note('is:hidden')).toMatch(/^There is no filter is:hidden/);
+    await asOwner('POST', `/api/agents/${(await asOwner('GET', '/api/agents')).body.agents[0].id}`, { journal: true });
+    expect(await note('violinst')).toContain('“violinist”');
+    expect(await note('zephr')).toBeUndefined();
+  });
+
+  it('tell a name from an id, and take a whole line that ends with one', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- # House\n- Milk');
+    const [house, milk] = [me.id('House'), me.id('Milk')];
+    for (const to of ['House', 'Groceries', 'Oat milk', `${house},${milk}`]) {
+      expect((await act('move', { ids: [milk], to })).error).toBe(`There is no bullet with the id ${to}. Ids are what lines end with in {braces}: find it with search, or with fetch "top".`);
+    }
+    expect((await act('fetch', { id: 'f43oy6e' })).error).toMatch(/it is in the trash/);
+    expect((await act('fetch', { id: 'no '.repeat(9999) })).error.length).toBeLessThan(200);
+    expect((await act('move', { ids: [`- Milk {${milk.slice(0, 7)}}`], to: `- # House {${house.slice(0, 7)}}` })).moved).toEqual([milk]);
+    // Neither does a line open what is hidden.
+    expect(await act('fetch', { id: '- Mine {private}' })).toMatchObject({ status: 403 });
+  });
+
   it('respect what each agent may do', async () => {
     const me = await new Device().write('- a');
     const [reader, adder] = [use(await newKey('read')), use(await newKey('add', 'Adder'))];
@@ -528,6 +608,9 @@ describe('tools', () => {
     };
     const nested = (levels: number) => Array.from({ length: levels }, (_, i) => `${' '.repeat(i)}- x`).join('\n');
     expect(await ask('update', { id: me.id('Boat'), text: 'y'.repeat(60_001) })).toEqual([400, expect.stringContaining('too long')]);
+    // Before anything else is done with it, which could take long.
+    expect(await ask('update', { id: 'nope', text: '\r'.repeat(60_001) })).toEqual([400, expect.stringContaining('too long')]);
+    expect(await ask('update', { id: 'nope', note: ' '.repeat(60_001) })).toEqual([400, expect.stringContaining('too long')]);
     expect((await ask('add', { text: nested(150), to: me.id('Boat') }))[0]).toBe(200);
     expect(await ask('add', { text: nested(201) })).toEqual([400, expect.stringContaining('nested too deeply')]);
     await me.sync();
@@ -617,6 +700,7 @@ describe('checking in', () => {
     for (const bad of ['2', 'maybe']) expect(await problem('Walk', bad)).toMatch(/takes yes or no/);
     for (const bad of ['long', '7:99', '9'.repeat(400)]) expect(await problem('Sleep', bad)).toMatch(/takes a number/);
     expect(await problem('Mood', ' ')).toMatch(/nothing in "text"/);
+    expect(await problem('Mood', '\r'.repeat(60_001))).toMatch(/too long/);
     expect(await problem('Tea', '1')).toBe('There is no check-in called “Tea”. There are: Mood (faces), Coffee (count), Walk (yes), Sleep (number), Grateful for (words)');
     expect(await problem('Mood', '4', { to: 'inbox' })).toMatch(/is for a day/);
     expect(await problem('Mood', '4', { to: '2020-02-30' })).toMatch(/is for a day/);
@@ -928,6 +1012,22 @@ describe('access', () => {
     expect((await act('tasks')).status).toBe(401);
   });
 
+  it('is described to each agent without what it may not use, and a request without a body has no arguments', async () => {
+    const tools = async (headers = {}) => Object.keys(((await (await fetch(`${base}/api/v1/openapi.json`, { headers })).json()) as any).paths);
+    const authorization = `Bearer ${await newKey('add')}`;
+    expect(await tools({ authorization })).toEqual(['/search', '/fetch', '/attachment', '/tasks', '/add']);
+    expect(await tools()).toHaveLength(9);
+    const send = async (tool: string, body?: string) => {
+      const r = await fetch(`${base}/api/v1/${tool}`, { method: 'POST', headers: { authorization }, body });
+      return [r.status, ((await r.json()) as any).error];
+    };
+    expect(await send('tasks')).toEqual([200, undefined]);
+    expect(await send('add')).toEqual([400, '"text" is missing']);
+    expect(await send('add', 'text=Milk')).toEqual([400, 'Expected a JSON object, such as {"text":"Buy milk"}']);
+    // The owner's app always says what it wants.
+    expect((await fetch(`${base}/api/login`, { method: 'POST', headers: { 'x-swanflowy': '1' } })).status).toBe(400);
+  });
+
   it('refuses other websites', async () => {
     const authorization = `Bearer ${await newKey('read')}`;
     expect((await post('/api/v1/tasks', {}, { authorization, origin: 'https://evil.example' })).status).toBe(403);
@@ -965,8 +1065,15 @@ describe('MCP', () => {
   it('lists only the tools that the agent may use', async () => {
     const client = await connect(await newKey('add'), { mode: 'auto' });
     expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['search', 'fetch', 'attachment', 'tasks', 'add']);
-    await expect(client.callTool({ name: 'delete', arguments: { ids: ['x'] } })).rejects.toThrow(/Unknown tool/);
+    // A model may not be shown what is wrong with a request, only what a tool answers.
+    expect(await client.callTool({ name: 'delete', arguments: { ids: ['x'] } })).toMatchObject({
+      isError: true, content: [{ text: 'The owner lets you read and add, not change what is there. They can allow more in Swanflowy, under Settings, Agents.' }],
+    });
+    expect(client.getInstructions()).toContain('The owner lets you read and add, not change');
     await client.close();
+    const full = await connect(await newKey('write'), { mode: 'auto' });
+    expect(full.getInstructions()).not.toContain('lets you');
+    await full.close();
   });
 
   it('answers odd requests as the specification says', async () => {

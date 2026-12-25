@@ -27,6 +27,12 @@ describe('repeating dates', () => {
     ['every 15th', '2027-01-15 every 15th'],
     ['the first of every month', '2027-01-01 every 1st'],
     ['every month on the last day', '2026-12-31 every last day'],
+    ['every 1st of the month', '2027-01-01 every 1st'],
+    ['every first day of the month at 9am', '2027-01-01 09:00 every 1st'],
+    ['every last day of the month', '2026-12-31 every last day'],
+    ['every second friday of the month', '2027-01-08 every 2nd fri'],
+    ['biweekly on friday', '2026-12-25 every 2 weeks'],
+    ['2026-12-31T09:00:00 every week', '2026-12-31 09:00 every week'],
     ['every month starting dec 31', '2026-12-31 every 31st'],
     ['every third friday', '2027-01-15 every 3rd fri'],
     ['every last friday of every month', '2026-12-25 every last fri'],
@@ -332,6 +338,7 @@ describe('what is due', () => {
     expect(hits('is:idea')).toEqual(['an idea']);
     expect(hits('is:repeating')).toEqual(['tomorrow']);
     expect(hits('Is:Repeating')).toEqual(['tomorrow']);
+    expect(['is:todo kitchen', 'is:foo -date:nextweek', 'status:open', 'https://x.y 9:30 "is:foo" #sleep:7'].map((q) => parseQuery(q, NOW)!.unread)).toEqual([[], ['is:foo', 'date:nextweek'], ['status:open'], []]);
     expect(['is:done', 'Is:Done', 'is:DONE or', 'is:completed', '-is:done', 'is:open'].map((q) => parseQuery(q, NOW)!.wantsDone)).toEqual([true, true, true, true, false, false]);
   });
   it('changes a date in place', () => {

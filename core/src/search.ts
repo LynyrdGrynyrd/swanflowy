@@ -46,10 +46,20 @@ export interface Query {
   words: string[];
   /** Asks about completed bullets explicitly, so they should be shown. */
   wantsDone: boolean;
+  /** What looks like a filter and is none, such as is:foo. It is looked for as a word. */
+  unread: string[];
 }
 
 /** The day in "next_week" or "2026-12-25". */
 const dayIn = (value: string, now: Date) => splitDue(parseWhen(value.replaceAll('_', ' '), now) ?? '').day;
+
+const A_DAY = 'a day such as 2026-12-25 or next_friday';
+const AN_AGE = 'an age such as 24h, 7d or 2w; -created:2w is what is older';
+/** What each filter takes, for those who get one wrong. */
+export const FILTERS: Record<string, string> = {
+  is: 'todo, idea, open, done, starred, repeating or board', priority: '1, 2, 3, any or none', has: 'note, file, image, date, reminder, tag or link',
+  date: `today, overdue, week or ${A_DAY}`, before: A_DAY, after: A_DAY, changed: AN_AGE, created: AN_AGE, by: 'agent or a name',
+};
 
 function operator(name: string, value: string, now: Date): Test | null {
   const v = fold(value);
@@ -116,6 +126,7 @@ function operator(name: string, value: string, now: Date): Test | null {
 export function parseQuery(input: string, now = new Date()): Query | null {
   const words: string[] = [];
   const parts: Part[] = [];
+  const unread: string[] = [];
   let wantsDone = false;
   let joinNext = false;
   const tokens = [...input.matchAll(/(-?)(?:"([^"]*)"?|(\S+))/g)];
@@ -130,6 +141,7 @@ export function parseQuery(input: string, now = new Date()): Query | null {
     const op = phrase === undefined ? bare.toLowerCase().match(/^([a-z]+):(.+)$/) : null;
     let test = op && operator(op[1]!, op[2]!, now);
     if (test === isDone && !minus) wantsDone = true;
+    if (op && !test && !op[2]!.startsWith('//')) unread.push(bare);
     const word = !test;
     if (!test && phrase === undefined && /^[#@]./.test(bare)) {
       const tag = fold(bare);
@@ -154,6 +166,7 @@ export function parseQuery(input: string, now = new Date()): Query | null {
     parts,
     words,
     wantsDone,
+    unread,
     test: (node) => {
       const ix = indexed(node);
       return parts.every((part) => has(part, node, ix));
