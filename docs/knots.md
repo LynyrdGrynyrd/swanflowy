@@ -86,10 +86,12 @@ which lists and pages there are. The code did not get shorter by this. But what 
 Most knots of this run came with the features of 0.13.0 and 0.14.0: each had brought its own copy of something that was there before.
 Most of them were behind something that went wrong.
 
-**Fixed: 15.** One commit each, worst first. After each one the type checks, the unit tests, the build and the browser tests passed.
+**Fixed: 16.** One commit each, worst first. After each one the type checks, the unit tests, the build and the browser tests passed.
 
 1. Four ways to give a finished file its name, and two were not safe → `putInPlace` in `server/src/files.ts`. After a power cut, the copy in the
    second backup folder could stay empty for good.
+2. When a search by an agent found nothing, a second one looked for some of the words and forgot the rest of the question → both keep to `-word`,
+   `has:file` and completed to-dos now, in `server/src/tools.ts`. This changes what agents find, so the owner decided it.
 3. Links to other pages of the app were made by hand in six places → `linkProps`, `isForBrowser` in `address.ts`. Five of them ignored Ctrl-click.
 4. The fields of a bullet were listed twice → `readNode` takes them from `SCALARS`, and a test fails for one that is forgotten.
 5. An import took attachments that the server refuses → `readFileRef`. Such a bullet never got off the device.
@@ -109,10 +111,6 @@ Most of them were behind something that went wrong.
 **Rolled back: none that stayed so.** Knot 3 was, once: the import from Todoist failed in the browser tests, because a request got past what stands in
 for the server there. It never happened again in 90 runs without knot 3, nor since that test waits for the service worker. Why it happened is
 not certain.
-
-**Skipped: 2**, because it changes what agents find, and that is for the owner to decide. When a search by an agent finds nothing, a second one looks
-for bullets with only some of the words (`server/src/tools.ts`, `core/src/search.ts`). It drops `-word`
-and `has:file`, and shows completed to-dos, although the description of the tool says that these are left out.
 
 **Not a knot, but in the way of the checks**
 

@@ -133,6 +133,15 @@ describe('tools', () => {
     expect(found).toMatchObject({ total: 1, results: [{ title: 'Kitchen #home', kind: 'todo', path: ['Projects'], url: `${base}/#/${me.id('Kitchen')}` }] });
     expect((await act('search', { query: 'what about garden furniture' })).note).toMatch(/some of them/);
     expect((await act('search', { query: 'zebra' })).total).toBe(0);
+    // With only some of the words, all else that was asked for is still true.
+    const close = async (query: string) => (await act('search', { query })).results.map((r: { title: string }) => r.title);
+    expect(await close('kitchen furniture')).toEqual(['Kitchen #home']);
+    expect(await close('kitchen garden furniture')).toHaveLength(2);
+    expect(await close('kitchen garden furniture is:todo')).toEqual(['Kitchen #home']);
+    expect(await close('kitchen garden furniture -tiles -home')).toEqual(['Garden']);
+    expect(await close('kitchen furniture has:file')).toEqual([]);
+    expect(await close('thing furniture')).toEqual([]);
+    expect(await close('thing furniture is:done')).toEqual(['old thing']);
     expect((await act('search', { query: 'x '.repeat(300) })).error).toMatch(/500 characters at most/);
     const short = (t: string) => me.id(t).slice(0, 7);
     const read = await act('fetch', { id: short('Kitchen') });

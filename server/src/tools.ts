@@ -372,19 +372,20 @@ changed:7d, created:24h, by:agent. Completed items are left out unless is:done i
       const limit = (args.limit as number | undefined) ?? 20;
       const query = parseQuery(`${text} `, now);
       if (!query) throw new ToolError('The query is empty');
-      const nodes = [...o.walk()].filter((n) => !n.mirrorOf && (n.text || n.note));
+      const nodes = [...o.walk()].filter((n) => !n.mirrorOf && (n.text || n.note) && (query.wantsDone || n.done === null));
       const best = (list: Node[], score: (n: Node) => number) =>
         list.map((n) => ({ n, s: score(n) })).sort((a, b) => b.s - a.s || b.n.updated - a.n.updated);
       const among = (words: string[], ...texts: string[]) => {
         const all = fold(texts.join('\n'));
         return words.filter((w) => all.includes(w)).length;
       };
-      let hits = best(nodes.filter((n) => (query.wantsDone || n.done === null) && query.test(n)), (n) => among(query.words, plainText(n.text)));
+      let hits = best(nodes.filter(query.test), (n) => among(query.words, plainText(n.text)));
       let note: string | undefined;
       if (!hits.length) {
-        // Agents often ask in sentences. Something close is more use to them than nothing.
+        // Agents often ask in sentences. Something close is more use to them than nothing. What is not a word, such as has:file or -word, still counts.
         const words = query.words.filter((w) => w.length > 3);
-        hits = best(nodes, (n) => among(words, n.text, n.note)).filter((x) => x.s > 0);
+        const rest = query.parts.filter((part) => !part.some((term) => term.word));
+        hits = best(nodes.filter((n) => query.testInside(n, rest)), (n) => among(words, n.text, n.note)).filter((x) => x.s > 0);
         if (hits.length) note = 'Nothing has all of these words. These have some of them.';
       }
       const results = hits.slice(0, limit).map(({ n }) => ({ title: title(n), ...details(o, n, address) }));
