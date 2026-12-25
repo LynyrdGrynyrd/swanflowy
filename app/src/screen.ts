@@ -46,8 +46,8 @@ export function visible(): (id: string) => boolean {
 export function rowOf(key: string): Row | undefined {
   const { root, page } = ui.get();
   if (page !== 'outline') {
-    // Lists such as Today name a bullet by its id. The actions for rows work on this.
-    return outline.get(key) && { key, id: key, cid: key, depth: 0, parent: null, hasChildren: false, open: false, loop: false, board: false };
+    // Lists such as Today name a bullet by its id, and what is in the trash is on none of them. The actions for rows work on this.
+    return outline.isDeleted(key) ? undefined : { key, id: key, cid: key, depth: 0, parent: null, hasChildren: false, open: false, loop: false, board: false };
   }
   return key === TITLE ? titleRow(root) : live.layout.byKey.get(key);
 }

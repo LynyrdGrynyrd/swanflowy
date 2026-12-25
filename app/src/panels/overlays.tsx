@@ -16,10 +16,10 @@ import { pointTo } from '../outline/suggest.ts';
 import { inPieces } from '../pieces.ts';
 import { PLACES, type Place } from '../places.ts';
 import { permissionState, type Permission } from '../reminders.ts';
-import { focusLater, isTitle, rowOf, selectedRows, suggest } from '../screen.ts';
+import { focusLater, isTitle, selectedRows, suggest } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { said, say, toast, ui } from '../ui.ts';
-import { Veil } from '../Veil.tsx';
+import { useRowOf, Veil } from '../Veil.tsx';
 import { pinch } from './pinch.ts';
 
 /**
@@ -71,9 +71,9 @@ export function ContextMenu() {
   useEffect(() => {
     if (menu) ref.current?.querySelector<HTMLElement>('button:not(.strip *)')?.focus({ preventScroll: true });
   }, [menu]);
-  if (!menu) return null;
-  const row = rowOf(menu.key);
-  if (!row) return null;
+  const close = () => ui.set({ menu: null });
+  const row = useRowOf(menu?.key, close);
+  if (!menu || !row) return null;
   const selected = selectedRows();
   const rows = selected.some((r) => r.key === row.key) ? selected : [row];
   const node = outline.get(row.cid)!;
@@ -81,7 +81,6 @@ export function ContextMenu() {
   const short = rows.length === 1 && !menu.all;
   const more: Command = { id: 'more', icon: Ellipsis, group: 3, label: 'More…', run: () => ui.set({ menu: { ...menu, all: true } }) };
   const plain = short ? FIRST.flatMap((id) => [...commands, more].filter((c) => c.id === id && !c.current && (isTitle(row) || (id !== 'share' && id !== 'quiet')))) : commands.filter((c) => !c.strip);
-  const close = () => ui.set({ menu: null });
   const choose = (c: Command) => {
     close();
     if (!c.current) c.run(rows);
@@ -237,7 +236,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   const [month, setMonth] = useState(() => { const d = parseDate(value); return new Date(d.getFullYear(), d.getMonth(), 1); });
   /** The day in the grid that Tab stops at. The arrow keys go on from there. */
   const [at, setAt] = useState(splitDue(value).day);
-  const row = rowOf(target.key);
+  const row = useRowOf(target.key, () => ui.set({ datePicker: null }));
   if (!row) return null;
   const close = () => {
     ui.set({ datePicker: null });
@@ -344,21 +343,20 @@ function Silent() {
 }
 
 export function History() {
-  const id = useStore(ui, (s) => s.history);
-  return id ? <HistoryDialog key={id} id={id} /> : null;
+  const close = () => ui.set({ history: null });
+  const row = useRowOf(useStore(ui, (s) => s.history), close);
+  return row ? <HistoryDialog key={row.cid} id={row.cid} close={close} /> : null;
 }
 
 /** What the bullet said before, with the words marked that it does not have any more. */
-function HistoryDialog({ id }: { id: string }) {
+function HistoryDialog({ id, close }: { id: string; close: () => void }) {
   const [versions, setVersions] = useState<Version[] | null>(null);
   const [problem, setProblem] = useState('');
   useEffect(() => {
     // What was typed just now is not on the server yet.
     void syncNow().then(() => api.json<Version[]>(`/api/versions/${id}`)).then(setVersions, (error) => setProblem(`${messageOf(error)}. That is where the history is kept.`));
   }, []);
-  const node = outline.get(id);
-  if (!node) return null;
-  const close = () => ui.set({ history: null });
+  const node = outline.get(id)!;
   const restore = (v: Version) => {
     close();
     outline.run((['text', 'note'] as const).map((f) => ({ t: 'text', id, f, base: node[f], v: v[f] })));

@@ -99,7 +99,7 @@ export function commandsFor(rows: Row[]): Command[] {
     one && { id: 'link', icon: Link, group: 3, label: 'Copy link', words: 'url reference', run: () => copyLink(row) },
     { id: 'copy', icon: ClipboardCopy, group: 3, label: 'Copy as text', words: 'export clipboard', run: (r) => write(textOf(r), 'Copied') },
     one && { id: 'share', icon: Share2, group: 3, label: 'Share as a file', words: 'export html web page send print pdf', run: () => void share(row.cid) },
-    one && connected() && { id: 'history', icon: History, group: 3, label: 'History…', words: 'versions earlier restore', run: () => ui.set({ history: row.cid }) },
+    one && connected() && { id: 'history', icon: History, group: 3, label: 'History…', words: 'versions earlier restore', run: () => ui.set({ history: row.key }) },
     canDelete && { id: 'delete', icon: Trash2, group: 4, label: 'Delete', words: 'remove trash', keys: title ? undefined : `${MOD}${SHIFT}⌫`, run: title ? () => removeOpened(row) : (r) => removeRows(r) },
   ];
   const inOutline = ui.get().page === 'outline';

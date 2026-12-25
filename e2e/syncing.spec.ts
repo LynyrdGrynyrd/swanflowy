@@ -1,5 +1,5 @@
 import { devices, type Browser } from '@playwright/test';
-import { caretIn, expect, expectOutline, menu, outlineOf, part, PASSWORD, synced, test, write, type TestServer } from './fixtures.ts';
+import { bullet, caretIn, day, expect, expectOutline, menu, outlineOf, part, PASSWORD, synced, test, write, type TestServer } from './fixtures.ts';
 
 test('first visit: setup code, password, and signing in again', async ({ page, server }) => {
   await page.goto(server.url);
@@ -311,6 +311,66 @@ test('over plain http, what is typed while the page is busy is kept when another
   await synced(page);
   for (const p of [page, tab]) await expectOutline(p, 'One two three four');
   await page.context().close();
+});
+
+for (const [name, command] of [['menu', ''], ['date box', 'Date or reminder…'], ['history', 'History…']] as const) {
+  test(`the ${name} of a bullet closes when another device deletes that, and Back leaves the page`, async ({ app, device }) => {
+    const other = await device();
+    await write(app, `
+      House
+        Kitchen
+        Garden
+    `);
+    await expect.poll(() => outlineOf(other)).toHaveLength(3);
+    await bullet(app, 'House').locator('> .line .bullet').click();
+    await expectOutline(app, `
+      Kitchen
+      Garden
+    `);
+    if (command) await menu(app, 'Kitchen', command);
+    else await bullet(app, 'Kitchen').locator('.bullet').click({ button: 'right' });
+    await expect(app.locator('.veil')).toBeVisible();
+    await menu(other, 'Kitchen', 'Delete');
+    await expectOutline(app, 'Garden');
+    await expect(app.locator('.veil')).toHaveCount(0);
+    await app.goBack();
+    await expectOutline(app, `
+      House
+        Garden
+    `);
+  });
+}
+
+test('the box of a to-do closes when another device deletes the list around it', async ({ app, device }) => {
+  const other = await device();
+  await write(app, `
+    House
+      Call Ana @${day(0)}
+  `);
+  await expect.poll(() => outlineOf(other)).toHaveLength(2);
+  await app.evaluate(() => { location.hash = '#/today'; });
+  await app.locator('.entry .what').click();
+  await expect(app.getByRole('dialog', { name: 'To-do' })).toBeVisible();
+  await menu(other, 'House', 'Delete');
+  await expect(app.locator('.entry')).toHaveCount(0);
+  await expect(app.locator('.veil')).toHaveCount(0);
+  await app.goBack();
+  await expectOutline(app, '');
+});
+
+test('the menu of an opened bullet closes when another device deletes that for good', async ({ app, device }) => {
+  const other = await device();
+  await write(app, 'House');
+  await expectOutline(other, 'House');
+  await bullet(app, 'House').locator('> .line .bullet').click();
+  await app.locator('.title .more').click();
+  await expect(app.getByRole('menu')).toBeVisible();
+  await menu(other, 'House', 'Delete');
+  await other.locator('aside').getByRole('link', { name: 'Trash' }).click();
+  await other.getByRole('button', { name: 'Empty trash' }).click();
+  await other.getByRole('button', { name: 'Really delete' }).click();
+  await expect(app.locator('.title')).toHaveCount(0);
+  await expect(app.locator('.veil')).toHaveCount(0);
 });
 
 test('a phone: touch, toolbar, long texts fit', async ({ device }) => {
