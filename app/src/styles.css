@@ -295,6 +295,11 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .card .line { padding-right: 24px; }
 .card .count { position: absolute; right: 6px; bottom: 5px; font-size: 12px; color: var(--soft); background: var(--panel); border-radius: 20px; padding: 0 6px; }
 .card .picture { width: 100% !important; }
+/* The date is always there to read: next to the words, or below them. Then its dot is left of the edge, where nobody sees it. The number has the place at the right. Long words don’t make the column wider. */
+.next { display: flex; flex-wrap: wrap; contain: inline-size; overflow: hidden; margin-right: 14px; white-space: nowrap; cursor: pointer; }
+.next span { overflow: hidden; text-overflow: ellipsis; padding-right: 14px; }
+.next span + span { margin-left: -14px; padding: 0; }
+.next i { display: inline-block; width: 14px; text-align: center; font-style: normal; }
 .add { font-size: 14px; padding: 6px 9px; }
 .add:hover { background: var(--hover); color: var(--ink); }
 .add-column { flex: none; background: var(--panel); padding: 10px 14px; border-radius: 12px; }
@@ -540,6 +545,7 @@ kbd { font: inherit; }
   .toggle { opacity: 0.8; width: 38px; left: -36px; padding-left: 4px; }
   .rows .more, .board .more { display: none; }
   .rows .line, .board .line { padding-right: 0; }
+  .next { margin-right: 38px; }
   .line { padding-block: 7px; }
   .rows > .row { contain-intrinsic-size: auto 38px; }
   .toggle, .kind-h1 > .toggle, .kind-h2 > .toggle, .kind-h3 > .toggle { top: 0; height: calc(var(--lh) + 14px); }

@@ -1,4 +1,4 @@
-import { attach, bullet, caretIn, choose, expect, expectOutline, focusedText, menu, outlineOf, part, PASSWORD, PNG, test, write } from './fixtures.ts';
+import { attach, bullet, caretIn, choose, day, expect, expectOutline, focusedText, menu, outlineOf, part, PASSWORD, PNG, test, write } from './fixtures.ts';
 
 test('boards: columns, cards, dragging', async ({ app }) => {
   await write(app, `
@@ -44,6 +44,51 @@ test('boards: columns, cards, dragging', async ({ app }) => {
         Mail
       Done
   `);
+});
+
+test('a card says what comes next, with its date', async ({ app }) => {
+  await write(app, `
+    Projects
+      Now
+        Kitchen
+          Colors
+          Measure
+          Call the plumber @${day(0)}
+          Order tiles
+        Deck
+          Look at wood
+      Waiting
+        Roof
+          Ask three roofers what it costs, and when they have time @${day(400)}`);
+  for (const text of ['Measure', 'Call the plumber', 'Order tiles', 'Ask three roofers']) await menu(app, text, 'To-do');
+  await menu(app, 'Projects', 'Show as board');
+  const card = (name: string) => app.locator('.card').filter({ has: app.locator('.text', { hasText: name }) });
+  await expect(card('Kitchen').locator('.next')).toHaveText('Next: Measure');
+  // Without a to-do it looks as it always did, and so does a column.
+  await expect(app.locator('.next')).toHaveCount(2);
+  // A long one is cut off, but not its date. The columns stay as wide as they are.
+  const [words, when] = [card('Roof').locator('.next > span').first(), card('Roof').locator('.next > span').last()];
+  expect(await words.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(await when.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await app.locator('.column').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().width))).toEqual([264, 264]);
+  await expect(card('Deck').locator('.count')).toHaveText('1');
+  await card('Kitchen').locator('.next').click();
+  await expect(app.locator('.title .text')).toHaveText('Kitchen');
+  await app.getByRole('checkbox', { name: 'Measure' }).click();
+  await app.goBack();
+  await expect(card('Kitchen').locator('.next')).toHaveText('Next: Call the plumber · Today');
+
+  // The card is not touched when something in it changes on another page.
+  await app.locator('aside').getByRole('link', { name: 'Today' }).click();
+  await app.getByRole('checkbox', { name: 'Complete Call the plumber' }).click();
+  await app.goBack();
+  await expect(card('Kitchen').locator('.next')).toHaveText('Next: Order tiles');
+  await app.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await app.keyboard.press('Control+z');
+  await expect(card('Kitchen').locator('.next')).toHaveText('Next: Call the plumber · Today');
+  // The number stays free.
+  const [line, count] = [(await card('Kitchen').locator('.next').boundingBox())!, (await card('Kitchen').locator('.count').boundingBox())!];
+  expect(line.x + line.width).toBeLessThanOrEqual(count.x);
 });
 
 test('dates: type, pick, find', async ({ app }) => {

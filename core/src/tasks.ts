@@ -79,6 +79,18 @@ export function finishedToday(o: Outline, now = new Date()): Node[] {
   return out.sort((a, b) => finishedOn(b, now)! - finishedOn(a, now)!);
 }
 
+/** The first open to-do in a bullet, in the order of the outline. What is in something completed is over. */
+export function nextStep(o: Outline, id: string): Node | undefined {
+  for (const kid of o.children(id)) {
+    const node = o.content(kid);
+    if (!node || node.done !== null) continue;
+    if (node.kind === 'todo' && node.text && !o.isDeleted(node.id)) return node;
+    const inside = nextStep(o, kid);
+    if (inside) return inside;
+  }
+  return undefined;
+}
+
 // ---- ideas -------------------------------------------------------------------------
 
 /** Everything marked as an idea, most recently touched first. */

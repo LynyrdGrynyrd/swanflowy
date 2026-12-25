@@ -10,7 +10,7 @@ Each part stands on its own: read what you need. How to install it is in the [RE
 - Select several bullets to move, complete or delete them together: by dragging across them, or on a phone with *Select
   several* in a bullet's menu
 - `[[` links to another bullet; an opened bullet shows what links to it. In a bullet's menu, *Mirror to…* shows the same bullet
-  in a second place, and *Show as board* shows what is in it as columns
+  in a second place, and *Show as board* shows what is in it as columns. A card says what comes next in it: its first open to-do
 - *History…* after *More…* in a bullet's menu has what it said before, for a year and up to 100 versions, to put back
 - Search as you type, also for words that are spread over a list and what is in it, and with a typo; `#tags` and `@people`,
   `is:done`, `has:file` and more. *Keep this search* puts one that you need again in the menu, under a name of its own
