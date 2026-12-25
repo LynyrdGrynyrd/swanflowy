@@ -95,6 +95,7 @@ jobs:
           docker compose exec -T swanflowy swanflowy backup
           sudo ls data/backups | grep '\.db$'
           test "$(stat -c %a data)" = 700
+          docker inspect -f '{{ json .HostConfig.LogConfig }}' swanflowy | grep '"max-size":"10m"'
       - name: The same command updates it, and can put it behind a proxy
         run: |
           network=http://$(hostname -I | cut -d ' ' -f 1):8420
