@@ -243,6 +243,169 @@ describe('tools', () => {
     expect(await me.text()).toBe('- Garden');
   });
 
+  describe('and two changes of the same thing', () => {
+    let act: ReturnType<typeof use>;
+    let me: Device;
+    const log = async () => (await asOwner('GET', '/api/agents')).body.log as { n: number; what: string; canUndo: boolean }[];
+    const undo = async (n: number) => (await asOwner('POST', `/api/agents/log/${n}/undo`)).status;
+    const undoAll = async (agent: string, from: number, to: number) => (await asOwner('POST', '/api/agents/undo', { agent, from, to })).body.undone;
+    const rate = async (priority: number) => (await act('update', { id: me.id('Milk'), priority })).change as number;
+    const rateMyself = async (v: 1 | 2 | 3) => {
+      await me.sync();
+      me.o.run([{ t: 'set', id: me.id('Milk'), f: 'priority', v }]);
+      await me.sync();
+    };
+    const rated = async () => (await me.sync()).o.get(me.id('Milk'))!.priority;
+    beforeEach(async () => {
+      act = use(await newKey('write'));
+      me = await new Device().write('- [ ] !3 Milk\n- A\n- B\n- C');
+    });
+
+    it('go back to the start, whichever is undone first', async () => {
+      const both = async () => {
+        await rate(1);
+        await rate(2);
+        const [second, first] = await log();
+        return [first!.n, second!.n] as const;
+      };
+      let [first, second] = await both();
+      expect([await undo(second), await rated()]).toEqual([200, 1]);
+      expect([await undo(first), await rated()]).toEqual([200, 3]);
+      // The later one was built on it, so this one waits, and can still be undone after that.
+      [first, second] = await both();
+      const answer = await asOwner('POST', `/api/agents/log/${first}/undo`);
+      expect(answer).toMatchObject({ status: 409, body: { error: expect.stringMatching(/Undo that first/) } });
+      expect((await log()).slice(0, 2).map((l) => l.canUndo)).toEqual([true, true]);
+      expect([await undo(second), await rated()]).toEqual([200, 1]);
+      expect([await undo(first), await rated()]).toEqual([200, 3]);
+      expect(await undo(first)).toBe(409);
+    });
+
+    it('leave what the owner chose in between, or after them', async () => {
+      const three = async (now: number, mine: 1 | 2 | 3, then: number) => {
+        await rateMyself(3);
+        await rate(now);
+        await rateMyself(mine);
+        await rate(then);
+        const [second, first] = await log();
+        return [first!.n, second!.n] as const;
+      };
+      let [first, second] = await three(1, 2, 0);
+      expect([await undo(second), await rated()]).toEqual([200, 2]);
+      expect([await undo(first), await rated()]).toEqual([200, 2]);
+      // Also when the agent chose the same again: what was there before the first one is not what the owner wants.
+      [first, second] = await three(1, 2, 1);
+      expect([await undo(first), await rated()]).toEqual([200, 1]);
+      expect([await undo(second), await rated()]).toEqual([200, 2]);
+      for (const then of [0, 1]) {
+        [first, second] = await three(1, 2, then);
+        expect([await undoAll('Robo', first, second), await rated()]).toEqual([2, 2]);
+      }
+      await rateMyself(3);
+      await rate(1);
+      await rate(0);
+      await rateMyself(2);
+      let [b, a] = await log();
+      expect([await undoAll('Robo', a!.n, b!.n), await rated()]).toEqual([2, 2]);
+      // They went back by hand to what the first one had made of it.
+      await rateMyself(3);
+      await rate(1);
+      await rate(2);
+      await rateMyself(1);
+      [b, a] = await log();
+      expect([await undoAll('Robo', a!.n, b!.n), await rated()]).toEqual([2, 1]);
+    });
+
+    it('are not undone by half', async () => {
+      const { change } = await act('update', { id: me.id('Milk'), priority: 1, starred: true });
+      const second = await rate(2);
+      expect(await undo(change)).toBe(409);
+      const milk = async () => (({ priority, starred }) => [priority, starred !== null])((await me.sync()).o.get(me.id('Milk'))!);
+      expect(await milk()).toEqual([2, true]);
+      expect([await undo(second), await undo(change), await milk()]).toEqual([200, 200, [3, false]]);
+    });
+
+    it('go back too when the second was another agent, or an earlier stretch of work', async () => {
+      const other = use(await newKey('write', 'Wild'));
+      await rate(1);
+      await other('update', { id: me.id('Milk'), priority: 2 });
+      const [second, first] = await log();
+      expect([await undoAll('Robo', first!.n, first!.n), await rated()]).toEqual([0, 2]);
+      expect([await undoAll('Wild', second!.n, second!.n), await rated()]).toEqual([1, 1]);
+      expect([await undoAll('Robo', first!.n, first!.n), await rated()]).toEqual([1, 3]);
+      // One agent, another one, and the first again.
+      const start = await rate(1);
+      await other('update', { id: me.id('Milk'), priority: 2 });
+      const end = await rate(0);
+      expect([await undoAll('Robo', start, end), await rated()]).toEqual([1, 2]);
+      expect([await undoAll('Wild', start, end), await rated()]).toEqual([1, 1]);
+      expect([await undoAll('Robo', start, end), await rated()]).toEqual([1, 3]);
+    });
+
+    it('put back what was moved twice', async () => {
+      const where = async () => (await me.sync()).o.get(me.o.get(me.id('Milk'))!.parent)?.text;
+      const start = await me.text();
+      for (const name of ['A', 'B', 'C']) await act('move', { ids: [me.id('Milk')], to: me.id(name) });
+      expect(await where()).toBe('C');
+      const [c, b, a] = await log();
+      expect([await undo(b!.n), await where()]).toEqual([409, 'C']);
+      expect([await undo(c!.n), await where()]).toEqual([200, 'B']);
+      expect([await undo(b!.n), await where()]).toEqual([200, 'A']);
+      expect([await undo(a!.n), await me.text()]).toEqual([200, start]);
+    });
+
+    it('can be the change and its taking back', async () => {
+      const done = async () => (await me.sync()).o.get(me.id('Milk'))!.done !== null;
+      const { change } = await act('complete', { ids: [me.id('Milk')] });
+      await act('undo', { changes: [change] });
+      const [back, first] = await log();
+      expect([await undoAll('Robo', back!.n, back!.n), await done()]).toEqual([1, true]);
+      expect([await undoAll('Robo', first!.n, first!.n), await done()]).toEqual([1, false]);
+
+      // What the owner wrote after that says the same as the agent did, and is theirs.
+      const milk = me.id('Milk');
+      await act('undo', { changes: [(await act('update', { id: milk, text: 'Oat Milk' })).change] });
+      await me.sync();
+      me.o.run([{ t: 'text', id: milk, f: 'text', base: 'Milk', v: 'Oat Milk and rice' }]);
+      await me.sync();
+      const [, changed] = await log();
+      expect(await undo(changed!.n)).toBe(409);
+      expect((await me.sync()).o.get(milk)!.text).toBe('Oat Milk and rice');
+    });
+
+    it('can be the adding and the deleting', async () => {
+      const { added: [{ id }] } = await act('add', { text: 'Bread', to: me.id('A') });
+      await act('delete', { ids: [id] });
+      const [deleted, added] = await log();
+      expect([await undo(added!.n), (await me.sync()).o.isDeleted(id)]).toEqual([409, true]);
+      expect([await undo(deleted!.n), (await me.sync()).o.isDeleted(id)]).toEqual([200, false]);
+      expect([await undo(added!.n), (await me.sync()).o.isDeleted(id)]).toEqual([200, true]);
+    });
+
+    it('are compared by their time when they are from before an update', async () => {
+      const forget = () => {
+        for (const { n, undo } of db.query('SELECT n, undo FROM agent_log WHERE undo IS NOT NULL').all() as { n: number; undo: string }[]) {
+          db.query('UPDATE agent_log SET undo = ? WHERE n = ?').run(JSON.stringify(JSON.parse(undo).map(({ left, ...d }: any) => d)), n);
+        }
+      };
+      await rate(1);
+      await rate(2);
+      forget();
+      let [second, first] = await log();
+      expect([await undoAll('Robo', first!.n, second!.n), await rated()]).toEqual([2, 3]);
+      await rate(1);
+      forget();
+      await rate(2);
+      [second, first] = await log();
+      expect([await undoAll('Robo', first!.n, second!.n), await rated()]).toEqual([2, 3]);
+      await rate(1);
+      await rateMyself(2);
+      forget();
+      [first] = await log();
+      expect([await undo(first!.n), await rated()]).toEqual([200, 2]);
+    });
+  });
+
   it('complete something that repeats together with its steps', async () => {
     const act = use(await newKey('write'));
     const me = await new Device().write('- [ ] Clean @2026-01-05 every week\n  - [ ] kitchen');

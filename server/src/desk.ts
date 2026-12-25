@@ -17,10 +17,12 @@ const AGAIN = 5 * 60_000;
 /** What an agent was last shown of a bullet. */
 export type Seen = Map<string, Partial<Record<TextField, string>>>;
 
+/** What undoes something, and what that something left there. Texts are merged instead. Lines from before 0.17.0 don't say it. */
+type Undo = Draft & { left?: string };
 /** Something that an agent did, and what undoes it. */
-interface Entry { n: number; at: number; drafts: Draft[] }
+interface Entry { n: number; at: number; drafts: Undo[] }
 /** What of it is still so, what is left of it for later, and all the bullets that it was about. */
-type Left = Entry & { rest: Draft[]; ids: Set<string> };
+type Left = Entry & { rest: Undo[]; ids: Set<string> };
 const readEntry = ({ n, at, undo }: Record<string, unknown>): Entry => ({ n: n as number, at: at as number, drafts: JSON.parse(undo as string) });
 
 /** The same as the agent is told about it, with what undoes it. */
@@ -29,6 +31,11 @@ export interface Change { n: number; what: string; node: string | null; undo: Dr
 export interface OwnChange extends Change { by: Agent; at: number; needs: Access; asked: string; answer: Result | null; left: string }
 
 const partOf = (d: Draft) => `${d.id} ${d.t === 'set' ? d.f : d.t}`;
+/** What that part of a bullet says now, and what it says after this edit. */
+const saysNow = (node: Node | undefined, d: Draft) => JSON.stringify(d.t === 'set' ? node?.[d.f] ?? null : [node?.parent, node?.order]);
+const willSay = (d: Draft) => JSON.stringify(d.t === 'set' ? d.v ?? null : d.t === 'move' ? [d.parent, d.order] : null);
+/** Instead of what it says, when the owner changed it: also if that is what an earlier change had left. */
+const CHANGED = '';
 /** When that part of a bullet was changed last. */
 const changedAt = (node: Node | undefined, d: Draft) => (d.t === 'set' ? node?.st[d.f] : d.t === 'move' ? node?.st.move : node?.updated) ?? 0;
 /** When anybody did anything with it. That it is folded says nothing. */
@@ -87,13 +94,20 @@ export class Desk {
     // A list or a day stays when the first thing in it goes again: by then there is more in it.
     const undo = this.outline.run(drafts, { undo: false })
       .filter((d) => !(isDeleting(d) && isShared(d.id)));
+    const says = new Map<string, string>();
+    const noted = undo.map((d): Undo => {
+      if (d.t !== 'set' && d.t !== 'move') return d;
+      const left = says.get(partOf(d)) ?? saysNow(this.outline.get(d.id), d);
+      says.set(partOf(d), willSay(d));
+      return { ...d, left };
+    });
     let n = 0;
     this.save(() => {
       if (!undo.length) return;
       // The bullets say themselves when that was: `asLeft` compares it.
       const at = Math.max(...undo.map((d) => (isDeleting(d) ? touchedAt(this.outline.get(d.id)!) : changedAt(this.outline.get(d.id), d)))) || Date.now();
       n = Number(this.db.query('INSERT INTO agent_log (at, agent, what, node, undo) VALUES (?, ?, ?, ?, ?)')
-        .run(at, agent, what.slice(0, 300), node, JSON.stringify(undo)).lastInsertRowid);
+        .run(at, agent, what.slice(0, 300), node, JSON.stringify(noted)).lastInsertRowid);
     });
     return n ? { n, what, node, undo } : null;
   }
@@ -226,8 +240,11 @@ export class Desk {
     this.db.query('DELETE FROM agent_log WHERE at < ?').run(Date.now() - 90 * DAY);
   }
 
-  undo(n: number): boolean {
-    return this.takeBack(this.db.query('SELECT n, at, undo FROM agent_log WHERE n = ? AND undo IS NOT NULL').all(n)) > 0;
+  /** Says why it can't, or nothing. */
+  undo(n: number): string | null {
+    const rows = this.db.query('SELECT n, at, undo FROM agent_log WHERE n = ? AND undo IS NOT NULL').all(n);
+    if (!rows.length) return 'That was undone already';
+    return this.takeBack(rows) ? null : 'Something they did later changed the same thing again. Undo that first';
   }
 
   /** What was added and somebody went on with stays, and can still be undone by itself. Counts the changes of which nothing is left. */
@@ -239,6 +256,8 @@ export class Desk {
   private takeBack(rows: Record<string, unknown>[], isCareful = false): number {
     this.sync();
     const entries = this.asLeft(rows.map(readEntry), isCareful);
+    // Not half of one that was asked for by itself.
+    if (!isCareful && entries.some(({ rest }) => rest.length)) return 0;
     for (const entry of entries) {
       const drafts = this.withoutReviving(entry.drafts);
       this.outline.run([...this.moveOut(drafts, entry), ...drafts.map((d) => undoCheckIns(this.outline, d))], { undo: false });
@@ -251,7 +270,8 @@ export class Desk {
 
   /**
    * Only what is still as the agent left it. What was moved, set or deleted again since then was the owner, and stays so. What
-   * is on a page that agents do not see also stays there when somebody wrote in it since, or moved what it is in.
+   * is on a page that agents do not see also stays there when somebody wrote in it since, or moved what it is in. And what
+   * was changed again later by an agent waits for that to be undone.
    */
   private asLeft(entries: Entry[], isCareful: boolean): Left[] {
     const o = this.outline;
@@ -259,9 +279,19 @@ export class Desk {
     const last = new Map<string, number>();
     for (const { at, drafts } of entries) for (const d of drafts) for (const key of [d.id, partOf(d)]) if (!last.has(key)) last.set(key, at);
     const hidden = hiddenFrom({ journal: false });
-    const isLeft = (d: Draft) => {
+    // From the latest change back: what stands of what agents did after it, the nearest last, and what each part says by then.
+    const later = new Map<string, Undo[]>();
+    const says = new Map<string, string>();
+    const isBuiltOn = (d: Undo) => {
+      const after = later.get(partOf(d)) ?? [];
+      if (d.t === 'text') return after.some((l) => l.t === 'text' && l.base === d.v && l.v === d.base);
+      return d.left !== undefined && after.length > 0 && willSay(after.at(-1)!) === d.left;
+    };
+    const isUnchanged = (d: Undo) => (d.left === undefined ? changedAt(o.get(d.id), d) <= last.get(partOf(d))!
+      : !later.has(partOf(d)) && (says.get(partOf(d)) ?? saysNow(o.get(d.id), d)) === d.left);
+    const isLeft = (d: Undo) => {
       const at = last.get(partOf(d))!;
-      if ((d.t === 'set' || d.t === 'move') && changedAt(o.get(d.id), d) > at) return false;
+      if ((d.t === 'set' || d.t === 'move') && !isUnchanged(d)) return false;
       if (d.t !== 'move' || !isWithin(o, d.id, hidden) || isWithin(o, d.parent, hidden)) return true;
       const path = o.ancestors(d.id);
       // Where the page itself is says nothing about what is in it.
@@ -274,12 +304,26 @@ export class Desk {
     };
     const wentOn = (d: Draft) => isDeleting(d) && !o.isDeleted(d.id) && touchedAt(o.get(d.id)!) > last.get(d.id)!;
     const kept = new Set(isCareful ? entries.flatMap((e) => e.drafts.filter(wentOn).map((d) => d.id)) : []);
-    return entries.map((entry) => {
-      const drafts = entry.drafts.filter((d) => !kept.has(d.id) && isLeft(d));
+    const asked = new Set(entries.map(({ n }) => n));
+    const since = this.db.query('SELECT n, at, undo FROM agent_log WHERE n >= ? AND undo IS NOT NULL ORDER BY n DESC').all(entries.at(-1)?.n ?? 0);
+    return since.map(readEntry).flatMap((entry) => {
+      const rest: Undo[] = [];
+      const drafts: Draft[] = [];
+      for (const d of entry.drafts) {
+        const part = partOf(d);
+        if (!asked.has(entry.n) || kept.has(d.id) || isBuiltOn(d)) {
+          rest.push(d);
+          later.set(part, [...later.get(part) ?? [], d]);
+        } else if (isLeft(d)) {
+          drafts.push(d);
+          says.set(part, willSay(d));
+        } else says.set(part, CHANGED);
+      }
+      if (!asked.has(entry.n)) return [];
       // What stays gets no mirror in its old place either.
       const staying = new Set(entry.drafts.flatMap((d) => (d.t === 'move' && !drafts.includes(d) ? [d.id] : [])));
       return {
-        ...entry, ids: new Set(entry.drafts.map((d) => d.id)), rest: entry.drafts.filter((d) => kept.has(d.id)),
+        ...entry, ids: new Set(entry.drafts.map((d) => d.id)), rest,
         drafts: drafts.filter((d) => !(isRestoring(d) && staying.has(o.get(d.id)?.mirrorOf ?? ''))),
       };
     });
