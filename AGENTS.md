@@ -50,5 +50,6 @@
 7. **Say what is left for them:** the app on the [phone](README.md#android) and the [laptop](README.md#laptop), and a
    [second disk for the backups](README.md#backups).
 
-To update it later, run the command of step 3 again without anything behind `sh`.
-After a broken disk, the README has [the steps](README.md#after-a-broken-disk).
+To update it later, run the command of step 3 again without anything behind `sh`. The README also says how to
+[go back when an update breaks something](README.md#when-an-update-breaks-something), and what to do
+[after a broken disk](README.md#after-a-broken-disk).
