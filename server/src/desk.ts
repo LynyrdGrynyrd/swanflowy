@@ -1,4 +1,4 @@
-import { DAY, hiddenFrom, isPage, isShared, isWithin, moveTo, Outline, ROOT, undoCheckIns, type Access, type Agent, type AgentRun, type Draft, type LogEntry, type Node, type TextField, type UndoRun } from '@swanflowy/core';
+import { DAY, hiddenFrom, isMadeAlike, isPage, isShared, isWithin, moveTo, NEVER, Outline, ROOT, undoCheckIns, type Access, type Agent, type AgentRun, type Draft, type LogEntry, type Node, type TextField, type UndoRun } from '@swanflowy/core';
 import { allows } from './agents.ts';
 import { sha256 } from './auth.ts';
 import type { Database } from './db.ts';
@@ -30,6 +30,9 @@ type Left = Entry & { rest: Undo[]; ids: Set<string> };
 export interface Change { n: number; what: string; node: string | null; undo: Draft[] }
 /** What the agent can take back itself: what it needed to be allowed, what it asked for and was told, and how it left everything. */
 export interface OwnChange extends Change { by: Agent; at: number; needs: Access; asked: string; answer: Result | null; left: string }
+
+/** A line of an older version has no times. Then somebody may have been in that bullet before it. */
+const foundBy = (d: Undo, of: 'part' | 'whole', at: number): Times => d[of] ?? [of === 'whole' ? Number.MAX_SAFE_INTEGER : 0, at];
 
 const partOf = (d: Draft) => `${d.id} ${d.t === 'set' ? d.f : d.t}`;
 /** When that part of a bullet was changed last. */
@@ -161,7 +164,7 @@ export class Desk {
   tend(id: string, make: () => void): void {
     this.sync();
     const own = [...this.own.values()].flat().filter((c) => c.undo.some((d) => d.id === id) && this.isAsItLeft(c.by, c));
-    const changed = this.quietly([id], this.openLines(), make);
+    const changed = this.quietly(this.openLines(), new Set(), (about) => { about([{ id }]); make(); });
     for (const c of own) c.left = this.stateOf(c.by, c.undo);
     this.write(changed);
   }
@@ -181,7 +184,7 @@ export class Desk {
       if (!node) return null;
       const is = isDeleting(d) ? whole(node)
         // What was written there since must not come back to where the agent can read it.
-        : isHidden(d.id) ? [node, ...o.walk(d.id)].map(whole)
+        : this.hides({ journal: false }, d.id) ? [node, ...o.walk(d.id)].map(whole)
           : d.t === 'move' ? [node.parent, node.order]
             : d.t === 'set' || d.t === 'text' ? node[d.f] : node.files;
       const to = d.t === 'move' ? [isHidden(d.parent), o.isDeleted(d.parent), o.isInside(d.parent, d.id)] : null;
@@ -263,14 +266,16 @@ export class Desk {
     // Not half of one that was asked for by itself.
     if (!isCareful && entries.some(({ rest }) => rest.length)) return 0;
     this.save(() => {
-      const changed = new Set<Entry>();
-      for (const entry of entries) {
-        const gone = this.withoutReviving(entry.drafts);
-        const drafts = this.moveOut(gone, entry).map((d) => undoCheckIns(this.outline, d));
-        const run = () => this.outline.run(drafts, { undo: false });
-        for (const line of this.quietly(drafts.map(({ id }) => id), lines, run, { ...entry, drafts: gone })) changed.add(line);
-      }
-      this.write(changed);
+      const gone = new Set<Undo>();
+      this.write(this.quietly(lines, gone, (about) => {
+        for (const entry of entries) {
+          const back = this.withoutReviving(entry.drafts);
+          for (const d of back) gone.add(d);
+          const drafts = this.moveOut(back, entry).map((d) => undoCheckIns(this.outline, d));
+          about(drafts);
+          this.outline.run(drafts, { undo: false });
+        }
+      }));
       this.write(entries.map(({ n, rest }) => ({ n, drafts: rest })));
     });
     return entries.filter(({ rest }) => !rest.length).length;
@@ -285,25 +290,34 @@ export class Desk {
    * Does what is nobody going on with these bullets: what the server adds by itself, or an undo. Then the times in the log
    * still meet, as if what is `gone` had never been. Returns the lines that are different by that.
    */
-  private quietly(ids: string[], lines: readonly Entry[], make: () => void, gone?: Entry): Set<Entry> {
-    const times = () => new Map(ids.map((id) => [id, this.outline.get(id)]));
-    const before = times();
-    const out = new Map<string, Times>(gone?.drafts.flatMap((d) => timesOf(undefined, d).map(([of, key]) => [key, d[of] ?? [0, gone.at]] as const)));
-    make();
+  private quietly(lines: readonly Entry[], gone: ReadonlySet<Undo>, make: (about: (all: readonly { id: string }[]) => void) => void): Set<Entry> {
+    const before = new Map<string, Node | undefined>();
+    make((all) => { for (const { id } of all) if (!before.has(id)) before.set(id, this.outline.get(id)); });
     this.sync();
-    const after = times();
     const changed = new Set<Entry>();
+    // Back through them, by part: up to where the times meet, and what stays right after that.
+    const met = new Map<string, { until: number; next: Undo[] }>();
     for (const line of lines) {
-      for (const d of line.drafts.filter(({ id }) => before.has(id))) {
-        const now = timesOf(after.get(d.id), d);
-        for (const [i, [of, key, last]] of timesOf(before.get(d.id), d).entries()) {
-          let [was, at] = d[of] ?? [0, line.at];
-          const [from, to] = out.get(key) ?? [Infinity, 0];
-          if (gone && line.n > gone.n && was <= to) was = from;
-          if (last <= at || (last <= to && from <= at)) at = now[i]![2];
-          d[of] = [was, at];
+      const about = line.drafts.filter(({ id }) => before.has(id));
+      for (const isGone of [true, false]) {
+        const then: typeof met = new Map();
+        for (const d of about) {
+          if (gone.has(d) !== isGone) continue;
+          const now = timesOf(this.outline.get(d.id), d);
+          for (const [i, [of, key, last]] of timesOf(before.get(d.id), d).entries()) {
+            const [was, at] = foundBy(d, of, line.at);
+            const { until, next } = met.get(key) ?? { until: last, next: [] };
+            if (isGone) {
+              if (until <= at) for (const n of next) n[of] = [was, n[of]![1]];
+              then.set(key, { until: until <= at ? was : Infinity, next });
+            } else {
+              d[of] = [was, until <= at && !next.length ? now[i]![2] : at];
+              then.set(key, { until: was, next: [...then.get(key)?.next ?? [], d] });
+              changed.add(line);
+            }
+          }
         }
-        changed.add(line);
+        for (const it of then) met.set(...it);
       }
     }
     return changed;
@@ -324,7 +338,7 @@ export class Desk {
     const byOthers = { part: new Set<Undo>(), whole: new Set<Undo>() };
     const goBack = (found: Map<string, number>, e: Entry) => {
       const before = e.drafts.flatMap((d) => timesOf(o.get(d.id), d).map(([of, key, now]) => {
-        const [was, at] = d[of] ?? [0, e.at];
+        const [was, at] = foundBy(d, of, e.at);
         // Whoever did something else with that bullet went on with it, also when it was another agent.
         if (of === 'whole' && !asked.has(e)) return null;
         if ((found.get(key) ?? now) <= at) return [key, was] as const;
@@ -343,6 +357,7 @@ export class Desk {
     const later = new Map<string, Undo[]>();
     const places = new Map<string, string>();
     const guests = new Map<string, string[]>();
+    const back: Draft[] = [];
     const placeOf = (id: string) => places.get(id) ?? o.get(id)?.parent;
     const pathOf = (id: string) => {
       const path = new Set<string>();
@@ -350,15 +365,17 @@ export class Desk {
       return [...path];
     };
     const insideOf = (id: string) => {
-      const inside = new Set([id]);
+      const inside = new Set([id, ...o.deletedInside(id)]);
       for (const at of inside) for (const kid of [...o.children(at), ...guests.get(at) ?? []]) if (placeOf(kid) === at) inside.add(kid);
       return [...inside].slice(1).map((kid) => o.get(kid)!);
     };
     const isOut = (id: string) => isPage(id, hiddenFrom({ journal: false }));
     /** What it is in on a hidden page, when this takes it out of there. Where the page itself is says nothing about what is in it. */
     const leaves = (d: Undo & { t: 'move' }) => {
-      const path = pathOf(d.id).slice(1);
-      return path.some(isOut) && !pathOf(d.parent).some(isOut) ? path.slice(0, path.findLastIndex(isOut)) : null;
+      const [path, to] = [pathOf(d.id).slice(1), pathOf(d.parent)];
+      // From the private page to the journal is out as well: there are agents that see the journal.
+      const isHidden = [(id: string) => isPage(id, NEVER), isOut].find((is) => path.some(is) && !to.some(is));
+      return isHidden ? path.slice(0, path.findLastIndex(isHidden)) : null;
     };
     /** Whether that shows agents what somebody did there since. */
     const wouldShow = (d: Undo & { t: 'move' }, { at }: Entry) => {
@@ -366,18 +383,23 @@ export class Desk {
       if (!around) return false;
       const isNewer = (key: string, now: number) => (found.get(key) ?? now) > at;
       // What came into it later says so by its number, whatever the clocks say. After an undo, its own number is no longer from the move.
-      const { seq } = o.get(d.id)!;
+      const seq = o.get(d.id)?.seq ?? 0;
       const isLater = (n: Node) => !ids.has(n.id) && (n.seq > seq || (d.whole?.[1] ?? 0) > at);
-      return byOthers.whole.has(d) || around.some((id) => isNewer(`${id} move`, o.get(id)!.st.move ?? 0))
+      return byOthers.whole.has(d) || [...around, ...pathOf(d.parent)].some((id) => isNewer(`${id} move`, o.get(id)?.st.move ?? 0))
         || insideOf(d.id).some((n) => isNewer(n.id, touchedAt(n)) || isLater(n));
     };
     const isBuiltOn = (d: Undo) => (d.t === 'set' || d.t === 'move' ? later.has(partOf(d))
       : d.t === 'text' && !!later.get(partOf(d))?.some((l) => l.t === 'text' && l.base === d.v && l.v === d.base));
+    /** What agents put in the trash, and still is there. */
+    const trashed = since.flatMap(({ drafts }) => drafts.filter((d) => isRestoring(d) && o.get(d.id)?.deleted).map(({ id }) => id));
     /** It has no place to go back to, or would leave something without one. */
     const isInTheWay = (d: Undo) => {
-      if (d.t === 'set' && !isDeleting(d)) return false;
+      if (d.t === 'set' && d.f !== 'deleted') return false;
       const path = pathOf(d.t === 'move' ? d.parent : d.id);
-      return path.some((id) => o.get(id)?.deleted && later.has(`${id} deleted`))
+      // An agent took that place itself out of a hidden page since.
+      const cameOut = !path.some(isOut) && path.some((id) => later.get(`${id} move`)?.some((m) => m.t === 'move' && pathOf(m.parent).some(isOut)));
+      if (cameOut || isRestoring(d)) return cameOut;
+      return [...path, ...isDeleting(d) ? trashed.filter((id) => o.isInside(id, d.id)) : []].some((id) => o.get(id)?.deleted && later.has(`${id} deleted`))
         || (d.t === 'move' ? [...path.includes(d.id) ? path : [], ...leaves(d) ?? []] : isDeleting(d) ? o.children(d.id) : []).some((id) => later.has(`${id} move`));
     };
     return since.flatMap((entry) => {
@@ -385,13 +407,18 @@ export class Desk {
       const drafts: Undo[] = [];
       for (const d of entry.drafts) {
         if (asked.has(entry) && (d.t === 'set' || d.t === 'move') && byOthers.part.has(d)) continue;
+        // It was there before the agents, and one of them took it out of the trash again: a log line can go back there, the words of the owner can't.
+        if (isCareful && isDeleting(d) && d.part?.[0] && !isMadeAlike(d.id)) continue;
+        // The list that it was in is gone for good, and maybe that was in the journal.
+        if (isRestoring(d) && o.get(d.id)?.deleted && (o.get(d.id)!.st.move ?? 0) > Math.max(o.get(d.id)!.st.deleted!, d.whole?.[1] ?? 0)) continue;
         // The words of a to-do that repeats have its date, and wait together with the rest of it.
         if (!asked.has(entry) || (kept.has(d.id) && !isRestoring(d)) || isBuiltOn(d) || isInTheWay(d) || (d.t === 'text' && rest.some(({ id }) => id === d.id))) {
           rest.push(d);
           later.set(partOf(d), later.get(partOf(d)) ?? []);
           later.get(partOf(d))!.push(d);
-        } else if (d.t !== 'move' || !wouldShow(d, entry)) {
+        } else if (d.t !== 'move' || !(wouldShow(d, entry) || pathOf(d.parent).includes(d.id) || this.isGone(d.parent, [...back, ...entry.drafts]))) {
           drafts.push(d);
+          if (isRestoring(d)) back.push(d);
           if (d.t !== 'move') continue;
           places.set(d.id, d.parent);
           guests.set(d.parent, guests.get(d.parent) ?? []);
@@ -400,6 +427,8 @@ export class Desk {
       }
       goBack(found, entry);
       if (!asked.has(entry)) return [];
+      // What is not undone is still there.
+      for (const d of entry.drafts) if (!drafts.includes(d)) found.set(d.id, Infinity);
       // What stays gets no mirror in its old place either. What only waits does, later.
       const isMirrorOf = (moves: readonly Undo[]) => (d: Draft) => isRestoring(d) && moves.some((m) => m.t === 'move' && m.id === o.get(d.id)?.mirrorOf);
       const isWaiting = isMirrorOf(rest);
