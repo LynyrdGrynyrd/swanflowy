@@ -36,6 +36,13 @@ export type OnServer<T> = ReturnType<typeof useServer<T>>;
 /** In the place of what the server did not tell, or not yet. */
 export const NoAnswer = ({ now }: { now: undefined | null | false }) => <p>{now === undefined ? 'One moment…' : 'This shows when the server can be reached.'}</p>;
 
+/** What is seldom needed. It is loaded when it is opened, so that nobody waits for it at the start. */
+export function Later<T>({ load, children }: { load: () => Promise<T>; children: (loaded: T) => React.ReactNode }) {
+  const [now, setNow] = useState<T | null>();
+  useEffect(() => void load().then(setNow, () => setNow(null)), []);
+  return now ? children(now) : <p>{now === undefined ? 'One moment…' : 'This did not load. Reload the page when the server can be reached.'}</p>;
+}
+
 export const Attention = () => <b className="error">Need attention</b>;
 
 interface ServerPartProps<T> {

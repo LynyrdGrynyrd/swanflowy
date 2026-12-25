@@ -130,7 +130,7 @@ test('a document in Paperless is found while typing, and linked', async ({ app, 
     await write(app, 'About insurance\nPay the\nSell the car');
     await caretIn(app, 'Pay the');
     await app.keyboard.type(' [[insurance');
-    await expect(suggestions(app)).toHaveText(['About insurance']);
+    await expect(suggestions(app)).toHaveText(['About insurance', 'New page “insurance”Notes']);
     await app.keyboard.press('Escape');
 
     await app.goto(`${server.url}/#/settings`);
@@ -151,7 +151,7 @@ test('a document in Paperless is found while typing, and linked', async ({ app, 
     await caretIn(app, 'Pay the');
     await app.keyboard.press('Backspace');
     await app.keyboard.type('e');
-    await expect(suggestions(app)).toHaveText(['About insurance', 'Find “insurance” in Paperless']);
+    await expect(suggestions(app)).toHaveText(['About insurance', 'New page “insurance”Notes', 'Find “insurance” in Paperless']);
     expect(there.asked).toEqual([]);
     await app.keyboard.press('ArrowUp');
     await app.keyboard.press('Enter');
@@ -194,11 +194,16 @@ test('what is typed while Paperless looks counts more than what it finds, and it
     await app.keyboard.type(' [[');
     await told;
     const answered = () => app.waitForResponse('**/api/services/documents?*');
+    // It is the last line.
+    const look = async () => {
+      await app.keyboard.press('ArrowUp');
+      await app.keyboard.press('Enter');
+    };
     const slowly = async (act: () => Promise<unknown>) => {
       let go = () => {};
       there.hold = new Promise((done) => { go = done; });
       const answer = answered();
-      await app.keyboard.press('Enter');
+      await look();
       await expect(suggestions(app)).toHaveText(['Looking in Paperless…']);
       // Pressed once more, it goes on looking.
       await app.keyboard.press('Enter');
@@ -211,7 +216,7 @@ test('what is typed while Paperless looks counts more than what it finds, and it
     await app.keyboard.type('insuranc');
     await app.keyboard.type('e');
     await slowly(() => app.keyboard.type('s'));
-    await expect(suggestions(app)).toHaveText(['Find “insurances” in Paperless']);
+    await expect(suggestions(app)).toHaveText(['New page “insurances”Notes', 'Find “insurances” in Paperless']);
     await app.keyboard.press('Backspace');
     await slowly(() => app.keyboard.press('Escape'));
     await expect(suggestions(app)).toHaveCount(0);
@@ -222,18 +227,18 @@ test('what is typed while Paperless looks counts more than what it finds, and it
 
     await caretIn(app, 'Pay');
     await app.keyboard.type(']] and [[boat trip');
-    await app.keyboard.press('Enter');
+    await look();
     await expect(app.locator('.toast')).toHaveText('Paperless has nothing for “boat trip”. It looks for whole words; boat* finds what begins like that.');
     await expect.poll(() => focusedText(app)).toBe('Pay [[insurance ]] and [[boat trip|');
 
     // Not reachable is said, and nothing is lost.
     there.close();
     await app.keyboard.type('s');
-    await app.keyboard.press('Enter');
+    await look();
     await expect(app.locator('.toast')).toContainText('The server can’t reach localhost');
     await app.context().setOffline(true);
     await app.keyboard.type('!');
-    await app.keyboard.press('Enter');
+    await look();
     await expect(app.locator('.toast')).toHaveText('Can’t reach the server');
     await expect.poll(() => outlineOf(app)).toEqual(['Pay [[insurance ]] and [[boat trips!']);
     await app.context().setOffline(false);
@@ -250,8 +255,7 @@ test('with a server that knows nothing of Paperless, there is no such part and n
   await app.keyboard.type(' [[');
   await told;
   await app.keyboard.type('insurance');
-  await expect(bullet(app, 'Pay')).toContainText('[[insurance');
-  await expect(suggestions(app)).toHaveCount(0);
+  await expect(suggestions(app)).toHaveText(['New page “insurance”Notes']);
   await app.goto(`${server.url}/#/settings`);
   await part(app, 'Voice notes');
   await expect(app.getByRole('heading', { name: 'Links' })).toBeVisible();

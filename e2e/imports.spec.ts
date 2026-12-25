@@ -180,3 +180,18 @@ test('a damaged file in a copy is left out, and it says so', async ({ app, serve
   await expect(app.locator('.toast')).toHaveText(/^Brought back 1 file of bullets that are here\. 1 damaged file left out/);
   await expect.poll(async () => (await app.request.get(`${server.url}/api/files/${files[0]!.hash}`)).text()).toBe('a contract');
 });
+
+test('what is only loaded when it is opened says so when that fails', async ({ app: page, server }) => {
+  // Over plain http, the browser keeps nothing of the app for later.
+  await page.context().addInitScript(() => delete (Navigator.prototype as { serviceWorker?: unknown }).serviceWorker);
+  await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.unregister());
+  await page.goto(`${server.url}/#/settings`);
+  await page.reload();
+  await page.route('**/assets/BringOver-*.js', (route) => route.fulfill({ status: 404 }));
+  await part(page, 'Bring things over');
+  await expect(page.getByText('This did not load. Reload the page when the server can be reached.')).toBeVisible();
+  await page.unroute('**/assets/BringOver-*.js');
+  await page.reload();
+  await part(page, 'Bring things over');
+  await expect(page.getByText('From Todoist', { exact: true })).toBeVisible();
+});

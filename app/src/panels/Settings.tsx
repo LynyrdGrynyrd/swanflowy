@@ -14,9 +14,9 @@ import { Links } from './Links.tsx';
 import { LubeLogger } from './LubeLogger.tsx';
 import { lastCopy } from './OnlyHere.tsx';
 import { Paperless } from './Paperless.tsx';
-import { NoAnswer, Part, ServerPart, useDevice, useServer } from './Part.tsx';
+import { Later, NoAnswer, Part, ServerPart, useDevice, useServer } from './Part.tsx';
 import { SigningIn } from './SigningIn.tsx';
-import { BringOver, Clipper, Export } from './Transfer.tsx';
+import { Clipper, Export } from './Transfer.tsx';
 import { VoiceNotes } from './VoiceNotes.tsx';
 import { Weather } from './Weather.tsx';
 
@@ -57,7 +57,7 @@ export function SettingsPage() {
       <Group title="Your data">
         {hasServer && <Backups />}
         <Part title="Copy and export" now={hasServer ? undefined : lastCopy() ? `Last copy ${describeMoment(lastCopy(), false)}` : 'No copy yet'}>{() => <Export />}</Part>
-        <Part title="Bring things over">{() => <BringOver hasServer={hasServer} />}</Part>
+        <Part title="Bring things over">{() => <Later load={() => import('./BringOver.tsx')}>{({ BringOver }) => <BringOver hasServer={hasServer} />}</Later>}</Part>
         {hasServer && <Part title="Other services" now="Calendars, weather, voice…" holds={['Calendars', 'Weather', 'Links', 'Voice notes', 'LubeLogger', 'Paperless']}>{() => <OtherServices />}</Part>}
       </Group>
       {hasServer && (
