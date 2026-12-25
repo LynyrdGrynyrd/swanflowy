@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { constants, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync, type Dirent } from 'node:fs';
 import { access, mkdir, readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { DAY, formatDate, type BackupStatus } from '@swanflowy/core';
 import { Agents } from './agents.ts';
 import { Auth } from './auth.ts';
-import { ACCESS, makeTables, type Database } from './db.ts';
+import { goOnFrom, makeTables, type Database } from './db.ts';
 import { Desk } from './desk.ts';
 import { Files, flush, putInPlace } from './files.ts';
 
@@ -218,23 +218,7 @@ export function restoreBackup(dir: string, backup: string, keepNewer = false): s
   for (const suffix of ['-wal', '-shm']) rmSync(live + suffix, { force: true });
   copyFileSync(backup, live);
   const db = new DatabaseSync(live);
-  makeTables(db);
-  // A new identity tells every device to compare notes with the server from scratch. Those with the old one went on from here.
-  db.exec(`
-    DELETE FROM meta WHERE key IN ('went_back', 'lost');
-    INSERT INTO meta SELECT 'lost', value FROM meta WHERE key = 'epoch';
-    DELETE FROM versions WHERE node LIKE '~%';
-  `);
-  db.prepare(`UPDATE meta SET value = ? WHERE key = 'epoch'`).run(randomUUID());
-  if (!keepNewer) db.prepare(`INSERT INTO meta VALUES ('went_back', '1')`).run();
-  if (replaced) {
-    // The outline goes back in time, but not who may get in: a device, passkey or agent that was removed since has to stay out,
-    // and the others go on.
-    db.prepare('ATTACH ? AS replaced').run(aside);
-    for (const table of ACCESS.tables) db.exec(`DELETE FROM main.${table}; INSERT INTO main.${table} SELECT * FROM replaced.${table}`);
-    const keys = `key IN ('${ACCESS.keys.join("', '")}')`;
-    db.exec(`DELETE FROM main.meta WHERE ${keys}; INSERT INTO main.meta SELECT * FROM replaced.meta WHERE ${keys}`);
-  }
+  goOnFrom(db, keepNewer, replaced ? aside : null);
   db.close();
   flush(live);
   flush(dir);

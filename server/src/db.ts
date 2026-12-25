@@ -67,6 +67,29 @@ export function makeTables(sql: DatabaseSync): void {
   }
 }
 
+/**
+ * Makes a backup the database to go on from, in the place of the one that was `replaced`, or null when that can't be read. A new
+ * identity tells every device to compare notes with the server from scratch. Those with the old one went on from here: with
+ * `keepNewer` what they have wins, and otherwise what is here. See 'lost' in core/src/apply.ts.
+ */
+export function goOnFrom(sql: DatabaseSync, keepNewer: boolean, replaced: string | null): void {
+  makeTables(sql);
+  sql.exec(`
+    DELETE FROM meta WHERE key IN ('went_back', 'lost');
+    INSERT INTO meta SELECT 'lost', value FROM meta WHERE key = 'epoch';
+    DELETE FROM versions WHERE node LIKE '~%';
+  `);
+  sql.prepare(`UPDATE meta SET value = ? WHERE key = 'epoch'`).run(randomUUID());
+  if (!keepNewer) sql.prepare(`INSERT INTO meta VALUES ('went_back', '1')`).run();
+  if (!replaced) return;
+  // The outline goes back in time, but not who may get in: a device, passkey or agent that was removed since has to stay out,
+  // and the others go on.
+  sql.prepare('ATTACH ? AS replaced').run(replaced);
+  for (const table of ACCESS.tables) sql.exec(`DELETE FROM main.${table}; INSERT INTO main.${table} SELECT * FROM replaced.${table}`);
+  const keys = `key IN ('${ACCESS.keys.join("', '")}')`;
+  sql.exec(`DELETE FROM main.meta WHERE ${keys}; INSERT INTO main.meta SELECT * FROM replaced.meta WHERE ${keys}`);
+}
+
 const PAGE = 2000;
 /** Typing goes on in the same version until there was a pause this long, or until much of it is taken out. */
 const PAUSE = 10 * 60_000;
