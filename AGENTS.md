@@ -19,7 +19,8 @@
 
 3. **Install it**, with the folder and the time zone that they want. The README says which folder is best on a NAS. With both
    given, it asks nothing. Leave out `--behind-proxy` when the proxy is not on this machine, or in a container with a network
-   of its own, or when they want no https.
+   of its own, or when they want no https. When another program has port 8420, add `--port <another>`, and have the https
+   address lead to that one. Inside the container it is still 8420.
 
    ```sh
    curl -fsSL https://raw.githubusercontent.com/lynyrdgrynyrd/swanflowy/main/install.sh | sh -s -- --folder ~/swanflowy --time-zone America/New_York --behind-proxy
@@ -45,7 +46,12 @@
    ```
 
    It prints the key once, and the command that connects Claude Code. Other programs need the address and the key. Keep the
-   key out of files that others can read. Then check it: ask for the tasks, or add a note that says hello.
+   key out of files that others can read. Then ask for the tasks. When the session that is running does not have the tools
+   yet, the next one will. Until then, this shows whether the key works:
+
+   ```sh
+   curl https://<the address>/api/v1/tasks -H "Authorization: Bearer <key>" -H "Content-Type: application/json" -d '{}'
+   ```
 
 7. **Say what is left for them:** the app on the [phone](README.md#android) and the [laptop](README.md#laptop), and a
    [second disk for the backups](README.md#backups).
