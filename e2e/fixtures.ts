@@ -109,7 +109,8 @@ export const test = base.extend<Fixtures>({
       page.on('pageerror', (e) => problems.push(String(e.stack)));
       page.on('console', (m) => { if (m.type() === 'error' && !EXPECTED.test(m.text())) problems.push(m.text()); });
       // Without an address a phone starts on Today.
-      await page.goto(`${server.url}/#/`);
+      // Not until it is loaded: that news from Firefox gets lost now and then, with all of the page there.
+      await page.goto(`${server.url}/#/`, { waitUntil: 'commit' });
       await page.waitForSelector('.outline');
       return page;
     });

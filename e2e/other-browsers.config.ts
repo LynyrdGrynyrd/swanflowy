@@ -18,6 +18,8 @@ const needsPhone = [
   /Today says at once that reminders are off/,
   /on a phone: a to-do in one tap/,
 ];
+// Without a window, only text and web pages get on the clipboard of Firefox.
+const needsWindow = [/cutting and pasting a bullet moves its attachments/];
 const notInWebKit = [
   // Tests get a private window, and WebKit keeps no files in one. In a usual window it does.
   /a picture opens on the whole screen/,
@@ -44,6 +46,6 @@ export default defineConfig(usual, {
   use: { launchOptions: {} },
   projects: [
     { name: 'webkit', use: { browserName: 'webkit' }, grepInvert: [...needsChromium, ...needsPhone, ...notInWebKit] },
-    { name: 'firefox', use: { browserName: 'firefox' }, grepInvert: [...needsChromium, ...needsPhone] },
+    { name: 'firefox', use: { browserName: 'firefox' }, grepInvert: [...needsChromium, ...needsPhone, ...needsWindow] },
   ],
 });

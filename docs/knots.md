@@ -28,7 +28,7 @@ Knotted code that was looked for and untangled. A next run starts with what was 
 
 - `core/src/merge.ts` has its own pattern for dates. It is looser, so that a “9:00” typed by hand stays in one piece when two edits are merged.
 - `server/src/tools.ts` writes names and paths in its own way. Agents see those, so it is a public interface.
-- `core`: `commands.ts`, `apply.ts` and `outline.ts` import types from each other, and so do `search.ts` and `rows.ts`. Nothing happens at run time.
+- `core`: `search.ts` and `rows.ts` import from each other, but one of them only a type. Nothing happens at run time.
 
 **Known limits, left alone**
 
@@ -121,7 +121,7 @@ not certain.
 **Left out: small, or not worth it**
 
 - How far a goal has come is said in two ways (`JournalPage.tsx`, `Tracked.tsx`), and so is “1 day, 2 days” in a dozen places.
-- Moving a to-do to another day, with its time and rhythm, is put together in four places. They do the same.
+- Moving a to-do to another day, with its time and rhythm, is put together in three places. They do the same.
 - *Other services* are listed twice in `Settings.tsx`, and once more in the browser tests.
 - Links, weather and LubeLogger each have a loop that waits, asks and tries again. See run 2 about a common system.
 - `again: true` means two things in edits. Another name would be another kind of edit.

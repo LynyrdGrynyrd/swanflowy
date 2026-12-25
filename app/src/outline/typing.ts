@@ -3,7 +3,7 @@ import { outline } from '../data/engine.ts';
 import { focusLater, isTitle, linger, live, run } from '../screen.ts';
 import { redraw, ui, UNSELECTED } from '../ui.ts';
 import { enter, joinUp, redo, undo } from './actions.ts';
-import { caretIn, endIn, openDates } from './caret.ts';
+import { caretIn, endIn, openDates, setCaret } from './caret.ts';
 import { composition, refreshEditable, shown } from './Editable.tsx';
 import { activeSpot, rowBeside, spotOf, type Area, type Spot } from './spot.ts';
 import { suggestKey, updateSuggest } from './suggest.ts';
@@ -100,7 +100,12 @@ export function join(root: HTMLElement, spot: Spot, forward: boolean): boolean {
 export function attachTyping({ root, signal, on }: Area) {
   document.addEventListener('selectionchange', () => {
     const spot = !composition.active && activeSpot();
-    if (spot) openDates(spot.el);
+    if (!spot) return;
+    openDates(spot.el);
+    // In Firefox, the key End goes behind the label of a date.
+    const length = spot.el.textContent!.length;
+    const end = endIn(spot.el);
+    if (end && end < length && caretIn(spot.el)?.start === length) setCaret(spot.el, length - spot.el.lastElementChild!.textContent!.length);
   }, { signal });
   on('compositionstart', () => { composition.active = true; });
   on('compositionend', (e) => {

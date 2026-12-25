@@ -253,7 +253,7 @@ open Swanflowy on every device and wait for *Everything is synced*. Otherwise wo
    ```sh
    docker compose stop
    sudo mv data data-empty && sudo mkdir -m 700 data
-   sudo cp -r /mnt/disk2/swanflowy/files /mnt/disk2/swanflowy/backups data/
+   sudo cp -r /mnt/disk2/swanflowy/. data/
    sudo chown -R 1000:1000 data
    sudo ls data/backups                             # take the .db with the latest date in its name
    docker compose run --rm swanflowy swanflowy restore --keep-newer /data/backups/<file>.db
@@ -279,7 +279,7 @@ Changing the password disconnects all agents unless you untick that; `reset-pass
   day stay as they are, and so does an answer that you wrote yourself.
 - An agent can open what is attached to a bullet that it sees. It gets pictures and text as they are, and for other files, and
   for large ones, a link that works once, within ten minutes.
-- Its search takes words as they are spelled. Only yours forgives a typo.
+- Its search takes words as they are spelled, and asks whether you meant another one. Only yours forgives a typo.
 
 **Programs on your computer or network**, such as Claude Code, Codex, Gemini CLI or a script. Make a key; the page then
 shows the command for Claude Code. Give every agent or chat a key of its own: two that share one can overwrite each other's

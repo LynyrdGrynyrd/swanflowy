@@ -474,7 +474,7 @@ test('on a Mac: its own keys, and its own names for them', async ({ device }) =>
   await expect(mac.locator('[data-command=delete] kbd')).toHaveText('⌘⇧⌫');
 });
 
-test('a date is a word, also while its bullet is edited', async ({ app }) => {
+test('a date is a word, also while its bullet is edited', async ({ app, browserName }) => {
   await write(app, `
     Dentist @2030-01-03
     Call @2030-01-04 Ana
@@ -500,12 +500,13 @@ test('a date is a word, also while its bullet is edited', async ({ app }) => {
   await app.keyboard.press('Delete');
   await caretIn(app, 'Call');
   await app.keyboard.press('Home');
-  for (let i = 0; i < 6; i++) await app.keyboard.press('ArrowRight');
+  // Firefox also stops between a date and the space behind it.
+  const across = browserName === 'firefox' ? 2 : 1;
+  for (let i = 0; i < 5 + across; i++) await app.keyboard.press('ArrowRight');
   await expect.poll(() => focusedText(app)).toBe('Call @2030-01-04 |Ana');
   await app.keyboard.press('Shift+ArrowRight');
   await app.keyboard.type('B');
-  await app.keyboard.press('ArrowLeft');
-  await app.keyboard.press('ArrowLeft');
+  for (let i = 0; i < 1 + across; i++) await app.keyboard.press('ArrowLeft');
   await app.keyboard.type('x');
   await expect.poll(() => outlineOf(app)).toEqual([expect.stringMatching(/^Dentist at 5 ?$/), 'new', 'Call x @2030-01-04 Bna', 'Plain']);
   await app.keyboard.press('Delete');
