@@ -18,6 +18,7 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -31,11 +32,15 @@ final class Reminders {
     static final String REVEAL = "app.swanflowy.REVEAL";
     private static final String CHANNEL = "reminders";
     private static final String LIST = "list";
+    /** What the app has handed over since it last knew everything. */
+    private static final String HANDED = "handed";
     /** The buttons on a notification. */
     static final String DONE = "app.swanflowy.DONE";
     static final String SNOOZE = "app.swanflowy.SNOOZE";
     private static final long HOUR = 60 * 60 * 1000;
     private static final String ANSWERED = "answered";
+    /** The token that the server did not accept, once that was said. Also the name of the notification that says so. */
+    private static final String REFUSED = "refused";
 
     private Reminders() {}
 
@@ -52,7 +57,19 @@ final class Reminders {
         return items;
     }
 
-    static synchronized void update(Context context, List<Item> fresh, boolean keep) {
+    /**
+     * The app's own list. When the app is `behind` the server, what it never handed over can only have been fetched, and
+     * stays. What it handed over and has no more was completed or moved in it, and goes.
+     */
+    static synchronized void handOver(Context context, List<Item> fresh, boolean behind) {
+        Set<String> handed = new HashSet<>();
+        if (behind) handed.addAll(store(context).getStringSet(HANDED, Set.of()));
+        for (Item item : fresh) handed.add(item.origin());
+        store(context).edit().putStringSet(HANDED, handed).commit();
+        update(context, fresh, (item) -> behind && !handed.contains(item.origin()));
+    }
+
+    static synchronized void update(Context context, List<Item> fresh, Predicate<Item> keep) {
         save(context, Agenda.update(load(context), fresh, keep, System.currentTimeMillis(), ZoneId.systemDefault()));
         run(context);
     }
@@ -82,7 +99,7 @@ final class Reminders {
         context.getSystemService(NotificationManager.class).cancel(item.key().hashCode());
         long now = System.currentTimeMillis();
         List<Item> items = load(context);
-        items.removeIf((other) -> other.isAbout(item.id(), item.of()));
+        items.removeIf((other) -> other.origin().equals(item.origin()));
         if (SNOOZE.equals(intent.getAction())) items.add(new Item(item.id(), Agenda.wall(now + HOUR, ZoneId.systemDefault()), item.title(), item.of()));
         save(context, items);
         run(context);
@@ -117,40 +134,59 @@ final class Reminders {
         store(context).edit().putString(ANSWERED, left.toString()).commit();
     }
 
+    /** Where to ask for new reminders. With another token, that the phone was signed out is old news. */
+    static synchronized void connect(Context context, String url, String token) {
+        SharedPreferences store = store(context);
+        if (!token.equals(store.getString("token", ""))) context.getSystemService(NotificationManager.class).cancel(REFUSED, 0);
+        store.edit().putString("url", url).putString("token", token).apply();
+    }
+
+    /** Says so once, unless somebody signed in again while the server was asked. */
+    static synchronized void signedOut(Context context, String token) {
+        SharedPreferences store = store(context);
+        if (!token.equals(store.getString("token", "")) || token.equals(store.getString(REFUSED, null))) return;
+        store.edit().putString(REFUSED, token).commit();
+        context.getSystemService(NotificationManager.class).notify(
+            REFUSED, 0, notification(context, 0, new Intent(context, MainActivity.class), context.getString(R.string.signed_out), context.getString(R.string.sign_in)).build()
+        );
+    }
+
     static boolean isExact(Context context) {
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.S || context.getSystemService(AlarmManager.class).canScheduleExactAlarms();
     }
 
     private static void show(Context context, Item item, long time) {
-        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        int number = item.key().hashCode();
+        Intent open = new Intent(context, MainActivity.class).putExtra(REVEAL, item.id());
+        context.getSystemService(NotificationManager.class).notify(
+            number,
+            notification(context, number, open, item.title(), DateFormat.getTimeFormat(context).format(new Date(time)))
+                .setCategory(android.app.Notification.CATEGORY_REMINDER)
+                .setWhen(time)
+                .setShowWhen(true)
+                .addAction(button(context, item, DONE, R.string.done))
+                .addAction(button(context, item, SNOOZE, R.string.snooze))
+                .build()
+        );
+    }
+
+    /** What all notifications have in common. A tap opens the app. */
+    private static android.app.Notification.Builder notification(Context context, int number, Intent open, String title, String text) {
         NotificationChannel channel = new NotificationChannel(
             CHANNEL, context.getString(R.string.reminders), NotificationManager.IMPORTANCE_HIGH
         );
         channel.enableVibration(true);
-        manager.createNotificationChannel(channel);
-
-        int number = item.key().hashCode();
-        Intent open = new Intent(context, MainActivity.class)
-            .putExtra(REVEAL, item.id())
-            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        manager.notify(
-            number,
-            new android.app.Notification.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_reminder)
-                .setColor(context.getColor(R.color.accent))
-                .setContentTitle(item.title())
-                .setContentText(DateFormat.getTimeFormat(context).format(new Date(time)))
-                .setCategory(android.app.Notification.CATEGORY_REMINDER)
-                .setWhen(time)
-                .setShowWhen(true)
-                .setAutoCancel(true)
-                .addAction(button(context, item, DONE, R.string.done))
-                .addAction(button(context, item, SNOOZE, R.string.snooze))
-                .setContentIntent(
-                    PendingIntent.getActivity(context, number, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
-                )
-                .build()
-        );
+        context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
+        open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return new android.app.Notification.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_reminder)
+            .setColor(context.getColor(R.color.accent))
+            .setContentTitle(title)
+            .setContentText(text)
+            .setAutoCancel(true)
+            .setContentIntent(
+                PendingIntent.getActivity(context, number, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
+            );
     }
 
     private static android.app.Notification.Action button(Context context, Item item, String action, int label) {

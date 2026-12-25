@@ -16,6 +16,7 @@ const needsPhone = [
   /a phone: touch, toolbar, long texts fit/,
   /on a phone the date dialog fits/,
   /Today says at once that reminders are off/,
+  /the phone (hands over its reminders|says when it may know less)/,
   /on a phone: a to-do in one tap/,
 ];
 // Without a window, only text and web pages get on the clipboard of Firefox.

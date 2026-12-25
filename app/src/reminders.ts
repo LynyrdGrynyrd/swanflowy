@@ -2,15 +2,15 @@ import { registerPlugin } from '@capacitor/core';
 import { DAY, finishReminder, parseDate, remindersAround, remindersIn, type Answered, type Reminder } from '@swanflowy/core';
 import { reveal } from './address.ts';
 import { isNative } from './data/api.ts';
-import { api, outline, sync } from './data/engine.ts';
+import { api, onSynced, outline, sync } from './data/engine.ts';
 import { save, saved, toast, ui } from './ui.ts';
 
 export type Permission = 'unknown' | 'granted' | 'inexact' | 'ask' | 'denied' | 'unavailable';
 
 /** Our own Android code (see android/app/src/main/java). It keeps working while the app is closed. */
 interface RemindersPlugin {
-  /** `unsent`: the server does not have all of these yet. */
-  schedule(options: { reminders: Reminder[]; unsent: boolean }): Promise<void>;
+  /** `unsent`: the server does not have all of these yet. `behind`: the server may have more, which the closed app fetched. */
+  schedule(options: { reminders: Reminder[]; unsent: boolean; behind: boolean }): Promise<void>;
   /** What was marked as done on a notification since the last time. */
   answered(): Promise<{ done: Answered[] }>;
   /** Lets the phone ask the server for reminders added on other devices. */
@@ -45,13 +45,17 @@ async function offer() {
   toast('Get a notification when it is time?', { label: 'Allow', run: () => void askPermission() }, 0);
 }
 
+/** Whether the app on the phone has heard from the server since it last came to the front. */
+let isCurrent = false;
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function plan() {
   const list = upcoming();
   if (list.length) void offer();
   if (isNative) {
-    void plugin.schedule({ reminders: list, unsent: outline.pendingCount > 0 }).catch(console.error);
+    // Signed out, it knows no more than without a connection.
+    const behind = sync.get().state !== 'local' && !isCurrent;
+    void plugin.schedule({ reminders: list, unsent: outline.pendingCount > 0, behind }).catch(console.error);
     return;
   }
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
@@ -91,9 +95,9 @@ export function startReminders() {
     timer = setTimeout(plan, 1500);
   };
   outline.subscribe(soon);
-  setInterval(plan, isNative ? 3_600_000 : 60_000);
   plan();
   if (isNative) {
+    onSynced(() => { isCurrent = true; });
     const tell = () => void plugin.connect({ url: api.url, token: api.token ?? '' }).catch(console.error);
     let known = api;
     sync.subscribe(() => {
@@ -109,8 +113,12 @@ export function startReminders() {
     catchUp();
     // Also when only the notifications were in front of it.
     addEventListener('focus', catchUp);
-    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && catchUp());
+    document.addEventListener('visibilitychange', () => {
+      isCurrent = false;
+      if (document.visibilityState === 'visible') catchUp();
+    });
   } else {
+    setInterval(plan, 60_000);
     navigator.serviceWorker?.addEventListener('message', (e: MessageEvent<{ reveal?: string }>) => e.data?.reveal && reveal(e.data.reveal));
   }
 }

@@ -65,8 +65,12 @@ public class RemindersTest {
     /** As if the item had been handed over before its time. */
     private void know(Item... items) throws Exception {
         JSONArray array = new JSONArray();
-        for (Item i : items) array.put(new JSONObject().put("id", i.id()).put("at", i.at()).put("title", i.title()).put("of", i.of()));
+        for (Item i : items) array.put(json(i));
         Reminders.store(app).edit().putString("list", array.toString()).commit();
+    }
+
+    private static JSONObject json(Item item) throws Exception {
+        return new JSONObject().put("id", item.id()).put("at", item.at()).put("title", item.title()).put("of", item.of());
     }
 
     private Long alarm() {
@@ -83,11 +87,11 @@ public class RemindersTest {
     @Test
     public void setsOneAlarmForTheFirstReminder() {
         Item soon = item("soon", 10);
-        Reminders.update(app, List.of(item("later", 60), soon), false);
+        Reminders.handOver(app, List.of(item("later", 60), soon), false);
         assertEquals(soon.time(ZoneId.systemDefault()), alarm());
         assertEquals(1, shadowOf(app.getSystemService(AlarmManager.class)).getScheduledAlarms().size());
         assertEquals(List.of(), shown());
-        Reminders.update(app, List.of(), false);
+        Reminders.handOver(app, List.of(), false);
         assertNull(alarm());
     }
 
@@ -100,7 +104,7 @@ public class RemindersTest {
         assertEquals(later.time(ZoneId.systemDefault()), alarm());
 
         notifications.cancelAll();
-        Reminders.update(app, List.of(now, later), false);
+        Reminders.handOver(app, List.of(now, later), false);
         new ReminderReceiver().onReceive(app, new Intent(Intent.ACTION_BOOT_COMPLETED));
         assertEquals(List.of(), shown());
         assertEquals(later.time(ZoneId.systemDefault()), alarm());
@@ -162,14 +166,7 @@ public class RemindersTest {
         String next = item("water", 1440).at();
         int[] status = { 200 };
         List<String> asked = new ArrayList<>();
-        ServerSocket server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress());
-        Thread thread = new Thread(() -> {
-            try {
-                for (;;) answer(server.accept(), status[0], "[{\"id\":\"water\",\"at\":\"" + next + "\",\"title\":\"Water\"}]", asked);
-            } catch (IOException e) {
-                // closed: the test is over
-            }
-        });
+        ServerSocket server = serve(status, "[{\"id\":\"water\",\"at\":\"" + next + "\",\"title\":\"Water\"}]", asked);
         know(water);
         Reminders.run(app);
         press("Done");
@@ -179,7 +176,6 @@ public class RemindersTest {
         refresh(); // nobody is there
         assertEquals(1, Reminders.answered(app).length());
         Reminders.store(app).edit().putString("url", "http://127.0.0.1:" + server.getLocalPort()).commit();
-        thread.start();
         try {
             status[0] = 404; // a server from before there were buttons
             refresh();
@@ -217,15 +213,7 @@ public class RemindersTest {
         Item mine = item("mine", 30), theirs = item("theirs", 20);
         int[] status = { 200 };
         List<String> asked = new ArrayList<>();
-        ServerSocket server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress());
-        Thread thread = new Thread(() -> {
-            try {
-                for (;;) answer(server.accept(), status[0], "[{\"id\":\"theirs\",\"at\":\"" + theirs.at() + "\",\"title\":\"Thé 🍵\"}]", asked);
-            } catch (IOException e) {
-                // closed: the test is over
-            }
-        });
-        thread.start();
+        ServerSocket server = serve(status, "[{\"id\":\"theirs\",\"at\":\"" + theirs.at() + "\",\"title\":\"Thé 🍵\"}]", asked);
         try {
             know(mine);
             Reminders.store(app).edit().putString("url", "http://127.0.0.1:" + server.getLocalPort())
@@ -254,6 +242,92 @@ public class RemindersTest {
         assertNotNull(alarm());
     }
 
+    @Test
+    public void keepsWhatWasFetchedWhileTheAppIsBehind() throws Exception {
+        Item mine = item("mine", 30), theirs = item("theirs", 20);
+        String both = "[" + json(mine) + "," + json(theirs) + "]";
+        Reminders.handOver(app, List.of(mine), false);
+        try (ServerSocket server = serve(new int[] { 200 }, both, new ArrayList<>())) {
+            Reminders.store(app).edit().putString("url", "http://127.0.0.1:" + server.getLocalPort()).commit();
+            refresh();
+
+            // The app opens without a connection, and only knows its own.
+            Reminders.handOver(app, List.of(mine), true);
+            assertEquals(List.of("mine", "theirs"), ids());
+            assertEquals(theirs.time(ZoneId.systemDefault()), alarm());
+
+            // What is completed in it does not come back, also when the server still has it.
+            Reminders.handOver(app, List.of(), true);
+            assertEquals(List.of("theirs"), ids());
+            refresh();
+            Reminders.handOver(app, List.of(), true);
+            assertEquals(List.of("theirs"), ids());
+        }
+        // One that was snoozed is still the same one.
+        Item snoozed = new Item("theirs", minutesFromNow(60), "Title of theirs", theirs.at());
+        know(snoozed);
+        Reminders.handOver(app, List.of(), true);
+        assertEquals(List.of("theirs"), ids());
+
+        // As soon as the app has heard from the server, it knows better.
+        Reminders.handOver(app, List.of(theirs), false);
+        assertEquals(2, stored().length());
+        Reminders.handOver(app, List.of(), true);
+        assertEquals(List.of(), ids());
+        know(theirs);
+        Reminders.handOver(app, List.of(mine), false);
+        assertEquals(List.of("mine"), ids());
+    }
+
+    @Test
+    public void saysOnceThatThePhoneWasSignedOut() throws Exception {
+        int[] status = { 401 };
+        try (ServerSocket server = serve(status, "[]", new ArrayList<>())) {
+            String url = "http://127.0.0.1:" + server.getLocalPort();
+            Reminders.connect(app, url, "old");
+            refresh();
+            assertEquals(List.of("Swanflowy is signed out"), shown());
+            Notification told = shadowOf(notifications).getAllNotifications().get(0);
+            assertEquals("Sign in again to get new reminders", told.extras.getString(Notification.EXTRA_TEXT));
+            assertNull(told.actions);
+            Intent open = shadowOf(told.contentIntent).getSavedIntent();
+            assertEquals(MainActivity.class.getName(), open.getComponent().getClassName());
+            assertNull("it is not about a bullet", open.getStringExtra(Reminders.REVEAL));
+
+            notifications.cancelAll();
+            refresh();
+            assertEquals(List.of(), shown());
+
+            // The next time that it happens is news again. Until somebody signs in, opening the app changes nothing.
+            Reminders.connect(app, url, "new");
+            refresh();
+            Reminders.connect(app, url, "new");
+            assertEquals(List.of("Swanflowy is signed out"), shown());
+            Reminders.connect(app, url, "newest");
+            assertEquals(List.of(), shown());
+
+            // Somebody signed in while the server was asked with the old one.
+            Reminders.signedOut(app, "new");
+            assertEquals(List.of(), shown());
+            status[0] = 500;
+            refresh();
+            assertEquals(List.of(), shown());
+        }
+    }
+
+    /** Gives everyone who asks the same answer, until it is closed. */
+    private static ServerSocket serve(int[] status, String json, List<String> asked) throws IOException {
+        ServerSocket server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress());
+        new Thread(() -> {
+            try {
+                for (;;) answer(server.accept(), status[0], json, asked);
+            } catch (IOException e) {
+                // closed: the test is over
+            }
+        }).start();
+        return server;
+    }
+
     private static void answer(Socket socket, int status, String json, List<String> asked) throws IOException {
         try (socket) {
             BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
@@ -271,6 +345,12 @@ public class RemindersTest {
 
     private JSONArray stored() throws Exception {
         return new JSONArray(Reminders.store(app).getString("list", "[]"));
+    }
+
+    private List<String> ids() throws Exception {
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < stored().length(); i++) ids.add(stored().getJSONObject(i).getString("id"));
+        return ids;
     }
 
     private void refresh() {
