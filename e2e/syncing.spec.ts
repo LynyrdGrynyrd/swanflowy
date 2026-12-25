@@ -182,7 +182,12 @@ test('two tabs of one browser stay the same, also without a connection', async (
 test('a window that opens while another one sends its words does not wait for them for ever', async ({ app }) => {
   await write(app, 'One');
   await synced(app);
-  await app.route('**/api/**', (route) => route.abort());
+  // Only this window has no connection. From outside, a test can't do that in WebKit.
+  await app.evaluate(() => {
+    const { fetch } = window;
+    window.fetch = () => Promise.reject(new TypeError('No connection'));
+    addEventListener('online', () => { window.fetch = fetch; }, { once: true, capture: true });
+  });
   await caretIn(app, 'One');
   await app.keyboard.type(' two');
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /offline/i);
@@ -205,7 +210,6 @@ test('a window that opens while another one sends its words does not wait for th
   });
   await tab.goto(app.url());
   await expect(tab.locator('html')).toHaveAttribute('data-read', 'yes');
-  await app.unroute('**/api/**');
   await app.evaluate(() => dispatchEvent(new Event('online')));
   await synced(app);
   await expectOutline(tab, 'One two');
