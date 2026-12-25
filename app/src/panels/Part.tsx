@@ -3,7 +3,7 @@ import { ApiError, messageOf } from '../data/api.ts';
 import { api } from '../data/engine.ts';
 import { Fold } from '../outline/Fold.tsx';
 import { useStore } from '../store.ts';
-import { save, saved, ui, type PartName } from '../ui.ts';
+import { fail, save, saved, toast, ui, type PartName } from '../ui.ts';
 
 interface PartProps {
   title: PartName;
@@ -108,6 +108,39 @@ export function AskForm({ label, send, close, isBanner = false, children }: AskF
         {close && <button type="button" onClick={close}>Cancel</button>}
       </div>
     </form>
+  );
+}
+
+interface ConnectionProps {
+  /** How it is now. The key itself never comes back. */
+  kept: { url: string; hasKey: boolean };
+  send: (to: Record<string, string> | null) => Promise<void>;
+  /** Such as "http://192.168.1.20:8080". */
+  example: string;
+  /** What the service calls its key, and where that is found. */
+  keyName: string;
+  about: React.ReactNode;
+  /** What else there is once it is connected. */
+  children?: React.ReactNode;
+}
+
+/** The address and the key of a service that the owner runs. An empty key leaves the one that is there. */
+export function Connection({ kept: { url, hasKey }, send, example, keyName, about, children }: ConnectionProps) {
+  const [changing, change] = useState(false);
+  const connect = async (to: Record<string, string> | null) => {
+    await send(to);
+    change(false);
+    toast(to ? 'Connected' : 'Turned off');
+  };
+  if (url && !changing) {
+    return <>{children}<div className="buttons"><button onClick={() => change(true)}>Change</button><button onClick={() => void connect(null).catch(fail)}>Turn off</button></div></>;
+  }
+  return (
+    <AskForm label="Connect" send={({ key, ...rest }) => connect({ ...rest, ...(key ? { key } : {}) })} close={changing ? () => change(false) : null}>
+      <label>Address<input name="url" type="url" required autoFocus={changing} defaultValue={url} placeholder={example} /></label>
+      <label>{keyName}<input name="key" type="password" autoComplete="off" placeholder={hasKey ? 'Saved on your server' : ''} /></label>
+      <p>{about}</p>
+    </AskForm>
   );
 }
 
