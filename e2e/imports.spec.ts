@@ -28,6 +28,8 @@ test('import a Google Keep export as it is, pictures included', async ({ app, se
 });
 
 test('import from Todoist, and take it back', async ({ app, server }) => {
+  // While the service worker takes over the page, a request could get past what stands in for the server here, and on to Todoist.
+  await app.waitForFunction(() => navigator.serviceWorker.controller);
   let token = '';
   await app.route('**/api/import/todoist', async (route) => {
     token = (route.request().postDataJSON() as { token: string }).token;
