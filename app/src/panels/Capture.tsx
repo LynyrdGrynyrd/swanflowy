@@ -60,6 +60,7 @@ function Box({ request }: { request: CaptureRequest }) {
   const close = () => ui.set({ capture: null });
   const lines = as === 'todo' ? text.split('\n').filter((l) => l.trim()).map((l) => readTask(l, now, keep)) : [];
   const found: Found[] = lines.flatMap((l) => l.found);
+  const inWords = (f: Found) => (f.due ? describeDue(f.due, now) : `Priority ${f.priority}`);
   const usesToday = as === 'todo' && today && (!lines.length || lines.some((l) => !dueIn({ text: l.text, note: '' })));
 
   // The list that a bullet opened from the page belongs to is only right for as long as that is what is being added.
@@ -70,6 +71,15 @@ function Box({ request }: { request: CaptureRequest }) {
   const canSpeak = canWrite || (isMoment && canRecord());
   const attach = (more: File[]) => setFiles((f) => [...f, ...more]);
   const voice = useVoice(text, as, change, () => latest.current(), isMoment ? (recording) => attach([recording]) : undefined);
+
+  /** The chips below the text, for who can't see them. Once the typing is over, and not while the voice has something of its own to say. */
+  const [understood, setUnderstood] = useState('');
+  const chips = [...found.map(inWords), ...(usesToday ? ['Today'] : []), ...files.map((f) => f.name)].join(', ');
+  useEffect(() => {
+    if (added || voice.state !== 'off') return setUnderstood('');
+    const timer = setTimeout(() => setUnderstood(chips), 1000);
+    return () => clearTimeout(timer);
+  }, [text, chips, added, voice.state]);
 
   const save = () => {
     // What is being said belongs to it. This runs again when it is written down.
@@ -147,14 +157,15 @@ function Box({ request }: { request: CaptureRequest }) {
           <div className="chips" onClick={() => field.current?.focus()}>
             {found.map((f) => (
               <button key={f.phrase} type="button" className={f.priority ? `p${f.priority}` : ''} title={`Keep “${f.phrase}” as text`} onClick={() => setKeep([...keep, f.phrase])}>
-                {f.due ? describeDue(f.due, now) : `Priority ${f.priority}`}<X size={13} />
+                {inWords(f)}<X size={13} />
               </button>
             ))}
             {usesToday && <button type="button" title="No date" onClick={() => setToday(false)}>Today<X size={13} /></button>}
             {files.map((f, i) => <button key={i} type="button" title="Remove" onClick={() => setFiles(files.filter((x) => x !== f))}><Paperclip size={13} />{f.name}<X size={13} /></button>)}
           </div>
         )}
-        {added && <p className="added" role="status"><Check size={16} />{added}</p>}
+        {added && <p className="added"><Check size={16} />{added}</p>}
+        {voice.state === 'off' && <p className="unseen" role="status">{added || understood}</p>}
         {voice.problem && (
           <div className="problem" role="alert">
             <p>{voice.problem.message}</p>

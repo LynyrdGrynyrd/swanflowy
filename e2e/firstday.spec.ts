@@ -79,7 +79,7 @@ test('an opened to-do can be checked off, and has its menu', async ({ app }) => 
   await expect(box).toBeChecked();
   await box.click();
   await expect(box).not.toBeChecked();
-  await app.locator('.title').getByRole('button', { name: 'More actions' }).click();
+  await app.locator('.title').getByRole('button', { name: 'Actions for Paint the fence' }).click();
   await app.getByRole('menuitemradio', { name: 'Priority 2' }).click();
   await expect(app.locator('.title').getByRole('checkbox', { name: 'Paint the fence, priority 2' })).toBeVisible();
 });

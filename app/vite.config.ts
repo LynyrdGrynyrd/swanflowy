@@ -22,8 +22,24 @@ function serviceWorker(): Plugin {
   };
 }
 
+/** Vite writes down the licenses of what comes from npm. What else is shipped is added from a file that is written by hand. */
+function otherLicenses(): Plugin {
+  return {
+    name: 'swanflowy-other-licenses',
+    apply: 'build',
+    generateBundle: {
+      order: 'post',
+      handler(_, bundle) {
+        const all = bundle['licenses.txt'];
+        if (all?.type !== 'asset') this.error('There are no licenses to add to');
+        all.source += `\n${readFileSync(new URL('./other-licenses.txt', import.meta.url), 'utf8')}`;
+      },
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), serviceWorker()],
-  build: { target: 'es2023', chunkSizeWarningLimit: 900 },
+  plugins: [react(), serviceWorker(), otherLicenses()],
+  build: { target: 'es2023', chunkSizeWarningLimit: 900, license: { fileName: 'licenses.txt' } },
   server: { proxy: Object.fromEntries(['/api', '/mcp', '/oauth', '/.well-known'].map((p) => [p, 'http://localhost:8420'])) },
 });

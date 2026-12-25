@@ -1,4 +1,4 @@
-import { describeDue, dueIn, joinDue, linksWritten, type Row } from '@swanflowy/core';
+import { describeDue, dueIn, joinDue, linksWritten, type Kind, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { isCard, isColumn, isTitle } from '../screen.ts';
 import { ui } from '../ui.ts';
@@ -7,6 +7,11 @@ import { kindName } from './commands.ts';
 import { activeSpot, spotOf, type Area } from './spot.ts';
 
 const count = (n: number, what: string) => n > 0 && `${n} ${what}${n > 1 ? 's' : ''}`;
+
+/** A to-do says what it is with its box, and an idea with its icon. */
+const hasMark = (kind: Kind) => kind === 'todo' || kind === 'idea';
+/** What the text of a bullet is called. The other kinds say it here, so that it is also heard when the caret is elsewhere. */
+export const textName = (kind: Kind) => (kind === 'bullet' || hasMark(kind) ? 'Bullet' : kindName(kind));
 
 /** What can be seen of a bullet besides its text, in words. A plain one at the top level has nothing to say. */
 function describe(row: Row): string {
@@ -18,7 +23,7 @@ function describe(row: Row): string {
   return [
     isTitle(row) && 'title of this page',
     isColumn(row) && 'column',
-    node.kind !== 'bullet' && kindName(node.kind),
+    hasMark(node.kind) && kindName(node.kind),
     node.done !== null && 'completed',
     due && describeDue(joinDue(due.date, due.repeat)),
     node.starred !== null && 'starred',

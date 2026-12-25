@@ -39,6 +39,27 @@ test('quick add reads dates and priorities, and files in the inbox', async ({ ap
   await expect(box(app).locator('.place')).toHaveText('Goes to Ideas');
 });
 
+test('quick add says which date it understood once the typing is over, and at once where it went', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  await phone.getByRole('button', { name: 'Quick add' }).last().tap();
+  const region = box(phone).getByRole('status');
+  await expect(region, 'there before it has something to say').toHaveText('');
+  const said = await region.evaluateHandle((el) => {
+    const all: string[] = [];
+    new MutationObserver(() => all.push(el.textContent!)).observe(el, { childList: true, characterData: true, subtree: true });
+    return all;
+  });
+  await phone.keyboard.type('Call Ana tomorrow 9am p1', { delay: 20 });
+  await expect(region).toHaveText('Priority 1, Tomorrow 9:00 AM');
+  await phone.keyboard.press('Enter');
+  await expect(region).toHaveText('Added to Inbox');
+  await phone.keyboard.type('Milk');
+  await phone.keyboard.press('Enter');
+  await expect(region).toHaveText('Added to Inbox');
+  // Nothing in the middle of a word, and the same message again for the next one.
+  expect(await said.jsonValue()).toEqual(['Priority 1, Tomorrow 9:00 AM', 'Added to Inbox', '', 'Added to Inbox']);
+});
+
 test('notes have a page of their own, from the beginning', async ({ app, device }) => {
   await write(app, 'Projects');
   await openSide(app);

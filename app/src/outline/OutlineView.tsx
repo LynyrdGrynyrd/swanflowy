@@ -19,7 +19,7 @@ import { attachEditor } from './editor.ts';
 import { Fold } from './Fold.tsx';
 import { markWords } from './highlight.ts';
 import { arrive } from './motion.ts';
-import { nameOf, pathOf } from './names.ts';
+import { labelOf, nameOf, pathOf } from './names.ts';
 import { Check, Files, More, RowView, Texts, useNode } from './RowView.tsx';
 import { editableOf } from './spot.ts';
 
@@ -218,7 +218,7 @@ function Title({ id }: { id: string }) {
       <div className={`line${node.done !== null ? ' done' : ''}${node.priority ? ` p${node.priority}` : ''}`}>
         {node.kind === 'todo' && <Check node={node} />}
         <div className="body"><Texts row={titleRow(id)} node={node} title /></div>
-        <More />
+        <More name={labelOf(id)} />
       </div>
       <Files node={node} />
       <AboutPage id={id} />

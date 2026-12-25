@@ -227,7 +227,8 @@ export function Trash() {
     setSure(null);
   };
   const ask = (key: string, label: string, act: () => void, name = '') => sure === key
-    ? <button className="danger" aria-label={`Really delete${name}`} onClick={act} onBlur={() => setSure(null)}>Really delete</button>
+    ? <button className="danger" aria-label={`Really delete${name}`} onClick={act} onBlur={() => setSure(null)}
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setSure(null); } }}>Really delete</button>
     : <button aria-label={`${label}${name}`} onClick={() => setSure(key)}>{label}</button>;
   return (
     <div className="page">
