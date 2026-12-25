@@ -406,6 +406,15 @@ test('complete, and hide what is completed', async ({ app }) => {
     C
     A
   `);
+  // A checkbox has no undo of its own.
+  await app.getByLabel('Show completed').check();
+  await app.keyboard.press('Control+z');
+  await expectOutline(app, `
+    A
+    x B
+      B1
+    C
+  `);
 });
 
 test('to-dos, headings and the / list', async ({ app }) => {

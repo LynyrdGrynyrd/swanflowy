@@ -137,6 +137,7 @@ export function attachTextKeys({ root, on }: Area) {
 export function attachSelectionKeys({ root, signal }: Area) {
   const selectionKey = (e: KeyboardEvent) => {
     const { selection } = ui.get();
+    // A checkbox or a slider that has the focus needs Space and the arrows for itself.
     if (!selection || openBox() || (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable]'))) return;
     const rows = selectedRows();
     if (!rows.length) return ui.set({ selection: null });

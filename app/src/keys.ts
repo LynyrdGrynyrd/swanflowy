@@ -14,3 +14,8 @@ interface Keys { metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: 
 export const hasMod = (e: Keys) => (isMac ? e.metaKey : e.ctrlKey);
 /** Held together with an arrow to move a bullet. */
 export const hasMove = (e: Keys) => e.shiftKey && (e.altKey || (isMac && e.metaKey));
+
+const WITHOUT_TEXT = ['checkbox', 'radio', 'range', 'file'];
+/** Whether this is a field that takes text, and so has its own undo and copy. The text of a bullet has ours. */
+export const isTyping = (at: EventTarget | null) =>
+  at instanceof HTMLTextAreaElement || (at instanceof HTMLInputElement && !WITHOUT_TEXT.includes(at.type));
