@@ -312,7 +312,8 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .popup button[aria-selected='true'], .menu button:focus-visible { background: var(--here), var(--hover); outline: none; }
 .popup small, .popup kbd { margin-left: auto; padding-left: 14px; color: var(--soft); font: inherit; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .suggest { min-width: 220px; max-width: min(420px, calc(100vw - 16px)); }
-.suggest button span { flex: none; max-width: 75%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggest button span { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggest button span:only-child { max-width: 100%; }
 .menu { width: 286px; }
 .menu > strong { display: none; }
 .menu .split { margin-top: 11px; position: relative; }

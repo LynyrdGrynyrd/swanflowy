@@ -259,7 +259,7 @@ export async function processorTime(page: Page, ...acts: (() => Promise<unknown>
 export async function part(page: Page, title: string) {
   const heading = (name: string) => page.locator('.part > summary').getByRole('heading', { name, exact: true });
   await heading('Other services').or(heading('Copy and export')).first().waitFor();
-  if (['Calendars', 'Weather', 'Links', 'Voice notes', 'LubeLogger'].includes(title) && !(await heading('Voice notes').isVisible())) await heading('Other services').click();
+  if (['Calendars', 'Weather', 'Links', 'Voice notes', 'LubeLogger', 'Paperless'].includes(title) && !(await heading('Voice notes').isVisible())) await heading('Other services').click();
   await heading(title).click();
 }
 

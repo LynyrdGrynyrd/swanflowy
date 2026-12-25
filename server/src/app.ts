@@ -16,6 +16,7 @@ import { LubeLogger, type LubeLoggerOptions } from './lubelogger.ts';
 import { answer } from './mcp.ts';
 import { OAuth, type Proof } from './oauth.ts';
 import { openApi } from './openapi.ts';
+import { Paperless } from './paperless.ts';
 import { Passkeys } from './passkeys.ts';
 import { PhoneSignIn } from './phone.ts';
 import { Static } from './static.ts';
@@ -87,7 +88,8 @@ export function createApp(options: AppOptions): Server {
   const phone = new PhoneSignIn(signIns);
   const weather = new Weather(db, desk, options.weather);
   const lubelogger = new LubeLogger(db, desk, options.lubelogger);
-  const services = (): Services => ({ ...links.settings, weather: weather.settings, lubelogger: lubelogger.settings });
+  const paperless = new Paperless(db.dir);
+  const services = (): Services => ({ ...links.settings, weather: weather.settings, lubelogger: lubelogger.settings, paperless: paperless.settings });
   let toldAboutProxy = false;
 
   /** What everybody may ask. A new route belongs in `signedIn`, where it is only for the owner. */
@@ -233,9 +235,11 @@ export function createApp(options: AppOptions): Server {
       if (body.titles !== undefined || body.tags !== undefined) links.change(body);
       if (body.weather !== undefined) weather.change(body.weather);
       if (body.lubelogger !== undefined) await lubelogger.change(body.lubelogger);
+      if (body.paperless !== undefined) await paperless.change(body.paperless);
       return services();
     },
     'GET /api/services/places': ({ url }) => weather.places(url.searchParams.get('name') ?? ''),
+    'GET /api/services/documents': ({ url }) => paperless.find(url.searchParams.get('q') ?? ''),
     'GET /api/calendars': () => calendars.list,
     'POST /api/calendars': async ({ req }) => calendars.change(await readJson(req)),
     'GET /api/appointments': ({ url }) => calendars.appointments(url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''),

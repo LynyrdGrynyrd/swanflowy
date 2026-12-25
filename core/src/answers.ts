@@ -153,6 +153,24 @@ export interface Services {
   weather?: WeatherSettings;
   /** POST takes `{ url, key }`, or null to forget it. Without a key the one that is there stays. */
   lubelogger?: LubeLoggerSettings;
+  /** The same goes for this one. Servers before version 0.17 don't have it. */
+  paperless?: PaperlessSettings;
+}
+
+/** The Paperless-ngx in which documents are looked up, to link them. */
+export interface PaperlessSettings {
+  /** Empty when there is none. */
+  url: string;
+  hasKey: boolean;
+}
+
+/** GET /api/services/documents?q=… has a list of these: what Paperless finds for it. */
+export interface FoundDocument {
+  title: string;
+  /** The day that is on it, "2026-12-25", or empty. */
+  created: string;
+  /** Its page there. */
+  url: string;
 }
 
 /** The LubeLogger that fill-ups are handed on to. */
