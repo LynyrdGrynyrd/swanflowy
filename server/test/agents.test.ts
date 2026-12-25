@@ -302,6 +302,50 @@ describe('tools', () => {
     expect(JSON.stringify(added)).not.toContain(IDEAS);
   });
 
+  it('make a date of what an agent writes behind an @, however it does that', async () => {
+    const act = use(await newKey('write'));
+    const add = async (text: string) => (await act('add', { text: `- [ ] ${text}` })).added[0];
+    for (const at of ['@2099-12-31 09:00', '@2099-12-31 9:00', '@2099-12-31 9am', '@2099-12-31, 9 a.m.', '@2099-12-31T09:00:00', '@12/31/2099 at 9']) expect(await add(`Call ${at}, not later`)).toMatchObject({ text: 'Call @2099-12-31 09:00, not later', due: '2099-12-31 09:00' });
+    const tomorrow = formatDate(new Date(Date.now() + 86_400_000));
+    expect((await add('Call @tomorrow 9am and Kim')).text).toBe(`Call @${tomorrow} 09:00 and Kim`);
+    expect(await add('Pay @2099-12-31 9am every 1st of the month')).toMatchObject({ due: '2100-01-01 09:00', repeat: 'every 1st' });
+    // People, tags, code, and what is only behind a day.
+    for (const text of ['Ask @Tom 5pm', 'Rest @evening', 'Run `@tomorrow`', 'Write to kim@friday', 'Work @2099-12-31 night shift', 'See [the @friday list](https://x.y)']) expect((await add(text)).text).toBe(text);
+
+    const { added: [{ id }] } = await act('add', { text: 'Plan\n  > at @2099-12-31 9:00', to: 'top' });
+    expect((await act('fetch', { id })).metadata.note).toBe('at @2099-12-31 09:00');
+    expect((await act('update', { id, text: 'Plan it @2099-12-30 9am' })).updated.text).toBe('Plan it @2099-12-30 09:00');
+    // What was there before an agent changed something else is the owner's.
+    const me = await new Device().write('- Phone Ana @friday');
+    expect((await act('update', { id: me.id('Phone'), text: 'Phone Anna @friday' })).updated.text).toBe('Phone Anna @friday');
+  });
+
+  it('say what in a to-do is only words, and which note will pass', async () => {
+    const [act, adder] = [use(await newKey('write')), use(await newKey('add', 'Adder'))];
+    const said = async (args: object, by = act) => (await by('add', args)).text.split('\n\n').slice(1);
+    const text = '- [ ] Water plants every friday 3pm p1';
+    expect(await said({ text })).toEqual(['Only words in the text, so not set: “p1”, “every friday 3pm”. If you mean them, give them as due and priority with update.']);
+    expect(await said({ text }, adder)).toEqual([expect.stringMatching(/as due and priority next time\.$/)]);
+    expect(await said({ text: '- [ ] Dentist @2099-12-31 09:00-10:00' })).toEqual([expect.stringContaining('“09:00-10:00”')]);
+    for (const args of [{ text, due: 'every fri 15:00', priority: 1 }, { text: 'We met on friday' }, { text: '- [ ] !1 Milk @2099-12-31 09:00' }]) expect(await said(args)).toEqual([]);
+
+    expect(await said({ text: 'Return the drill', due: 'tomorrow' })).toEqual([expect.stringMatching(/^A note leaves the tasks after that day.*kind "todo"/)]);
+    for (const more of [{ kind: 'todo' }, { kind: 'note' }, { due: 'every fri' }]) expect(await said({ text: 'Return the drill', due: 'tomorrow', ...more })).toEqual([]);
+  });
+
+  it('say that a new text left out the date, and take only the text of a line', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- [ ] Renew @2099-01-15 every year\n- [ ] Coffee friday\n- Tea');
+    const change = async (id: string, args: object) => (await act('update', { id, ...args })).text;
+    const [renew, coffee] = [me.id('Renew'), me.id('Coffee')];
+    expect(await change(renew, { text: 'Renew it online' })).toBe(`Changed: - [ ] Renew it online {${renew.slice(0, 7)}}\n\nIts date @2099-01-15 every year is gone. Set it again with due.`);
+    expect(await change(renew, { due: '2099-01-15' })).not.toContain('gone');
+    expect(await change(renew, { text: 'Renew it', due: 'none' })).not.toContain('gone');
+    expect(await change(renew, { text: 'Renew it monday' })).toContain('not set: “monday”');
+    expect(await change(coffee, { text: '- [ ] !1 Coffee beans friday' })).toBe(`Changed: - [ ] Coffee beans friday {${coffee.slice(0, 7)}}`);
+    expect(await change(me.id('Tea'), { text: '-5 [ ] is text' })).toContain('- -5 [ ] is text {');
+  });
+
   it('say which filter there is not, and what a misspelled word may be', async () => {
     const act = use(await newKey('read'));
     const me = await new Device().write('- [ ] Call the plumber\n- Kitchen\n- What is:odd means');

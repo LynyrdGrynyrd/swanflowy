@@ -1,6 +1,6 @@
 import {
-  addDays, addTo, agenda, blankNode, canMove, CHECK_INS, checkIn, checkIns, dueIn, FILTERS, finish, fold, formatDate, fromText, hiddenFrom, INBOX, isAnswer, isDay, isId, isWithin, JOURNAL, lineOf, LIST_FOR, LISTS, MOMENTS, moveTo,
-  nameOfList, nodeLink, NEVER, oneLine, openList, parseDate, parseDue, parseQuery, plainText, readCheckIn, readNumber, remove, respelling, ROOT, setDone, titleOf, withDue, type Access, type Agent, type Capture, type CheckIn,
+  addDays, addTo, agenda, blankNode, canMove, CHECK_INS, checkIn, checkIns, dueIn, FILTERS, finish, fold, formatDate, fromText, hasTime, hiddenFrom, INBOX, isAnswer, isDay, isId, isWithin, joinDue, JOURNAL, lineOf, LIST_FOR, LISTS, MOMENTS, moveTo,
+  nameOfList, nodeLink, NEVER, oneLine, openList, parseDate, parseDue, parseInline, parseQuery, plainText, readCheckIn, readNumber, readTask, remove, respelling, ROOT, setDone, splitDue, titleOf, withDue, type Access, type Agent, type Capture, type CheckIn,
   type CheckKind, type Draft, type FileRef, type Kind, type Node, type Outline, type Priority, type Task, type TextField, type Tree,
 } from '@swanflowy/core';
 import { allows } from './agents.ts';
@@ -265,10 +265,61 @@ function readDue(input: string, now: Date): string | null {
   return due;
 }
 
+/** Behind an @, these are more often a person or a tag of the owner than a day. */
+const NO_DAY = /^(?:tom|tod)\b|^(?:morning|afternoon|evening|night|noon|midnight|daily|(?:bi)?weekly|monthly|yearly|annually)$|\d [ap]$/i;
+/** What gives a day a time or lets it repeat. "@2026-12-25 night shift" says neither. */
+const MORE = /^[\d-]+T\d|^\S+\s+(?:at |noon|midnight|\d)|\b(?:every|each|daily|(?:bi)?weekly|monthly|yearly|annually)\b/i;
+
+/**
+ * Everything that reads a date later needs it as "@2026-12-25 09:00". Of "@2026-12-25 9am" only the day would count, and
+ * "@tomorrow" would be a person, so what agents write behind an @ is put into that form. What stood in the text `before` stays.
+ */
+function withDates(text: string, now: Date, before = ''): string {
+  if (!text.includes('@')) return text;
+  let [out, from, end] = ['', 0, 0];
+  for (const s of parseInline(text)) {
+    const start = end;
+    end += s.text.length;
+    if (s.syntax || s.tag || s.href !== undefined || s.styles.includes('code')) continue;
+    for (const { index } of s.text.matchAll(/(?<![\p{L}\p{N}_@/&.])@(?=[\p{L}\d])/gu)) {
+      const at = start + index + 1;
+      if (at <= from) continue;
+      // The longest that can be read. No date is longer than a few words.
+      const words = [...text.slice(at, at + 80).split(/[@\n]/)[0]!.matchAll(/\S+/g)].slice(0, 8);
+      for (const word of words.reverse()) {
+        const phrase = text.slice(at, at + word.index + word[0].length).replace(/(?<![ap]\.m)[.,;:!?)]+$/i, '');
+        if (s.date && (phrase.length < s.text.length || !MORE.test(phrase))) break;
+        const due = NO_DAY.test(phrase) ? null : parseDue(phrase.replace(/^([\d-]+),/, '$1'), now);
+        if (!due || before.includes(`@${phrase}`)) continue;
+        out += `${text.slice(from, at)}${due}`;
+        from = at + phrase.length;
+        break;
+      }
+    }
+  }
+  return out + text.slice(from);
+}
+
+/** What reads like a date or a priority and sets nothing, because it is only written in the text. */
+function onlyWords({ text = '', note = '', kind, priority }: Partial<Node>, now: Date): string[] {
+  const start = text.slice(0, 300);
+  const due = dueIn({ text: start, note });
+  const time = due?.field === 'text' && !hasTime(due.date) && start.slice(due.end).match(/^(?:T|,? \(?)(\d{1,2}(?::\d\d| ?[ap]m)[^\s.,;)]*)/i);
+  if (time) return [time[1]!];
+  if (kind !== 'todo') return [];
+  return readTask(start, now).found.filter((f) => (f.due ? !due : !priority)).map((f) => f.phrase);
+}
+const sayOnlyWords = (words: string[], { access }: Agent) => (!words.length ? [] : [
+  `Only words in the text, so not set: ${[...new Set(words)].slice(0, 5).map((w) => `“${w}”`).join(', ')}. If you mean them, give them as due and priority${allows(access, 'write') ? ' with update' : ' next time'}.`,
+]);
+
 /** The rules for one bullet, before anything works on the text: that can take long. */
 function checkLength(...texts: unknown[]): void {
   if (texts.some((t) => typeof t === 'string' && t.length > LIMIT.text)) throw new ToolError(`That is too long for one bullet: ${LIMIT.text} characters at most. Put it into several.`);
 }
+/** A line as it was shown begins with a dash and a box, which are not part of the text. */
+const withoutMarks = (text: string) => (/^(?:- |\[[ xX?]\] )/.test(text) ? (fromText(text)[0]?.text ?? '') : text);
+
 /** Where to put something. Lists and days are made when they are first needed. In the journal, everything belongs to a day. */
 function target(o: Outline, given: string, now: Date): string {
   const id = lookUp(o, given);
@@ -505,13 +556,14 @@ files, and for large ones, you get a link that works once.`.replace(/\n/g, ' '),
     title: 'Add',
     description: `Add notes, to-dos or ideas: one line per bullet, two spaces deeper for a bullet inside the one above. A line can start with
 "- ", "- [ ] " (to-do), "- [?] " (idea), "- !1 " (priority, after the box), "- # " (heading); a line starting with "> " under a bullet is its note.
-Dates go in the text as @2026-12-25, @2026-12-25 09:00 (also reminds the owner) or @2026-12-25 every 2 weeks. Without "to", to-dos go to the inbox, notes to
-the notes list and ideas to the ideas list, where the owner finds them; a mix goes to the inbox. Search first when it could already be there.`.replace(/\n/g, ' '),
+Dates go in the text as @2026-12-25, @2026-12-25 09:00 (also reminds the owner) or @2026-12-25 every 2 weeks;
+"friday" without the @ is only a word. Without "to", to-dos go to the inbox, notes to the notes list and ideas to the ideas list, where the owner finds them;
+a mix goes to the inbox. Search first when it could already be there.`.replace(/\n/g, ' '),
     needs: 'add',
     input: obj({
       text: { type: 'string', description: 'The bullets to add, as indented text' },
-      kind: { type: 'string', enum: ['note', 'todo', 'idea'], description: 'What the top lines are when they do not say it themselves. Default note.' },
-      to: { type: 'string', description: `Where to put it: ${WHERE}. Default: "inbox" for to-dos, "notes" for notes, "ideas" for ideas.` },
+      kind: { type: 'string', enum: ['note', 'todo', 'idea'], description: 'What the top lines are when they do not say it themselves. Default note; what has to be done is a todo.' },
+      to: { type: 'string', description: `Where to put it: ${WHERE}` },
       position: { type: 'string', enum: ['first', 'last'], description: 'Place among what is there. Default: first in the inbox, the notes and the ideas, last elsewhere.' },
       due: { type: 'string', description: 'A date for each top line: "2026-12-25 09:00", "tomorrow 5pm", "every other fri"' },
       priority: { type: 'integer', minimum: 1, maximum: 3, description: 'Priority of each top line; 1 is the most urgent' },
@@ -540,7 +592,8 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
           count++;
           levels = Math.max(levels, level);
           t.by = agent.name;
-          t.text = withoutId(o, t.text ?? '');
+          t.text = withDates(withoutId(o, t.text ?? ''), now);
+          if (t.note) t.note = withDates(t.note, now);
           finish(t.children, level + 1);
         }
       };
@@ -563,8 +616,11 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
       const what = `Added “${title(blankNode('x', ROOT, 'a', trees[0]!))}”${count > 1 ? ` and ${count - 1} more` : ''}`;
       const listName = nameOf(o, parent);
       desk.change(agent.name, `${what} to ${listName}`, made.drafts, made.ids[0]!);
+      const added = made.ids.flatMap((id) => [o.get(id)!, ...o.walk(id)]);
+      const notes = sayOnlyWords(added.slice(0, 100).flatMap((n) => onlyWords(n, now)), agent);
+      if (due && !splitDue(due).repeat && trees.some((t) => t.kind === undefined)) notes.push('A note leaves the tasks after that day. Something to do needs kind "todo".');
       return {
-        text: `Added to ${listName}:\n${made.ids.map((id) => branch(o, id, { depth: 50, done: true, limit: 5000 }).text).join('\n').slice(0, 8000)}`,
+        text: [`Added to ${listName}:\n${made.ids.map((id) => branch(o, id, { depth: 50, done: true, limit: 5000 }).text).join('\n').slice(0, 8000)}`, ...notes].join('\n\n'),
         data: { added: made.ids.map((id) => details(o, o.get(id)!, address)) },
       };
     },
@@ -591,9 +647,10 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
       const next = { text: node.text, note: node.note };
       if (args.text !== undefined) {
         next.text = withoutId(o, kind === 'code' ? (args.text as string) : oneLine(args.text as string).trim());
+        if (kind !== 'code') next.text = withDates(withoutMarks(next.text), now, node.text);
         if (!next.text) throw new ToolError('The text cannot be empty. To remove a bullet use delete.');
       }
-      if (args.note !== undefined) next.note = (args.note as string).trim();
+      if (args.note !== undefined) next.note = withDates((args.note as string).trim(), now, node.note);
       if (args.due !== undefined) {
         const { field, v } = withDue(next, readDue(args.due as string, now));
         next[field] = v;
@@ -614,7 +671,12 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
       if (!drafts.length) return { text: `Nothing to change: ${tagged(node)}`, data: { updated: details(o, node, address) } };
       desk.change(agent.name, `Changed “${title(node)}”`, drafts, id);
       const after = o.get(id)!;
-      return { text: `Changed: ${tagged(after)}${args.note === undefined ? '' : `\n  > ${after.note}`}`, data: { updated: details(o, after, address) } };
+      const notes = args.text === undefined ? [] : sayOnlyWords(onlyWords(after, now).filter((w) => !node.text.includes(w)), agent);
+      const [gone, left] = [dueIn(node), dueIn(after)];
+      if (gone && args.due === undefined && (!left || (gone.field === 'text' && left.field === 'note'))) {
+        notes.push(`Its date @${joinDue(gone.date, gone.repeat)} is gone. Set it again with due.`);
+      }
+      return { text: [`Changed: ${tagged(after)}${args.note === undefined ? '' : `\n  > ${after.note}`}`, ...notes].join('\n\n'), data: { updated: details(o, after, address) } };
     },
   },
   {
