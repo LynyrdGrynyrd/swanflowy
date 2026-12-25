@@ -1,6 +1,7 @@
 import { insertTrees, type Tree } from './commands.ts';
 import { isDay } from './dates.ts';
 import { DASHES, fromText, toText } from './formats.ts';
+import { isPlan } from './id.ts';
 import { besides, checkIns, noteOf, readCheckIn, readNumber, tagOf, valuesOf, type CheckIn } from './journal.ts';
 import { openDays } from './lists.ts';
 import type { Outline } from './outline.ts';
@@ -79,7 +80,7 @@ export function toJournalTable(o: Outline): string {
     const values = valuesOf(node);
     const noteOn = (id: string) => o.content(id)?.note ?? '';
     const answers = asked.map((c) => o.children(day).filter((id) => fold(noteOn(id)) === `#${c.key}`));
-    const text = o.children(day).filter((id) => !answers.some((ids) => ids.includes(id)));
+    const text = o.children(day).filter((id) => !isPlan(o.contentId(id)) && !answers.some((ids) => ids.includes(id)));
     const cells = [
       ...measured.map((c) => (!values.has(c.key) ? '' : c.kind !== 'yes' ? String(values.get(c.key)) : values.get(c.key) ? 'yes' : 'no')),
       ...answers.map((ids) => inCell(ids.map((id) => toText(o, [id]).replace(`\n  > ${noteOn(id)}`, '')))),

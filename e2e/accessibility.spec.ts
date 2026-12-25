@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { devices, type Locator, type Page } from '@playwright/test';
 import type axe from 'axe-core';
-import { addDays, addTo, CHECK_INS, checkIn, formatDate, GOALS, IDEAS, INBOX, MOMENTS, NOTES, Outline, PRIVATE, ROOT, VALUES, type Tree } from '@swanflowy/core';
+import { addDays, addTo, CHECK_INS, checkIn, formatDate, GOALS, IDEAS, INBOX, makePlan, MOMENTS, NOTES, Outline, planOf, PRIVATE, ROOT, VALUES, type Tree } from '@swanflowy/core';
 import { bullet, caretIn, exchange, expect, inMenu, test, TestServer, part } from './fixtures.ts';
 
 const source = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
@@ -41,7 +41,11 @@ async function fill(page: Page, server: TestServer) {
   add(GOALS, { text: 'Mine', kind: 'h2', children: [{ text: 'Read twelve books', kind: 'todo', children: [] }] });
   add(VALUES, { text: 'Mine', kind: 'h2', children: [{ text: 'Curiosity', children: [] }] });
   add(MOMENTS, { text: 'Kim', children: [{ text: 'Asked why the moon follows our car.', children: [] }] });
-  add(PRIVATE, { text: 'Only for me' });
+  o.run(makePlan(o, TODAY));
+  add(planOf(TODAY), { text: '6-7:30 Bake a cake' });
+  // With that directly in it, it is a page for plans too.
+  add(PRIVATE, { text: 'Only for me' }, { text: 'This week', children: [{ text: 'Finish the slides', children: [] }] },
+    { text: 'Cards', view: 'board', children: [{ text: 'Working on it', children: [{ text: 'Blue card', children: [{ text: `Is the bonus there? @${day(3)}`, kind: 'todo', children: [] }] }] }, { text: 'Bonus received', children: [] }] });
   await exchange(o, page, server);
 }
 
@@ -81,7 +85,7 @@ for (const [size, options] of Object.entries({ phone: devices['Pixel 7'], wide: 
     for (const [name, where, has] of [
       ['Home', '', 'Pay the insurance'], ['Upcoming', 'upcoming', 'Order firewood'], ['Inbox', INBOX, 'A new lamp'], ['Notes', NOTES, 'Recipe'], ['Ideas', 'ideas', 'A sauna'],
       ['Journal', 'journal', 'Rain on the roof'], ['A day', TODAY, 'Rain on the roof'], ['Trends', 'trends', 'Mood'], ['Goals', GOALS, 'Read twelve books'], ['Values', VALUES, 'Curiosity'],
-      ['Private', PRIVATE, 'Only for me'], ['Today', 'today', 'Call Ana'],
+      ['Private', PRIVATE, 'Begin a new week'], ['The plan of a day', planOf(TODAY), 'Bake a cake'], ['Today', 'today', 'until 7:30 PM'],
     ] as const) {
       await go(page, `#/${where}`);
       await expect(page.locator('main')).toContainText(has);
@@ -91,6 +95,14 @@ for (const [size, options] of Object.entries({ phone: devices['Pixel 7'], wide: 
     await expect(page.getByRole('dialog', { name: 'Close the day' })).toBeVisible();
     await see('Close the day');
     await page.keyboard.press('Escape');
+    await go(page, `#/${PRIVATE}`);
+    await bullet(page, 'Cards').locator('> .line .bullet').click();
+    await page.getByRole('button', { name: 'New card or account' }).click();
+    await expect(page.getByRole('dialog', { name: 'New card or account' })).toBeVisible();
+    await see('A new card');
+    await page.keyboard.press('Escape');
+    await see('Cards');
+    await go(page, '#/today');
     await page.keyboard.press('Control+j');
     await expect(page.getByRole('dialog', { name: 'Quick add' })).toBeVisible();
     await see('Quick add');

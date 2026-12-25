@@ -266,7 +266,7 @@ const madeUpAndroid = () => {
 };
 /** The lists of reminders that Android got since the page was loaded. */
 const handedOver = (page: import('@playwright/test').Page) =>
-  page.evaluate(() => (window as unknown as { handedOver: { reminders: { title: string }[]; unsent: boolean; behind: boolean }[] }).handedOver);
+  page.evaluate(() => (window as unknown as { handedOver: { reminders: { title: string }[]; unsent: boolean; behind: boolean; ahead: number }[] }).handedOver);
 
 test('Today says at once that reminders are off, and does not move when the phone confirms it', async ({ browser, server }) => {
   const context = await browser.newContext(devices['Pixel 7']);
@@ -308,6 +308,15 @@ test('the phone hands over its reminders when they change, and not by the clock'
   expect(lists.at(-1)).toMatchObject({ reminders: [{ title: 'Medicine' }], behind: false });
   await phone.clock.runFor(2 * 3_600_000);
   expect(await handedOver(phone)).toHaveLength(lists.length);
+  // Also at once when they should ring earlier as well. Android remembers how much, and so does the app.
+  expect(lists.at(-1)!.ahead).toBe(0);
+  await phone.evaluate(() => { sessionStorage.setItem('state', 'granted'); location.hash = '#/settings'; });
+  await phone.getByRole('heading', { name: 'Reminders' }).click();
+  await phone.clock.runFor(1000);
+  await phone.getByLabel('Also remind me earlier').selectOption('1 hour');
+  expect((await handedOver(phone)).at(-1)).toMatchObject({ reminders: [{ title: 'Medicine' }], ahead: 60 });
+  await phone.reload();
+  await expect.poll(async () => (await handedOver(phone))[0]).toMatchObject({ ahead: 60 });
   await context.close();
 });
 
@@ -371,13 +380,20 @@ test('the phone says when it may know less than the server, and keeps a â€œDoneâ
   await context.close();
 });
 
+/** A browser that may show notifications, and writes them down instead: the title, or also its text and its tag. */
+const madeUpNotifications = () => {
+  Object.defineProperty(Notification, 'permission', { get: () => 'granted' });
+  const [shown, all] = [[] as string[], [] as object[]];
+  Object.assign(window, { shown, all });
+  ServiceWorkerRegistration.prototype.showNotification = async (title, options) => {
+    shown.push(title);
+    all.push({ body: options!.body, tag: options!.tag });
+  };
+};
+
 test('a laptop that slept through a reminder shows it when it wakes up', async ({ device }) => {
   const laptop = await device();
-  await laptop.addInitScript(() => {
-    Object.defineProperty(Notification, 'permission', { get: () => 'granted' });
-    const shown: string[] = ((window as unknown as { shown: string[] }).shown = []);
-    ServiceWorkerRegistration.prototype.showNotification = async (title) => void shown.push(title);
-  });
+  await laptop.addInitScript(madeUpNotifications);
   // The clock can be moved without its timers going off, as during sleep.
   await laptop.clock.install({ time: new Date(`${day()}T08:50:00`) });
   await laptop.reload();
@@ -388,6 +404,47 @@ test('a laptop that slept through a reminder shows it when it wakes up', async (
   await expect.poll(() => laptop.evaluate(() => (window as unknown as { shown: string[] }).shown)).toEqual(['Medicine']);
   await laptop.clock.runFor(130_000);
   expect(await laptop.evaluate(() => (window as unknown as { shown: string[] }).shown)).toEqual(['Medicine']);
+});
+
+test('a browser also reminds some minutes earlier, when it is told to', async ({ device }) => {
+  const laptop = await device();
+  await laptop.addInitScript(madeUpNotifications);
+  await laptop.clock.install({ time: new Date(`${day()}T08:40:00`) });
+  await laptop.reload();
+  await write(laptop, `
+    Medicine @${day()} 09:00
+    Tea @${day()} 08:45
+    Bus @${day()} 12:00
+  `);
+  const shown = () => laptop.evaluate(() => (window as unknown as { shown: string[] }).shown);
+  const said = () => laptop.evaluate(() => (window as unknown as { all: { body: string; tag: string }[] }).all);
+  await laptop.evaluate(() => { location.hash = '#/settings'; });
+  await laptop.getByRole('heading', { name: 'Reminders' }).click();
+  const earlier = laptop.getByLabel('Also remind me earlier');
+  await expect(earlier.locator('option:checked')).toHaveText('No');
+  await earlier.selectOption('30 minutes');
+  await earlier.selectOption('10 minutes');
+  // It is too late for the tea, which only rings at its time.
+  await laptop.clock.runFor(9 * 60_000);
+  await expect.poll(shown).toEqual(['Tea']);
+  await laptop.clock.runFor(2 * 60_000);
+  await expect.poll(shown).toEqual(['Tea', 'Medicine']);
+  await laptop.clock.runFor(10 * 60_000);
+  await expect.poll(shown).toEqual(['Tea', 'Medicine', 'Medicine']);
+  const [, first, second] = await said();
+  expect(first!.body).toMatch(/^Today 9:00\sAM$/);
+  expect(second!.body).toBe('Swanflowy');
+  expect(first!.tag).not.toBe(second!.tag);
+  // It slept through both: then once is enough.
+  await laptop.clock.setSystemTime(new Date(`${day()}T12:30:00`));
+  await laptop.clock.runFor(61_000);
+  await expect.poll(shown).toEqual(['Tea', 'Medicine', 'Medicine', 'Bus']);
+  await laptop.clock.runFor(130_000);
+  expect(await shown()).toHaveLength(4);
+  // The next time it still knows.
+  await laptop.reload();
+  await laptop.getByRole('heading', { name: 'Reminders' }).click();
+  await expect(earlier.locator('option:checked')).toHaveText('10 minutes');
 });
 
 test('after the password was reset, a browser that has the outline gets back in and keeps what it wrote', async ({ app, server }) => {

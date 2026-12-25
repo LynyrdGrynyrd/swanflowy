@@ -1,7 +1,7 @@
 import { Component, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { App as NativeApp } from '@capacitor/app';
-import { formatDate, isDay, isMoments, ROOT } from '@swanflowy/core';
+import { formatDate, isDay, isMoments, isPlan, ROOT } from '@swanflowy/core';
 import { closeTop, endSearch, go, linkTo, openBullet, reveal, setQuery, START } from './address.ts';
 import { isNative } from './data/api.ts';
 import { askServer, disk, outline, sync, syncNow, useOutlineVersion } from './data/engine.ts';
@@ -23,6 +23,7 @@ import { ConnectForm, Welcome, type Ways } from './panels/Connect.tsx';
 import { ContextMenu, DatePicker, Enlarged, Help, History, Picker, SuggestList, Toast } from './panels/overlays.tsx';
 import { NewYear } from './panels/NewYear.tsx';
 import { FillUpBox } from './panels/FillUp.tsx';
+import { NewCardBox } from './panels/NewCard.tsx';
 import { NotSynced } from './panels/NotSynced.tsx';
 import { OnlyHere } from './panels/OnlyHere.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
@@ -169,6 +170,7 @@ function Main() {
       <History />
       <CheckInDialog />
       <FillUpBox />
+      <NewCardBox />
       <AddPage />
       <NewYear />
       <Help />
@@ -283,7 +285,7 @@ function backButton() {
     const s = ui.get();
     if (closeTop()) return;
     if (s.query) setQuery('');
-    else if (s.page === 'outline' && s.root !== ROOT && !isApart(s.root) && !isMoments(outline, s.root)) goUp();
+    else if (s.page === 'outline' && s.root !== ROOT && !isApart(s.root) && !isMoments(outline, s.root) && !isPlan(s.root)) goUp();
     else if (location.hash !== START) go(START);
     else void NativeApp.minimizeApp();
   });

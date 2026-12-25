@@ -40,10 +40,15 @@ function duesOf(node: Node): Due[] {
   return hit;
 }
 
+/** Only a to-do and what repeats can be overdue, and only by the first date: other dates just pass. */
+export function isOverdue(node: Node, today: string): boolean {
+  const due = node.done === null ? duesOf(node)[0] : undefined;
+  return !!due && dayOf(due.date) < today && (node.kind === 'todo' || due.repeat !== null);
+}
+
 /**
  * Everything open that has a date, and every open to-do. With several dates it
- * is listed for each. Only to-dos can be overdue: other dates just pass.
- * To only count what is due, `o.walkMarked()` is enough to look at.
+ * is listed for each. To only count what is due, `o.walkMarked()` is enough to look at.
  */
 export function agenda(o: Outline, now = new Date(), nodes: Iterable<Node> = o.walk()): Agenda {
   const today = formatDate(now);
@@ -60,7 +65,7 @@ export function agenda(o: Outline, now = new Date(), nodes: Iterable<Node> = o.w
       const task = { node, due };
       if (day === today) out.today.push(task);
       else if (day > today) days.set(day, [...(days.get(day) ?? []), task]);
-      else if (i === 0 && (node.kind === 'todo' || due.repeat)) out.overdue.push(task);
+      else if (i === 0 && isOverdue(node, today)) out.overdue.push(task);
       else continue;
       listed.add(day);
     }
@@ -77,6 +82,18 @@ export function finishedToday(o: Outline, now = new Date()): Node[] {
   const out: Node[] = [];
   for (const n of o.walk()) if (finishedOn(n, now) && !n.mirrorOf && n.text) out.push(n);
   return out.sort((a, b) => finishedOn(b, now)! - finishedOn(a, now)!);
+}
+
+/** The first open to-do in a bullet, in the order of the outline. What is in something completed is over. */
+export function nextStep(o: Outline, id: string): Node | undefined {
+  for (const kid of o.children(id)) {
+    const node = o.content(kid);
+    if (!node || node.done !== null) continue;
+    if (node.kind === 'todo' && node.text && !o.isDeleted(node.id)) return node;
+    const inside = nextStep(o, kid);
+    if (inside) return inside;
+  }
+  return undefined;
 }
 
 // ---- ideas -------------------------------------------------------------------------

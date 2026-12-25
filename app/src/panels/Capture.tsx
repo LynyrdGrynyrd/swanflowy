@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, FileText, Fuel, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, cars, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, LIST_FOR, readTask, spoken, withoutSaved, type Capture, type Tree, type Found } from '@swanflowy/core';
+import { addTo, captured, cars, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, isPlan, LIST_FOR, readTask, spoken, withoutSaved, type Capture, type Tree, type Found } from '@swanflowy/core';
 import { go, openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { outline } from '../data/engine.ts';
@@ -85,8 +85,8 @@ function Box({ request }: { request: CaptureRequest }) {
     // What is being said belongs to it. This runs again when it is written down.
     if (voice.finish()) return;
     const attached = voice.problem?.recording ? [...files, voice.problem.recording] : files;
-    // In the journal there are no titles: each line is a bullet of that day.
-    const written = as === 'note' && isDay(to) ? fromText(text) : captured(text, as, { now, keep });
+    // In the journal there are no titles: each line is a bullet of that day, or of its plan.
+    const written = as === 'note' && (isDay(to) || isPlan(to)) ? fromText(text) : captured(text, as, { now, keep });
     // Among many open tabs there are often some that were saved before.
     const { fresh: trees, known } = to === IDEAS && !attached.length ? withoutSaved(outline, written) : { fresh: written, known: [] };
     if (known.length && !trees.length) {

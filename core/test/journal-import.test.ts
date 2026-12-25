@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
-  addTo, CHECK_INS, checkIn, checkIns, fromJournalTable, fromText, isDay, JOURNAL, journal, noteOf, openDays, Outline, readTable, remove, ROOT, toJournalTable, toText, type Tree,
+  addTo, CHECK_INS, checkIn, checkIns, fromJournalTable, fromText, isDay, JOURNAL, journal, makePlan, noteOf, openDays, Outline, planOf, readTable, remove, ROOT, toJournalTable, toText, type Tree,
 } from '../src/index.ts';
 
 const device = () => new Outline({ now: () => new Date(2026, 11, 23, 10).getTime() });
@@ -101,6 +101,17 @@ describe('a journal to a table', () => {
       ['2026-12-20', '', '2', '', '', ''],
       ['2026-12-21', '4', '', 'yes', 'The sun', '#vacation at the sea\nTiles\n  - blue\n[ ] Soup\n  > hot'],
     ]);
+  });
+
+  it('has no plan in it, and no line for a day with only that', () => {
+    const o = device();
+    o.run(addTo(o, '2026-12-21', fromText('Rain')).drafts);
+    const before = toJournalTable(o);
+    for (const day of ['2026-12-21', '2026-12-22']) {
+      o.run(makePlan(o, day));
+      o.run(addTo(o, planOf(day), fromText('9-10 Report')).drafts);
+    }
+    expect(toJournalTable(o)).toBe(before);
   });
 
   it('has no cell that a spreadsheet takes for a formula, and reads it back as it was', () => {

@@ -193,9 +193,12 @@ export function setDone(o: Outline, ids: readonly string[], done: boolean, now =
   });
 }
 
-/** The bullet *Log* directly inside another one: what repeats writes there when it was done. */
-export const logOf = (o: Outline, id: string): string | undefined =>
-  o.children(id).map((k) => o.contentId(k)).find((k) => /^log:?$/i.test(titleOf(o.get(k)?.text ?? '')));
+/** The bullet with a name directly inside another one, or the original of a mirror there. */
+export const insideNamed = (o: Outline, id: string, name: string): string | undefined =>
+  o.children(id).map((k) => o.contentId(k)).find((k) => titleOf(o.get(k)?.text ?? '').replace(/:$/, '').toLowerCase() === name.toLowerCase());
+
+/** What repeats writes there when it was done. */
+export const logOf = (o: Outline, id: string) => insideNamed(o, id, 'Log');
 
 /**
  * Adds the line of a day to a log, with the newest on top: the question is mostly when it was done last. The date is only

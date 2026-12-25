@@ -205,6 +205,7 @@ Swanflowy to get around it: without a server, the phone has the only copy.
 Reminders come from the phone itself, also when the app is closed. A reminder that you set on another device reaches a
 closed app within about 15 minutes, or later when Android is saving battery, so set last-minute ones on the phone.
 On the notification you can mark it as done, or have it come back in an hour.
+With *Settings → Reminders → Also remind me earlier*, they come some minutes earlier and again at their time, on that device.
 When the phone was signed out, for example by a new password, a notification says so once.
 In a browser, reminders only appear while Swanflowy is open.
 

@@ -10,7 +10,7 @@ Each part stands on its own: read what you need. How to install it is in the [RE
 - Select several bullets to move, complete or delete them together: by dragging across them, or on a phone with *Select
   several* in a bullet's menu
 - `[[` links to another bullet; an opened bullet shows what links to it. In a bullet's menu, *Mirror to…* shows the same bullet
-  in a second place, and *Show as board* shows what is in it as columns
+  in a second place, and *Show as board* shows what is in it as columns. A card says what comes next in it: its first open to-do
 - *History…* after *More…* in a bullet's menu has what it said before, for a year and up to 100 versions, to put back
 - Search as you type, also for words that are spread over a list and what is in it, and with a typo; `#tags` and `@people`,
   `is:done`, `has:file` and more. *Keep this search* puts one that you need again in the menu, under a name of its own
@@ -21,6 +21,8 @@ Each part stands on its own: read what you need. How to install it is in the [RE
 Quick add is `Ctrl` `J`, or the + on a phone. It understands a date, a time, a repeat and a priority: "call Ana every friday
 3pm p1". *Today* and *Upcoming* show to-dos with a date from everywhere in the outline. Tap one there to change it, or swipe
 it: to the right it is done, to the left it is for tomorrow. A phone starts on *Today*.
+Make a to-do of what has to happen: it stays under *Overdue* until it is done, and so does what repeats. A date on anything
+else just passes, like a dinner that is over, and a search for `before:today -is:todo` finds it.
 
 Below the to-dos, *Today* asks one thing at most, such as a moment with someone you wrote nothing about for a month. When it
 has nothing to ask, it shows what you wrote on this day in earlier years. *Not today* takes it away until tomorrow. An idea
@@ -44,6 +46,13 @@ other, and only those that have something to show:
 
 *Next* passes over a step, and *Stop here* keeps what you did until then. There is no reminder, and nobody counts the days
 that you did not close.
+
+**A plan for the day.** *Plan tomorrow…* on the last page, or *Plan the day…* on *Today* until noon, opens an empty page with
+what is there already on top: the appointments and to-dos of that day, and what stands under *This week* in your
+[*Plans*](#the-private-page-and-pages-to-give-away). Write lines such as "9-10:30 Report" and "1-2 Mail"; without am or pm, 1
+to 6 is in the afternoon. *Today* shows them between the appointments. When the day changes, tap one there and change the
+lines. Nothing rings when one begins; a to-do with a time does. The plan is a bullet in that day of the journal, so agents see
+it only when they may see the journal. It does not count as something that you wrote that day.
 
 ## Journal
 
@@ -128,9 +137,20 @@ encrypted: who can read the server's disk or its backups can read it, so passwor
 
 *Ready to fill in*, in the same place, puts a page there that asks for what is worth writing down: *For a sitter*, an
 *Emergency binder* after [Ready.gov](https://www.ready.gov/financial-preparedness), and *House*, with what is in it and what
-needs care now and then. *Plans* has a place for this quarter and this week, and *Plan the week* with its steps, for every
-Sunday evening; tap its date for another day. They are ordinary bullets: change them as you like, and move one out of
-*Private* when an agent may help with it.
+needs care now and then. They are ordinary bullets: change them as you like, and move one out of *Private* when an agent may
+help with it.
+
+*Plans*, in the same place, has room for this quarter and this week, and *Plan the week* with its steps, for every Sunday
+evening; tap its date for another day. On top are the next eight days with what is in them already. *Begin a new week* puts
+what stands under *This week* into *Earlier*, and leaves the to-dos there that are still open. Any page with a bullet *This
+week* directly in it has that.
+
+*Cards and bonuses*, in the same place, is a board for credit cards and bank accounts with a bonus. What goes wrong with those
+is a day that was missed, so *New card or account* asks for the days, and makes the to-dos: meet the spending, from 30 days
+before the last day; look whether the bonus is there; and keep, downgrade or cancel, a month before the yearly fee, every year.
+For one that was opened today, a name is enough. A name that stands in *Interested* moves over from there. When you close a
+card, delete its yearly to-do. The columns can have other names, but *Bonus received* is how the page is known. Card and account
+numbers belong in a password manager.
 
 *Share as a file* in the menu of any bullet makes one file of it and all that is in it. It opens in every browser, on any
 phone, without a connection, and prints well. Phone numbers in it can be tapped. Pictures are in it, made smaller and without
