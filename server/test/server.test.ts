@@ -855,6 +855,53 @@ describe('a server that went back in time', () => {
   });
 });
 
+describe('a full disk', () => {
+  // The limit of SQLite itself gives the same error.
+  const limit = (pages: number) => db.sql.exec(`PRAGMA max_page_count = ${pages}`);
+
+  it('is called that by the app and in the log, and when there is room again it is as if nothing had been', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    add(o, 'before');
+    await sync(o, token);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    limit(1);
+    add(o, 'written meanwhile '.repeat(1000));
+    for (let i = 0; i < 3; i++) {
+      const r = await call('/api/sync', { json: o.nextRequest(), token });
+      expect([r.status, await r.json()]).toEqual([507, { error: 'The disk of your server is full' }]);
+    }
+    expect(log.mock.calls.flat().join()).toMatch(/^POST \/api\/sync failed: the disk is full/);
+    log.mockRestore();
+    expect(db.latest).toBe(db.query('SELECT MAX(seq) AS n FROM nodes').get()!.n);
+    limit(100_000);
+    await sync(o, token);
+    await stop();
+    await start();
+    expect(await (await call('/api/sync', { json: o.nextRequest(), token })).json()).not.toHaveProperty('reset');
+    expect(texts(o)).toHaveLength(2);
+  });
+
+  it('when the server starts is no reason to compare everything after the next start', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    add(o, 'one');
+    await sync(o, token);
+    await stop();
+    await start();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.sql.exec(`CREATE TEMP TRIGGER no_room BEFORE INSERT ON starts BEGIN SELECT RAISE(ABORT, 'no room'); END`);
+    expect((await call('/api/sync', { json: o.nextRequest(), token })).status).toBe(500);
+    log.mockRestore();
+    db.sql.exec('DROP TRIGGER no_room');
+    add(o, 'two');
+    await sync(o, token);
+    await stop();
+    await start();
+    expect(await (await call('/api/sync', { json: o.nextRequest(), token })).json()).not.toHaveProperty('reset');
+  });
+});
+
 describe('the web app', () => {
   it('is served with strict headers and nothing outside its folder', async () => {
     const page = await fetch(`${base}/`);

@@ -131,8 +131,9 @@ export class Database implements Store {
       this.sql.exec('COMMIT');
       return result;
     } catch (error) {
-      this.sql.exec('ROLLBACK');
       this.seq = seq;
+      // With a full disk, SQLite has done that already, and an error of this would hide why.
+      if (this.sql.isTransaction) this.sql.exec('ROLLBACK');
       throw error;
     }
   }
@@ -253,8 +254,9 @@ export class Database implements Store {
 
   sync(request: Omit<SyncRequest, 'ops'>, ops: Op[], refused: string[]): SyncResponse {
     if (!this.start) {
-      this.start = randomUUID();
-      this.query('INSERT INTO starts (id, seq) VALUES (?, ?)').run(this.start, this.seq);
+      const start = randomUUID();
+      this.query('INSERT INTO starts (id, seq) VALUES (?, ?)').run(start, this.seq);
+      this.start = start;
     }
     const epoch = `${this.meta('epoch')}.${this.start}`;
     if (request.epoch !== null && !this.remembers(request.epoch, request.cursor)) {
@@ -368,5 +370,11 @@ function isMuchGone(old: string, now: string): boolean {
   const gone = old.length - start - end;
   return gone > 20 || (gone > 5 && gone >= old.length / 2);
 }
+
+/** Whether there was no room left on the disk, for the database or for another file. */
+export const isFull = (error: unknown): boolean => {
+  const { code, errcode } = (error ?? {}) as { code?: unknown; errcode?: unknown };
+  return errcode === 13 || code === 'ENOSPC' || code === 'EDQUOT';
+};
 
 const readRow = (row: Record<string, unknown>): Node => ({ ...(JSON.parse(row.data as string) as Node), seq: Number(row.seq) });
