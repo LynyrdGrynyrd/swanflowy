@@ -40,6 +40,12 @@ for (const [size, options] of Object.entries({ phone: PHONE, wide: {} })) {
       await expect(bullet(page, 'Line 60.')).toContainText('x');
       await free(60);
     }
+    // What is in the bar is there already, and the page stays where it is.
+    const at = await page.evaluate(() => scrollY);
+    await page.getByRole('button', { name: 'Menu', exact: true }).focus();
+    await page.getByRole('searchbox').focus();
+    await page.waitForTimeout(100);
+    expect(await page.evaluate(() => scrollY)).toBe(at);
   });
 }
 

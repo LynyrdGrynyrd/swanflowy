@@ -60,6 +60,9 @@ a { color: inherit; text-decoration: none; -webkit-tap-highlight-color: transpar
   padding: calc(8px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
   background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px);
 }
+/* It is always there: going to something in it moves nothing. The caret of the search asks only the page, and only the depth that is given here is looked through. */
+.topbar * { scroll-margin-top: -66px; }
+:root:has(> body > #app > .shell > .topbar:focus-within) { scroll-padding: 0; }
 .icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; color: var(--soft); flex: none; }
 .icon:hover { background: var(--hover); color: var(--ink); }
 .sync.syncing svg { animation: spin 1.2s linear infinite; }
