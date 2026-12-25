@@ -4,10 +4,10 @@ import type { Database } from './db.ts';
 import type { Desk } from './desk.ts';
 import { HttpError } from './http.ts';
 import { keepSecret, readAddress, readKey, readSecret } from './secrets.ts';
+import { askService, homeOf } from './service.ts';
 
 /** A fill-up may still be changed or taken back: it goes out when nothing has changed for this long. */
 const QUIET = 5000;
-const PATIENCE = 20_000;
 /** After this long, it is tried again. */
 const LATER = 15 * 60_000;
 /** What a fill-up has in LubeLogger to say which bullet it is. Its pages don't show it. */
@@ -61,8 +61,7 @@ export class LubeLogger {
     } else {
       const { url: typed, key: given } = isObject(to) ? to : {};
       const at = readAddress(typed);
-      // It may be copied from one of its pages.
-      const url = (at.origin + at.pathname).replace(/\/(Home|Vehicle|Login|api)(\/.*)?$/i, '').replace(/\/+$/, '');
+      const url = homeOf(at, /\/(Home|Vehicle|Login|api)(\/.*)?$/i);
       const key = readKey(given, at, this.#kept);
       const signal = this.#stop.signal;
       try {
@@ -185,21 +184,15 @@ const notUnderstood = ({ url }: Pick<Kept, 'url'>) => `${new URL(url).host} answ
 async function ask({ url, key }: Pick<Kept, 'url' | 'key'>, path: string, signal: AbortSignal, body?: Record<string, unknown>): Promise<unknown> {
   const { host } = new URL(url);
   // Its numbers and dates are the same in every language then.
-  const headers = { 'culture-invariant': 'true', ...(key ? { 'x-api-key': key } : {}), ...(body ? { 'content-type': 'application/json' } : {}) };
-  const response = await fetch(url + path, {
-    method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body), redirect: 'manual', signal: AbortSignal.any([signal, AbortSignal.timeout(PATIENCE)]),
-  }).catch(() => null);
-  if (!response) throw new Error(`The server can’t reach ${host}`);
-  const answer: unknown = await response.json().catch(() => null);
-  const { status } = response;
+  const { status, answer } = await askService(url + path, { 'culture-invariant': 'true', ...(key ? { 'x-api-key': key } : {}) }, { body, signal });
+  const isOk = status >= 200 && status < 300;
   // It also says no with a 200, as for a car that this key is not for.
   const isRefused = isObject(answer) && answer.success === false;
-  if (response.ok && answer !== null && !isRefused) return answer;
+  if (isOk && answer !== null && !isRefused) return answer;
   if (body && !Object.keys(body).length && status === 400) return answer;
   if (status === 401) throw new Error(key ? `${host} does not accept the key` : `${host} asks for a key`);
   if (status === 403) throw new Error('This key may only look. Make one with the role Editor');
-  if (status >= 300 && status < 400) throw new Error(`${host} sends on to another address. Enter that one`);
-  if ((response.ok && !isRefused) || status === 404) throw new Error(notUnderstood({ url }));
+  if ((isOk && !isRefused) || status === 404) throw new Error(notUnderstood({ url }));
   const reason = isObject(answer) && typeof answer.message === 'string' ? `: ${answer.message.slice(0, 200)}` : ` with error ${status}`;
   throw new Error(`${host} answered${reason}`);
 }
