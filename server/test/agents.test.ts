@@ -441,6 +441,19 @@ describe('tools', () => {
       expect(await me.text()).toContain('- Shop\n  - Bread\n    - The dark one');
     });
 
+    it('wait when another agent deleted something in it that is the owner’s', async () => {
+      const wild = use(await newKey('write', 'Wild'));
+      const { change } = await act('add', { text: 'Shop', to: 'top' });
+      await me.sync();
+      me.o.run(addTo(me.o, me.id('Shop'), fromText('Bread')).drafts);
+      await me.sync();
+      const { change: deleting } = await wild('delete', { ids: [me.id('Bread')] });
+      expect(await undoAll('Robo', change, change)).toBe(0);
+      expect(await undoAll('Wild', deleting, deleting)).toBe(1);
+      expect(await undoAll('Robo', change, change)).toBe(1);
+      expect(await me.text()).toMatch(/\n- Bread$/);
+    });
+
     it('wait for each other when one has no place without the other', async () => {
       const start = await me.text();
       const [milk, a, b] = ['Milk', 'A', 'B'].map(me.id) as [string, string, string];
@@ -504,6 +517,102 @@ describe('tools', () => {
       expect(me.o.get(me.id('B'))!.parent).toBe(ROOT);
     });
 
+    describe('of someone who may see the journal', () => {
+      const DAY = '2020-01-01';
+      let diarist: ReturnType<typeof use>;
+      const own = async (make: () => Draft[]) => {
+        await me.sync();
+        me.o.run(make());
+        await me.sync();
+      };
+      const writeIn = (what: string) => own(() => [{ t: 'text', id: me.id(what), f: 'note', base: '', v: 'A secret' }]);
+      const moves = async (what: string, to: string) => (await diarist('move', { ids: [me.id(what)], to })).change as number;
+      const deletes = async (what: string) => (await diarist('delete', { ids: [me.id(what)] })).change as number;
+      const all = async () => { await undoAll('Diarist', 1, 1e9); };
+      beforeEach(async () => {
+        const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Diarist', access: 'write' })).body;
+        await asOwner('POST', `/api/agents/${agent.id}`, { journal: true });
+        diarist = use(token);
+        await own(() => addTo(me.o, me.id('A'), fromText('Pear')).drafts);
+        await own(() => addTo(me.o, DAY, fromText('Trip\n  Words with a secret')).drafts);
+      });
+
+      const cases: Record<string, () => Promise<unknown>> = {
+        'deleted in the journal, after the owner wrote in it there': async () => {
+          await moves('A', DAY);
+          await writeIn('Pear');
+          await deletes('Pear');
+          await all();
+        },
+        'moved in the journal into a list that came there': async () => {
+          await moves('A', DAY);
+          await moves('Words', me.id('A'));
+          await own(() => remove(me.o, [me.id('Trip')]));
+          await all();
+        },
+        'deleted in a list that the owner then deleted for good': async () => {
+          const change = await deletes('Words');
+          const trip = me.id('Trip');
+          await own(() => remove(me.o, [trip]));
+          await own(() => purge(me.o, trip));
+          await undo(change);
+        },
+        'deleted in a list that left the journal since': async () => {
+          const change = await deletes('Words');
+          await moves('Trip', 'top');
+          await undo(change);
+        },
+        'moved out of a list that the owner took out of the journal since': async () => {
+          const change = await moves('Words', DAY);
+          await own(() => moveTo(me.o, [me.id('Trip')], ROOT, null));
+          await undo(change);
+        },
+        'taken back by the agent itself': async () => {
+          const change = await moves('A', DAY);
+          await writeIn('Pear');
+          await diarist('undo', { changes: [change] });
+        },
+      };
+      it.each(Object.keys(cases))('show nothing of it: %s', async (how) => {
+        await cases[how]!();
+        expect((await act('search', { query: 'secret' })).total).toBe(0);
+      });
+
+      it('bring nothing out of the private page, not even to the journal', async () => {
+        await own(() => addTo(me.o, PRIVATE, fromText('Mine')).drafts);
+        await own(() => mirror(me.o, me.id('Trip'), PRIVATE, null).drafts);
+        const change = await deletes('Trip');
+        await writeIn('Trip');
+        await undo(change);
+        expect((await diarist('search', { query: 'A secret' })).total).toBe(0);
+      });
+
+      it('are undone too when the owner deleted for good what they are about', async () => {
+        const b = me.id('B');
+        await rate(1);
+        await moves('B', DAY);
+        await moves('B', me.id('Trip'));
+        await own(() => remove(me.o, [b]));
+        await own(() => purge(me.o, b));
+        await all();
+        expect((await log()).filter((l) => l.canUndo).map((l) => l.what)).toEqual([expect.stringContaining('Milk')]);
+      });
+    });
+
+    it('put nothing in the trash that an agent took out of there, and the owner wrote in', async () => {
+      me.o.run(addTo(me.o, me.id('A'), fromText('Pear')).drafts);
+      const pear = me.id('Pear');
+      await me.sync();
+      const { change } = await act('delete', { ids: [me.id('A')] });
+      await act('undo', { changes: [change] });
+      const last = (await log())[0]!.n;
+      await me.sync();
+      me.o.run([{ t: 'text', id: pear, f: 'note', base: '', v: 'My words' }]);
+      await me.sync();
+      await undoAll('Robo', last, last);
+      expect(await me.text()).toContain('- A\n  - Pear\n    > My words');
+    });
+
     it('keep the mirror of what only waits', async () => {
       const wild = use(await newKey('write', 'Wild'));
       const milk = me.id('Milk');
@@ -563,6 +672,15 @@ describe('tools', () => {
       forget();
       [first] = await log();
       expect([await undo(first!.n), await rated()]).toEqual([200, 2]);
+      // Whether somebody wrote in what was added, before it was changed again, nobody knows then. So it stays.
+      const { change, added: [{ id }] } = await act('add', { text: 'Bread', to: 'top' });
+      await me.sync();
+      me.o.run([{ t: 'text', id, f: 'note', base: '', v: 'My words' }]);
+      await me.sync();
+      await act('update', { id, priority: 1 });
+      forget();
+      await undoAll('Robo', change, change + 1);
+      expect(await me.text()).toMatch(/ Bread\n  > My words/);
     });
   });
 
