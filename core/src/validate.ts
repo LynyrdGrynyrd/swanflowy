@@ -1,7 +1,7 @@
 import type { Answered } from './answers.ts';
 import { isOrder } from './order.ts';
 import { isId } from './text.ts';
-import { isKind, type FileRef, type Kind, type Node, type Op, type Priority, type ScalarField } from './types.ts';
+import { isKind, type FileRef, type Node, type Op, type ScalarField, type ScalarFields } from './types.ts';
 
 /** Checks what comes from outside, edits for the server and copies for the app, so that nothing is stored that breaks the rest. */
 
@@ -31,16 +31,17 @@ function file(v: unknown): FileRef | null {
 export function readNode(v: unknown, id: string): Node | null {
   if (!isObject(v) || !isId(v.parent) || v.parent === id || typeof v.order !== 'string' || !isOrder(v.order) || !isText(v.text) || !isText(v.note)) return null;
   if (!isTime(v.created) || !isTime(v.updated) || !(v.mirrorOf === null || (isId(v.mirrorOf) && v.mirrorOf !== id))) return null;
-  for (const [field, ok] of Object.entries(SCALARS)) if (!ok(v[field])) return null;
+  const fields = Object.entries(SCALARS);
+  if (!fields.every(([f, ok]) => ok(v[f]))) return null;
   if (!Array.isArray(v.files) || !isObject(v.st)) return null;
   const files = v.files.map(file);
   if (files.includes(null)) return null;
   const st = Object.fromEntries(Object.entries(v.st).filter(([k, t]) => (k === 'move' || k in SCALARS) && isTime(t)));
+  // One that may be missing is left out when it says nothing.
+  const scalars = Object.fromEntries(fields.flatMap(([f, ok]) => (v[f] || !ok(undefined) ? [[f, v[f]]] : []))) as unknown as ScalarFields;
   return {
-    id, parent: v.parent, order: v.order, text: v.text, note: v.note, files: files as FileRef[], mirrorOf: v.mirrorOf,
-    done: v.done as Node['done'], collapsed: v.collapsed as boolean, starred: v.starred as Node['starred'], kind: v.kind as Kind,
-    ...(v.priority ? { priority: v.priority as Priority } : {}), ...(v.lastDone ? { lastDone: v.lastDone as number } : {}), ...(typeof v.by === 'string' && v.by ? { by: v.by.slice(0, 100) } : {}),
-    view: v.view as Node['view'], deleted: v.deleted as Node['deleted'], created: v.created, updated: v.updated, st, seq: 0,
+    id, parent: v.parent, order: v.order, text: v.text, note: v.note, files: files as FileRef[], mirrorOf: v.mirrorOf, ...scalars,
+    ...(typeof v.by === 'string' && v.by ? { by: v.by.slice(0, 100) } : {}), created: v.created, updated: v.updated, st, seq: 0,
   };
 }
 
