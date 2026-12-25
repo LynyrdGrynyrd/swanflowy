@@ -678,25 +678,28 @@ describe('tools', () => {
   });
 
   it('leave on a page that they do not see what the owner wrote there since', async () => {
-    const me = await new Device().write('- Projects\n  - Tax papers\n  - Passport\n- Old list\n  - Blood test');
+    const me = await new Device().write('- Projects\n  - Tax papers\n  - Passport\n  - Will\n- Old list\n  - Blood test\n- Old secret');
     const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Robo', access: 'write' })).body;
     const act = use(token);
-    const [projects, papers, passport, list, test] = ['Projects', 'Tax papers', 'Passport', 'Old list', 'Blood test'].map(me.id) as [string, string, string, string, string];
+    const [projects, papers, passport, inner, list, test] = ['Projects', 'Tax papers', 'Passport', 'Will', 'Old list', 'Blood test'].map(me.id) as [string, string, string, string, string, string];
     me.o.run(addTo(me.o, PRIVATE, fromText('Mine')).drafts);
     me.o.run(mirror(me.o, test, PRIVATE, null).drafts);
     await me.sync();
     await asOwner('POST', `/api/agents/${agent.id}`, { journal: true });
-    await act('move', { ids: [papers, passport], to: 'journal' });
+    await act('move', { ids: [papers, passport, inner], to: 'journal' });
     await act('delete', { ids: [list] });
     await asOwner('POST', `/api/agents/${agent.id}`, { journal: false });
     await me.sync();
-    for (const id of [papers, test]) me.o.run(insertTrees(me.o, fromText('A secret'), id, null).drafts);
+    // By a clock that is behind, or in an import, a new bullet can look older than all this. One that was moved in is older.
+    for (const id of [papers, test]) me.o.run(insertTrees(me.o, fromText('A secret').map((t) => ({ ...t, created: 1, updated: 1 })), id, null).drafts);
+    me.o.run(moveTo(me.o, [me.id('Old secret')], inner, null));
+    me.o.run([{ t: 'set', id: inner, f: 'collapsed', v: true }]);
     await me.sync();
     const [run] = (await asOwner('GET', '/api/agents')).body.runs;
     await asOwner('POST', '/api/agents/undo', { agent: 'Robo', from: run.from, to: run.to });
     await me.sync();
     expect((await act('search', { query: 'secret' })).total).toBe(0);
-    expect([papers, passport, test].map((id) => me.o.ancestors(id)[0]!.id)).toEqual([JOURNAL, projects, PRIVATE]);
+    expect([papers, passport, inner, test].map((id) => me.o.ancestors(id)[0]!.id)).toEqual([JOURNAL, projects, JOURNAL, PRIVATE]);
     expect(me.o.isDeleted(list)).toBe(false);
   });
 

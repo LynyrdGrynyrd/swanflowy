@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import fs, { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync, type statfsSync } from 'node:fs';
+import fs, { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync, type statfsSync } from 'node:fs';
 import { request as rawRequest } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { create, formatDate, insertTrees, moveTo, orderAfter, Outline, purge, remove, ROOT, type SyncResponse, type Version } from '@swanflowy/core';
 import { Agents } from '../src/agents.ts';
@@ -496,7 +496,7 @@ describe('a second backup folder', () => {
     rmSync(join(dir, 'data'), { recursive: true });
     cpSync(second, join(dir, 'data'), { recursive: true });
     const file = readdirSync(join(dir, 'data', 'backups')).find((f) => f.endsWith('.db'))!;
-    expect(restoreBackup(join(dir, 'data'), join(dir, 'data', 'backups', file), true)).toBeNull();
+    expect(restoreBackup(join(dir, 'data'), join(dir, 'data', 'backups', file), true)).toEqual({ aside: null, wasDamaged: false });
     await start();
     const fresh = new Outline();
     await sync(fresh, token);
@@ -594,6 +594,29 @@ describe('a second backup folder', () => {
     expect(listed(join(dir, 'data', 'backups')).filter((f) => f.endsWith('.db'))).toHaveLength(6);
   });
 
+  it('gets everything else when one file here cannot be read', async () => {
+    await setUp();
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    const at = (h: string) => join(dir, 'data', 'files', h.slice(0, 2));
+    for (const h of ['00'.repeat(32), hash]) mkdirSync(at(h), { recursive: true });
+    writeFileSync(join(at(hash), hash), content);
+    const bad = join(at('00'), '00'.repeat(32));
+    writeFileSync(bad, 'x');
+    const real = fs.createReadStream;
+    const disk = vi.spyOn(fs, 'createReadStream').mockImplementation((path, options) => real(path === bad ? join(dir, 'a bad sector') : path, options as object));
+    syncBuiltinESMExports();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const backups = new Backups(db, second);
+    await backups.run();
+    disk.mockRestore();
+    syncBuiltinESMExports();
+    log.mockRestore();
+    expect(backups.status().problem).toMatch(/second folder fails/);
+    expect(listed(join(second, 'files')).filter((f) => !f.endsWith('.partial'))).toEqual([hash]);
+    expect(listed(join(second, 'backups'))).toEqual(listed(join(dir, 'data', 'backups')));
+  });
+
   it('gets no half files, also when the disk says that all went well', async () => {
     const second = join(dir, 'second');
     mkdirSync(second);
@@ -670,12 +693,48 @@ describe('backups', () => {
 
     await stop();
     writeFileSync(join(dir, 'data', 'swanflowy.db'), 'not a database any more, '.repeat(500));
-    const aside = restoreBackup(join(dir, 'data'), file);
+    const { aside, wasDamaged } = restoreBackup(join(dir, 'data'), file);
+    expect(wasDamaged).toBe(true);
     await start();
     expect(readFileSync(aside!, 'utf8')).toContain('not a database any more');
     const fresh = new Outline();
     await sync(fresh, token);
     expect(fresh.get(id)!.text).toBe('precious');
+  });
+
+  it('bring back who may get in after the server started once in an empty folder', async () => {
+    const token = await setUp();
+    const file = makeBackup(db, 'manual')!;
+    copyFileSync(file, join(dir, 'kept.db'));
+    await stop();
+    rmSync(join(dir, 'data'), { recursive: true });
+    await start();
+    expect(db.meta('password')).toBeUndefined();
+    await stop();
+    restoreBackup(join(dir, 'data'), join(dir, 'kept.db'));
+    await start();
+    expect((await call('/api/backups', { token })).status).toBe(200);
+  });
+
+  it('can be the database of a copy of the folder, with its newest words still next to it', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    add(o, 'Plan');
+    await sync(o, token);
+    // As a snapshot of the disk has it: in the middle of the work, and only to read.
+    const snapshot = join(dir, 'snapshot');
+    cpSync(join(dir, 'data'), snapshot, { recursive: true });
+    expect(statSync(join(snapshot, 'swanflowy.db-wal')).size).toBeGreaterThan(0);
+    chmodSync(join(snapshot, 'swanflowy.db'), 0o444);
+    await stop();
+    rmSync(join(dir, 'data'), { recursive: true });
+    mkdirSync(join(dir, 'data'));
+    restoreBackup(join(dir, 'data'), join(snapshot, 'swanflowy.db'));
+    expect(statSync(join(dir, 'data', 'swanflowy.db')).mode & 0o200).toBeTruthy();
+    await start();
+    const other = new Outline();
+    await sync(other, token);
+    expect(texts(other)).toEqual(['Plan']);
   });
 });
 
@@ -825,11 +884,15 @@ describe('going back to a backup, when that is cut short', () => {
       busy = false;
     };
     const { exec, prepare } = DatabaseSync.prototype;
-    const { copyFileSync: copy, renameSync, rmSync: remove } = fs;
+    const { renameSync, rmSync: remove } = fs;
     const spies = [
       vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql) { cut(); exec.call(this, sql); }),
-      vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (this: DatabaseSync, sql) { cut(); return prepare.call(this, sql); }),
-      vi.spyOn(fs, 'copyFileSync').mockImplementation((from, to) => { copy(from, to); cut(String(to)); }),
+      vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (this: DatabaseSync, sql) {
+        cut();
+        const statement = prepare.call(this, sql);
+        if (sql !== 'VACUUM INTO ?') return statement;
+        return { run: (to: string) => { statement.run(to); cut(to); } } as unknown as StatementSync;
+      }),
       vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => { cut(); renameSync(from, to); }),
       vi.spyOn(fs, 'rmSync').mockImplementation((path, options) => { cut(); remove(path, options); }),
     ];
@@ -883,14 +946,20 @@ describe('going back to a backup, when that is cut short', () => {
     await stop();
     const there = () => readdirSync(join(dir, 'data'), { recursive: true }).filter((f) => f !== 'swanflowy.db-wal' && f !== 'swanflowy.db-shm').sort();
     const before = there();
-    const disk = vi.spyOn(fs, 'copyFileSync').mockImplementation((_, to) => {
-      writeFileSync(to, 'half');
-      throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    const { prepare } = DatabaseSync.prototype;
+    const disk = vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (this: DatabaseSync, sql) {
+      const statement = prepare.call(this, sql);
+      if (sql !== 'VACUUM INTO ?') return statement;
+      return {
+        run: (to: string) => {
+          if (!to.endsWith('.new')) return statement.run(to);
+          writeFileSync(to, 'half');
+          throw Object.assign(new Error('database or disk is full'), { errcode: 13 });
+        },
+      } as unknown as StatementSync;
     });
-    syncBuiltinESMExports();
     expect(() => restoreBackup(join(dir, 'data'), file)).toThrow('There is not enough room on the disk. Nothing was changed.');
     disk.mockRestore();
-    syncBuiltinESMExports();
     expect(there()).toEqual(before);
     await start();
     const other = new Outline();

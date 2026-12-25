@@ -153,8 +153,11 @@ export class Desk {
       const path = o.ancestors(d.id);
       // Where the page itself is says nothing about what is in it.
       const around = path.slice(path.findIndex((n) => hidden.includes(n.id)) + 1);
+      const node = o.get(d.id)!;
+      // What came into it later says so by its number, whatever the clocks say. So the number of the bullet itself has to be from the move.
       return around.every((n) => (n.st.move ?? 0) <= Math.max(at, last.get(`${n.id} move`) ?? 0))
-        && [o.get(d.id)!, ...o.walk(d.id)].every((n) => n.updated <= Math.max(at, last.get(n.id) ?? 0));
+        && Object.values(node.st).every((t) => t <= Math.max(at, last.get(d.id)!))
+        && [node, ...o.walk(d.id)].every((n) => n.updated <= Math.max(at, last.get(n.id) ?? 0) && (last.has(n.id) || n.seq <= node.seq));
     };
     return entries.map((entry) => {
       const drafts = entry.drafts.filter(isLeft);

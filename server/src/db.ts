@@ -85,6 +85,8 @@ export function goOnFrom(sql: DatabaseSync, keepNewer: boolean, replaced: string
   // The outline goes back in time, but not who may get in: a device, passkey or agent that was removed since has to stay out,
   // and the others go on.
   sql.prepare('ATTACH ? AS replaced').run(replaced);
+  // One that was only just made, by a server that started in an empty folder, has nothing to say about that.
+  if (!sql.prepare(`SELECT 1 FROM replaced.nodes UNION ALL SELECT 1 FROM replaced.meta WHERE key IN ('password', 'client_key') LIMIT 1`).get()) return;
   for (const table of ACCESS.tables) sql.exec(`DELETE FROM main.${table}; INSERT INTO main.${table} SELECT * FROM replaced.${table}`);
   const keys = `key IN ('${ACCESS.keys.join("', '")}')`;
   sql.exec(`DELETE FROM main.meta WHERE ${keys}; INSERT INTO main.meta SELECT * FROM replaced.meta WHERE ${keys}`);

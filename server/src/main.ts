@@ -99,14 +99,18 @@ The agent does not see the journal, unless you allow it under Settings → Agent
       console.error(`There is no ${argument}. ${newest.length ? `These are the newest backups, with the path to use here:\n\n    ${newest.join('\n    ')}` : `There are none in ${dataDir} either.`}`);
       process.exit(1);
     }
-    let aside: string | null;
+    let was: ReturnType<typeof restoreBackup>;
     try {
-      aside = restoreBackup(dataDir, argument, rest.includes('--keep-newer'));
+      was = restoreBackup(dataDir, argument, rest.includes('--keep-newer'));
     } catch (error) {
       console.error(error instanceof Error ? error.message : error);
       process.exit(1);
     }
-    console.log(`Restored ${argument}.${aside ? `\nThe outline as it was before is kept in ${aside}` : ''}`);
+    console.log(`Restored ${argument}.${was.aside ? `\nThe outline as it was before is kept in ${was.aside}` : ''}`);
+    if (was.wasDamaged) {
+      console.log('That one is damaged, so the password, devices and agents are those of the backup too. If you removed a device or an agent since then, '
+        + 'remove it again in the settings.');
+    }
     break;
   }
   default:

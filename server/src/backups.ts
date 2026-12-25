@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   chownSync, constants, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statfsSync, statSync, writeFileSync, type Dirent,
 } from 'node:fs';
-import { access, mkdir, readdir, stat, unlink } from 'node:fs/promises';
+import { access, mkdir, readdir, rename, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pipeline } from 'node:stream/promises';
@@ -85,6 +85,8 @@ export class Backups {
     if (!to) return;
     // A disk that is not mounted must not look like an empty folder that can be filled.
     await access(to, constants.W_OK);
+    // One file that can't be read must not keep the others here. That happens just when this disk begins to fail.
+    let failed: unknown;
     const names = (entries: Dirent[]) => entries.filter((e) => e.isFile() && !e.name.endsWith('.partial')).map((e) => e.name);
     const copyMissing = async (folder: string, isMissing: (name: string, file: string, copy: string | null) => boolean | Promise<boolean>) => {
       const [source, target] = [join(this.db.dir, folder), join(to, folder)];
@@ -92,21 +94,29 @@ export class Backups {
       const there = new Set(names(await readdir(target, { withFileTypes: true })));
       for (const name of names(await readdir(source, { withFileTypes: true }))) {
         const [file, copy] = [join(source, name), join(target, name)];
-        if (!(await isMissing(name, file, there.has(name) ? copy : null))) continue;
-        const partial = `${copy}.partial`;
-        // Flushed on the way, because the server would stand still for as long as that takes for a large file.
-        await pipeline(createReadStream(file), createWriteStream(partial, { flush: true }));
-        if (!(await isAsLarge(partial, file))) throw new Error(`${name} was not copied completely`);
-        putInPlace(partial, copy);
+        try {
+          if (!(await isMissing(name, file, there.has(name) ? copy : null))) continue;
+          const partial = `${copy}.partial`;
+          // Nothing here waits for that disk: when it hangs, the server would stand still. Without a flush of the folder a power cut may
+          // take the new name away again. Then it is missing, and copied the next time.
+          await pipeline(createReadStream(file), createWriteStream(partial, { flush: true }));
+          if (!(await isAsLarge(partial, file))) throw new Error(`${name} was not copied completely`);
+          await rename(partial, copy);
+        } catch (error) {
+          if (isFull(error)) throw error;
+          failed ??= error;
+        }
       }
     };
+    // The words come first.
+    await copyMissing('backups', (name, _, copy) => !copy && nameOf(name) !== undefined);
     // A copy of another size is damaged, such as half of it after a power cut. The name says what has to be in it: only that takes its place.
     for (const folder of new Files(this.db.dir).folders()) {
       await copyMissing(join('files', folder), async (name, file, copy) => !copy || (!(await isAsLarge(copy, file)) && (await hashOf(file)) === name));
     }
-    await copyMissing('backups', (name, _, copy) => !copy && nameOf(name) !== undefined);
     const there = await readdir(join(to, 'backups'));
     for (const name of staleBackups(there)) await unlink(join(to, 'backups', name));
+    if (failed) throw failed;
   }
 }
 
@@ -224,8 +234,9 @@ export function newestBackups(dir: string): string[] {
  * Puts a backup in place of the database. The server must not be running.
  * With `keepNewer` the devices bring everything up to date again, as is right
  * after a broken disk. Otherwise the outline stays as it was in the backup.
+ * Returns where the database is kept that was there before, and whether it was too damaged to say who may get in.
  */
-export function restoreBackup(dir: string, backup: string, keepNewer = false): string | null {
+export function restoreBackup(dir: string, backup: string, keepNewer = false): { aside: string | null; wasDamaged: boolean } {
   try {
     checkBackup(backup);
   } catch (error) {
@@ -239,13 +250,14 @@ export function restoreBackup(dir: string, backup: string, keepNewer = false): s
   const partials = [join(folderOf(dir), 'before-restore.db.partial'), `${live}.new`] as const;
   const [asidePartial, fresh] = partials;
   partials.forEach(discard);
+  let isReadable = false;
   try {
-    const isReadable = existed && copyAside(live, asidePartial);
+    isReadable = existed && copyAside(live, asidePartial);
     if (existed) putInPlace(asidePartial, aside);
-    copyFileSync(backup, fresh);
-    if (existed && process.getuid?.() === 0) {
+    copyWhole(backup, fresh);
+    if (process.getuid?.() === 0) {
       // The server may run as somebody else, who has to be able to write to it. Some network folders have one owner for all, and allow no other.
-      const [{ uid, gid }, is] = [statSync(live), statSync(fresh)];
+      const [{ uid, gid }, is] = [statSync(existed ? live : dir), statSync(fresh)];
       if (uid !== is.uid || gid !== is.gid) chownSync(fresh, uid, gid);
     }
     const db = new DatabaseSync(fresh);
@@ -264,7 +276,17 @@ export function restoreBackup(dir: string, backup: string, keepNewer = false): s
     if (isFull(error)) throw new Error('There is not enough room on the disk. Nothing was changed.', { cause: error });
     throw error;
   }
-  return existed ? aside : null;
+  return { aside: existed ? aside : null, wasDamaged: existed && !isReadable };
+}
+
+/** Not only the file: when somebody takes the database out of a copy of the folder, its newest words may be in the -wal next to it. */
+function copyWhole(backup: string, to: string): void {
+  const sql = new DatabaseSync(backup, { readOnly: true });
+  try {
+    sql.prepare('VACUUM INTO ?').run(to);
+  } finally {
+    sql.close();
+  }
 }
 
 /** Copies the database as it is before it is replaced. Returns whether it could be read. */
