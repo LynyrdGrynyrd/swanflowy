@@ -4,7 +4,7 @@ import { version } from '../../package.json';
 import { isNative } from '../data/api.ts';
 import { api, disconnect, sync, usePendingCount } from '../data/engine.ts';
 import { phone } from '../phone.ts';
-import { askPermission, permissionState, type Permission } from '../reminders.ts';
+import { askPermission, minutesAhead, permissionState, remindAhead, type Permission } from '../reminders.ts';
 import { useStore } from '../store.ts';
 import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
 import { Agents } from './Agents.tsx';
@@ -107,9 +107,20 @@ function Reminders() {
       {() => (
         <>
           <p>{text[permission]}</p>
-          {(permission === 'ask' || permission === 'inexact' || (permission === 'denied' && isNative)) && (
-            <button onClick={() => void askPermission().then(setPermission)}>{{ ask: 'Allow notifications', inexact: 'Allow exact alarms', denied: 'Open phone settings' }[permission]}</button>
-          )}
+          <div className="stack">
+            {(permission === 'ask' || permission === 'inexact' || (permission === 'denied' && isNative)) && (
+              <button onClick={() => void askPermission().then(setPermission)}>{{ ask: 'Allow notifications', inexact: 'Allow exact alarms', denied: 'Open phone settings' }[permission]}</button>
+            )}
+            {(permission === 'granted' || permission === 'inexact') && (
+              <label>Also remind me earlier
+                <select defaultValue={minutesAhead()} onChange={(e) => remindAhead(e.target.value)}>
+                  <option value="0">No</option>
+                  {[5, 10, 15, 30].map((minutes) => <option key={minutes} value={minutes}>{minutes} minutes</option>)}
+                  <option value="60">1 hour</option>
+                </select>
+              </label>
+            )}
+          </div>
         </>
       )}
     </Part>

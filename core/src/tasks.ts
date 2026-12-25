@@ -40,10 +40,15 @@ function duesOf(node: Node): Due[] {
   return hit;
 }
 
+/** Only a to-do and what repeats can be overdue, and only by the first date: other dates just pass. */
+export function isOverdue(node: Node, today: string): boolean {
+  const due = node.done === null ? duesOf(node)[0] : undefined;
+  return !!due && dayOf(due.date) < today && (node.kind === 'todo' || due.repeat !== null);
+}
+
 /**
  * Everything open that has a date, and every open to-do. With several dates it
- * is listed for each. Only to-dos can be overdue: other dates just pass.
- * To only count what is due, `o.walkMarked()` is enough to look at.
+ * is listed for each. To only count what is due, `o.walkMarked()` is enough to look at.
  */
 export function agenda(o: Outline, now = new Date(), nodes: Iterable<Node> = o.walk()): Agenda {
   const today = formatDate(now);
@@ -60,7 +65,7 @@ export function agenda(o: Outline, now = new Date(), nodes: Iterable<Node> = o.w
       const task = { node, due };
       if (day === today) out.today.push(task);
       else if (day > today) days.set(day, [...(days.get(day) ?? []), task]);
-      else if (i === 0 && (node.kind === 'todo' || due.repeat)) out.overdue.push(task);
+      else if (i === 0 && isOverdue(node, today)) out.overdue.push(task);
       else continue;
       listed.add(day);
     }

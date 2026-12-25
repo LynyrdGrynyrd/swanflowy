@@ -161,10 +161,12 @@ describe('tools', () => {
   it('list what is due', async () => {
     const act = use(await newKey('read'));
     const day = (n: number) => formatDate(new Date(Date.now() + n * 86_400_000));
-    await new Device().write(`- [ ] late @${day(-2)}\n- [ ] now @${day(0)}\n- [ ] soon @${day(3)}\n- [ ] far @${day(30)}\n- [ ] whenever`);
+    await new Device().write(`- [ ] late @${day(-2)}\n- [ ] now @${day(0)}\n- [ ] soon @${day(3)}\n- [ ] far @${day(30)}\n- [ ] whenever\n- dinner @${day(-2)} 19:00`);
     const got = await act('tasks');
     expect([got.overdue, got.today, got.later.flatMap((d: any) => d.tasks), got.undated].map((l) => l.map((t: any) => t.text.split(' ')[0])))
       .toEqual([['late'], ['now'], ['soon'], ['whenever']]);
+    // A date without a check box just passes. A search goes by the same rule.
+    expect((await act('search', { query: 'date:overdue' })).results.map((r: any) => r.id)).toEqual(got.overdue.map((t: any) => t.id));
     expect(got.text).toMatch(/^Now: \w+day \d{4}-/);
     expect((await act('tasks', { days: 60, undated: false })).later).toHaveLength(2);
   });

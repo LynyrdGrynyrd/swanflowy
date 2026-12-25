@@ -1,5 +1,5 @@
 import { registerPlugin } from '@capacitor/core';
-import { DAY, finishReminder, parseDate, remindersAround, remindersIn, type Answered, type Reminder } from '@swanflowy/core';
+import { DAY, describeDate, finishReminder, formatDate, parseDate, remindersAround, remindersIn, type Answered, type Reminder } from '@swanflowy/core';
 import { reveal } from './address.ts';
 import { isNative } from './data/api.ts';
 import { api, onSynced, outline, sync } from './data/engine.ts';
@@ -9,8 +9,11 @@ export type Permission = 'unknown' | 'granted' | 'inexact' | 'ask' | 'denied' | 
 
 /** Our own Android code (see android/app/src/main/java). It keeps working while the app is closed. */
 interface RemindersPlugin {
-  /** `unsent`: the server does not have all of these yet. `behind`: the server may have more, which the closed app fetched. */
-  schedule(options: { reminders: Reminder[]; unsent: boolean; behind: boolean }): Promise<void>;
+  /**
+   * `unsent`: the server does not have all of these yet. `behind`: the server may have more, which the closed app fetched.
+   * `ahead`: see `minutesAhead`. Android adds those itself, also for what it fetches.
+   */
+  schedule(options: { reminders: Reminder[]; unsent: boolean; behind: boolean; ahead: number }): Promise<void>;
   /** What was marked as done on a notification and has not arrived yet. */
   answered(): Promise<{ done: Answered[] }>;
   arrived(options: { done: Answered[] }): Promise<void>;
@@ -36,6 +39,13 @@ export function reminderProblem(): 'ask' | 'denied' | null {
 }
 export const declineReminders = () => save('reminders', 'no');
 
+/** How many minutes earlier this device reminds of everything as well, and not only at its time. 0 is not at all. */
+export const minutesAhead = () => Number(saved('ahead'));
+export function remindAhead(minutes: string) {
+  save('ahead', minutes);
+  plan();
+}
+
 let offered = false;
 /** Ask whether to notify. The next message replaces the question, so Today keeps asking until there is an answer. */
 async function offer() {
@@ -49,18 +59,23 @@ async function offer() {
 /** Whether the app on the phone has heard from the server since it last came to the front. */
 let isCurrent = false;
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+/** What a browser shows, and when. One that comes earlier says in `of` when it is for. */
+type Ring = Reminder & { of?: string };
 
 function plan() {
   const list = upcoming();
+  const ahead = minutesAhead();
   if (list.length) void offer();
   if (isNative) {
     // Signed out, it knows no more than without a connection.
     const behind = sync.get().state !== 'local' && !isCurrent;
-    void plugin.schedule({ reminders: list, unsent: outline.pendingCount > 0, behind }).catch(console.error);
+    void plugin.schedule({ reminders: list, unsent: outline.pendingCount > 0, behind, ahead }).catch(console.error);
     return;
   }
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  const wanted = new Map(list.map((r) => [`${r.id} ${r.at}`, r]));
+  const early: Ring[] = ahead ? list.map((r) => ({ ...r, at: formatDate(new Date(parseDate(r.at).getTime() - ahead * 60_000), true), of: r.at })) : [];
+  // When another date of the same bullet is at that very minute, that one counts.
+  const wanted = new Map([...early, ...list].map((r: Ring) => [`${r.id} ${r.at}`, r]));
   for (const [key, timer] of timers) {
     if (wanted.has(key)) continue;
     clearTimeout(timer);
@@ -72,7 +87,8 @@ function plan() {
       clearTimeout(timers.get(key));
       timers.delete(key);
       const node = outline.get(r.id);
-      if (node && node.done === null && !outline.isDeleted(r.id)) void show(r);
+      const isTooLate = r.of !== undefined && r.of <= formatDate(new Date(), true);
+      if (node && node.done === null && !outline.isDeleted(r.id) && !isTooLate) void show(r);
     };
     // Timers stand still while a laptop sleeps. What it slept through, it shows when it wakes up.
     if (timers.has(key)) {
@@ -81,9 +97,9 @@ function plan() {
   }
 }
 
-async function show(r: Reminder) {
+async function show(r: Ring) {
   // The tag keeps several open tabs from each showing their own copy.
-  const options = { body: 'Swanflowy', tag: `${r.id} ${r.at}`, icon: '/icon-192.png', data: r.id };
+  const options = { body: r.of ? describeDate(r.of) : 'Swanflowy', tag: `${r.id} ${r.at}`, icon: '/icon-192.png', data: r.id };
   const worker = await navigator.serviceWorker?.getRegistration();
   if (worker) await worker.showNotification(r.title, options);
   else new Notification(r.title, options).onclick = () => { focus(); reveal(r.id); };

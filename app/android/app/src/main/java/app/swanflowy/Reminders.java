@@ -84,7 +84,17 @@ final class Reminders {
     }
 
     private static void update(Context context, List<Item> fresh, Predicate<Item> keep) {
-        save(context, Agenda.update(load(context), fresh, keep, System.currentTimeMillis(), ZoneId.systemDefault()));
+        long now = System.currentTimeMillis();
+        ZoneId zone = ZoneId.systemDefault();
+        List<Item> known = load(context);
+        List<Item> items = Agenda.withEarly(Agenda.update(known, fresh, keep, now, zone), store(context).getInt("ahead", 0), known, now, zone);
+        // Marked as done when it rang early, it may still be on a list that did not hear of that.
+        JSONArray answered = answered(context);
+        for (int i = 0; i < answered.length(); i++) {
+            JSONObject done = answered.optJSONObject(i);
+            items.removeIf((item) -> item.origin().equals(done.optString("id") + " " + done.optString("at")));
+        }
+        save(context, items);
         run(context);
     }
 
@@ -93,7 +103,7 @@ final class Reminders {
         long now = System.currentTimeMillis();
         ZoneId zone = ZoneId.systemDefault();
         List<Item> items = load(context);
-        for (Item item : Agenda.due(items, now, zone)) show(context, item, item.time(zone));
+        for (Item item : Agenda.due(items, now, zone)) show(context, item, item.shown(zone));
         List<Item> later = Agenda.later(items, now, zone);
         if (later.size() != items.size()) save(context, later);
 
@@ -110,7 +120,7 @@ final class Reminders {
     /** One of the buttons was pressed. */
     static synchronized void press(Context context, Intent intent) {
         Item item = new Item(intent.getStringExtra("id"), intent.getStringExtra("at"), intent.getStringExtra("title"), intent.getStringExtra("of"));
-        context.getSystemService(NotificationManager.class).cancel(item.key().hashCode());
+        context.getSystemService(NotificationManager.class).cancel(item.number());
         long now = System.currentTimeMillis();
         List<Item> items = load(context);
         items.removeIf((other) -> other.origin().equals(item.origin()));
@@ -170,18 +180,16 @@ final class Reminders {
     }
 
     private static void show(Context context, Item item, long time) {
-        int number = item.key().hashCode();
+        int number = item.number();
         Intent open = new Intent(context, MainActivity.class).putExtra(REVEAL, item.id());
-        context.getSystemService(NotificationManager.class).notify(
-            number,
-            notification(context, number, open, item.title(), DateFormat.getTimeFormat(context).format(new Date(time)))
-                .setCategory(android.app.Notification.CATEGORY_REMINDER)
-                .setWhen(time)
-                .setShowWhen(true)
-                .addAction(button(context, item, DONE, R.string.done))
-                .addAction(button(context, item, SNOOZE, R.string.snooze))
-                .build()
-        );
+        android.app.Notification.Builder notification = notification(context, number, open, item.title(), DateFormat.getTimeFormat(context).format(new Date(time)))
+            .setCategory(android.app.Notification.CATEGORY_REMINDER)
+            .setWhen(time)
+            .setShowWhen(true)
+            .addAction(button(context, item, DONE, R.string.done));
+        // For an early one, in an hour may be too late.
+        if (!item.isEarly()) notification.addAction(button(context, item, SNOOZE, R.string.snooze));
+        context.getSystemService(NotificationManager.class).notify(number, notification.build());
     }
 
     /** What all notifications have in common. A tap opens the app. */
@@ -208,7 +216,7 @@ final class Reminders {
             .setAction(action)
             .putExtra("id", item.id()).putExtra("at", item.at()).putExtra("title", item.title()).putExtra("of", item.of());
         PendingIntent intent = PendingIntent.getBroadcast(
-            context, item.key().hashCode(), press, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            context, item.number(), press, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
         return new android.app.Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_reminder), context.getString(label), intent).build();
     }

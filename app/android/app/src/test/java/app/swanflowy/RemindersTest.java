@@ -26,9 +26,11 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TimeZone;
 import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -301,6 +303,78 @@ public class RemindersTest {
             refresh();
             assertEquals(List.of("mine", "theirs"), ids());
         }
+    }
+
+    @Test
+    public void whatWasFetchedRingsEarlierAsWell() throws Exception {
+        Item theirs = item("theirs", 20);
+        long time = theirs.time(ZoneId.systemDefault());
+        try (ServerSocket server = serve(new int[] { 200 }, "[" + json(theirs) + "]", new ArrayList<>())) {
+            Reminders.store(app).edit().putString("url", "http://127.0.0.1:" + server.getLocalPort()).putInt("ahead", 10).commit();
+            refresh();
+            assertEquals(Long.valueOf(time - 10 * 60_000), alarm());
+            assertEquals(2, stored().length());
+
+            // The app opens without a connection and does not know it.
+            Reminders.handOver(app, List.of(), true);
+            assertEquals(Long.valueOf(time - 10 * 60_000), alarm());
+            assertEquals(List.of("theirs", "theirs"), ids());
+            Reminders.store(app).edit().putInt("ahead", 0).commit();
+            Reminders.handOver(app, List.of(), true);
+            assertEquals(Long.valueOf(time), alarm());
+            assertEquals(List.of("theirs"), ids());
+        }
+    }
+
+    /** Rang early a minute ago, and is for in nine minutes. */
+    private Item ringEarly() throws Exception {
+        Item tea = item("tea", 9);
+        Reminders.store(app).edit().putInt("ahead", 10).commit();
+        know(tea, new Item("tea", minutesFromNow(-1), tea.title(), tea.at()));
+        Reminders.run(app);
+        return tea;
+    }
+
+    private List<String> buttons() {
+        List<String> labels = new ArrayList<>();
+        for (Notification.Action a : shadowOf(notifications).getAllNotifications().get(0).actions) labels.add(a.title.toString());
+        return labels;
+    }
+
+    @Test
+    public void theSecondRingTakesThePlaceOfTheFirst() throws Exception {
+        Item tea = ringEarly();
+        assertEquals(List.of("Title of tea"), shown());
+        Notification first = shadowOf(notifications).getAllNotifications().get(0);
+        assertEquals("the time it is for", (long) tea.time(ZoneId.systemDefault()), first.when);
+        assertEquals("in an hour is too late", List.of("Done"), buttons());
+
+        // An hour to the east, it is time.
+        TimeZone home = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone(ZoneOffset.ofTotalSeconds(home.getOffset(System.currentTimeMillis()) / 1000 + 3600)));
+            new ReminderReceiver().onReceive(app, new Intent(Intent.ACTION_TIMEZONE_CHANGED));
+        } finally {
+            TimeZone.setDefault(home);
+        }
+        assertEquals(List.of("Title of tea"), shown());
+        assertEquals(List.of("Done", "In an hour"), buttons());
+        assertEquals(0, stored().length());
+    }
+
+    @Test
+    public void doneOnTheFirstRingStopsTheSecond() throws Exception {
+        Item tea = ringEarly();
+        press("Done");
+        assertNull(alarm());
+        assertEquals(tea.at(), Reminders.answered(app).getJSONObject(0).getString("at"));
+        // The app opens, and hands over its list before it has heard of that.
+        Reminders.handOver(app, List.of(tea, item("other", 30)), false);
+        assertEquals(List.of("other", "other"), ids());
+        // It was opened again in the app.
+        Reminders.arrived(app, Reminders.answered(app));
+        Reminders.handOver(app, List.of(tea), false);
+        assertEquals(List.of("tea"), ids());
     }
 
     @Test

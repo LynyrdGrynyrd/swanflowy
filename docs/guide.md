@@ -21,6 +21,8 @@ Each part stands on its own: read what you need. How to install it is in the [RE
 Quick add is `Ctrl` `J`, or the + on a phone. It understands a date, a time, a repeat and a priority: "call Ana every friday
 3pm p1". *Today* and *Upcoming* show to-dos with a date from everywhere in the outline. Tap one there to change it, or swipe
 it: to the right it is done, to the left it is for tomorrow. A phone starts on *Today*.
+Make a to-do of what has to happen: it stays under *Overdue* until it is done, and so does what repeats. A date on anything
+else just passes, like a dinner that is over, and a search for `before:today -is:todo` finds it.
 
 Below the to-dos, *Today* asks one thing at most, such as a moment with someone you wrote nothing about for a month. When it
 has nothing to ask, it shows what you wrote on this day in earlier years. *Not today* takes it away until tomorrow. An idea

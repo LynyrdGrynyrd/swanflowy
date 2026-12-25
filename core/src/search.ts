@@ -1,6 +1,7 @@
 import { addDays, DAY, dayOf, formatDate, hasTime, parseWhen, splitDue } from './dates.ts';
 import type { Outline } from './outline.ts';
 import { keysUnder } from './rows.ts';
+import { isOverdue } from './tasks.ts';
 import { datesIn, dueIn, plainText, tagsIn } from './text.ts';
 import type { Node } from './types.ts';
 
@@ -90,7 +91,7 @@ function operator(name: string, value: string, now: Date): Test | null {
       if (/^links?$/.test(v)) return (n) => /https?:\/\/|\]\(/.test(n.text + n.note);
       return null;
     case 'date': {
-      if (v === 'overdue') return (n, ix) => n.done === null && ix.dates.some((d) => dayOf(d) < today);
+      if (v === 'overdue') return (n) => isOverdue(n, today);
       if (v === 'week') {
         const end = formatDate(addDays(now, 7));
         return (_, ix) => ix.dates.some((d) => d >= today && dayOf(d) < end);

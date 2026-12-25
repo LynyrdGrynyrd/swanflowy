@@ -346,6 +346,23 @@ describe('what is due', () => {
     expect(['is:todo kitchen', 'is:foo -date:nextweek', 'status:open', 'https://x.y 9:30 "is:foo" #sleep:7'].map((q) => parseQuery(q, NOW)!.unread)).toEqual([[], ['is:foo', 'date:nextweek'], ['status:open'], []]);
     expect(['is:done', 'Is:Done', 'is:DONE or', 'is:completed', '-is:done', 'is:open'].map((q) => parseQuery(q, NOW)!.wantsDone)).toEqual([true, true, true, true, false, false]);
   });
+  it('is overdue in a search by the same rule', () => {
+    const o = build(fromText(`- [ ] Pay the bill @2026-12-20
+- Dinner @2026-12-20 19:00
+- Water the plants @2026-12-21 every week
+- Trip @2026-12-20 to @2026-12-26
+- [ ] Report @2026-12-20, then @2026-12-26
+- [ ] Book @2026-12-26, asked on @2026-12-20
+- [ ] Call Ana
+  > by @2026-12-22
+- [x] Shopping @2026-12-20
+- [ ] today @2026-12-23`));
+    const found = itself(o, 'date:overdue');
+    expect(found.map((n) => n.text.split(' ')[0])).toEqual(['Pay', 'Water', 'Report', 'Call']);
+    expect(new Set(found)).toEqual(new Set(agenda(o, NOW).overdue.map((t) => t.node)));
+    // What just passed is still easy to find.
+    expect(itself(o, 'before:today -is:todo -is:repeating').map((n) => n.text.split(' ')[0])).toEqual(['Dinner', 'Trip']);
+  });
   it('changes a date in place', () => {
     expect(withDue({ text: 'a @2026-12-20 09:00 every week b', note: '' }, '2027-01-01')).toEqual({ field: 'text', v: 'a @2027-01-01 b' });
     expect(withDue({ text: 'a @2026-12-20 b', note: '' }, null).v).toBe('a b');
