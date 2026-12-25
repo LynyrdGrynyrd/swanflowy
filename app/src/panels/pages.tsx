@@ -12,7 +12,7 @@ import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/a
 import { addDate } from '../outline/commands.ts';
 import { Fold } from '../outline/Fold.tsx';
 import { leave } from '../outline/motion.ts';
-import { nameOf, pathOf } from '../outline/names.ts';
+import { labelOf, nameOf, pathOf } from '../outline/names.ts';
 import { CheckMark } from '../outline/RowView.tsx';
 import { AboutToday } from '../journal/CheckLine.tsx';
 import { askPermission, declineReminders, permissionState, reminderProblem } from '../reminders.ts';
@@ -38,7 +38,7 @@ export function later(node: Node, entry: HTMLElement, now?: Date) {
 
 /** One bullet outside the outline: check it off, change its date, or go to where it is. */
 const Entry = memo(function Entry({ node, when, repeat, detail, path, done = false }: { node: Node; when?: string; repeat?: string | null; detail?: string; path: string; done?: boolean }) {
-  const title = titleOf(node.text) || 'Untitled';
+  const title = labelOf(node.id);
   const canSwipe = node.kind !== 'idea' && !done;
   const isLater = dayOf(dueIn(node)?.date ?? '') > formatDate(new Date());
   const menu = (x: number, y: number) => ui.set({ menu: { key: node.id, x, y } });
