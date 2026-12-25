@@ -1012,6 +1012,22 @@ describe('access', () => {
     expect((await act('tasks')).status).toBe(401);
   });
 
+  it('is described to each agent without what it may not use, and a request without a body has no arguments', async () => {
+    const tools = async (headers = {}) => Object.keys(((await (await fetch(`${base}/api/v1/openapi.json`, { headers })).json()) as any).paths);
+    const authorization = `Bearer ${await newKey('add')}`;
+    expect(await tools({ authorization })).toEqual(['/search', '/fetch', '/attachment', '/tasks', '/add']);
+    expect(await tools()).toHaveLength(9);
+    const send = async (tool: string, body?: string) => {
+      const r = await fetch(`${base}/api/v1/${tool}`, { method: 'POST', headers: { authorization }, body });
+      return [r.status, ((await r.json()) as any).error];
+    };
+    expect(await send('tasks')).toEqual([200, undefined]);
+    expect(await send('add')).toEqual([400, '"text" is missing']);
+    expect(await send('add', 'text=Milk')).toEqual([400, 'Expected a JSON object, such as {"text":"Buy milk"}']);
+    // The owner's app always says what it wants.
+    expect((await fetch(`${base}/api/login`, { method: 'POST', headers: { 'x-swanflowy': '1' } })).status).toBe(400);
+  });
+
   it('refuses other websites', async () => {
     const authorization = `Bearer ${await newKey('read')}`;
     expect((await post('/api/v1/tasks', {}, { authorization, origin: 'https://evil.example' })).status).toBe(403);
@@ -1049,8 +1065,15 @@ describe('MCP', () => {
   it('lists only the tools that the agent may use', async () => {
     const client = await connect(await newKey('add'), { mode: 'auto' });
     expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['search', 'fetch', 'attachment', 'tasks', 'add']);
-    await expect(client.callTool({ name: 'delete', arguments: { ids: ['x'] } })).rejects.toThrow(/Unknown tool/);
+    // A model may not be shown what is wrong with a request, only what a tool answers.
+    expect(await client.callTool({ name: 'delete', arguments: { ids: ['x'] } })).toMatchObject({
+      isError: true, content: [{ text: 'The owner lets you read and add, not change what is there. They can allow more in Swanflowy, under Settings, Agents.' }],
+    });
+    expect(client.getInstructions()).toContain('The owner lets you read and add, not change');
     await client.close();
+    const full = await connect(await newKey('write'), { mode: 'auto' });
+    expect(full.getInstructions()).not.toContain('lets you');
+    await full.close();
   });
 
   it('answers odd requests as the specification says', async () => {

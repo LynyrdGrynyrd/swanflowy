@@ -758,16 +758,18 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
 ];
 
 /** A tool as this agent gets to see it. What it may not know of is not in there, so using that is a mistake like any other. */
-export const asShownTo = (agent: Agent | null, t: Tool): Tool => (!agent?.journal || !t.journal ? t : {
+const asShownTo = (agent: Agent | null, t: Tool): Tool => (!agent?.journal || !t.journal ? t : {
   ...t, description: `${t.description} ${t.journal.description}`, input: { ...t.input, properties: { ...t.input.properties, ...t.journal.properties } },
 });
+const MAY: Partial<Record<Access, string>> = { read: 'The owner lets you read, not change anything', add: 'The owner lets you read and add, not change what is there' };
+const allowsMore = (access: Access) => `${MAY[access]}. They can allow more in Swanflowy, under Settings, Agents.`;
 export const toolsFor = (agent: Agent) => TOOLS.filter((t) => allows(agent.access, t.needs)).map((t) => asShownTo(agent, t));
 
 export function runTool(name: string, args: unknown, ctx: Context): Result {
   const tool = TOOLS.find((t) => t.name === name);
   if (!tool) throw new ToolError(`There is no tool called ${name}. There are: ${toolsFor(ctx.agent).map((t) => t.name).join(', ')}`);
   if (!allows(ctx.agent.access, tool.needs)) {
-    throw new ToolError(ctx.agent.access === 'read' ? 'The owner lets you read, not change anything' : 'The owner lets you read and add, not change what is there', 403);
+    throw new ToolError(allowsMore(ctx.agent.access), 403);
   }
   seen = ctx.desk.seenBy(ctx.agent.id);
   try {
@@ -781,11 +783,11 @@ export function runTool(name: string, args: unknown, ctx: Context): Result {
 }
 
 export const instructions = (agent: Agent) => `Swanflowy is its owner's outline: one endless tree of bullets with their notes, to-dos and ideas. Everything shows up on all
-their devices at once, marked with your name, and they can undo each thing you do.
-
+their devices at once, marked with your name, and they can undo each thing you do, under Settings, Agents, What they did.
+${MAY[agent.access] ? `${allowsMore(agent.access)}\n` : ''}
 - Start with fetch "top" for an overview, tasks for what is due, or search.
 - A bullet is a note, a to-do ("- [ ]") or an idea ("- [?]"): something interesting to come back to, not something to do.
-- Unsure where something belongs? Leave out "to": to-dos then go to the inbox, notes to the notes and ideas to the ideas.
+- Unsure where something belongs? Leave out "to", and it goes where the owner looks for its kind.
 - Text has light markup: **bold**, *italic*, \`code\`, #tag, @2026-12-25 for dates, and [title](#/id) to link to a bullet by its full id.
 - Lines end with a short id in {braces}. Pass it to other tools; leave it out when quoting to the owner.
 - Dates and times are in the owner's time zone, ${Intl.DateTimeFormat().resolvedOptions().timeZone}. The tasks tool tells the current time.

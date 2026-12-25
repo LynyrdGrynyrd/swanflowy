@@ -1,7 +1,7 @@
 import type { IncomingHttpHeaders } from 'node:http';
 import type { FileRef } from '@swanflowy/core';
 import { isObject, textOf, type Json } from './http.ts';
-import { instructions, LIMIT, runTool, ToolError, toolsFor, type Context } from './tools.ts';
+import { instructions, LIMIT, runTool, ToolError, TOOLS, toolsFor, type Context } from './tools.ts';
 
 /**
  * The Model Context Protocol over HTTP, in the two forms that are around: since
@@ -121,7 +121,8 @@ function respond(method: string, params: Json, modern: boolean, ctx: Context, ve
       };
     case 'tools/call': {
       const name = textOf(params.name);
-      const tool = toolsFor(ctx.agent).find((t) => t.name === name);
+      // One that exists, but not for this agent, gets an answer below: a model may not be shown what is wrong with a request.
+      const tool = TOOLS.find((t) => t.name === name);
       if (!tool) throw new RpcError(modern ? 400 : 200, -32602, `Unknown tool: ${name}`);
       try {
         const { text, data, file } = runTool(name, params.arguments, ctx);
