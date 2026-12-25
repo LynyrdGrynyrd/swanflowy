@@ -91,8 +91,8 @@ don't know *Only allow passkeys*, and take the password again.
 ### When Docker has no networks left
 
 On a machine with many Docker apps, the start can end with *all predefined address pools have been fully subnetted*. Then
-give Swanflowy a small range of its own, in the same `docker-compose.override.yml`. Choose one that `ip route` does not show
-on that machine, and run the installer again:
+give Swanflowy a small range of its own, in a file `docker-compose.override.yml` next to `docker-compose.yml`. Choose one
+that `ip route` does not show on that machine, and run the installer again:
 
 ```yaml
 networks:
@@ -198,7 +198,7 @@ can read it.
 
 Reminders come from the phone itself, also when the app is closed. A reminder that you set on another device reaches a
 closed app within about 15 minutes, or later when Android is saving battery, so set last-minute ones on the phone.
-On the notification you can mark it as done, or have it come back in an hour, without opening the app.
+On the notification you can mark it as done, or have it come back in an hour.
 In a browser, reminders only appear while Swanflowy is open.
 
 *Settings → Lock* asks for your fingerprint, face or PIN when the app starts and when it was away for a minute. It also
@@ -370,10 +370,9 @@ app first, which also deletes edits that were not synced. Every new APK needs a 
 ### Updates of what it is made with
 
 Once a week, Dependabot opens a pull request with newer versions of the packages and of the GitHub actions
-(`.github/dependabot.yml`). Merging it is up to the owner. Once a month, *Checks* also runs by itself on `main`, and publishes
-the image again under the same version, with what was merged since. The Android app only changes with a new version. GitHub
-stops monthly runs when nothing has happened in a repository for 60 days, and tells the owner; *Actions → Checks* turns them
-on again.
+(`.github/dependabot.yml`). Once a month, *Checks* also runs by itself on `main`, and publishes the image again under the same
+version, with what was merged since. The Android app only changes with a new version. GitHub stops monthly runs when nothing
+has happened in a repository for 60 days, and tells the owner; *Actions → Checks* turns them on again.
 
 ### Publishing
 
