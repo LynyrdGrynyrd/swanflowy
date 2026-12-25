@@ -51,3 +51,4 @@
    [second disk for the backups](README.md#backups).
 
 To update it later, run the command of step 3 again without anything behind `sh`.
+After a broken disk, the README has [the steps](README.md#after-a-broken-disk).

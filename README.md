@@ -202,16 +202,16 @@ on the lock screen. Without a screen lock on the phone, this lock is off too.
 
 ## Backups
 
-Every night the server writes the outline to `data/backups`, both as a database and as OPML. It keeps the last 14 days
-and the first backup of each of the last 12 months. Attachments are in `data/files`, and stay there for 400 days after
-the last bullet that used them is gone. After writing a backup the server opens it and counts what is in it. One that is
-damaged or not complete is not kept, and an hour later the server tries again.
+Every night the server writes the outline to `data/backups`, both as a database and as OPML, and checks that all of it is
+there. It keeps the last 14 days and the first backup of each of the last 12 months. Attachments are in `data/files`, and
+stay there for 400 days after the last bullet that used them is gone. **In no backup** are the settings in `.env`, the
+addresses of your calendars, and the keys for voice notes and LubeLogger.
 
 That is all on one disk. **Give the server a second folder on another disk.** Make it first, for nobody but the
 owner that `.env` has as `OWNER`. Then set `BACKUP_FOLDER` in `.env`, and run the installer again:
 
 ```sh
-sudo mkdir -p -m 700 /mnt/disk2/swanflowy && sudo chown 1000:1000 /mnt/disk2/swanflowy
+sudo mkdir -p -m 700 /mnt/disk2/swanflowy && sudo chown -R 1000:1000 /mnt/disk2/swanflowy
 ```
 
 Every hour the server copies there what is missing: backups and attachments. It never removes an attachment there.
@@ -221,29 +221,45 @@ In the folder of the server:
 
 ```sh
 docker compose exec swanflowy swanflowy backup            # make one now, in both folders
-docker compose exec swanflowy swanflowy reset-password    # forgotten password or lost passkey; prints a new setup code
+docker compose exec swanflowy swanflowy reset-password    # when you can't get in
 
 # go back to a backup
 docker compose stop
 docker compose run --rm swanflowy swanflowy restore /data/backups/<file>.db
 docker compose start
-
-# after a broken disk: copy the second folder's `files` and `backups` into an empty data folder first
-docker compose stop
-docker compose run --rm swanflowy swanflowy restore --keep-newer /data/backups/<file>.db
-docker compose up -d
 ```
 
-Going back to a backup changes the outline, not who may get in: devices, passkeys and agents that you removed since stay out.
-A backup that is damaged is refused, and then nothing changes.
+Going back changes the outline, not who may get in: devices, passkeys and agents that you removed since stay out. A backup
+that is damaged is refused, and then nothing changes.
 
-Your devices still have what you wrote after the backup, and it does not matter which of them connects first. After a plain
-`restore` they put it in a list called *Newer versions*, so that you can compare. With `--keep-newer` they bring everything
-up to date again, and what two of them changed in one bullet is merged. When the server can't tell what that bullet said
-before, one version stays in its place and the other goes to that list. The same happens when an older copy of the `data`
-folder was put back: the server notices when a device connects that has seen more. Words that were replaced are also in the
-bullet's *History…*. No agent sees the list, because some of it can come from the page *Private*.
-Before you go back a second time, open Swanflowy on every device and wait for *Everything is synced*. Otherwise words can be lost.
+Your devices still have what you wrote after the backup. After a plain `restore` they put it in a list called *Newer
+versions*, so that you can compare; no agent sees that list. With `--keep-newer` they bring everything up to date again. What
+two of them changed in one bullet is merged, or one version goes to that list. The same happens when an older copy of the
+`data` folder was put back. Words that were replaced are also in the bullet's *History…*. Before you go back a second time,
+open Swanflowy on every device and wait for *Everything is synced*. Otherwise words can be lost.
+
+### After a broken disk
+
+1. Install the server on the new disk like the first time, with the same https address as before: your devices and passkeys
+   only know that one. Don't choose a password: the old one comes back.
+2. In its folder, with your second folder, the `OWNER` that `.env` has now, and your `DATA_FOLDER` if you set one:
+
+   ```sh
+   docker compose stop
+   sudo mv data data-empty && sudo mkdir -m 700 data
+   sudo cp -r /mnt/disk2/swanflowy/files /mnt/disk2/swanflowy/backups data/
+   sudo chown -R 1000:1000 data
+   sudo ls data/backups                             # take the .db with the latest date in its name
+   docker compose run --rm swanflowy swanflowy restore --keep-newer /data/backups/<file>.db
+   docker compose up -d
+   ```
+
+3. Open Swanflowy on your devices: they bring what is newer than that backup. Then set `BACKUP_FOLDER` again, as above, and
+   enter what is in no backup. `data-empty` can go.
+
+**Without a second folder**, a device that you used can bring back what it has: every bullet, and the attachments that were
+added or opened there. Install the server as in step 1, open Swanflowy on that device, and enter the setup code and a
+password. Until then, don't sign out there, clear the browser's data or remove the app.
 
 ## Agents
 
