@@ -299,9 +299,10 @@ export function* respelling(o: Outline, input: string): Steps<string | null> {
 /** Best matches for a jump-to box: name starts with it, then a word does, then anywhere. */
 export function findBullets(o: Outline, input: string, limit = 40, accept: (n: Node) => boolean = () => true): Node[] {
   const words = fold(input).split(/\s+/).filter(Boolean);
+  const starts = words.map((w) => new RegExp(`(^|[^\\p{L}\\p{N}])${w.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}`, 'u'));
   const scored: { node: Node; score: number }[] = [];
   for (const node of o.walk()) {
-    if (node.mirrorOf || !node.text || !accept(node)) continue;
+    if (node.mirrorOf || !node.text) continue;
     let score = node.updated / 1e14 - (node.done !== null ? 2 : 0) + (node.starred !== null ? 1 : 0);
     if (words.length) {
       const { text } = indexed(node);
@@ -309,11 +310,17 @@ export function findBullets(o: Outline, input: string, limit = 40, accept: (n: N
       if (!words.every((w) => title.includes(w))) continue;
       if (title === words.join(' ')) score += 8;
       if (title.startsWith(words[0]!)) score += 4;
-      else if (words.some((w) => new RegExp(`(^|[^\\p{L}\\p{N}])${w.replace(/[^\p{L}\p{N}]/gu, '\\$&')}`, 'u').test(title))) score += 2;
+      else if (starts.some((start) => start.test(title))) score += 2;
       score -= title.length / 1000;
     }
     if (o.children(node.id).length) score += 0.5;
     scored.push({ node, score });
   }
-  return scored.sort((a, b) => b.score - a.score).slice(0, limit).map((s) => s.node);
+  // Asked last, and only until there are enough: it looks at everything around a bullet.
+  const best: Node[] = [];
+  for (const { node } of scored.sort((a, b) => b.score - a.score)) {
+    if (best.length === limit) break;
+    if (accept(node)) best.push(node);
+  }
+  return best;
 }

@@ -356,6 +356,16 @@ test('one box at a time, and back to where the caret was', async ({ app }) => {
   await expect(app).toHaveTitle('Upcoming – Swanflowy');
 });
 
+test('the box to jump takes words with any sign in them', async ({ app }) => {
+  await write(app, "Why we don't #walk");
+  await app.keyboard.press('Control+k');
+  for (const word of ["don't", '#walk']) {
+    await app.keyboard.press('Control+a');
+    await app.keyboard.type(word);
+    await expect(app.getByRole('dialog').getByRole('option', { name: 'Why we' })).toBeVisible();
+  }
+});
+
 test('words that were searched for are marked', async ({ app }) => {
   await write(app, HOUSE);
   const marked = () => app.evaluate(() => [...(CSS.highlights.get('found') ?? [])].map(String));
