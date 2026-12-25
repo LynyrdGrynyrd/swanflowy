@@ -138,7 +138,7 @@ test('an opened list can be moved and deleted', async ({ app }) => {
     Someday
   `);
   await bullet(app, 'Norway').locator('.bullet').first().click();
-  const actions = app.locator('.title').getByRole('button', { name: 'More actions' });
+  const actions = app.locator('.title').getByRole('button', { name: /^Actions for/ });
   await actions.click();
   await inMenu(app, 'Delete').click();
   await expect(app.locator('.title .text')).toHaveText('Trips');
