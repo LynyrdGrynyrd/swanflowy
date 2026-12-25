@@ -96,10 +96,17 @@ export class Outline {
   private nodeListeners = new Map<string, Set<() => void>>();
   private listeners = new Set<() => void>();
   private now: () => number;
+  private closesAfter: number;
+  private lastEdit = 0;
 
-  constructor(options: { tab?: string; now?: () => number } = {}) {
+  /**
+   * `closesAfter`: when nothing was edited here for so many milliseconds, another tab may have taken over what waits, and the
+   * word of that got lost. What comes next is an edit of its own then.
+   */
+  constructor(options: { tab?: string; now?: () => number; closesAfter?: number } = {}) {
     this.tab = options.tab ?? newId(8);
     this.now = options.now ?? Date.now;
+    this.closesAfter = options.closesAfter ?? Infinity;
   }
 
   // ---- reading ----------------------------------------------------------
@@ -378,6 +385,8 @@ export class Outline {
 
   /** Applies drafts to the view, queues them, and returns the edits that undo them. */
   private perform(drafts: Draft[]): Draft[] {
+    if (this.now() - this.lastEdit > this.closesAfter) this.closePending();
+    this.lastEdit = this.now();
     // It stays when the edit is undone, like a page that was opened.
     const first = drafts.flatMap((d) => this.unmade(d));
     if (first.length) this.perform(first);

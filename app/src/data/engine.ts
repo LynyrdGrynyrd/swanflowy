@@ -14,7 +14,9 @@ export type SyncState =
   | 'signed-out'
   | 'error';
 
-export const outline = new Outline();
+/** Browsers only have locks on https pages. Without, a tab that does not answer for this long is taken for closed. */
+const ANSWER_MS = 300;
+export const outline = new Outline({ closesAfter: navigator.locks ? Infinity : ANSWER_MS - 50 });
 /** For what shows more than one bullet. */
 export const useOutlineVersion = () => useSyncExternalStore(outline.subscribe, () => outline.version);
 export const useJournal = () => {
@@ -108,10 +110,10 @@ async function adoptClosedTabs() {
   if (navigator.locks) {
     alive = new Set((await navigator.locks.query()).held?.map((l) => l.name!.replace('tab:', '')));
   } else {
-    // Browsers only have locks on https pages; without, ask around.
+    // Ask around.
     answers.clear();
     channel?.postMessage({ ask: 'who' } satisfies TabMessage);
-    await new Promise((done) => setTimeout(done, 300));
+    await new Promise((done) => setTimeout(done, ANSWER_MS));
     alive = new Set(answers);
   }
   outline.adopt((tab) => !alive.has(tab));

@@ -4,7 +4,7 @@ import {
   checkIn, create, indent, insertTrees, JOURNAL, link, merge3, mirror, moveTo, newId, nodeLink, openList, orderAfter, Outline, outdent, plainText, PRIVATE, purge, remove, restore, ROOT, shift,
   toggleDone, type Change, type Node, type Op, type Pending, type Snapshot, type SyncRequest,
 } from '../src/index.ts';
-import { MemoryServer } from './memory-server.ts';
+import { MemoryServer, settle as settleOne } from './memory-server.ts';
 
 /** A device with a simulated disk, so that tests can also kill and reopen the app. */
 class Device {
@@ -975,6 +975,27 @@ describe('sync', () => {
     sync(two);
     expect(sync(two)).toBe(1);
     expect(server.rows.get(id)!.text).toBe('Milk and bread');
+  });
+
+  it('keeps what a tab that stood still goes on typing, also when it never hears that another one sent the rest', () => {
+    const server = new MemoryServer();
+    let clock = 1_000_000;
+    const [still, other] = [1, 2].map(() => new Outline({ now: () => clock, closesAfter: 250 })) as [Outline, Outline];
+    const { draft, id } = create(ROOT, orderAfter(still, ROOT, null), { text: 'milk' });
+    const type = (text: string) => { clock += 100; still.run([{ t: 'text', id, f: 'text', base: still.get(id)!.text, v: text }]); };
+    still.run([draft]);
+    type('milk b');
+    type('milk bread');
+    expect(still.pendingCount).toBe(1);
+    other.load(structuredClone(still.snapshot()));
+    clock += 300;
+    other.adopt(() => true);
+    settleOne(other, server);
+    type('milk bread e');
+    type('milk bread eggs');
+    expect(still.pendingCount).toBe(2);
+    for (const o of [still, other]) settleOne(o, server);
+    expect([server.rows.get(id)!.text, still.get(id)!.text, other.get(id)!.text]).toEqual(Array(3).fill('milk bread eggs'));
   });
 
   it('has a word once when two tabs take turns in a new bullet while there is no server', () => {
