@@ -264,7 +264,7 @@ describe('syncing over http', () => {
     const request = a.nextRequest();
     const bad = [
       { op: 'b1', t: 'create', id: 'x', ts: 1, node: { text: 5 } }, { op: 'b2', t: 'set', id: 'x', ts: 1, f: 'text', v: 'x' },
-      { op: 'b3', t: 'set', id: 'x', ts: 1, f: '__proto__', v: true }, { op: 'b4', t: 'nonsense', id: 'x', ts: 1 }, null, 7,
+      { op: 'b3', t: 'set', id: 'x', ts: 1, f: '__proto__', v: true }, { op: 'b4', t: 'nonsense', id: 'x', ts: 1, f: 'text', v: 'a secret' }, null, 7,
       // Nothing could ever be put next to a bullet with this place in the order.
       { op: 'b5', t: 'move', id: 'x', ts: 1, parent: 'root', order: 'a0000' },
     ];
@@ -273,6 +273,8 @@ describe('syncing over http', () => {
     expect(r.refused).toEqual(['b1', 'b2', 'b3', 'b4', 'b5']);
     expect(r.rows.map((n) => n.text)).toEqual(['good']);
     expect(log).toHaveBeenCalledTimes(7);
+    // Enough to look into it, and nothing that somebody wrote.
+    expect(log.mock.calls[3]![1]).toBe('{"t":"nonsense","f":"text","id":"x","op":"b4"}');
     log.mockRestore();
   });
 });

@@ -128,7 +128,8 @@ export function createApp(options: AppOptions): Server {
       const missing = new Set<string>();
       for (const raw of list as (Op | null)[]) {
         const op = readOp(raw);
-        if (!op) console.error(`Did not accept an edit from "${session.name}":`, JSON.stringify(raw)?.slice(0, 2000));
+        // Only what kind it is and what it is about: the words in it are nobody's business, and the log goes to more places.
+        if (!op) console.error(`Did not accept an edit from "${session.name}":`, JSON.stringify(raw, ['t', 'f', 'id', 'op'])?.slice(0, 200));
         if (typeof raw?.op === 'string' && waitsFor(op ?? raw, missing, !op)) refused.push(raw.op);
         else if (op) ops.push(op);
       }
