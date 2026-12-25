@@ -60,6 +60,30 @@ test('at the pump, without a connection: the car of last time, and a question wh
   await synced(phone);
 });
 
+test('at the pump nothing is misread or thrown away: a comma before the tenths, and a tap beside the box', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  const open = async () => {
+    await phone.getByRole('button', { name: 'Add a page…' }).tap();
+    await phone.getByRole('button', { name: /^Fill-ups/ }).tap();
+  };
+  const tapBeside = () => phone.locator('.veil', { has: form(phone) }).tap({ position: { x: 8, y: 8 } });
+  await phone.getByRole('button', { name: 'Menu' }).tap();
+  await open();
+  await tapBeside();
+  await expect(form(phone)).toHaveCount(0);
+
+  await open();
+  await form(phone).getByLabel('Name of the car').fill('Wagon');
+  await fill(phone, '41200,7', '10', '35');
+  await tapBeside();
+  await add(phone);
+  await expect(form(phone).getByLabel('Odometer')).toHaveValue('41200,7');
+  expect(await form(phone).locator('input:invalid').evaluateAll((all) => all.map((i) => (i as HTMLInputElement).name))).toEqual(['odometer']);
+  await form(phone).getByLabel('Odometer').fill('41,200.7');
+  await add(phone);
+  await expect.poll(() => outlineOf(phone)).toEqual([`41,200 mi · 10 gal · $35.00 · ${inWords(new Date())}`]);
+});
+
 test('LubeLogger gets the fill-ups of a car that is connected, and the app never gets the key', async ({ app, server }) => {
   const records: { odometer: number }[] = [];
   const there = createServer((req, res) => {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { addTo, cars, contradicts, describeDate, formatDate, listNamed, ROOT, writeFillUp } from '@swanflowy/core';
 import { openBullet } from '../address.ts';
 import { outline } from '../data/engine.ts';
@@ -22,6 +22,7 @@ function Box({ at }: { at?: string }) {
   // The one of last time. Empty is for a car that has no list yet.
   const [id, choose] = useState(at ?? all[0]?.id ?? '');
   const [question, ask] = useState('');
+  const typed = useRef(false);
   const car = all.find((c) => c.id === id);
   const last = car?.fillUps[0];
   const today = formatDate(new Date());
@@ -47,9 +48,10 @@ function Box({ at }: { at?: string }) {
   };
 
   return (
-    <Veil close={close}>
+    // At the pump it is easy to tap beside the box.
+    <Veil close={() => typed.current || close()} escape={close}>
       <div className="dialog check-in" role="dialog" aria-label="Fill-up">
-        <form className="stack" onSubmit={save} onChange={() => ask('')}>
+        <form className="stack" onSubmit={save} onChange={() => { typed.current = true; ask(''); }}>
           {all.length > 0 && (
             <label>Car
               <select value={id} onChange={(e) => choose(e.target.value)}>
@@ -59,7 +61,7 @@ function Box({ at }: { at?: string }) {
             </label>
           )}
           {!id && <label>Name of the car<input name="name" required maxLength={60} autoFocus autoComplete="off" autoCapitalize="words" placeholder="Civic" /></label>}
-          <label>Odometer<input name="odometer" required inputMode="decimal" pattern="([0-9][, ]?){1,9}([.][0-9]*)?" title="Miles, such as 41,200" autoFocus={!!id} autoComplete="off" placeholder={last && `${last.odometer.toLocaleString()} last time`} /></label>
+          <label>Odometer<input name="odometer" required inputMode="decimal" pattern="([0-9]{1,3}([, ][0-9]{3})+|[0-9]{1,9})([.][0-9]*)?" title="Miles, such as 41,200" autoFocus={!!id} autoComplete="off" placeholder={last && `${last.odometer.toLocaleString()} last time`} /></label>
           <div className="pair">
             <label>Gallons<input name="gallons" required inputMode="decimal" pattern="[0-9]{1,4}([.,][0-9]{1,3})?" title="A number, such as 11.3" autoComplete="off" /></label>
             <label>Price paid<input name="cost" required inputMode="decimal" pattern="[$]? ?[0-9]{1,5}([.,][0-9]{1,2})?" title="Dollars, such as 38.00" autoComplete="off" /></label>
