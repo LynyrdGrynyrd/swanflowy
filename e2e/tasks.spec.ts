@@ -319,6 +319,8 @@ test('an agent with a key: its work shows up at once, signed, and can be undone'
   expect(key).toMatch(/^swan_/);
   await app.getByRole('button', { name: 'Done' }).click();
   await expect(app.locator('.page')).not.toContainText(key);
+  // This one can't move anything.
+  await expect(app.locator('.page')).not.toContainText('Sort my inbox');
   await app.goto(`${server.url}/#/`);
   const answer = await fetch(`${server.url}/api/v1/add`, {
     method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ text: 'A boat', kind: 'idea', to: 'top' }),
@@ -361,6 +363,7 @@ test('all that an agent did in one go can be undone with one tap', async ({ app,
   await expect.poll(async () => new Set(await outlineOf(app))).toEqual(new Set(['gone']));
   await app.goto(`${server.url}/#/settings`);
   await part(app, 'Agents');
+  await expect(app.locator('.page')).toContainText('Say “Sort my inbox, and ask me first”');
   const run = app.getByRole('button', { name: '12 changes' });
   await run.click();
   await expect(app.locator('.run .entry')).toHaveCount(12);

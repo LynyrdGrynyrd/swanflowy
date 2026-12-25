@@ -2,7 +2,7 @@ import type { IncomingHttpHeaders } from 'node:http';
 import { isObject, type FileRef } from '@swanflowy/core';
 import { FULL, isFull } from './db.ts';
 import { textOf, type Json } from './http.ts';
-import { instructions, LIMIT, runTool, ToolError, TOOLS, toolsFor, type Context } from './tools.ts';
+import { instructions, LIMIT, promptsFor, runTool, ToolError, TOOLS, toolsFor, type Context } from './tools.ts';
 
 /**
  * The Model Context Protocol over HTTP, in the two forms that are around: since
@@ -83,7 +83,7 @@ function checkVersion(method: string, params: Json, headers: IncomingHttpHeaders
   }
   if (inBody !== MODERN) throw new RpcError(400, -32022, `Protocol version ${textOf(inBody)} is not supported`, supported);
   if (single(headers['mcp-method']) !== method) throw new RpcError(400, -32020, 'Header mismatch: Mcp-Method does not match the method in the request');
-  if (method === 'tools/call' && decoded(single(headers['mcp-name'])) !== params.name) {
+  if (['tools/call', 'prompts/get'].includes(method) && decoded(single(headers['mcp-name'])) !== params.name) {
     throw new RpcError(400, -32020, 'Header mismatch: Mcp-Name does not match the name in the request');
   }
   return true;
@@ -98,7 +98,7 @@ const decoded = (h: string | undefined) => {
 
 function respond(method: string, params: Json, modern: boolean, ctx: Context, version: string): Json {
   const serverInfo = { name: 'swanflowy', title: 'Swanflowy', version };
-  const capabilities = { tools: {} };
+  const capabilities = { tools: {}, prompts: {} };
   // What an agent may do can change at any time, and differs per agent.
   const caching = modern ? { ttlMs: 300_000, cacheScope: 'private' } : {};
   switch (method) {
@@ -143,6 +143,14 @@ function respond(method: string, params: Json, modern: boolean, ctx: Context, ve
         if (!(error instanceof ToolError)) throw error;
         return { content: [{ type: 'text', text: error.message }], isError: true };
       }
+    }
+    case 'prompts/list':
+      return { prompts: promptsFor(ctx.agent).map(({ name, title, description }) => ({ name, title, description })), ...caching };
+    case 'prompts/get': {
+      const name = textOf(params.name);
+      const prompt = promptsFor(ctx.agent).find((p) => p.name === name);
+      if (!prompt) throw new RpcError(modern ? 400 : 200, -32602, `Unknown prompt: ${name}`);
+      return { description: prompt.description, messages: [{ role: 'user', content: { type: 'text', text: prompt.text } }] };
     }
   }
   throw new RpcError(modern ? 404 : 200, -32601, `Method not found: ${method}`);

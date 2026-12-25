@@ -80,6 +80,9 @@ export function Agents() {
           <button onClick={() => void send(`/api/agents/${a.id}`, { method: 'DELETE' }).then(() => toast(`${a.name} has no access any more`))}>Remove</button>
         </div>
       ))}
+      {now && now.agents.some((a) => a.access === 'write') && (
+        <p>Say “Sort my inbox, and ask me first” to one that may read and change. It suggests a place for each thing, and moves what you agree to.</p>
+      )}
 
       {made && (
         <div className="banner">
