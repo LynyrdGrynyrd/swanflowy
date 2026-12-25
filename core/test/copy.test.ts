@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addTo, fromCopy, fromText, INBOX, insertTrees, mirror, newId, openDays, Outline, purge, remove, ROOT, toCopy, toText, type FileRef,
+  addTo, fromCopy, fromText, INBOX, insertTrees, mirror, newId, openDays, Outline, purge, remove, ROOT, setDone, toCopy, toText, type FileRef,
 } from '../src/index.ts';
 
 const FILE: FileRef = { id: newId(), hash: 'a'.repeat(64), name: 'boat.jpg', type: 'image/jpeg', size: 10 };
@@ -64,6 +64,32 @@ describe('a copy of everything', () => {
     expect(all(next)).toBe(all(o));
     // And a second time there is nothing left to add.
     expect(fromCopy(next, copy).drafts).toEqual([]);
+  });
+
+  it('brings back the lines of a log so that completing knows them', () => {
+    const [monday, now] = [new Date(2026, 11, 21, 9), new Date(2026, 11, 22, 9)];
+    const o = new Outline();
+    o.run(insertTrees(o, fromText('- [ ] Water the plants @2026-12-21 every day\n  - Log'), ROOT, null).drafts);
+    const plants = () => find(o, 'Water the plants @2026-12-22 every day') ?? find(o, 'Water the plants @2026-12-23 every day');
+    o.run(setDone(o, [o.children(ROOT)[0]!], true, monday));
+    o.run(setDone(o, [plants().id], true, now));
+    const [before, copy] = [all(o), toCopy(o)];
+    const away = (id: string) => {
+      o.run(remove(o, [id]));
+      o.run(purge(o, id));
+    };
+    // Only one line, and then all of it.
+    for (const text of ['Tue, Dec 22, 2026', plants().text]) {
+      away(find(o, text).id);
+      o.run(fromCopy(o, copy).drafts);
+      expect(all(o)).toBe(before);
+      expect(fromCopy(o, copy).drafts).toEqual([]);
+      // Taken back and done again on that day, it is still one line.
+      o.run(setDone(o, [plants().id], false, now));
+      expect(all(o)).not.toContain('Dec 22, 2026');
+      o.run(setDone(o, [plants().id], true, now));
+      expect(all(o)).toBe(before);
+    }
   });
 
   it('fills in a day or a list that is here, but empty', () => {
