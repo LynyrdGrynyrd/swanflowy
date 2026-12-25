@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { newId, type VoiceSettings } from '@swanflowy/core';
-import { HttpError } from './http.ts';
+import { HttpError, textOf } from './http.ts';
 import { keepSecret } from './secrets.ts';
 
 const OPENAI = 'https://api.openai.com/v1';
@@ -50,13 +50,13 @@ export class Keys {
     }
     const old = to.id === undefined ? all[0] : all.find((s) => s.id === to.id);
     if (!old && to.id !== undefined && to.id !== 'new') throw new HttpError(404, 'That one is not there any more');
-    const url = URL.parse(String(to.url || OPENAI).trim());
+    const url = URL.parse(textOf(to.url || OPENAI).trim());
     if (!url || !/^https?:$/.test(url.protocol) || url.username) throw new HttpError(400, 'The address has to start with https:// or http://');
     const next = {
       id: old?.id ?? newId(6),
-      name: String(to.name ?? old?.name ?? '').trim().slice(0, 60),
+      name: textOf(to.name ?? old?.name).trim().slice(0, 60),
       url: (url.origin + url.pathname).replace(/\/+$/, '').replace(/\/audio\/transcriptions$/, ''),
-      model: String(to.model || MODEL).trim().slice(0, 200),
+      model: textOf(to.model || MODEL).trim().slice(0, 200),
       key: typeof to.key === 'string' ? to.key.trim() : (old?.key ?? ''),
     };
     // A key is only ever sent to the service it was entered for.

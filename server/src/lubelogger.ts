@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { cars, HANDED_ON, isHandedOn, WAS_THERE, type Car, type FillUp, type LubeLoggerSettings } from '@swanflowy/core';
 import type { Database } from './db.ts';
 import type { Desk } from './desk.ts';
-import { HttpError, isObject } from './http.ts';
+import { HttpError, isObject, textOf } from './http.ts';
 import { keepSecret } from './secrets.ts';
 
 /** A fill-up may still be changed or taken back: it goes out when nothing has changed for this long. */
@@ -65,7 +65,7 @@ export class LubeLogger {
       this.#keep(null);
     } else {
       const { url: typed, key: given } = isObject(to) ? to : {};
-      const at = URL.parse(String(typed ?? '').trim());
+      const at = URL.parse(textOf(typed).trim());
       if (!at || !/^https?:$/.test(at.protocol) || at.username) throw new HttpError(400, 'The address has to start with https:// or http://');
       // It may be copied from one of its pages.
       const url = (at.origin + at.pathname).replace(/\/(Home|Vehicle|Login|api)(\/.*)?$/i, '').replace(/\/+$/, '');

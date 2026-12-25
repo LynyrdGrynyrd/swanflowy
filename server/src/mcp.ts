@@ -1,6 +1,6 @@
 import type { IncomingHttpHeaders } from 'node:http';
 import type { FileRef } from '@swanflowy/core';
-import { isObject, type Json } from './http.ts';
+import { isObject, textOf, type Json } from './http.ts';
 import { instructions, LIMIT, runTool, ToolError, toolsFor, type Context } from './tools.ts';
 
 /**
@@ -77,9 +77,9 @@ function checkVersion(method: string, params: Json, headers: IncomingHttpHeaders
   const supported = { supported: [MODERN, ...OLDER], requested: header ?? inBody };
   if (inBody === undefined && header !== MODERN) throw new RpcError(400, -32022, `Protocol version ${header} is not supported`, supported);
   if (header !== inBody) {
-    throw new RpcError(400, -32020, `Header mismatch: MCP-Protocol-Version is ${header ?? 'missing'}, the request says ${String(inBody ?? 'nothing')}`);
+    throw new RpcError(400, -32020, `Header mismatch: MCP-Protocol-Version is ${header ?? 'missing'}, the request says ${textOf(inBody) || 'nothing'}`);
   }
-  if (inBody !== MODERN) throw new RpcError(400, -32022, `Protocol version ${String(inBody)} is not supported`, supported);
+  if (inBody !== MODERN) throw new RpcError(400, -32022, `Protocol version ${textOf(inBody)} is not supported`, supported);
   if (single(headers['mcp-method']) !== method) throw new RpcError(400, -32020, 'Header mismatch: Mcp-Method does not match the method in the request');
   if (method === 'tools/call' && decoded(single(headers['mcp-name'])) !== params.name) {
     throw new RpcError(400, -32020, 'Header mismatch: Mcp-Name does not match the name in the request');
@@ -105,7 +105,7 @@ function respond(method: string, params: Json, modern: boolean, ctx: Context, ve
       return { supportedVersions: [MODERN, ...OLDER], capabilities, instructions: instructions(ctx.agent), _meta: { [`${META}/serverInfo`]: serverInfo }, ...caching };
     case 'initialize': {
       if (modern) break;
-      const wanted = String(params.protocolVersion);
+      const wanted = textOf(params.protocolVersion);
       return { protocolVersion: OLDER.includes(wanted) ? wanted : OLDER[0], capabilities, serverInfo, instructions: instructions(ctx.agent) };
     }
     case 'ping':
@@ -120,7 +120,7 @@ function respond(method: string, params: Json, modern: boolean, ctx: Context, ve
         ...caching,
       };
     case 'tools/call': {
-      const name = String(params.name);
+      const name = textOf(params.name);
       const tool = toolsFor(ctx.agent).find((t) => t.name === name);
       if (!tool) throw new RpcError(modern ? 400 : 200, -32602, `Unknown tool: ${name}`);
       try {
