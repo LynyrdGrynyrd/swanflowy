@@ -1,5 +1,5 @@
 import {
-  addDays, addTo, agenda, blankNode, canMove, CHECK_INS, checkIn, checkIns, dueIn, FILTERS, finish, fold, formatDate, fromText, hiddenFrom, INBOX, isAnswer, isDay, isWithin, JOURNAL, lineOf, LIST_FOR, LISTS, MOMENTS, moveTo,
+  addDays, addTo, agenda, blankNode, canMove, CHECK_INS, checkIn, checkIns, dueIn, FILTERS, finish, fold, formatDate, fromText, hiddenFrom, INBOX, isAnswer, isDay, isId, isWithin, JOURNAL, lineOf, LIST_FOR, LISTS, MOMENTS, moveTo,
   nameOfList, nodeLink, NEVER, oneLine, openList, parseDate, parseDue, parseQuery, plainText, readCheckIn, readNumber, remove, respelling, ROOT, setDone, titleOf, withDue, type Access, type Agent, type Capture, type CheckIn,
   type CheckKind, type Draft, type FileRef, type Kind, type Node, type Outline, type Priority, type Task, type TextField, type Tree,
 } from '@swanflowy/core';
@@ -118,7 +118,8 @@ function startingWith(o: Outline, id: string): string[] {
 }
 
 const idIn = (given: string) => {
-  const id = given.trim().replace(/^.*#\//, '').replace(/^\{(.*)\}$/, '$1');
+  // A whole line that was shown, with the id at its end, will do too.
+  const id = given.trim().replace(/^.*#\//, '').replace(/^[^]*\{([^{}]*)\}$/, '$1');
   return Object.hasOwn(NAMES, id.toLowerCase()) ? NAMES[id.toLowerCase()]! : id;
 };
 
@@ -140,10 +141,16 @@ function bullet(o: Outline, given: string): Node {
     if (id !== null && isDay(id)) throw new ToolError(`There is nothing in the journal for ${id}`);
     if (id !== null && id in LISTS) throw new ToolError(`There is no ${LISTS[id]!.toLowerCase()}${id === INBOX || id === JOURNAL ? '' : ' list'} yet. It appears when something is added to it.`);
   }
-  // Always the same: a bullet that was deleted can live on in a mirror that the agent does not see.
-  if (!node || node.purged || o.isDeleted(node.id)) throw new ToolError(`There is no bullet with the id ${given}. If there was one, it is in the trash, and only the owner can restore it.`);
+  // By nothing but what was sent: a bullet that was deleted can live on in a mirror that the agent does not see.
+  if (!node || node.purged || o.isDeleted(node.id)) {
+    throw new ToolError(`There is no bullet with the id ${cutAt(given, 60)}. ${isLikeId(idIn(given))
+      ? 'If there was one, it is in the trash, and only the owner can restore it.' : 'Ids are what lines end with in {braces}: find it with search, or with fetch "top".'}`);
+  }
   return node;
 }
+
+/** Whether it can be an id, and not the name of a list. Those that are made at random nearly always have a digit or a capital inside. */
+const isLikeId = (id: string) => id.length >= SHORT && isId(id) && /.[\dA-Z]/.test(id);
 
 /** The bullet that holds the content, when the one given is a mirror. */
 const original = (o: Outline, given: string) => o.get(o.contentId(bullet(o, given).id))!;

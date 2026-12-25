@@ -324,6 +324,20 @@ describe('tools', () => {
     expect(await note('zephr')).toBeUndefined();
   });
 
+  it('tell a name from an id, and take a whole line that ends with one', async () => {
+    const act = use(await newKey('write'));
+    const me = await new Device().write('- # House\n- Milk');
+    const [house, milk] = [me.id('House'), me.id('Milk')];
+    for (const to of ['House', 'Groceries', 'Oat milk', `${house},${milk}`]) {
+      expect((await act('move', { ids: [milk], to })).error).toBe(`There is no bullet with the id ${to}. Ids are what lines end with in {braces}: find it with search, or with fetch "top".`);
+    }
+    expect((await act('fetch', { id: 'f43oy6e' })).error).toMatch(/it is in the trash/);
+    expect((await act('fetch', { id: 'no '.repeat(9999) })).error.length).toBeLessThan(200);
+    expect((await act('move', { ids: [`- Milk {${milk.slice(0, 7)}}`], to: `- # House {${house.slice(0, 7)}}` })).moved).toEqual([milk]);
+    // Neither does a line open what is hidden.
+    expect(await act('fetch', { id: '- Mine {private}' })).toMatchObject({ status: 403 });
+  });
+
   it('respect what each agent may do', async () => {
     const me = await new Device().write('- a');
     const [reader, adder] = [use(await newKey('read')), use(await newKey('add', 'Adder'))];
