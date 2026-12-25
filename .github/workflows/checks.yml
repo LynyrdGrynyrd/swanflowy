@@ -27,6 +27,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      # A test may pass only on the day when it was written.
+      - run: npm run test:days
 
   browser:
     name: Browser tests

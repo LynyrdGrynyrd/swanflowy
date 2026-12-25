@@ -600,6 +600,8 @@ describe('whatever is sent', () => {
       const good = new Device().make((await invite(ADDRESS, device)).challenge);
       expect((await call('/api/passkeys', { name: value, passkey: whole ? value : { ...good, [field]: value } }, { token: owner })).status).toBe(400);
     }), { numRuns: 100 });
+    // Nothing can make a text of this.
+    expect((await call('/api/passkeys', { name: { toString: 1 }, passkey: {} }, { token: owner })).status).toBe(400);
     // Bodies, codes and forms.
     for (const body of ['', '[]', 'null', '{', '{"passkey":[]}', '{"code":{}}', '{"code":null}', '{"code":["a"],"verifier":["a"]}', '{"passkey":{"id":{}}}']) {
       expect([400, 401]).toContain((await call('/api/login', body)).status);

@@ -17,6 +17,7 @@
     "start": "node server/dist/server.js",
     "apk": "./scripts/build-apk.sh",
     "test": "vitest run",
+    "test:days": "vitest run --config scripts/other-days.ts",
     "typecheck": "tsc -p core && tsc -p server && tsc -p app && tsc -p e2e",
     "e2e": "playwright test --config e2e/playwright.config.ts"
   },

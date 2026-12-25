@@ -36,6 +36,7 @@ npm run build && npm run e2e -- --trace off    # the browser tests run on what w
 ```
 
 One test: `npx vitest run core/test/text.test.ts`, or `npm run e2e -- --trace off -g "part of its name"`.
+`npm run test:days` plays the unit tests as if it were another day, in other time zones; GitHub does that too.
 `npm run apk` also rebuilds `app/dist`, so don't run the browser tests at the same time.
 
 ## A new version

@@ -721,6 +721,14 @@ export class Outline {
     return new Set([...this.pending.values()].map((e) => e.tab));
   }
 
+  /**
+   * Another tab may take over what waits here, and send it as it is now. So nothing is added to it any more: what comes next
+   * is an edit of its own. Only what the server refused has to change before it can go.
+   */
+  closePending(): void {
+    for (const [id, { tab }] of this.pending) if (tab === this.tab && !this.refused.has(id)) this.inFlight.add(id);
+  }
+
   /** Take over unsent edits of tabs that were closed. They are frozen: they may already have been sent. */
   adopt(isGone: (tab: string) => boolean): void {
     const change = emptyChange();

@@ -65,7 +65,11 @@ export async function openEngine(onEdit: () => void): Promise<void> {
         disk.stop();
         return void setTimeout(() => location.reload(), 500);
       }
-      if ('ask' in data) return channel.postMessage({ tab: outline.tab } satisfies TabMessage);
+      if ('ask' in data) {
+        // After a tab was asleep, the answer comes too late.
+        outline.closePending();
+        return channel.postMessage({ tab: outline.tab } satisfies TabMessage);
+      }
       if ('tab' in data) return void answers.add(data.tab);
       if (data.ops.length) outline.importPending(data.ops);
       if (data.confirmed.length) {
@@ -85,6 +89,8 @@ export async function openEngine(onEdit: () => void): Promise<void> {
   addEventListener('online', () => void syncNow());
   addEventListener('offline', () => sync.get().state !== 'local' && sync.set({ state: 'offline' }));
   document.addEventListener('visibilitychange', () => {
+    // Out of sight, a tab may miss that another one took it for closed: Safari tells a page behind the Back button nothing.
+    outline.closePending();
     if (document.visibilityState !== 'visible') return;
     outline.retryRefused();
     void syncNow();

@@ -180,7 +180,7 @@ export function createApp(options: AppOptions): Server {
     },
     'POST /api/passkeys': async ({ req, res, session }) => {
       const body = await readJson(req, 20_000);
-      return json(req, res, 201, passkeys.add(String(body.name ?? ''), body.passkey, addressAsked(req), `add ${session.id}`));
+      return json(req, res, 201, passkeys.add(typeof body.name === 'string' ? body.name : '', body.passkey, addressAsked(req), `add ${session.id}`));
     },
     'POST /api/passkeys/only': async ({ req, session }) => {
       const { only, passkey = null } = await readJson(req);
