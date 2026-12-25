@@ -11,6 +11,9 @@ import { CLOSED, closeBox, isNarrow, openBox, openCapture, setPreference, ui, UN
 /** On a phone, what is due today comes first; the outline is for when there is time. */
 export const START = isNative || isNarrow() ? '#/today' : '#/';
 
+/** The bullet of the address, while this device does not have it. */
+let awaited = '';
+
 function readAddress() {
   let [path = '', params] = location.hash.replace(/^#\/?/, '').split('?');
   if (path === 'agenda') path = 'upcoming'; // its name in version 0.1
@@ -28,6 +31,7 @@ function readAddress() {
   const page = Object.hasOwn(PLACES, path) ? path as Page : 'outline';
   const id = page === 'outline' && path ? outline.contentId(path) : ROOT;
   const root = id === ROOT || outline.get(id) !== undefined ? id : ROOT;
+  awaited = root === id ? '' : id;
   if (page === 'outline' && ui.get().page === 'outline') depart(ui.get().root, root);
   ui.set({
     page, root, query: new URLSearchParams(params).get('q') ?? '', from: (history.state as { from?: string } | null)?.from ?? root, ...UNSELECTED, ...CLOSED, closing: null,
@@ -45,6 +49,12 @@ export function startNavigation() {
     if ((history.state as { over?: true } | null)?.over) covered = location.hash;
   });
   if (!isNative) ui.subscribe(guard);
+  // A link can be quicker than what it leads to. Whoever began something else meanwhile stays there.
+  outline.subscribe(() => {
+    if (!awaited || !outline.get(awaited)) return;
+    awaited = '';
+    if (!ui.get().editing && !isCovered()) readAddress();
+  });
 }
 
 // ---- what lies over the page ----------------------------------------------------

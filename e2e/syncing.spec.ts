@@ -134,6 +134,25 @@ test('what was moved out of a list offline stays when another device deletes tha
   }
 });
 
+test('a link to a bullet that this device does not have yet opens it when it arrives', async ({ app, device }) => {
+  const other = await device();
+  await other.route('**/api/{sync,wait}*', (route) => route.abort());
+  await write(app, `
+    Trip
+      Hotel
+  `);
+  await caretIn(app, 'Trip');
+  await app.keyboard.press('Alt+ArrowRight');
+  await synced(app);
+  const link = new URL(app.url()).hash;
+  await other.evaluate((to) => { location.hash = to; }, link);
+  await expect(other.locator('.row')).toHaveCount(0);
+  await other.unroute('**/api/{sync,wait}*');
+  await other.evaluate(() => dispatchEvent(new Event('online')));
+  await expect(other.locator('h1')).toHaveText('Trip');
+  await expectOutline(other, 'Hotel');
+});
+
 test('two tabs of one browser stay the same, also without a connection', async ({ app }) => {
   await write(app, 'One');
   await synced(app);
