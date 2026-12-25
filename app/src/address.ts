@@ -4,12 +4,12 @@ import { outline } from './data/engine.ts';
 import { depart, setQuiet } from './outline/motion.ts';
 import { PLACES, type Page } from './places.ts';
 import { focusLater, isApart, suggest, TITLE } from './screen.ts';
-import { CLOSED, closeBox, openBox, openCapture, setPreference, ui, UNSELECTED, type PartName } from './ui.ts';
+import { CLOSED, closeBox, isNarrow, openBox, openCapture, setPreference, ui, UNSELECTED, type PartName } from './ui.ts';
 
 // Where we are is kept in the address, so that Back works.
 
 /** On a phone, what is due today comes first; the outline is for when there is time. */
-export const START = isNative || innerWidth <= 900 ? '#/today' : '#/';
+export const START = isNative || isNarrow() ? '#/today' : '#/';
 
 function readAddress() {
   let [path = '', params] = location.hash.replace(/^#\/?/, '').split('?');
@@ -31,7 +31,7 @@ function readAddress() {
   if (page === 'outline' && ui.get().page === 'outline') depart(ui.get().root, root);
   ui.set({
     page, root, query: new URLSearchParams(params).get('q') ?? '', from: (history.state as { from?: string } | null)?.from ?? root, ...UNSELECTED, ...CLOSED, closing: null,
-    ...(innerWidth <= 900 ? { sidebar: false } : {}),
+    ...(isNarrow() ? { sidebar: false } : {}),
   });
 }
 
@@ -49,7 +49,6 @@ export function startNavigation() {
 
 // ---- what lies over the page ----------------------------------------------------
 
-const isNarrow = () => innerWidth <= 900;
 /** A search in it is another page: Back clears that first. */
 const isQuiet = () => ui.get().quiet && !ui.get().query;
 const isCovered = () => { const s = ui.get(); return openBox() !== null || (s.sidebar && isNarrow()) || s.picked !== null || isQuiet(); };
