@@ -170,6 +170,7 @@ describe('numbers in tags', () => {
     ['#sleep:7', '#sleep:7.5', '#sleep:10', '#sleep:10'],
     ['', '#mood:4', '#mood:3', '#mood:4'],
     ['#mood:4', '#mood:4 #walk', '#mood:4 #coffee:1', '#mood:4 #walk #coffee:1'],
+    ['#coffee:1', '#coffee:1 #walk', '#coffee:2', '#coffee:2 #walk'],
   ])('from %s, %s and %s make %s', (base, a, b, merged) => expect(merge3(base, a, b)).toBe(merged));
 });
 

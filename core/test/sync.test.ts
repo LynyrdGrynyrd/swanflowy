@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  checkIn, create, indent, insertTrees, JOURNAL, link, mirror, moveTo, newId, nodeLink, openList, orderAfter, Outline, outdent, plainText, PRIVATE, purge, remove, restore, ROOT, shift,
+  checkIn, create, indent, insertTrees, JOURNAL, link, merge3, mirror, moveTo, newId, nodeLink, openList, orderAfter, Outline, outdent, plainText, PRIVATE, purge, remove, restore, ROOT, shift,
   toggleDone, type Change, type Node, type Op, type Pending, type Snapshot, type SyncRequest,
 } from '../src/index.ts';
 import { MemoryServer } from './memory-server.ts';
@@ -338,6 +338,15 @@ describe('sync', () => {
     type(b, id, 'call roofer');
     settle(a, b);
     expect(a.outline.get(id)!.text).toBe('call electrician roofer');
+  });
+
+  it.each([
+    ['call Ana', 'call Ana tomorrow', 'call Anna', 'call Anna tomorrow'],
+    ['milk', 'oat milk and bread', 'milks', 'oat milks and bread'],
+    ['pay @2026-01-01', 'pay @2026-01-01 at the bank', 'pay @2026-01-08', 'pay @2026-01-08 at the bank'],
+  ])('has nothing twice when one wrote next to a word that the other changed: %s, %s, %s', (base, one, two, merged) => {
+    expect(merge3(base, one, two)).toBe(merged);
+    expect(merge3(base, two, one)).toBe(merged);
   });
 
   it('does not make loops when two devices move bullets into each other', () => {
