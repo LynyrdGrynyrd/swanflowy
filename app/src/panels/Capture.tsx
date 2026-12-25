@@ -24,9 +24,9 @@ const KINDS: [Capture, string, typeof FileText, string][] = [
   ['idea', 'Idea', Lightbulb, 'Something to come back to'],
 ];
 
-/** On a phone, one thing to do or idea often comes after another. What was shared or said to the phone from outside is one. */
-const staysOpen = ({ text, files, voice }: CaptureRequest, as: Capture) =>
-  as !== 'note' && text === undefined && !files && !voice && matchMedia('(pointer: coarse)').matches;
+/** On a phone, one thing often comes after another. A line for a day or a person is one, and so is what was shared or said to the phone from outside. */
+const staysOpen = ({ to, text, files, voice }: CaptureRequest, as: Capture) =>
+  !(to && as === 'note') && text === undefined && !files && !voice && matchMedia('(pointer: coarse)').matches;
 
 export function CaptureBox() {
   const request = useStore(ui, (s) => s.capture);

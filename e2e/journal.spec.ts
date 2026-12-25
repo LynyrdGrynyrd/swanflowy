@@ -1,6 +1,6 @@
 import { devices, type Page } from '@playwright/test';
 import { addDays, formatDate } from '@swanflowy/core';
-import { bullet, expect, expectOutline, outlineOf, part, synced, test, write } from './fixtures.ts';
+import { bullet, expect, expectOutline, menu, outlineOf, part, synced, test, write } from './fixtures.ts';
 
 const ago = (n: number) => formatDate(addDays(new Date(), -n));
 const go = (page: Page, where: string) => page.evaluate((to) => { location.hash = to; }, where);
@@ -84,6 +84,25 @@ test('check in on Today, write about it, and read it back in the journal', async
   await expect(app.getByRole('button', { name: 'Walk', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await app.keyboard.press('Control+z');
   await expect(app.getByRole('button', { name: 'Walk', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('who wrote first can still choose what to check in, and a deleted bullet can be taken back right there', async ({ app }) => {
+  await go(app, '#/journal');
+  await press(app, 'Write about today…');
+  await app.keyboard.type('It rained.');
+  await app.keyboard.press('Control+Enter');
+  await press(app, 'Choose what to check in…');
+  const box = app.getByRole('dialog', { name: 'New check-in' });
+  await box.getByRole('button', { name: 'Mood' }).click();
+  await box.getByRole('button', { name: 'Add' }).click();
+  await expect(line(app).getByRole('button', { name: 'Mood: good' })).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Choose what to check in…' })).toHaveCount(0);
+
+  await app.locator('.day').click();
+  await menu(app, 'It rained.', 'Delete');
+  await expect(bullet(app, 'It rained.')).toHaveCount(0);
+  await app.locator('.toast', { hasText: 'Deleted' }).getByRole('button', { name: 'Undo' }).click();
+  await expect(bullet(app, 'It rained.')).toBeVisible();
 });
 
 test('look back: fill in a day, colors, a goal, and changing a check-in', async ({ app }) => {

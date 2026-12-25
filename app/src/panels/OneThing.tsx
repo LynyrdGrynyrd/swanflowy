@@ -48,7 +48,8 @@ export function OneThing() {
   const ask = isToday('notToday') ? null : toAsk(outline, new Date(), off());
   return (
     <>
-      <button className="jot" data-now={isEvening(outline) || undefined} onClick={() => ui.set({ ...CLOSED, closing: new Date() })}>Close the day…</button>
+      {/* In the morning, nobody thinks of that. */}
+      {new Date().getHours() >= 12 && <button className="jot" data-now={isEvening(outline) || undefined} onClick={() => ui.set({ ...CLOSED, closing: new Date() })}>Close the day…</button>}
       {ask && <Asked ask={ask} />}
     </>
   );

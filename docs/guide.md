@@ -32,7 +32,7 @@ on, each time you finish it adds the date there, and you can write behind it wha
 ## Close the day
 
 After the shutdown ritual of Cal Newport: five minutes at the end of the day, so that the evening is free. *Close the
-day…* below the to-dos on *Today* starts it, and stands out from 5pm, on the weekend too. One step comes after the
+day…* below the to-dos on *Today* starts it. It is there from noon, and stands out from 5pm, on the weekend too. One step comes after the
 other, and only those that have something to show:
 
 1. What is left of today: done, tomorrow, another day, or let it go. That takes only the date away. What repeats is skipped

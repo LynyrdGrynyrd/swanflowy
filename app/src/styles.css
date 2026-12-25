@@ -648,7 +648,7 @@ button.pill, .pill button, label.pill { padding: 5px 14px; }
 :is(.faces button, .pill):active { scale: 0.95; }
 .jot { display: block; padding: 5px 0; color: var(--soft); text-align: left; }
 .jot:hover { color: var(--ink); }
-.jot[data-now] { color: var(--accent); font-weight: 550; }
+.jot[data-now] { color: var(--accent); }
 .source { color: var(--soft); font-size: 13px; font-weight: 400; }
 .source a { color: inherit; text-decoration: underline; }
 .title .jot { font-size: var(--size); font-weight: 400; }

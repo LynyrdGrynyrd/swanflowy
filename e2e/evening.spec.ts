@@ -36,7 +36,9 @@ async function todos(page: Page, ...all: string[]) {
 async function track(page: Page) {
   await go(page, '#/journal');
   await page.getByRole('button', { name: 'Walk', exact: true }).click();
+  await page.getByRole('button', { name: 'New check-in' }).click();
   await page.getByRole('button', { name: 'Grateful for', exact: true }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
 }
 
 test('the day is closed on a phone, one step after the other and without a network, and the three are on top in the morning', async ({ device }) => {
@@ -119,9 +121,9 @@ test('the day is closed on a phone, one step after the other and without a netwo
   await isNotTime(laptop);
 
   await at(phone, TOMORROW, '07:00');
+  await expect(line(phone)).toHaveCount(0);
   await expect(phone.locator('.page section').first().locator('.what > span')).toHaveText(['Bake a cake', 'Order firewood', 'Read the contract', 'Slides for the meeting']);
   await expect(phone.locator('.page section .p1')).toHaveCount(3);
-  await isNotTime(phone);
   await at(phone, TOMORROW, '18:00');
   await isTime(phone);
 });

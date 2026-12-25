@@ -1,5 +1,5 @@
 import { Fuel, Heart, ListTodo } from 'lucide-react';
-import { addTo, agenda, cars, MOMENTS, nodeLink, openList, PRIVATE, ROOT, type Tree } from '@swanflowy/core';
+import { addTo, agenda, cars, MOMENTS, nodeLink, openList, PRIVATE, remove, ROOT, type Tree } from '@swanflowy/core';
 import { go } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { ADDED, FIXED, PLACES } from '../places.ts';
@@ -20,6 +20,11 @@ function addList(id: string) {
   run(outline.get(id) || id === PRIVATE ? openList(outline, id) : addTo(outline, id, BEGINNING).drafts);
   close();
   go(nodeLink(id));
+  const leave = () => {
+    run(remove(outline, [id]));
+    go(PLACES.today.to);
+  };
+  toast(`${nameOf(id)} is in the menu now`, { label: 'Undo', run: leave });
 }
 
 function addIn(list: string, page: Tree[]) {

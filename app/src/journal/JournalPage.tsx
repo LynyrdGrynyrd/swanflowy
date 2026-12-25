@@ -44,6 +44,7 @@ export function JournalPage() {
       <div className="about">
         <CheckLine day={today} />
         <Jot day={today} more={days.some((d) => d.day === today && d.written.length > 0)} />
+        {!all.length && days.length > 0 && <button className="jot" onClick={() => edit()}>Choose what to check in…</button>}
       </div>
       {!days.length && (
         <>
@@ -52,7 +53,7 @@ export function JournalPage() {
               : 'Write a line about your day, or check in with one tap: how you feel, how you slept, whether you went out. Choose what to begin with:'}
           </Empty>
           <div className="buttons">
-            {STARTERS.filter((s) => !all.some((c) => c.name === s.name)).map((s) => <button key={s.name} onClick={() => run(saveCheckIn(s))}><Plus size={15} />{s.name}</button>)}
+            {STARTERS.slice(0, 4).filter((s) => !all.some((c) => c.name === s.name)).map((s) => <button key={s.name} onClick={() => run(saveCheckIn(s))}><Plus size={15} />{s.name}</button>)}
             {!all.length && <button onClick={() => edit()}>Something else…</button>}
           </div>
         </>
