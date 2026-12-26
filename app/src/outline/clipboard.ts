@@ -51,11 +51,11 @@ export function attachClipboard({ on, signal }: Area) {
     if (!(text || words) || !caret) return;
     const picked = node[spot.field].slice(caret.start, caret.end);
     if (isUrl && picked && !/[[\]\n]/.test(picked)) {
-      replaceText(spot.row, spot.field, caret.start, caret.end, `[${picked}](${text.trim()})`, false);
+      replaceText(spot.row, spot.field, caret.start, caret.end, `[${picked}](${text.trim()})`, { spaced: false });
     } else {
       const plain = isLine ? oneLine(text.replace(/^\s*\n|\n\s*$/g, '')) : text;
       const insert = words ? plain.replace(/\S(.*\S)?/, () => words) || words : plain;
-      replaceText(spot.row, spot.field, caret.start, caret.end, insert, false);
+      replaceText(spot.row, spot.field, caret.start, caret.end, insert, { spaced: false });
     }
   });
 

@@ -254,7 +254,11 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .empty strong { color: var(--ink); font-size: 1.05rem; }
 .linked { margin: 34px 0 0; }
 .linked summary { font-size: 14px; font-weight: 550; color: var(--soft); margin: 0; }
+.linked + .linked { margin-top: 14px; }
 .linked .results { padding: 4px 0; }
+.linked .results > div { display: flex; align-items: center; }
+.linked .results button { min-width: 0; }
+.linked .results .link-it { flex: none; width: auto; color: var(--soft); font-size: 14px; font-weight: 550; }
 .hints { margin-top: 26px; display: grid; gap: 9px; color: var(--soft); font-size: 15px; }
 .hints div { display: flex; align-items: baseline; gap: 12px; }
 .hints dt { width: 52px; text-align: right; }
@@ -317,7 +321,8 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .popup button[aria-selected='true'], .menu button:focus-visible { background: var(--here), var(--hover); outline: none; }
 .popup small, .popup kbd { margin-left: auto; padding-left: 14px; color: var(--soft); font: inherit; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .suggest { min-width: 220px; max-width: min(420px, calc(100vw - 16px)); }
-.suggest button span { flex: none; max-width: 75%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggest button span { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggest button span:only-child { max-width: 100%; }
 .menu { width: 286px; }
 .menu > strong { display: none; }
 .menu .split { margin-top: 11px; position: relative; }
@@ -504,7 +509,7 @@ kbd { font: inherit; }
 .toast { position: fixed; z-index: 50; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); translate: -50% 0; display: flex; align-items: center; gap: 14px; width: max-content; max-width: min(520px, calc(100vw - 24px)); padding: 10px 16px; border-radius: 11px; background: light-dark(#1b272d, #e4ebee); color: light-dark(#fff, #11181c); font-size: 15px; box-shadow: var(--shadow); }
 /* What was opened, or what is written on a phone, is below it then. */
 .shell:has(> .veil:not(.side), > .toolbar) .toast { bottom: auto; top: calc(10px + env(safe-area-inset-top)); }
-.toast button { font-weight: 700; color: light-dark(#8edbe9, #0d6b7e); flex: none; }
+.toast button { font-weight: 700; color: light-dark(#8edbe9, #0d6b7e); flex: none; max-width: 40%; text-align: start; text-wrap: balance; }
 
 .drop-line { position: fixed; z-index: 60; border-radius: 3px; background: var(--accent); pointer-events: none; }
 .drag-ghost { position: fixed; top: 0; left: 0; z-index: 61; max-width: 240px; padding: 5px 11px; border-radius: 8px; background: var(--raised); box-shadow: var(--shadow); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
@@ -785,6 +790,9 @@ small.asked { display: block; margin: 4px 0 0; color: var(--soft); font-size: 13
 /* Moments with someone. */
 .keep { margin: 14px 0 6px; font-size: var(--size); font-weight: 400; }
 .keep button { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 10px; font-weight: 550; }
+.keep > button:not(.primary) { background: var(--panel); }
+.keep form { display: flex; gap: 8px; max-width: 420px; }
+.keep input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--faint); border-radius: 10px; background: var(--bg); font-size: 16px; }
 .keep .hint { margin-top: 12px; max-width: 56ch; line-height: 1.5; }
 .written-on { display: block; color: var(--soft); font-size: 13px; line-height: 1.5; }
 
@@ -821,6 +829,7 @@ small.asked { display: block; margin: 4px 0 0; color: var(--soft); font-size: 13
 .part[open] > summary h3 { font-weight: 700; }
 .part h4 { margin: 22px 0 2px; font-size: 1rem; }
 .part > p, .transfer > p, .connectors p { max-width: 62ch; margin-bottom: 10px; color: var(--soft); }
+.part > .entry + p { margin-top: 12px; }
 .part a { color: var(--accent); font-weight: 550; }
 .part > .banner { margin: 12px 0; max-width: none; }
 .part form details { margin: 0; }

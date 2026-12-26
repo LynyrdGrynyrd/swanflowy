@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { addTo, finish, fromText, INBOX, insertTrees, linkMention, mentioning, mirror, nodeLink, NOTES, Outline, remove, ROOT } from '../src/index.ts';
+
+const outline = (text: string) => {
+  const o = new Outline();
+  o.run(insertTrees(o, fromText(text), ROOT, null).drafts);
+  return o;
+};
+const idOf = (o: Outline, text: string) => [...o.walk()].find((n) => n.text.startsWith(text))!.id;
+/** What is found, with the words that would become the link in brackets. */
+const found = (o: Outline, id: string) => finish(mentioning(o, id)).map((node) => {
+  const [draft] = linkMention(o, node, id);
+  return draft?.t === 'text' && draft.v.replace(`](${nodeLink(id)})`, '}').replace(/\[(?=[^[]*\})/, '{');
+});
+
+describe('what mentions a bullet without a link', () => {
+  it('is found by its whole name, whatever its accents and capitals', () => {
+    const o = outline('- Zoë Lund\n- Call zoe lund about the deck\n- Zoé  Lund\n- ZOË LUND\n- Zoe Lundgren\n- Ask Lund\n- Trip\n  > with friends\n  > and Zoë Lund, by train');
+    expect(found(o, idOf(o, 'Zoë'))).toEqual(['Call {zoe lund} about the deck', '{ZOË LUND}', 'with friends\nand {Zoë Lund}, by train']);
+  });
+
+  it('is only what is a word there, and can become a link', () => {
+    const o = outline('- Ana\n- Banana, Anabel, Ana2\n- #ana @ana\n- `Ana` https://example.com/ana [Ana](https://example.com)\n- Ana-Maria\n- Ask **Ana** or Bo\n- Anabel, then Ana');
+    expect(found(o, idOf(o, 'Ana'))).toEqual(['{Ana}-Maria', 'Ask **{Ana}** or Bo', 'Anabel, then {Ana}']);
+  });
+
+  it('is not what is in it, what has a link already, a mirror, or the trash', () => {
+    const o = outline('- Ana\n  - Ana likes tea\n- Ana one\n- Ana two\n- Ana three\n- Shelf');
+    const ana = idOf(o, 'Ana');
+    o.run([{ t: 'text', id: idOf(o, 'Ana one'), f: 'text', base: 'Ana one', v: `Ana one, see [her](${nodeLink(ana)})` }]);
+    o.run(mirror(o, idOf(o, 'Ana two'), idOf(o, 'Shelf'), null).drafts);
+    o.run(remove(o, [idOf(o, 'Ana three')]));
+    expect(found(o, ana)).toEqual(['{Ana} two']);
+  });
+
+  it('is not code, and not what the app calls a day', () => {
+    const o = outline('- March\n- In March');
+    o.run(addTo(o, '2026-03-02', fromText('It is march')).drafts);
+    o.run(insertTrees(o, [{ text: 'march = 3', kind: 'code', note: 'for march', children: [] }], ROOT, null).drafts);
+    expect(found(o, idOf(o, 'March'))).toEqual(['for {march}', 'In {March}', 'It is {march}']);
+  });
+
+  it('is not looked for when the name is no name', () => {
+    const o = outline('- to\n- 5 @2026-12-25\n- go to 5\n- \n- y [x]\n- a y [x]');
+    for (const name of ['to', '5', '', 'y [x]']) expect(found(o, idOf(o, name))).toEqual([]);
+    for (const list of [INBOX, NOTES, '2026-12-25']) {
+      o.run(addTo(o, list, fromText('The inbox, notes and Friday, December 25, 2026')).drafts);
+      expect(found(o, list)).toEqual([]);
+    }
+  });
+
+  it('becomes a link with the same words', () => {
+    const o = outline('- Zoë\n- Ask **zoe** (soon)\n- Trip\n  > With Zoë.');
+    const zoe = idOf(o, 'Zoë');
+    for (const node of finish(mentioning(o, zoe))) o.run(linkMention(o, node, zoe));
+    expect(o.get(idOf(o, 'Ask'))!.text).toBe(`Ask **[zoe](${nodeLink(zoe)})** (soon)`);
+    expect(o.get(idOf(o, 'Trip'))!.note).toBe(`With [Zoë](${nodeLink(zoe)}).`);
+    expect(found(o, zoe)).toEqual([]);
+    expect(o.linkedFrom(zoe)).toHaveLength(2);
+    // One that says something else by now, or is gone, stays as it is.
+    const ask = o.get(idOf(o, 'Ask'))!;
+    o.run([{ t: 'text', id: ask.id, f: 'text', base: ask.text, v: 'Ask Bo' }]);
+    expect(linkMention(o, ask, zoe)).toEqual([]);
+  });
+});

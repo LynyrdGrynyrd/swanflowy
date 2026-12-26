@@ -2,11 +2,11 @@ import {
   CalendarDays, CalendarPlus, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff, Focus,
   Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, ListPlus, Music, Paperclip, Quote, Share2, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
 } from 'lucide-react';
-import { addTo, dueIn, isDay, link, LISTS, logOf, nodeLink, remove, ROOT, setCollapsedDeep, tracksIn, unfold, YEARLY, yearToEnd, type Kind, type Row } from '@swanflowy/core';
+import { addTo, dueIn, filesOnPage, isDay, link, LISTS, logOf, nodeLink, nodesOnPage, remove, ROOT, setCollapsedDeep, tracksIn, unfold, YEARLY, yearToEnd, type Kind, type Row } from '@swanflowy/core';
 import { go, linkTo, openBullet, reveal } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { connected, outline } from '../data/engine.ts';
-import { sharePage } from '../data/page.ts';
+import { shareAll, sharePage } from '../data/page.ts';
 import { ALT, MOD, SHIFT } from '../keys.ts';
 import { chooseMusic, music, play } from '../music.ts';
 import { ADDED } from '../places.ts';
@@ -101,7 +101,7 @@ export function commandsFor(rows: Row[]): Command[] {
     one && YEARLY.includes(row.cid) && yearToEnd(outline, row.cid) !== null && { id: 'year', icon: CalendarPlus, group: 3, label: 'Start a new year', words: 'again', run: () => ui.set({ newYear: row.cid }) },
     one && { id: 'link', icon: Link, group: 3, label: 'Copy link', words: 'url reference', run: () => copyLink(row) },
     { id: 'copy', icon: ClipboardCopy, group: 3, label: 'Copy as text', words: 'export clipboard', run: (r) => write(textOf(r), 'Copied') },
-    one && { id: 'share', icon: Share2, group: 3, label: 'Share as a file', words: 'export html web page send print pdf', run: () => void share(row.cid) },
+    one && { id: 'share', icon: Share2, group: 3, label: 'Share as a file', words: 'export html web page send print pdf zip photos', run: () => void share(row.cid) },
     one && connected() && { id: 'history', icon: History, group: 3, label: 'History…', words: 'versions earlier restore', run: () => ui.set({ history: row.key }) },
     canDelete && { id: 'delete', icon: Trash2, group: 4, label: 'Delete', words: 'remove trash', keys: title ? undefined : `${MOD}${SHIFT}⌫`, run: title ? () => removeOpened(row) : (r) => removeRows(r) },
   ];
@@ -110,12 +110,23 @@ export function commandsFor(rows: Row[]): Command[] {
   return list.filter((c) => c !== false && (inOutline || !OUTLINE_ONLY.has(c.id)) && (!broken || FOR_BROKEN.has(c.id))) as Command[];
 }
 
-async function share(id: string) {
+async function share(id: string, all = false) {
   try {
-    const { saved, missing } = await sharePage(id, ui.get().showDone);
-    if (!saved) return;
-    const without = missing && ` ${missing} ${missing > 1 ? 'files are' : 'file is'} not in it: too large, or not on this device.`;
-    toast(`${isNative ? 'Done' : 'Saved to your downloads'}. Any browser opens it, and prints it.${without || ''}`);
+    const { showDone } = ui.get();
+    const files = [...filesOnPage(outline, id, showDone).values()];
+    // It can take minutes. An Undo that comes up in the meantime stays.
+    const tell = (text: string) => ui.get().toast?.action || toast(text, undefined, 0);
+    const { saved, missing } = await (all ? shareAll : sharePage)(id, showDone, tell);
+    if (!saved && !files.length) return;
+    const more = !all && files.length > 0;
+    const bullets = (done: boolean) => [...nodesOnPage(outline, id, done)].length;
+    const says = [
+      !saved ? 'Not shared.' : `${isNative ? 'Done' : 'Saved to your downloads'}. ${all ? 'Unpack it, then open the page in it.' : 'Any browser opens it, and prints it.'}`,
+      saved && missing > 0 && `${missing} ${missing > 1 ? 'files are' : 'file is'} not in it: ${all ? '' : 'too large, or '}not on this device.`,
+      saved && all && !showDone && bullets(true) > bullets(false) && 'What is completed is not in it, because it is hidden.',
+      more && files.some((f) => /^(image|video)\//.test(f.ref.type)) && 'The originals can tell where a photo was taken.',
+    ];
+    toast(says.filter(Boolean).join(' '), more ? { label: 'Everything in full size (.zip)', run: () => void share(id, true) } : undefined, more ? 12_000 : undefined);
   } catch (error) {
     fail(error, 'Could not make the file');
   }

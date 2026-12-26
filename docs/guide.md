@@ -9,8 +9,12 @@ Each part stands on its own: read what you need. How to install it is in the [RE
   *Inbox*, notes to *Notes*, ideas to *Ideas*. *Move to…* in a bullet's menu brings one into a list
 - Select several bullets to move, complete or delete them together: by dragging across them, or on a phone with *Select
   several* in a bullet's menu
-- `[[` links to another bullet; an opened bullet shows what links to it. In a bullet's menu, *Mirror to…* shows the same bullet
-  in a second place, and *Show as board* shows what is in it as columns. A card says what comes next in it: its first open to-do
+- `[[` links to another bullet, or makes a page with that name in *Notes* when there is none. An opened bullet shows what
+  links to it, and what only mentions its name; *Link* makes a link of that
+- In a bullet's menu, *Mirror to…* shows the same bullet in a second place, and *Show as board* shows what is in it as columns.
+  A card says what comes next in it: its first open to-do
+- What has an end, such as a new kitchen, is a project. What goes on, such as recipes or books, is a notebook: a bullet in
+  *Notes* with a star, which puts it in the menu. *New notebook* there makes one, and quick add on its page puts notes into it
 - *History…* after *More…* in a bullet's menu has what it said before, for a year and up to 100 versions, to put back
 - Search as you type, also for words that are spread over a list and what is in it, and with a typo; `#tags` and `@people`,
   `is:done`, `has:file` and more. *Keep this search* puts one that you need again in the menu, under a name of its own
@@ -157,6 +161,12 @@ phone, without a connection, and prints well. Phone numbers in it can be tapped.
 the place where they were taken, and other files up to 18 MB together. It is a copy: what you change later is not in it, and
 you can't take it back.
 
+When there are files, the message after that has *Everything in full size (.zip)*: the page again, and a folder with every
+photo, recording and file as it is, named by date. That is for years of moments with somebody. Unpack it on a computer first,
+and then open the page in it. The files are ordinary ones that stay good without the page and without this app. A photo as it
+is can tell where it was taken. One .zip takes up to 4 GB, and what this device can't get at just then is not in it; the
+message says how many, and the page which ones.
+
 ## Links
 
 What you share with the app goes to *Ideas* when it is nothing but links, and each link becomes an idea of its own. So you can
@@ -178,6 +188,22 @@ server itself picks from the answer the tags that you use already, or one new on
 knows its address, such as a shared document, is sent like any other. Links that you saved before get them too; those that
 have a tag or a note are left alone. In December 2026, about forty pages cost a cent. *What they did* under *Settings →
 Agents* undoes one, or all of them at once.
+
+## Documents in Paperless
+
+Do you keep your documents in [Paperless-ngx](https://docs.paperless-ngx.com)? Enter its address and a token under
+*Settings → Other services → Paperless*. Then type `[[` and a few words, such as `[[car insurance`, and choose the last line
+of the list, *Find “car insurance” in Paperless*. The list then has up to eight documents with their dates, and `Enter` puts
+a link to one in the bullet. The document stays in Paperless. This needs a connection; the links are ordinary text.
+
+Paperless finds whole words, in the title and in what the document says. `insur*` finds all that begin like that. The links
+go to the address that you entered, so take the one that also works when you are away.
+
+The token is behind *My Profile* in Paperless. Better make a user there for this that may only view documents, and take its
+token: then your server can't change anything. The token is kept in `data/paperless.json`, which only the server can read and
+which is not part of the nightly backups, and it is only ever sent to that address. Agents can't search in Paperless. They do
+see the links, with the titles, like any other text. This was made from the source of Paperless-ngx 2 and was not tried with
+the program itself yet.
 
 ## Calendars
 

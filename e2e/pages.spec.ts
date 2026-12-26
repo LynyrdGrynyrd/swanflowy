@@ -1,6 +1,9 @@
-import { addDays, formatDate } from '@swanflowy/core';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, resolve, sep } from 'node:path';
+import { addDays, addTo, formatDate, fromText, Outline, ROOT } from '@swanflowy/core';
 import { devices, type Page } from '@playwright/test';
-import { attach, bullet, expect, expectOutline, menu, outlineOf, PNG, synced, test, write } from './fixtures.ts';
+import { readZip } from '../app/src/data/zip.ts';
+import { attach, bullet, exchange, expect, expectOutline, menu, outlineOf, PNG, song, synced, test, write } from './fixtures.ts';
 
 const go = (page: Page, where: string) => page.evaluate((to) => { location.hash = to; }, where);
 const press = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true }).click();
@@ -195,6 +198,27 @@ test('trends and goals: by the week and the month, in a row, and how it is going
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test('a notebook: a bullet in the notes that is in the menu, and takes notes', async ({ app }) => {
+  await go(app, '#/notes');
+  await press(app, 'New notebook');
+  await app.keyboard.press('Escape');
+  await press(app, 'New notebook');
+  await app.keyboard.type('Recipes');
+  await app.keyboard.press('Enter');
+  await expect(app.locator('.title .text')).toHaveText('Recipes');
+  await expect(app.locator('.trail')).toContainText('Notes');
+  await expect(inMenu(app, 'Recipes')).toBeVisible();
+  await app.keyboard.press('Control+j');
+  await expect(box(app)).toContainText('Goes to Recipes');
+  await app.keyboard.type('Pancakes\n3 eggs, *milk*');
+  await app.keyboard.press('Control+Enter');
+  // As in the notes, there is a title and how it goes on.
+  await expectOutline(app, '    + Pancakes');
+  await expect(app.locator('.first-line')).toHaveText('3 eggs, milk');
+  await inMenu(app, 'Notes').click();
+  await expect(bullet(app, 'Recipes')).toBeVisible();
+});
+
 test('the private page: hidden from agents that see everything else, with pages ready to fill in', async ({ app, device, server }) => {
   await write(app, 'House rules');
   await press(app, 'Add a page…');
@@ -210,6 +234,14 @@ test('the private page: hidden from agents that see everything else, with pages 
   await app.keyboard.type('Where the spare key is');
   await app.keyboard.press('Control+Enter');
   await expect(bullet(app, 'Where the spare key is')).toBeVisible();
+  // A page that gets its name in here does not go to the notes, where agents read.
+  await bullet(app, 'Where the spare key is').locator('.text').click();
+  await app.keyboard.press('End');
+  await app.keyboard.type(': with [[Mrs. Lund');
+  await expect(app.getByRole('option')).toHaveText(['New page “Mrs. Lund”Private']);
+  await app.keyboard.press('Enter');
+  await app.keyboard.press('Escape');
+  await expect(bullet(app, 'Mrs. Lund')).toBeVisible();
 
   const headers = { 'x-swanflowy': '1' };
   const { token, agent } = await (await app.request.post(`${server.url}/api/agents`, { data: { name: 'Robo', access: 'read' }, headers })).json();
@@ -218,6 +250,7 @@ test('the private page: hidden from agents that see everything else, with pages 
   await synced(app);
   await expect.poll(() => total('house')).toBe(1);
   expect(await total('spare key')).toBe(0);
+  expect(await total('Lund')).toBe(0);
   expect(await total('allergies')).toBe(0);
 
   // A page that was only looked at leaves the menu again.
@@ -367,4 +400,91 @@ test('a page as one file, for somebody without Swanflowy', async ({ app, browser
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(problems).toEqual([]);
   await other.close();
+});
+
+test('years with somebody: everything in full size, in a folder with a page that shows it', async ({ app, device, server, browser }, info) => {
+  await write(app, 'Not for Kim');
+  await attach(app, 'Not for Kim', { name: 'secret.png', mimeType: 'image/png', buffer: PNG });
+  await press(app, 'Add a page…');
+  await app.getByLabel('Moments').fill('Kim');
+  await app.getByRole('dialog').getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(app.locator('.title .text')).toHaveText('Kim');
+  await press(app, 'Write one down');
+  await app.keyboard.type('First tooth');
+  await app.keyboard.press('Control+Enter');
+  const photo = { name: '100% #1?.png', mimeType: 'image/png', buffer: PNG };
+  await attach(app, 'First tooth', [
+    photo, { ...photo, buffer: Buffer.concat([PNG, Buffer.from('not the same')]) },
+    { name: 'laugh.wav', mimeType: 'audio/wav', buffer: song(1) }, { name: '../plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 plan') },
+  ]);
+  await expect(bullet(app, 'First tooth').locator('img')).toHaveCount(2);
+  await synced(app);
+
+  const everything = 'Everything in full size (.zip)';
+  const save = async (on: Page) => {
+    await on.locator('.title .more').click();
+    await Promise.all([on.waitForEvent('download'), on.getByRole('menuitem', { name: 'Share as a file' }).click()]);
+    await expect(on.locator('.toast')).toContainText('The originals can tell where a photo was taken.');
+    const [zip] = await Promise.all([on.waitForEvent('download'), press(on, everything)]);
+    expect(zip.suggestedFilename()).toBe('Kim.zip');
+    const folder = info.outputPath(`unpacked-${on === app ? 1 : 2}`);
+    const names: string[] = [];
+    for (const { name, read } of await readZip(new Blob([await readFile(await zip.path())]))) {
+      const path = resolve(folder, name);
+      expect(path.startsWith(folder + sep)).toBe(true);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, new Uint8Array(await (await read()).arrayBuffer()));
+      names.push(name);
+    }
+    return { folder, names };
+  };
+  const { folder, names } = await save(app);
+  await expect(app.locator('.toast')).toHaveText('Saved to your downloads. Unpack it, then open the page in it.');
+  const today = formatDate(new Date());
+  expect(names).toEqual(['Kim.html', `files/${today} 001 100% #1_.png`, `files/${today} 002 100% #1_.png`, `files/${today} 003 laugh.wav`, `files/${today} 004 .._plan.pdf`]);
+  // The photo is the one that was taken, not a smaller copy.
+  expect(await readFile(resolve(folder, names[1]!))).toEqual(PNG);
+
+  // On another computer, years later.
+  const other = await browser.newContext({ offline: true });
+  const page = await other.newPage();
+  const problems: string[] = [];
+  page.on('console', (m) => problems.push(m.text()));
+  await page.goto(`file://${folder}/Kim.html`);
+  await expect(page.getByText('First tooth')).toBeVisible();
+  await expect.poll(() => page.locator('img').evaluateAll((all: HTMLImageElement[]) => all.map((img) => img.naturalWidth))).toEqual([10, 10]);
+  await expect.poll(() => page.locator('audio').evaluate((a: HTMLAudioElement) => a.duration)).toBe(1);
+  await expect(page.getByRole('link', { name: '../plan.pdf' })).toHaveAttribute('href', `files/${today}%20004%20.._plan.pdf`);
+  const [plan] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: '../plan.pdf' }).click()]);
+  expect(await readFile(await plan.path(), 'utf8')).toBe('%PDF-1.4 plan');
+  expect(problems).toEqual([]);
+  await other.close();
+
+  // What another device can't get at is counted, and the page says what it is. What is hidden there is not in it either.
+  const laptop = await device();
+  await inMenu(laptop, 'Kim').click();
+  const o = new Outline();
+  await exchange(o, laptop, server);
+  const { drafts, ids } = addTo(o, ROOT, fromText('- Movies'));
+  o.run([...drafts, ...addTo(o, new URL(laptop.url()).hash.slice(2), fromText('- [x] Learned to swim')).drafts]);
+  o.run([{ t: 'file+', id: ids[0]!, file: { id: 'movie', hash: 'a'.repeat(64), name: 'movie.mp4', type: 'video/mp4', size: 5e9 } }]);
+  await exchange(o, laptop, server);
+  await expect(bullet(laptop, 'Learned to swim')).toBeVisible();
+  await laptop.getByLabel('Show completed').uncheck();
+  await expect(bullet(laptop, 'First tooth').locator('img')).toHaveCount(2);
+  await laptop.context().setOffline(true);
+  const second = await save(laptop);
+  await expect(laptop.locator('.toast')).toHaveText('Saved to your downloads. Unpack it, then open the page in it. 2 files are not in it: not on this device. What is completed is not in it, because it is hidden.');
+  expect(second.names).toHaveLength(3);
+  const html = await readFile(resolve(second.folder, 'Kim.html'), 'utf8');
+  expect(html).toContain('laugh.wav is not included');
+  expect(html).not.toContain('swim');
+
+  // More than one .zip can hold is said before anything is read.
+  await go(laptop, `#/${ids[0]}`);
+  await expect(laptop.locator('.title .text')).toHaveText('Movies');
+  await laptop.locator('.title .more').click();
+  await laptop.getByRole('menuitem', { name: 'Share as a file' }).click();
+  await press(laptop, everything);
+  await expect(laptop.locator('.toast')).toHaveText('That is more than 4 GB, too much for one file. Share a part of it.');
 });

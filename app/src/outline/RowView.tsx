@@ -86,7 +86,7 @@ export function Texts({ row, node, readOnly, title }: { row: Row; node: Node; re
     <>
       {isMoments(outline, node.parent) && <small className="written-on">{describeDate(formatDate(new Date(node.created)))}</small>}
       <Editable field="text" value={node.text} kind={node.kind} name={textName(node.kind)} readOnly={readOnly} day={day} placeholder={title ? 'Untitled' : undefined} />
-      {node.parent === NOTES && !title && !row.open && row.hasChildren && <FirstLine of={row.cid} />}
+      {!title && !row.open && row.hasChildren && outline.isInside(node.parent, NOTES) && <FirstLine of={row.cid} />}
       {isChecks && !title && !editingNote && <DayInWords day={node.id} />}
       {((node.note && !isChecks) || editingNote) && (
         <Editable field="note" value={node.note} kind="bullet" name="Note" readOnly={readOnly} day={day} placeholder="Note" />

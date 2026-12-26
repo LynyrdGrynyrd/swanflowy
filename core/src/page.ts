@@ -7,7 +7,7 @@ import type { FileRef, Node } from './types.ts';
 
 export interface PageOptions {
   showDone: boolean;
-  /** The contents of a file as a `data:` address; undefined when it is not in the page. A picture is a JPEG, which is shown everywhere. */
+  /** Where the page has a file from: all of it as a `data:` address, or its place next to the page. Undefined when it is not there. */
   contents: (file: FileRef) => string | undefined;
   now?: Date;
 }
@@ -20,13 +20,37 @@ export function* nodesOnPage(o: Outline, id: string, showDone: boolean, above: r
   for (const kid of kidsOf(o, node, showDone, above)) yield* nodesOnPage(o, kid, showDone, [...above, node.id]);
 }
 
+/** Whether browsers show it as a picture. */
+export const isPicture = (type: string) => /^image\/(png|jpeg|gif|webp|avif|bmp|svg\+xml)$/.test(type);
+
+/** Characters that are not allowed in the name of a file everywhere, or that hide what it is. */
+export const fileName = (name: string) => name.replace(/[/\\:*?"<>|\p{C}]/gu, '_');
+
+/**
+ * The files of a page, each once, and what they are called in a folder: by the day of their bullet, and in the order of the
+ * page. The number keeps apart two with the same name.
+ */
+export function filesOnPage(o: Outline, id: string, showDone: boolean): Map<string, { ref: FileRef; name: string }> {
+  const files = new Map<string, { ref: FileRef; name: string }>();
+  for (const { created, files: refs } of nodesOnPage(o, id, showDone)) {
+    for (const ref of refs) {
+      if (files.has(ref.hash)) continue;
+      const [, start, ending = ''] = /^(.*?)(\.\w{1,8})?$/s.exec(fileName(ref.name))!;
+      const name = `${formatDate(new Date(created))} ${String(files.size + 1).padStart(3, '0')} ${[...start!].slice(0, 50).join('')}${ending}`;
+      // Windows drops these at the end, and then does not find the file.
+      files.set(ref.hash, { ref, name: name.replace(/[. ]+$/, '') });
+    }
+  }
+  return files;
+}
+
 /** A mirror can be inside of its own original, where it would never end. */
 const kidsOf = (o: Outline, node: Node, showDone: boolean, above: readonly string[]) =>
   (above.includes(node.id) ? [] : o.children(node.id).filter((k) => showDone || o.content(k)?.done === null));
 
 /**
- * A bullet with all that is in it as one web page, for somebody without this app. It needs no other file and no
- * connection, runs nothing, and says nothing about where it comes from.
+ * A bullet with all that is in it as one web page, for somebody without this app. It needs no connection, and no other file
+ * than those next to it, runs nothing, and says nothing about where it comes from.
  */
 export function toPage(o: Outline, id: string, { showDone, contents, now = new Date() }: PageOptions): string {
   const here = new Set([...nodesOnPage(o, id, showDone)].map((n) => n.id));
@@ -43,13 +67,15 @@ export function toPage(o: Outline, id: string, { showDone, contents, now = new D
     return href ? `<a href="${escapeXml(href)}">${html}</a>` : html;
   }).join('').replaceAll('&#10;', '<br>');
 
+  let beside = false;
   const file = (f: FileRef): string => {
-    const data = contents(f);
+    const from = contents(f);
     const name = escapeXml(f.name);
-    if (!data) return `<p class="note">${name} is not included</p>`;
-    if (data.startsWith('data:image/jpeg')) return `<img src="${data}" alt="${name}">`;
-    if (data.startsWith('data:audio/')) return `<audio controls src="${data}" title="${name}"></audio>`;
-    return `<p><a download="${name}" href="${data}">${name}</a></p>`;
+    if (!from) return `<p class="note">${name} is not included</p>`;
+    if (!from.startsWith('data:')) beside = true;
+    if (isPicture(f.type)) return `<img src="${from}" alt="${name}">`;
+    if (f.type.startsWith('audio/')) return `<audio controls src="${from}" title="${name}"></audio>`;
+    return `<p><a download="${name}" href="${from}">${name}</a></p>`;
   };
 
   const inside = (node: Node, above: readonly string[]): string => {
@@ -75,12 +101,14 @@ export function toPage(o: Outline, id: string, { showDone, contents, now = new D
 
   const page = o.content(id)!;
   written.add(page.id);
+  const all = inside(page, []);
+  const from = beside ? "file: 'self'" : 'data:';
   const made = now.toLocaleDateString('en-US', { dateStyle: 'long' });
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src data:; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${from}; media-src ${from}; style-src 'unsafe-inline'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>${escapeXml(plainText(page.text))}</title>
@@ -88,7 +116,7 @@ export function toPage(o: Outline, id: string, { showDone, contents, now = new D
 </head>
 <body id="${escapeXml(page.id)}">
 <h1>${inline(page.text)}</h1>
-${inside(page, [])}
+${all}
 <footer>Made on ${made}</footer>
 </body>
 </html>

@@ -44,7 +44,7 @@ export const nameOfList = (id: string): string | undefined => LISTS[id] ?? (isDa
 /** Puts new bullets into a bullet, or into a list or a day of the journal, which are made when there is none yet. */
 export function addTo(o: Outline, parent: string, trees: Tree[], where = goesFirst(o, parent) ? 'first' : 'last'): { drafts: Draft[]; ids: string[] } {
   // Notes can be long. Folded, their list stays a list of titles.
-  const folded = parent === NOTES ? trees.map((t) => ({ ...t, collapsed: t.children.length > 0 })) : trees;
+  const folded = o.isInside(parent, NOTES) ? trees.map((t) => ({ ...t, collapsed: t.children.length > 0 })) : trees;
   // What is new does not go below the years that are over.
   const made = insertTrees(o, folded, parent, where === 'first' ? null : (o.children(parent).findLast((id) => !isPastYear(o, id)) ?? null));
   return { drafts: [...openList(o, parent), ...made.drafts], ids: made.ids };

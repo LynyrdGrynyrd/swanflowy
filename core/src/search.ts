@@ -297,6 +297,9 @@ export function* respelling(o: Outline, input: string): Steps<string | null> {
   return better.size ? input.replace(/(?<!\S)[\p{L}\p{N}]{4,}(?!\S)/gu, (word) => better.get(fold(word)) ?? word) : null;
 }
 
+/** Whether these words, folded, are somewhere in its text or note. */
+export const says = (node: Node, words: string) => indexed(node).text.includes(words);
+
 /** Best matches for a jump-to box: name starts with it, then a word does, then anywhere. */
 export function findBullets(o: Outline, input: string, limit = 40, accept: (n: Node) => boolean = () => true): Node[] {
   const words = fold(input).split(/\s+/).filter(Boolean);

@@ -8,16 +8,20 @@ function serviceWorker(): Plugin {
   return {
     name: 'swanflowy-service-worker',
     apply: 'build',
-    generateBundle(_, bundle) {
-      const files = Object.keys(bundle).filter((f) => !f.endsWith('.map') && !f.includes('latin-ext')).map((f) => `/${f}`).sort();
-      const list = ['/', '/icon.svg', '/icon-192.png', '/manifest.webmanifest', ...files.filter((f) => f !== '/index.html')];
-      const source = readFileSync(new URL('./src/sw.js', import.meta.url), 'utf8');
-      const version = createHash('sha256').update(source);
-      for (const [name, file] of Object.entries(bundle)) version.update(name).update(file.type === 'chunk' ? file.code : file.source);
-      this.emitFile({
-        type: 'asset', fileName: 'sw.js',
-        source: source.replace('__VERSION__', version.digest('hex').slice(0, 12)).replace("['__FILES__']", JSON.stringify(list)),
-      });
+    generateBundle: {
+      // At the end, when Vite has taken out what is not needed. A browser that misses one of the files keeps none of them.
+      order: 'post',
+      handler(_, bundle) {
+        const files = Object.keys(bundle).filter((f) => f.startsWith('assets/') && !f.includes('latin-ext')).map((f) => `/${f}`).sort();
+        const list = ['/', '/icon.svg', '/icon-192.png', '/manifest.webmanifest', ...files];
+        const source = readFileSync(new URL('./src/sw.js', import.meta.url), 'utf8');
+        const version = createHash('sha256').update(source);
+        for (const [name, file] of Object.entries(bundle)) version.update(name).update(file.type === 'chunk' ? file.code : file.source);
+        this.emitFile({
+          type: 'asset', fileName: 'sw.js',
+          source: source.replace('__VERSION__', version.digest('hex').slice(0, 12)).replace("['__FILES__']", JSON.stringify(list)),
+        });
+      },
     },
   };
 }
@@ -40,6 +44,10 @@ function otherLicenses(): Plugin {
 
 export default defineConfig({
   plugins: [react(), serviceWorker(), otherLicenses()],
-  build: { target: 'es2023', chunkSizeWarningLimit: 900, license: { fileName: 'licenses.txt' } },
+  build: {
+    target: 'es2023', chunkSizeWarningLimit: 900, license: { fileName: 'licenses.txt' },
+    // What is needed at the start stays in one file. In pieces it is larger.
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'app', tags: ['$initial'] }] } } },
+  },
   server: { proxy: Object.fromEntries(['/api', '/mcp', '/oauth', '/.well-known'].map((p) => [p, 'http://localhost:8420'])) },
 });

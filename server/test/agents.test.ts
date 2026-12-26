@@ -243,6 +243,447 @@ describe('tools', () => {
     expect(await me.text()).toBe('- Garden');
   });
 
+  describe('and two changes of the same thing', () => {
+    let act: ReturnType<typeof use>;
+    let me: Device;
+    const log = async () => (await asOwner('GET', '/api/agents')).body.log as { n: number; what: string; canUndo: boolean }[];
+    const undo = async (n: number) => (await asOwner('POST', `/api/agents/log/${n}/undo`)).status;
+    const undoAll = async (agent: string, from: number, to: number) => (await asOwner('POST', '/api/agents/undo', { agent, from, to })).body.undone;
+    const rate = async (priority: number) => (await act('update', { id: me.id('Milk'), priority })).change as number;
+    const rateMyself = async (v: 1 | 2 | 3) => {
+      await me.sync();
+      me.o.run([{ t: 'set', id: me.id('Milk'), f: 'priority', v }]);
+      await me.sync();
+    };
+    const rated = async () => (await me.sync()).o.get(me.id('Milk'))!.priority;
+    beforeEach(async () => {
+      act = use(await newKey('write'));
+      me = await new Device().write('- [ ] !3 Milk\n- A\n- B\n- C');
+    });
+
+    it('go back to the start, whichever is undone first', async () => {
+      const both = async () => {
+        await rate(1);
+        await rate(2);
+        const [second, first] = await log();
+        return [first!.n, second!.n] as const;
+      };
+      let [first, second] = await both();
+      expect([await undo(second), await rated()]).toEqual([200, 1]);
+      expect([await undo(first), await rated()]).toEqual([200, 3]);
+      // The later one was built on it, so this one waits, and can still be undone after that.
+      [first, second] = await both();
+      const answer = await asOwner('POST', `/api/agents/log/${first}/undo`);
+      expect(answer).toMatchObject({ status: 409, body: { error: expect.stringMatching(/Undo that first/) } });
+      expect((await log()).slice(0, 2).map((l) => l.canUndo)).toEqual([true, true]);
+      expect([await undo(second), await rated()]).toEqual([200, 1]);
+      expect([await undo(first), await rated()]).toEqual([200, 3]);
+      expect(await undo(first)).toBe(409);
+    });
+
+    it('leave what the owner chose in between, or after them', async () => {
+      const three = async (now: number, mine: 1 | 2 | 3, then: number) => {
+        await rateMyself(3);
+        await rate(now);
+        await rateMyself(mine);
+        await rate(then);
+        const [second, first] = await log();
+        return [first!.n, second!.n] as const;
+      };
+      let [first, second] = await three(1, 2, 0);
+      expect([await undo(second), await rated()]).toEqual([200, 2]);
+      expect([await undo(first), await rated()]).toEqual([200, 2]);
+      // Also when the agent chose the same again: what was there before the first one is not what the owner wants.
+      [first, second] = await three(1, 2, 1);
+      expect([await undo(first), await rated()]).toEqual([200, 1]);
+      expect([await undo(second), await rated()]).toEqual([200, 2]);
+      for (const then of [0, 1]) {
+        [first, second] = await three(1, 2, then);
+        expect([await undoAll('Robo', first, second), await rated()]).toEqual([2, 2]);
+      }
+      await rateMyself(3);
+      await rate(1);
+      await rate(0);
+      await rateMyself(2);
+      let [b, a] = await log();
+      expect([await undoAll('Robo', a!.n, b!.n), await rated()]).toEqual([2, 2]);
+      // They went back by hand to what the first one had made of it.
+      await rateMyself(3);
+      await rate(1);
+      await rate(2);
+      await rateMyself(1);
+      [b, a] = await log();
+      expect([await undoAll('Robo', a!.n, b!.n), await rated()]).toEqual([2, 1]);
+    });
+
+    it('are not undone by half', async () => {
+      const { change } = await act('update', { id: me.id('Milk'), priority: 1, starred: true });
+      const second = await rate(2);
+      expect(await undo(change)).toBe(409);
+      const milk = async () => (({ priority, starred }) => [priority, starred !== null])((await me.sync()).o.get(me.id('Milk'))!);
+      expect(await milk()).toEqual([2, true]);
+      expect([await undo(second), await undo(change), await milk()]).toEqual([200, 200, [3, false]]);
+    });
+
+    it('go back too when the second was another agent, or an earlier stretch of work', async () => {
+      const other = use(await newKey('write', 'Wild'));
+      await rate(1);
+      await other('update', { id: me.id('Milk'), priority: 2 });
+      const [second, first] = await log();
+      expect([await undoAll('Robo', first!.n, first!.n), await rated()]).toEqual([0, 2]);
+      expect([await undoAll('Wild', second!.n, second!.n), await rated()]).toEqual([1, 1]);
+      expect([await undoAll('Robo', first!.n, first!.n), await rated()]).toEqual([1, 3]);
+      // One agent, another one, and the first again.
+      const start = await rate(1);
+      await other('update', { id: me.id('Milk'), priority: 2 });
+      const end = await rate(0);
+      expect([await undoAll('Robo', start, end), await rated()]).toEqual([1, 2]);
+      expect([await undoAll('Wild', start, end), await rated()]).toEqual([1, 1]);
+      expect([await undoAll('Robo', start, end), await rated()]).toEqual([1, 3]);
+    });
+
+    it('put back what was moved twice', async () => {
+      const where = async () => (await me.sync()).o.get(me.o.get(me.id('Milk'))!.parent)?.text;
+      const start = await me.text();
+      for (const name of ['A', 'B', 'C']) await act('move', { ids: [me.id('Milk')], to: me.id(name) });
+      expect(await where()).toBe('C');
+      const [c, b, a] = await log();
+      expect([await undo(b!.n), await where()]).toEqual([409, 'C']);
+      expect([await undo(c!.n), await where()]).toEqual([200, 'B']);
+      expect([await undo(b!.n), await where()]).toEqual([200, 'A']);
+      expect([await undo(a!.n), await me.text()]).toEqual([200, start]);
+    });
+
+    it('can be the change and its taking back', async () => {
+      const done = async () => (await me.sync()).o.get(me.id('Milk'))!.done !== null;
+      const { change } = await act('complete', { ids: [me.id('Milk')] });
+      await act('undo', { changes: [change] });
+      const [back, first] = await log();
+      expect([await undoAll('Robo', back!.n, back!.n), await done()]).toEqual([1, true]);
+      expect([await undoAll('Robo', first!.n, first!.n), await done()]).toEqual([1, false]);
+
+      // What the owner wrote after that says the same as the agent did, and is theirs.
+      const milk = me.id('Milk');
+      await act('undo', { changes: [(await act('update', { id: milk, text: 'Oat Milk' })).change] });
+      await me.sync();
+      me.o.run([{ t: 'text', id: milk, f: 'text', base: 'Milk', v: 'Oat Milk and rice' }]);
+      await me.sync();
+      const [, changed] = await log();
+      expect(await undo(changed!.n)).toBe(409);
+      expect((await me.sync()).o.get(milk)!.text).toBe('Oat Milk and rice');
+    });
+
+    it('can be the adding and the deleting', async () => {
+      const { added: [{ id }] } = await act('add', { text: 'Bread', to: me.id('A') });
+      await act('delete', { ids: [id] });
+      const [deleted, added] = await log();
+      expect([await undo(added!.n), (await me.sync()).o.isDeleted(id)]).toEqual([409, true]);
+      expect([await undo(deleted!.n), (await me.sync()).o.isDeleted(id)]).toEqual([200, false]);
+      expect([await undo(added!.n), (await me.sync()).o.isDeleted(id)]).toEqual([200, true]);
+    });
+
+    it('leave what the owner chose again by hand, also when the agent had chosen the same', async () => {
+      await rate(1);
+      await rateMyself(2);
+      await rateMyself(1);
+      const [first] = await log();
+      expect([await undoAll('Robo', first!.n, first!.n), await rated()]).toEqual([1, 1]);
+    });
+
+    it('put nothing in the trash that the owner wrote in what was added', async () => {
+      const wild = use(await newKey('write', 'Wild'));
+      const later: [string, (id: string) => Promise<unknown>][] = [
+        ['rated', (id) => act('update', { id, priority: 1 })],
+        ['deleted', (id) => act('delete', { ids: [id] })],
+        ['deleted by another', (id) => wild('delete', { ids: [id] })],
+        ['its list deleted', () => act('delete', { ids: [me.id('Shop')] })],
+      ];
+      for (const [how, change] of later) {
+        const { change: from } = await act('add', { text: '- Shop\n  - Bread', to: 'top' });
+        await me.sync();
+        const bread = me.id('Bread');
+        me.o.run([{ t: 'text', id: bread, f: 'note', base: '', v: 'The dark one' }]);
+        await me.sync();
+        await change(bread);
+        const to = (await log())[0]!.n;
+        await undoAll('Wild', from, to);
+        await undoAll('Robo', from, to);
+        await me.sync();
+        expect([how, me.o.isDeleted(bread), me.o.get(bread)!.note]).toEqual([how, false, 'The dark one']);
+        me.o.run(remove(me.o, [bread, ...[...me.o.walk()].filter((n) => n.text === 'Shop').map((n) => n.id)]));
+        await me.sync();
+      }
+    });
+
+    it('leave a list in the trash where the owner put it, with what they wrote in it', async () => {
+      const [a, { change, added }] = [me.id('A'), await act('add', { text: '- Shop\n  - Bread', to: me.id('A') })];
+      await me.sync();
+      me.o.run(addTo(me.o, me.id('Bread'), fromText('The dark one')).drafts);
+      me.o.run(remove(me.o, [a]));
+      await me.sync();
+      expect(await undoAll('Robo', change, change)).toBe(1);
+      expect((await me.sync()).o.isDeleted(a)).toBe(true);
+      // They find all of it there when they take it out again.
+      me.o.run([{ t: 'set', id: a, f: 'deleted', v: null }]);
+      expect(toText(me.o, [a])).toBe('- A\n  - Shop\n    - Bread\n      - The dark one');
+      expect(added[0].id).toBe(me.id('Shop'));
+    });
+
+    it('wait when all of it was deleted by another agent, with what the owner put there', async () => {
+      const wild = use(await newKey('write', 'Wild'));
+      const { change, added } = await act('add', { text: '- Shop\n  - Bread', to: 'top' });
+      await me.sync();
+      me.o.run(addTo(me.o, me.id('Bread'), fromText('The dark one')).drafts);
+      await me.sync();
+      const { change: deleting } = await wild('delete', { ids: [added[0].id] });
+      expect(await undoAll('Robo', change, change)).toBe(0);
+      expect(await undoAll('Wild', deleting, deleting)).toBe(1);
+      expect(await me.text()).toContain('- Shop\n  - Bread\n    - The dark one');
+    });
+
+    it('wait when another agent deleted something in it that is the owner’s', async () => {
+      const wild = use(await newKey('write', 'Wild'));
+      const { change } = await act('add', { text: 'Shop', to: 'top' });
+      await me.sync();
+      me.o.run(addTo(me.o, me.id('Shop'), fromText('Bread')).drafts);
+      await me.sync();
+      const { change: deleting } = await wild('delete', { ids: [me.id('Bread')] });
+      expect(await undoAll('Robo', change, change)).toBe(0);
+      expect(await undoAll('Wild', deleting, deleting)).toBe(1);
+      expect(await undoAll('Robo', change, change)).toBe(1);
+      expect(await me.text()).toMatch(/\n- Bread$/);
+    });
+
+    it('wait for each other when one has no place without the other', async () => {
+      const start = await me.text();
+      const [milk, a, b] = ['Milk', 'A', 'B'].map(me.id) as [string, string, string];
+      const added = async () => (await act('add', { text: 'Shop', to: 'top' })).added[0].id as string;
+      const both: [string, () => Promise<void>][] = [
+        ['reworded, then deleted', async () => { await act('update', { id: milk, text: 'Oat milk' }); await act('delete', { ids: [milk] }); }],
+        ['moved in, and that deleted', async () => { await act('move', { ids: [milk], to: a }); await act('delete', { ids: [a] }); }],
+        ['added, and moved into it', async () => { await act('move', { ids: [milk], to: await added() }); }],
+        ['one into the other', async () => { await act('move', { ids: [b], to: a }); await act('move', { ids: [a], to: milk }); }],
+      ];
+      for (const [how, change] of both) {
+        await change();
+        const [second, first] = await log();
+        const early = await undo(first!.n);
+        expect([how, await undo(second!.n)]).toEqual([how, 200]);
+        if (early !== 200) expect([how, await undo(first!.n)]).toEqual([how, 200]);
+        expect([how, await me.text()]).toEqual([how, start]);
+      }
+    });
+
+    it('go back one by one when they went through the journal', async () => {
+      const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Diarist', access: 'write' })).body;
+      await asOwner('POST', `/api/agents/${agent.id}`, { journal: true });
+      const start = await me.text();
+      const milk = me.id('Milk');
+      for (const to of ['2020-01-01', '2020-01-02']) await use(token)('move', { ids: [milk], to });
+      const [second, first] = await log();
+      expect([await undo(second!.n), (await me.sync()).o.get(milk)!.parent]).toEqual([200, '2020-01-01']);
+      expect([await undo(first!.n), await me.sync() && toText(me.o, me.o.children(ROOT).filter((id) => id !== JOURNAL))]).toEqual([200, start]);
+    });
+
+    it('wait when what it is in went into the journal later', async () => {
+      const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Diarist', access: 'write' })).body;
+      await asOwner('POST', `/api/agents/${agent.id}`, { journal: true });
+      const start = await me.text();
+      await use(token)('move', { ids: [me.id('Milk')], to: me.id('A') });
+      await use(token)('move', { ids: [me.id('A')], to: '2020-01-01' });
+      const [second, first] = await log();
+      expect([await undo(first!.n), await undo(second!.n), await undo(first!.n)]).toEqual([409, 200, 200]);
+      await me.sync();
+      expect(toText(me.o, me.o.children(ROOT).filter((id) => id !== JOURNAL))).toBe(start);
+    });
+
+    it('bring nothing out of the journal that the owner wrote there in between', async () => {
+      const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Diarist', access: 'write' })).body;
+      await asOwner('POST', `/api/agents/${agent.id}`, { journal: true });
+      const diarist = use(token);
+      const list = me.id('A');
+      const [pear] = (await diarist('add', { text: 'Pear', to: list })).added;
+      const from = (await log())[0]!.n + 1;
+      await diarist('move', { ids: [list], to: '2020-01-01' });
+      await me.sync();
+      me.o.run([{ t: 'text', id: pear.id, f: 'note', base: '', v: 'My secret' }]);
+      await me.sync();
+      await diarist('update', { id: pear.id, priority: 1 });
+      await diarist('move', { ids: [pear.id], to: '2020-01-01' });
+      await undoAll('Diarist', from, (await log())[0]!.n);
+      expect((await act('search', { query: 'secret' })).total).toBe(0);
+      expect((await me.sync()).o.get(pear.id)).toMatchObject({ note: 'My secret', deleted: null });
+      // What nobody wrote in goes back.
+      expect(me.o.get(me.id('B'))!.parent).toBe(ROOT);
+    });
+
+    describe('of someone who may see the journal', () => {
+      const DAY = '2020-01-01';
+      let diarist: ReturnType<typeof use>;
+      const own = async (make: () => Draft[]) => {
+        await me.sync();
+        me.o.run(make());
+        await me.sync();
+      };
+      const writeIn = (what: string) => own(() => [{ t: 'text', id: me.id(what), f: 'note', base: '', v: 'A secret' }]);
+      const moves = async (what: string, to: string) => (await diarist('move', { ids: [me.id(what)], to })).change as number;
+      const deletes = async (what: string) => (await diarist('delete', { ids: [me.id(what)] })).change as number;
+      const all = async () => { await undoAll('Diarist', 1, 1e9); };
+      beforeEach(async () => {
+        const { token, agent } = (await asOwner('POST', '/api/agents', { name: 'Diarist', access: 'write' })).body;
+        await asOwner('POST', `/api/agents/${agent.id}`, { journal: true });
+        diarist = use(token);
+        await own(() => addTo(me.o, me.id('A'), fromText('Pear')).drafts);
+        await own(() => addTo(me.o, DAY, fromText('Trip\n  Words with a secret')).drafts);
+      });
+
+      const cases: Record<string, () => Promise<unknown>> = {
+        'deleted in the journal, after the owner wrote in it there': async () => {
+          await moves('A', DAY);
+          await writeIn('Pear');
+          await deletes('Pear');
+          await all();
+        },
+        'moved in the journal into a list that came there': async () => {
+          await moves('A', DAY);
+          await moves('Words', me.id('A'));
+          await own(() => remove(me.o, [me.id('Trip')]));
+          await all();
+        },
+        'deleted in a list that the owner then deleted for good': async () => {
+          const change = await deletes('Words');
+          const trip = me.id('Trip');
+          await own(() => remove(me.o, [trip]));
+          await own(() => purge(me.o, trip));
+          await undo(change);
+        },
+        'deleted in a list that left the journal since': async () => {
+          const change = await deletes('Words');
+          await moves('Trip', 'top');
+          await undo(change);
+        },
+        'moved out of a list that the owner took out of the journal since': async () => {
+          const change = await moves('Words', DAY);
+          await own(() => moveTo(me.o, [me.id('Trip')], ROOT, null));
+          await undo(change);
+        },
+        'taken back by the agent itself': async () => {
+          const change = await moves('A', DAY);
+          await writeIn('Pear');
+          await diarist('undo', { changes: [change] });
+        },
+      };
+      it.each(Object.keys(cases))('show nothing of it: %s', async (how) => {
+        await cases[how]!();
+        expect((await act('search', { query: 'secret' })).total).toBe(0);
+      });
+
+      it('bring nothing out of the private page, not even to the journal', async () => {
+        await own(() => addTo(me.o, PRIVATE, fromText('Mine')).drafts);
+        await own(() => mirror(me.o, me.id('Trip'), PRIVATE, null).drafts);
+        const change = await deletes('Trip');
+        await writeIn('Trip');
+        await undo(change);
+        expect((await diarist('search', { query: 'A secret' })).total).toBe(0);
+      });
+
+      it('are undone too when the owner deleted for good what they are about', async () => {
+        const b = me.id('B');
+        await rate(1);
+        await moves('B', DAY);
+        await moves('B', me.id('Trip'));
+        await own(() => remove(me.o, [b]));
+        await own(() => purge(me.o, b));
+        await all();
+        expect((await log()).filter((l) => l.canUndo).map((l) => l.what)).toEqual([expect.stringContaining('Milk')]);
+      });
+    });
+
+    it('put nothing in the trash that an agent took out of there, and the owner wrote in', async () => {
+      me.o.run(addTo(me.o, me.id('A'), fromText('Pear')).drafts);
+      const pear = me.id('Pear');
+      await me.sync();
+      const { change } = await act('delete', { ids: [me.id('A')] });
+      await act('undo', { changes: [change] });
+      const last = (await log())[0]!.n;
+      await me.sync();
+      me.o.run([{ t: 'text', id: pear, f: 'note', base: '', v: 'My words' }]);
+      await me.sync();
+      await undoAll('Robo', last, last);
+      expect(await me.text()).toContain('- A\n  - Pear\n    > My words');
+    });
+
+    it('keep the mirror of what only waits', async () => {
+      const wild = use(await newKey('write', 'Wild'));
+      const milk = me.id('Milk');
+      me.o.run(mirror(me.o, milk, me.id('B'), null).drafts);
+      await me.sync();
+      const start = await me.text();
+      const { change: from } = await act('delete', { ids: [milk] });
+      await me.sync();
+      await wild('move', { ids: [milk], to: me.id('C') });
+      const to = (await log())[0]!.n;
+      await undoAll('Robo', from, to);
+      await undoAll('Wild', from, to);
+      await undoAll('Robo', from, to);
+      expect(await me.text()).toBe(start);
+    });
+
+    it('take back all that was added once the later changes are undone by themselves', async () => {
+      const start = await me.text();
+      const { change, added: [{ id }] } = await act('add', { text: 'Bread', to: me.id('A') });
+      const rating = (await act('update', { id, priority: 1 })).change;
+      expect(await undo(rating)).toBe(200);
+      expect([await undoAll('Robo', change, change), await me.text()]).toEqual([1, start]);
+    });
+
+    it('of something that repeats have its date in the end that it had', async () => {
+      const wild = use(await newKey('write', 'Wild'));
+      await me.write('- [ ] Water the plants @2026-01-05 every day');
+      const start = await me.text();
+      const plants = me.id('Water');
+      const { change: from } = await act('complete', { ids: [plants] });
+      await wild('complete', { ids: [plants] });
+      const to = (await log())[0]!.n;
+      expect(await undoAll('Robo', from, to)).toBe(0);
+      await undoAll('Wild', from, to);
+      await undoAll('Robo', from, to);
+      expect(await me.text()).toBe(start);
+    });
+
+    it('are compared by their time when they are from before an update', async () => {
+      const forget = () => {
+        for (const { n, undo } of db.query('SELECT n, undo FROM agent_log WHERE undo IS NOT NULL').all() as { n: number; undo: string }[]) {
+          db.query('UPDATE agent_log SET undo = ? WHERE n = ?').run(JSON.stringify(JSON.parse(undo).map(({ part, whole, ...d }: any) => d)), n);
+        }
+      };
+      await rate(1);
+      await rate(2);
+      forget();
+      let [second, first] = await log();
+      expect([await undoAll('Robo', first!.n, second!.n), await rated()]).toEqual([2, 3]);
+      await rate(1);
+      forget();
+      await rate(2);
+      [second, first] = await log();
+      expect([await undoAll('Robo', first!.n, second!.n), await rated()]).toEqual([2, 3]);
+      await rate(1);
+      await rateMyself(2);
+      forget();
+      [first] = await log();
+      expect([await undo(first!.n), await rated()]).toEqual([200, 2]);
+      // Whether somebody wrote in what was added, before it was changed again, nobody knows then. So it stays.
+      const { change, added: [{ id }] } = await act('add', { text: 'Bread', to: 'top' });
+      await me.sync();
+      me.o.run([{ t: 'text', id, f: 'note', base: '', v: 'My words' }]);
+      await me.sync();
+      await act('update', { id, priority: 1 });
+      forget();
+      await undoAll('Robo', change, change + 1);
+      expect(await me.text()).toMatch(/ Bread\n  > My words/);
+    });
+  });
+
   it('complete something that repeats together with its steps', async () => {
     const act = use(await newKey('write'));
     const me = await new Device().write('- [ ] Clean @2026-01-05 every week\n  - [ ] kitchen');
@@ -1587,8 +2028,29 @@ describe('MCP', () => {
       const failed = await client.callTool({ name: 'fetch', arguments: { id: 'nope' } });
       expect(failed).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/^There is no bullet with the id nope\./) }] });
       await expect(client.callTool({ name: 'explode', arguments: {} })).rejects.toThrow(/Unknown tool/);
+      const { prompts } = await client.listPrompts();
+      expect(prompts).toEqual([{ name: 'sort_inbox', title: 'Sort the inbox', description: expect.stringContaining('until you agree') }]);
+      const { messages } = await client.getPrompt({ name: 'sort_inbox' });
+      expect(messages).toEqual([{ role: 'user', content: { type: 'text', text: expect.stringMatching(/^Sort the inbox in Swanflowy\. Fetch "inbox", .*Move nothing until/) } }]);
+      await expect(client.getPrompt({ name: 'explode' })).rejects.toMatchObject({ code: -32602, message: expect.stringContaining('Unknown prompt: explode') });
       await client.close();
     });
+
+  it('tells how to sort the inbox, in one text for the instructions and the prompt, but only to an agent that may move things', async () => {
+    const client = await connect(await newKey('write'), { mode: 'auto' });
+    const { text } = (await client.getPrompt({ name: 'sort_inbox' })).messages[0]!.content as { text: string };
+    expect(client.getInstructions()).toContain(`- Asked to sort the inbox? ${text.replace('Sort the inbox in Swanflowy. ', '')}`);
+    // Claude Code cuts off what is longer.
+    expect(client.getInstructions()!.length).toBeLessThan(4096);
+    await client.close();
+    for (const access of ['read', 'add'] as const) {
+      const less = await connect(await newKey(access), { mode: 'auto' });
+      expect((await less.listPrompts()).prompts).toEqual([]);
+      await expect(less.getPrompt({ name: 'sort_inbox' })).rejects.toMatchObject({ code: -32602, message: expect.stringContaining('Unknown prompt: sort_inbox') });
+      expect(less.getInstructions()).not.toMatch(/sort the inbox/i);
+      await less.close();
+    }
+  });
 
   it('says so when the disk of the server is full', async () => {
     const client = await connect(await newKey('add'), { mode: 'auto' });
@@ -1632,6 +2094,15 @@ describe('MCP', () => {
     for (const headers of [h('tools/call'), h('tools/call', { 'mcp-name': 'add' }), h('tools/list', { 'mcp-name': 'tasks' }), {}]) {
       expect(await send(request('tools/call', call), headers)).toMatchObject({ status: 400, body: { id: 1, error: { code: -32020 } } });
     }
+    // A prompt has its name in a header as well. This agent has none, and that is what it is told once the header is right.
+    const get = { ...meta, name: 'sort_inbox' };
+    for (const headers of [h('prompts/get'), h('prompts/get', { 'mcp-name': 'tasks' })]) {
+      expect(await send(request('prompts/get', get), headers)).toMatchObject({ status: 400, body: { id: 1, error: { code: -32020 } } });
+    }
+    expect(await send(request('prompts/get', get), h('prompts/get', { 'mcp-name': 'sort_inbox' }))).toMatchObject({ status: 400, body: { id: 1, error: { code: -32602 } } });
+    expect(await send(request('prompts/get', { name: 'sort_inbox' }))).toMatchObject({ status: 200, body: { id: 1, error: { code: -32602 } } });
+    expect(await send(request('prompts/get', { name: 7 }))).toMatchObject({ status: 200, body: { error: { code: -32602 } } });
+    expect(await send(request('prompts/list'), h('prompts/list'))).toMatchObject({ status: 200, body: { result: { resultType: 'complete', prompts: [], cacheScope: 'private' } } });
     const old = { _meta: { 'io.modelcontextprotocol/protocolVersion': '2030-01-01' } };
     expect(await send(request('tools/list', old), { ...h('tools/list'), 'mcp-protocol-version': '2030-01-01' }))
       .toMatchObject({ status: 400, body: { error: { code: -32022, data: { requested: '2030-01-01', supported: expect.arrayContaining([VERSION]) } } } });
@@ -1699,6 +2170,43 @@ describe('signing in through a browser', () => {
     // The README says to publish only these for agents on the web.
     expect(paths.size).toBeGreaterThan(4);
     for (const path of paths) expect(path).toMatch(/^\/(mcp$|oauth\/|\.well-known\/oauth-)/);
+  });
+
+  it('lets it in at a public address that only sends the sign-in page on to the private one', async () => {
+    await shut(app);
+    const [atPublic, atHome] = ['https://agents.example.com', 'https://notes.example.com'];
+    app = createApp({ db, staticDir: join(dir, 'web'), ...OPTIONS, trustProxy: true, publicUrl: atPublic });
+    base = await listen(app);
+    // As the README says it for the proxy: these paths, and no page to sign in.
+    const opened: string[] = [];
+    const proxy = (from: string, isPassed: (path: string) => boolean) => (url: string | URL, init?: RequestInit) => {
+      const to = new URL(url);
+      opened.push(to.origin + to.pathname);
+      expect([to.origin, isPassed(to.pathname)]).toEqual([from, true]);
+      return fetch(base + to.pathname + to.search, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), 'x-forwarded-proto': 'https' } });
+    };
+    const internet = proxy(atPublic, (path) => /^\/(mcp$|oauth\/(register|token)$|\.well-known\/oauth-)/.test(path));
+    const browser = proxy(atHome, () => true);
+    const { p, kept } = provider('https://chat.example/callback');
+    const connect = () => new StreamableHTTPClientTransport(new URL(`${atPublic}/mcp`), { authProvider: p, fetch: internet });
+    const transport = connect();
+    await expect(new Client({ name: 't', version: '1' }).connect(transport)).rejects.toThrow();
+    expect(kept.url.origin + kept.url.pathname).toBe(`${atPublic}/oauth/authorize`);
+
+    const html = await (await browser(`${atHome}/oauth/authorize${kept.url.search}`)).text();
+    const hidden = [...html.matchAll(/type="hidden" name="(\w+)" value="([^"]*)"/g)].map((m) => [m[1]!, m[2]!.replace(/&#(\d+);/g, (_, c) => String.fromCharCode(c))]);
+    const answer = await browser(atHome + html.match(/action="([^"]+)"/)![1], {
+      method: 'POST', redirect: 'manual', headers: { origin: atHome, 'sec-fetch-site': 'same-origin' },
+      body: new URLSearchParams([...hidden, ['password', PASSWORD], ['access', 'read'], ['answer', 'yes']] as [string, string][]),
+    });
+    const back = new URL(answer.headers.get('location')!);
+    expect([answer.status, back.origin, back.searchParams.get('iss')]).toEqual([303, 'https://chat.example', atPublic]);
+    await transport.finishAuth(back.searchParams);
+    const client = new Client({ name: 't', version: '1' });
+    await client.connect(connect());
+    expect((await client.listTools()).tools.length).toBeGreaterThan(3);
+    await client.close();
+    expect(opened).toContain(`${atPublic}/oauth/token`);
   });
 
   it('shows who asks, safely, and wants the password', async () => {

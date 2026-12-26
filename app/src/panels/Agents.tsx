@@ -43,7 +43,7 @@ export function Agents() {
       const stay = left - undone;
       toast([
         `Took back ${undone} ${undone === 1 ? 'change' : 'changes'} by ${agent}`,
-        stay === 1 ? 'One stays, because it was changed since: undo it by itself' : stay > 1 && `${stay} stay, because they were changed since: undo them one by one`,
+        stay === 1 ? 'One stays, because it was changed since' : stay > 1 && `${stay} stay, because they were changed since`,
       ].filter(Boolean).join('. '));
     } catch (error) {
       fail(error);
@@ -80,6 +80,9 @@ export function Agents() {
           <button onClick={() => void send(`/api/agents/${a.id}`, { method: 'DELETE' }).then(() => toast(`${a.name} has no access any more`))}>Remove</button>
         </div>
       ))}
+      {now && now.agents.some((a) => a.access === 'write') && (
+        <p>Say “Sort my inbox, and ask me first” to one that may read and change. It suggests a place for each thing, and moves what you agree to.</p>
+      )}
 
       {made && (
         <div className="banner">
@@ -103,7 +106,7 @@ export function Agents() {
       ) : <div className="buttons"><button onClick={() => { setMade(null); setAdding(true); }}>New key</button></div>}
       <details className="connectors">
         <summary>Claude and ChatGPT apps</summary>
-        <p>These need no key. Add a custom connector with the address below; it brings you to a page here that asks for your password or a passkey.</p>
+        <p>Add a custom connector with the address below. Claude takes a key from here. Without one, it brings you to a page here that asks for your password or a passkey, and so does ChatGPT.</p>
         <Copy label="Address" text={`${address}/mcp`} />
         {!isPublic(address) && <p>They connect from the internet, so your server first needs a public https address. {address} only works for programs on your own network.</p>}
       </details>

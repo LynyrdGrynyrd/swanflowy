@@ -1,7 +1,11 @@
-import { describeDue, findBullets, fold, link, nodeLink, parseDue, splitDue, tagsIn, type Node, type Row, type TextField } from '@swanflowy/core';
+import { Plus } from 'lucide-react';
+import {
+  addTo, describeDue, describeMoment, findBullets, fold, link, nodeLink, NOTES, parseDate, parseDue, PRIVATE, splitDue, tagsIn, type Node, type Row, type TextField,
+} from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
+import { askForPaperless, findDocuments, hasPaperless } from '../paperless.ts';
 import { run, suggest, type Suggestion } from '../screen.ts';
-import { say, toast, ui } from '../ui.ts';
+import { fail, say, toast, ui } from '../ui.ts';
 import { replaceText } from './actions.ts';
 import { caretIn, caretRect } from './caret.ts';
 import { commandsFor } from './commands.ts';
@@ -57,6 +61,23 @@ export function updateSuggest(spot: Spot | null) {
       pick: mirror ? () => mirrorHere(row, field, from, at, n.id)
         : put(from, link(labelOf(n.id), nodeLink(n.id))),
     }));
+    if (m[0] === '[[') askForPaperless();
+    // Code has [[ too, and what begins with a space is no name.
+    const name = m[1]!.trim();
+    if (!mirror && outline.get(row.cid)!.kind !== 'code' && /^\S.{0,79}$/.test(m[1]!)) {
+      // Agents read the notes. What is written on the private page keeps its names there.
+      const list = outline.isInside(row.cid, PRIVATE) ? PRIVATE : NOTES;
+      if (!items.some((i) => fold(i.label) === fold(name))) {
+        items.push({
+          label: `New page “${name}”`, icon: Plus, detail: nameOf(list),
+          pick: () => {
+            const { drafts, ids } = addTo(outline, list, [{ text: name, children: [] }]);
+            replaceText(row, field, from, at, link(name, nodeLink(ids[0]!)), { first: drafts });
+          },
+        });
+      }
+      if (hasPaperless()) items.push({ label: `Find “${name}” in Paperless`, pick: () => void lookUp(spot, before, name, (link) => put(from, link)()) });
+    }
   } else if ((m = before.match(/(?:^|[\s(])(#[\p{L}\p{N}_:-]*)$/u))) {
     const typed = m[1]!;
     const counts = countTags('#');
@@ -98,6 +119,21 @@ export function updateSuggest(spot: Spot | null) {
   if (!items.length) return hide();
   const rect = caretRect(el);
   suggest.set({ items, index: complete ? -1 : 0, x: rect.left, y: rect.bottom, top: rect.top });
+}
+
+/** Fills the list with what Paperless finds, unless somebody closed it or went on typing meanwhile. */
+async function lookUp({ row, field }: Spot, before: string, words: string, insert: (link: string) => void) {
+  const show = (items: Suggestion[]) => suggest.set({ items, index: 0 });
+  const waiting: Suggestion[] = [{ label: 'Looking in Paperless…', pick: () => show(waiting) }];
+  show(waiting);
+  const found = await findDocuments(words).catch((error: Error) => error);
+  if (suggest.get().items !== waiting) return;
+  hide();
+  const spot = activeSpot();
+  if (spot?.row.key !== row.key || spot.field !== field || outline.get(row.cid)?.[field].slice(0, caretIn(spot.el)?.end) !== before) return;
+  if (found instanceof Error) fail(found);
+  else if (!found.length) toast(`Paperless has nothing for “${words}”.${words.includes('*') ? '' : ` It looks for whole words; ${words.split(' ')[0]}* finds what begins like that.`}`);
+  else show(found.map(({ title, created, url }) => ({ label: title, detail: created && describeMoment(parseDate(created).getTime(), false), pick: () => insert(link(title, url)) })));
 }
 
 function mirrorHere(row: Row, field: TextField, from: number, to: number, source: string) {

@@ -67,9 +67,9 @@ test('30,000 bullets are not much slower than 900', async ({ app, server }) => {
 
 /**
  * All code and styles that are loaded before the app shows, in kB as they are sent. When this was written, 202.
- * When the limit is reached, first see whether a package came in or grew. Then load a page that is seldom opened, such as
- * the imports in Settings, with `import()` when it is opened; `sw.js` has it without a connection too. Raise the limit only for
- * something that everyone should wait for.
+ * When the limit is reached, first see whether a package came in or grew. Then load what is seldom opened when it is, with
+ * `Later`, as the imports in Settings; `sw.js` has it without a connection too. Raise the limit only for something that
+ * everyone should wait for.
  */
 test('the app stays small', async ({ app }) => {
   const size = await app.evaluate(() => (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
