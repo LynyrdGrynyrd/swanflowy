@@ -339,7 +339,8 @@ test('a new version: Reload is only for the tab in which it is pressed, and it i
     await app.keyboard.press('Enter');
     await expect(app.locator('.toast')).toContainText('Added to Inbox');
     await app.clock.fastForward('10:00');
-    await expect(app.locator('.toast')).toHaveCount(0);
+    // The offer may be back right away, when the browser was still busy with the new version.
+    await expect(app.locator('.toast', { hasText: 'Added to Inbox' })).toHaveCount(0);
     await app.clock.fastForward('01:00:00');
     await expect(offer(app)).toBeVisible();
 

@@ -269,14 +269,16 @@ export async function disconnect(): Promise<void> {
     sync.set({ state: 'local', message: '' });
   } else {
     // Or reminders would go on coming here when the server could not be told.
-    const worker = await navigator.serviceWorker?.getRegistration();
-    await worker?.pushManager?.getSubscription().then((found) => found?.unsubscribe()).catch(() => {});
+    const silenced = navigator.serviceWorker?.getRegistration().then((worker) => worker?.pushManager?.getSubscription())
+      .then((found) => found?.unsubscribe()).catch(() => {});
     // The page itself stays as it is until it loads again: a form to sign in would lose what is typed there meanwhile.
     disk.stop();
     // Other tabs show the same outline; let them stop writing before everything is removed.
     channel?.postMessage({ signedOut: true } satisfies TabMessage);
     await new Promise((done) => setTimeout(done, 100));
     await disk.wipe();
+    // Some browsers never answer that.
+    await Promise.race([silenced, new Promise((done) => setTimeout(done, 1000))]);
     location.replace('/#/');
     location.reload();
   }
