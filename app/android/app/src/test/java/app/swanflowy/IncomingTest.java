@@ -6,9 +6,12 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
+import android.appwidget.AppWidgetManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.view.View;
+import android.widget.TextView;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -42,6 +45,27 @@ public class IncomingTest {
         assertNull(Incoming.read(new Intent(Intent.ACTION_SEND), OWN));
         assertNull(Incoming.read(Incoming.add(app, true).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY), OWN));
         assertTrue(Incoming.read(Incoming.add(app, true), OWN).voice());
+    }
+
+    @Test
+    public void bothHomeScreenWidgetsKeepTheirOwnDestinationAndVoiceButtons() {
+        var widgets = shadowOf(AppWidgetManager.getInstance(app));
+        View general = widgets.getViewFor(widgets.createWidget(AddWidget.class, R.layout.add_widget));
+        View notes = widgets.getViewFor(widgets.createWidget(NoteWidget.class, R.layout.note_widget));
+        TextView write = notes.findViewById(R.id.add);
+        assertEquals(app.getString(R.string.add_note), write.getText().toString());
+        assertEquals(app.getString(R.string.speak_note), notes.findViewById(R.id.speak).getContentDescription());
+        assertCapture(notes, R.id.add, "note", false);
+        assertCapture(notes, R.id.speak, "note", true);
+        assertCapture(general, R.id.add, "todo", false);
+        assertCapture(general, R.id.speak, "todo", true);
+    }
+
+    private void assertCapture(View widget, int button, String as, boolean voice) {
+        assertTrue(widget.findViewById(button).performClick());
+        Intent intent = shadowOf(app).getNextStartedActivity();
+        assertEquals(MainActivity.class.getName(), intent.getComponent().getClassName());
+        assertEquals(new Incoming(as, voice, "", List.of()), Incoming.read(intent, OWN));
     }
 
     /** The link of server/src/phone.ts, read as browsers do. The page gets it from Capacitor's own plugin. */

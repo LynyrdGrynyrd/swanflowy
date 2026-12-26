@@ -5,7 +5,7 @@ import { connectClaude } from '@swanflowy/core';
 import { Agents, isAccess } from './agents.ts';
 import { createApp } from './app.ts';
 import { Auth } from './auth.ts';
-import { Backups, makeBackup, newestBackups, restoreBackup } from './backups.ts';
+import { Backups, checkSnapshot, makeBackup, newestBackups, restoreBackup } from './backups.ts';
 import { Database } from './db.ts';
 
 declare const __VERSION__: string | undefined;
@@ -17,7 +17,7 @@ const port = Number(process.env.PORT ?? 8420);
 const [command, ...rest] = process.argv.slice(2);
 const argument = rest.find((a) => !a.startsWith('--'));
 
-checkFolder();
+if (command !== 'check-backup') checkFolder();
 switch (command) {
   case undefined:
   case 'serve':
@@ -83,7 +83,25 @@ The agent does not see the journal, unless you allow it under Settings → Agent
     db.close();
     break;
   }
+  case 'check-backup': {
+    if (!argument || rest.length !== 1) {
+      console.error('Use check-backup <path to a .db file in the backups folder>.');
+      process.exit(1);
+    }
+    const start = performance.now();
+    const elapsed = () => `${Math.round(performance.now() - start)} ms`;
+    try {
+      const count = await checkSnapshot(resolve(argument));
+      console.log(`Checked ${argument} and ${count} attachment${count === 1 ? '' : 's'} in ${elapsed()}. All passed.`);
+    } catch (error) {
+      console.error(`Check failed for ${argument} after ${elapsed()}.`);
+      console.error(error instanceof Error ? error.message : error);
+      process.exitCode = 1;
+    }
+    break;
+  }
   case 'restore': {
+    const again = 'Before restoring a second time, open Swanflowy on every device and wait for "Everything is synced". Otherwise words can be lost.';
     const unknown = rest.find((a) => a.startsWith('--') && a !== '--keep-newer');
     if (unknown || !argument) {
       console.error(`Stop the server first. Then either:
@@ -91,7 +109,9 @@ The agent does not see the journal, unless you allow it under Settings → Agent
     restore <backup.db>                 go back to how it was. Bullets that your devices have in a newer version
                                         are put in a list called "Newer versions".
     restore --keep-newer <backup.db>    after a broken disk: your devices bring everything up to date again. What two of
-                                        them changed since then is merged, or one version is put in that list.`);
+                                        them changed since then is merged, or one version is put in that list.
+
+${again}`);
       process.exit(1);
     }
     if (!existsSync(argument)) {
@@ -107,6 +127,7 @@ The agent does not see the journal, unless you allow it under Settings → Agent
       process.exit(1);
     }
     console.log(`Restored ${argument}.${was.aside ? `\nThe outline as it was before is kept in ${was.aside}` : ''}`);
+    console.log(again);
     if (was.wasDamaged) {
       console.log('That one is damaged, so the password, devices and agents are those of the backup too. If you removed a device or an agent since then, '
         + 'remove it again in the settings.');
@@ -114,7 +135,7 @@ The agent does not see the journal, unless you allow it under Settings → Agent
     break;
   }
   default:
-    console.error(`Unknown command "${command}". Commands: serve, add-agent <name>, backup, restore <file>, reset-password`);
+    console.error(`Unknown command "${command}". Commands: serve, add-agent <name>, backup, check-backup <file>, restore <file>, reset-password`);
     process.exit(1);
 }
 

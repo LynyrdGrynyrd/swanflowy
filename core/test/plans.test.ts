@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addTo, appointmentsOn, blocksOn, fromText, insertTrees, insideNamed, JOURNAL, makePlan, mirror, nextWeek, Outline, planOf, planOfWeek, purge, readBlock, remove, ROOT, setDone, toText, type Shown,
+  addTo, appointmentsOn, blockLink, blocksOn, blockText, fromText, insertTrees, insideNamed, JOURNAL, link, makePlan, mirror, moveTo, nodeLink, openList, PRIVATE, remindersIn, nextWeek, Outline, planOf, planOfWeek, purge, readBlock, remove, ROOT, setDone, toText, type Shown,
 } from '../src/index.ts';
 
 const NOW = new Date(2026, 11, 27, 19); // a Sunday
@@ -156,6 +156,31 @@ describe('the plan of a day', () => {
       o.run(makePlan(o, DAY));
       expect(toText(o, [planOf(DAY)]).trim()).toBe('- Plan\n  -');
     }
+  });
+
+  it('keeps a time block linked to an open to-do without copying its reminder', () => {
+    const o = plan('');
+    const made = addTo(o, ROOT, [{ text: 'Read @' + DAY + ' 17:00 every day', kind: 'todo', children: [] }]);
+    o.run(made.drafts);
+    const id = made.ids[0]!;
+    const label = link('→ Read', nodeLink(id));
+    expect(blockLink('9-10 ' + link('Read', nodeLink(id)))).toBeNull();
+    const line = addTo(o, planOf(DAY), [{ text: blockText('9-10:30', o.get(id)!), children: [] }]);
+    o.run(line.drafts);
+    expect(remindersIn(o.get(line.ids[0]!)!)).toEqual([]);
+    expect(remindersIn(o.get(id)!)).toHaveLength(1);
+    expect(blockLink('9-10:30 Prepare ' + label)).toBeNull();
+    expect(blockLink('9-10:30 ' + label + ' later')).toBeNull();
+    expect(blockLink('9-10:30 @2026-12-10 07:00 ' + label)).toBeNull();
+    o.run([{ t: 'text', id, f: 'text', base: o.get(id)!.text, v: 'Mail @' + DAY + ' 17:00 every day' }]);
+    expect(blocksOn(o, DAY)).toMatchObject([{ title: 'Mail', task: id }]);
+    o.run(setDone(o, [id], true, NOW));
+    expect(blocksOn(o, DAY)).toEqual([]);
+    o.undo();
+    expect(blocksOn(o, DAY)).toHaveLength(1);
+    o.run(openList(o, PRIVATE));
+    o.run(moveTo(o, [id], PRIVATE, null));
+    expect(blocksOn(o, DAY)).toEqual([]);
   });
 
   it('has the blocks of that day, on any level and without those that were crossed out', () => {

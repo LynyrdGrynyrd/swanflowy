@@ -2,7 +2,7 @@ import {
   CalendarDays, CalendarPlus, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff, Focus,
   Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, ListPlus, Music, Paperclip, Quote, Share2, SquareCheck, Star, StarOff, StickyNote, Trash2, Undo2, ZoomIn, type LucideIcon,
 } from 'lucide-react';
-import { addTo, dueIn, filesOnPage, isDay, link, LISTS, logOf, nodeLink, nodesOnPage, remove, ROOT, setCollapsedDeep, tracksIn, unfold, YEARLY, yearToEnd, type Kind, type Row } from '@swanflowy/core';
+import { addTo, dueIn, workDate, filesOnPage, isDay, link, LISTS, logOf, nodeLink, nodesOnPage, remove, ROOT, setCollapsedDeep, tracksIn, unfold, YEARLY, yearToEnd, type Kind, type Row } from '@swanflowy/core';
 import { go, linkTo, openBullet, reveal } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { connected, outline } from '../data/engine.ts';
@@ -64,12 +64,17 @@ export function commandsFor(rows: Row[]): Command[] {
   const outer = outermost(rows);
   const ids = outer.map((r) => r.id);
   const open = rows.some((r) => outline.get(r.cid)?.done === null);
+  const tasks = [...new Set(rows.map((r) => r.cid))].filter((id) => {
+    const n = outline.get(id);
+    return n?.kind === 'todo' && n.done === null;
+  });
   const isMusic = music.get().list === row.cid;
   const together = outer.every((r) => r.parent?.key === outer[0]!.parent?.key);
   const list: (Command | false)[] = [
     { id: 'done', icon: open ? Check : Undo2, group: 0, label: open ? 'Complete' : 'Reopen', words: 'done finish check uncomplete', keys: `${MOD}Enter`, run: toggleDoneRows },
     one && { id: 'note', icon: StickyNote, group: 0, label: node.note ? 'Edit note' : 'Add note', keys: `${SHIFT}Enter`, run: () => editNote(row) },
     one && { id: 'date', icon: CalendarDays, group: 0, label: 'Date or reminder…', words: 'time due when', keys: '@', run: () => addDate(row) },
+    !one && tasks.length > 0 && { id: 'date', icon: CalendarDays, group: 0, label: 'Schedule open to-dos…', words: 'date when', run: () => addDate(row, tasks) },
     one && !!dueIn(node)?.repeat && !logOf(outline, row.cid) && { id: 'log', icon: ListPlus, group: 0, label: 'Keep a log', words: 'history when done dates', run: () => keepLog(row) },
     one && { id: 'file', icon: Paperclip, group: 0, label: 'Attach file…', words: 'image picture photo upload', run: () => pickFiles(row) },
     one && (isMusic || tracksIn(outline, row.cid).length > 0) && {
@@ -152,12 +157,13 @@ export function editNote(row: Row) {
 }
 
 /** Choose a date for the bullet, or change the one it has. */
-export function addDate(row: Row) {
+export function addDate(row: Row, ids?: string[]) {
   const node = outline.get(row.cid)!;
-  const due = dueIn(node);
+  const due = workDate(node);
   const end = node.text.length;
   ui.set({
-    datePicker: due ? { key: row.key, seen: node[due.field], ...due }
+    datePicker: ids ? { key: row.key, ids, field: 'text', seen: node.text, start: end, end, date: null, repeat: null }
+      : due ? { key: row.key, seen: node[due.field], ...due }
       : { key: row.key, field: 'text', seen: node.text, start: end, end, date: null, repeat: null },
   });
 }

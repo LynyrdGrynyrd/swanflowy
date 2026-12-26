@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Flag } from 'lucide-react';
 import {
-  addDays, addTo, describeDate, describeDue, dueIn, formatDate, INBOX, isFirst, joinDue, letGo, newFirst, putFirst, takeBack, toClose, type Node,
+  addDays, addTo, describeDate, describeDue, dueIn, formatDate, INBOX, isFirst, joinDue, letGo, newFirst, putFirst, takeBack, toClose, workDate, type Node,
 } from '@swanflowy/core';
 import { openPlan } from '../address.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
@@ -16,7 +16,8 @@ import { useStore } from '../store.ts';
 import { redraw, save, toast, ui } from '../ui.ts';
 import { Veil } from '../Veil.tsx';
 import { AppointmentLine } from './Appointments.tsx';
-import { complete, later, listOf } from './pages.tsx';
+import { useAfterTyping, useWriting } from './DraftRecovery.tsx';
+import { complete, deadlineLabel, later, listOf } from './pages.tsx';
 import { swipe } from './swipe.ts';
 
 /** So many at a time. When one is decided, the next one comes. */
@@ -55,14 +56,15 @@ function Steps({ now }: { now: Date }) {
     gone.add(node.id);
     leave(entry, false);
     run([letGo(node, now)]);
-    const due = dueIn(outline.get(node.id)!);
-    toast(due ? `Skipped. Next: ${describeDate(due.date, now)}` : `No date any more. It is still in ${nameOf(node.parent)}`, { label: 'Undo', run: undo });
+    const after = outline.get(node.id)!;
+    const due = workDate(after);
+    toast(due ? `Skipped. Next: ${describeDate(due.date, now)}` : deadlineLabel(after, now) ?? `No date any more. It is still in ${nameOf(node.parent)}`, { label: 'Undo', run: undo });
   };
   return (
     <Veil close={close}>
       <div className={`dialog closing${isEnd ? ' end' : ''}`} role="dialog" aria-label="Close the day">
         {step === 'left' && (
-          <Step key={step} title="What is left" about={!day.left.length ? NOTHING : `“Let it go” takes only the date away: the to-do stays in its list.${day.left.some((n) => dueIn(n)!.repeat) ? ' “Skip it” is until the next time.' : ''}`}>
+          <Step key={step} title="What is left" about={!day.left.length ? NOTHING : `“Let it go” removes the work date. The to-do and any deadline stay.${day.left.some((n) => dueIn(n)!.repeat) ? ' “Skip it” is until the next time.' : ''}`}>
             <Choices nodes={day.left} now={now} drop={drop} />
           </Step>
         )}
@@ -90,11 +92,11 @@ function Step({ title, about, children }: { title: string; about?: React.ReactNo
   // What had the focus may be gone.
   useEffect(() => { if (document.activeElement === document.body) head.current!.focus(); });
   return (
-    <>
+    <div className="step">
       <h2 ref={head} tabIndex={-1} aria-describedby="about-step">{title}</h2>
       {about && <p id="about-step" role="status">{about}</p>}
       {children}
-    </>
+    </div>
   );
 }
 
@@ -115,9 +117,9 @@ function Choices({ nodes, now, drop }: { nodes: Node[]; now: Date; drop?: (node:
 
 function Choice({ node, now, drop }: { node: Node; now: Date; drop?: (node: Node, entry: HTMLElement) => void }) {
   const entry = useRef<HTMLDivElement>(null);
-  const due = dueIn(node);
+  const due = workDate(node);
   const when = due && describeDue(joinDue(due.date, due.repeat), now);
-  const small = [when !== 'Today' && when, listOf(node)].filter(Boolean).join('  ·  ');
+  const small = [when !== 'Today' && when, deadlineLabel(node, now), listOf(node)].filter(Boolean).join('  ·  ');
   const way = (label: string, act: (entry: HTMLElement) => void) => <button aria-label={`${label}: ${labelOf(node.id)}`} onClick={() => act(entry.current!)}>{label}</button>;
   return (
     <div className={`entry${node.priority ? ` p${node.priority}` : ''}`} ref={entry} data-later="Tomorrow" onPointerDown={(e) => swipe(e, () => complete(node, entry.current!), () => later(node, entry.current!, now))}>
@@ -126,7 +128,7 @@ function Choice({ node, now, drop }: { node: Node; now: Date; drop?: (node: Node
       <div className="buttons">
         {way('Tomorrow', (el) => later(node, el, now))}
         {way('Another day', () => addDate(rowOf(node.id)!))}
-        {drop && way(due?.repeat ? 'Skip it' : 'Let it go', (el) => drop(node, el))}
+        {drop && due && way(due.repeat ? 'Skip it' : 'Let it go', (el) => drop(node, el))}
       </div>
     </div>
   );
@@ -148,7 +150,10 @@ function Inbox({ nodes, now }: { nodes: Node[]; now: Date }) {
 function Tomorrow({ nodes, count, now }: { nodes: Node[]; count: number; now: Date }) {
   // They stay in their places while one chooses.
   const [ids, setIds] = useState(() => nodes.map((n) => n.id));
-  const [typed, setTyped] = useState('');
+  const field = useRef<HTMLInputElement>(null);
+  const { value: { text: typed }, update, forget, note: recovery, notice } = useWriting('tomorrow:' + formatDate(addDays(now, 1)),
+    { text: '', as: 'todo', keep: [], today: false }, () => field.current?.focus());
+  const saved = useAfterTyping(typed, notice, !typed);
   const before = useRef(new Map<string, Node>());
   const shown = ids.flatMap((id) => outline.get(id) ?? []).filter((n) => n.done === null && !outline.isDeleted(n.id));
   const isFull = count >= 3;
@@ -163,7 +168,7 @@ function Tomorrow({ nodes, count, now }: { nodes: Node[]; count: number; now: Da
     const made = addTo(outline, INBOX, [{ ...newFirst(typed, now), ...(isFull && { priority: null }) }]);
     run(made.drafts);
     setIds([...made.ids, ...ids]);
-    setTyped('');
+    forget();
   };
   // Also when it is left without Enter.
   const latest = useRef(add);
@@ -175,17 +180,19 @@ function Tomorrow({ nodes, count, now }: { nodes: Node[]; count: number; now: Da
       <AppointmentLine day={formatDate(addDays(now, 1))} />
       {/* Above the others, where the keyboard of a phone does not cover it. */}
       <form onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <input value={typed} readOnly={isFull && !typed} placeholder={isFull ? 'Three are enough' : 'Something new, or choose below'} aria-label="Something new for tomorrow" autoCapitalize="sentences" enterKeyHint="done" onChange={(e) => setTyped(e.target.value)} />
+        <input ref={field} value={typed} readOnly={isFull && !typed} placeholder={isFull ? 'Three are enough' : 'Something new, or choose below'} aria-label="Something new for tomorrow" autoCapitalize="sentences" enterKeyHint="done" onChange={(e) => update({ text: e.target.value })} />
         {typed.trim() && <button>Add</button>}
       </form>
-      <p className="unseen" role="status">{isFull && 'Three are enough'}</p>
+      {recovery}
+      <p className="unseen" role="status">{isFull ? 'Three are enough' : typed ? saved : notice || `${count} of 3 chosen`}</p>
       {shown.map((n) => {
         const isIt = isFirst(n, now);
-        const due = dueIn(n);
+        const due = workDate(n);
+        const detail = [deadlineLabel(n, now), listOf(n)].filter(Boolean).join('  ·  ');
         return (
           <button key={n.id} className={`entry${n.priority ? ` p${n.priority}` : ''}`} aria-pressed={isIt} disabled={isFull && !isIt} onClick={() => choose(n)}>
             <Flag size={17} />
-            <span className="what"><span>{labelOf(n.id)}</span>{listOf(n) && <small>{listOf(n)}</small>}</span>
+            <span className="what"><span>{labelOf(n.id)}</span>{detail && <small>{detail}</small>}</span>
             {due && <span className="when">{describeDate(due.date, now)}</span>}
           </button>
         );

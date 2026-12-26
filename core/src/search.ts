@@ -7,8 +7,8 @@ import type { Node } from './types.ts';
 
 interface Indexed {
   text: string;
-  tags: string[];
-  dates: string[];
+  tags?: string[];
+  dates?: string[];
 }
 // Nodes are immutable, so what we work out about one stays true for that object.
 const cache = new WeakMap<Node, Indexed>();
@@ -16,16 +16,17 @@ const cache = new WeakMap<Node, Indexed>();
 function indexed(node: Node): Indexed {
   let hit = cache.get(node);
   if (!hit) {
-    const both = node.note ? `${node.text}\n${node.note}` : node.text;
-    hit = {
-      text: fold(`${plainText(node.text)}\n${plainText(node.note)}\n${node.files.map((f) => f.name).join('\n')}`),
-      tags: tagsIn(both).map(fold),
-      dates: datesIn(both),
-    };
+    const files = node.files.length ? node.files.map((f) => f.name).join('\n') : '';
+    hit = { text: fold(`${plainText(node.text)}\n${plainText(node.note)}\n${files}`) };
     cache.set(node, hit);
   }
   return hit;
 }
+
+// A lookup by name doesn't need to parse the markup for dates or tags.
+const both = (n: Node) => n.note ? `${n.text}\n${n.note}` : n.text;
+const tags = (n: Node, ix: Indexed) => ix.tags ??= tagsIn(both(n)).map(fold);
+const dates = (n: Node, ix: Indexed) => ix.dates ??= datesIn(both(n));
 
 type Test = (node: Node, ix: Indexed) => boolean;
 /** What is completed can be hidden. Who asks for it with this gets it all the same. */
@@ -83,25 +84,25 @@ function operator(name: string, value: string, now: Date): Test | null {
       if (v === 'note') return (n) => n.note !== '';
       if (/^(files?|images?|attachments?)$/.test(v))
         return (n) => n.files.some((f) => !v.startsWith('image') || f.type.startsWith('image/'));
-      if (/^dates?$/.test(v)) return (_, ix) => ix.dates.length > 0;
-      if (/^reminders?$/.test(v)) return (_, ix) => ix.dates.some(hasTime);
-      if (/^tags?$/.test(v)) return (_, ix) => ix.tags.length > 0;
+      if (/^dates?$/.test(v)) return (n, ix) => dates(n, ix).length > 0;
+      if (/^reminders?$/.test(v)) return (n, ix) => dates(n, ix).some(hasTime);
+      if (/^tags?$/.test(v)) return (n, ix) => tags(n, ix).length > 0;
       if (/^links?$/.test(v)) return (n) => /https?:\/\/|\]\(/.test(n.text + n.note);
       return null;
     case 'date': {
       if (v === 'overdue') return (n) => isOverdue(n, today);
       if (v === 'week') {
         const end = formatDate(addDays(now, 7));
-        return (_, ix) => ix.dates.some((d) => d >= today && dayOf(d) < end);
+        return (n, ix) => dates(n, ix).some((d) => d >= today && dayOf(d) < end);
       }
       const day = dayIn(value, now);
-      return day ? (_, ix) => ix.dates.some((d) => d.startsWith(day)) : null;
+      return day ? (n, ix) => dates(n, ix).some((d) => d.startsWith(day)) : null;
     }
     case 'before':
     case 'after': {
       const day = dayIn(value, now);
       if (!day) return null;
-      return (_, ix) => ix.dates.some((d) => (name === 'before' ? dayOf(d) < day : dayOf(d) > day));
+      return (n, ix) => dates(n, ix).some((d) => (name === 'before' ? dayOf(d) < day : dayOf(d) > day));
     }
     case 'changed':
     case 'created': {
@@ -145,7 +146,7 @@ export function parseQuery(input: string, now = new Date()): Query | null {
       const tag = fold(bare);
       // The tag being typed right now matches as a prefix; a finished one only itself and its sub-tags.
       const typing = i === tokens.length - 1 && !/\s$/.test(input);
-      test = (_, ix) => ix.tags.some((t) => t === tag || t.startsWith(typing ? tag : `${tag}:`));
+      test = (n, ix) => tags(n, ix).some((t) => t === tag || t.startsWith(typing ? tag : `${tag}:`));
       if (!minus) words.push(tag);
     }
     if (!test) {
@@ -215,9 +216,9 @@ export function* searching(o: Outline, rootCid: string, query: Query, showDone: 
     let any = false;
     // A copy, because edits can come in during a pause.
     for (const id of [...o.children(cid)]) {
-      const own = o.contentId(id);
-      const node = o.get(own);
-      if (!node || (seen.get(own) ?? Infinity) <= missing.length) continue;
+      const node = o.content(id);
+      if (!node || (seen.get(node.id) ?? Infinity) <= missing.length) continue;
+      const own = node.id;
       if (node.done !== null && !showDone && !query.wantsDone) continue;
       if (++n % STEP === 0) yield;
       const key = under + id;
@@ -238,10 +239,28 @@ export function* searching(o: Outline, rootCid: string, query: Query, showDone: 
   return { shown, expanded: new Set(), keep: new Set(), hits };
 }
 
+// Looking up another letter or checking spelling can use the same order. Each filtered outline has its own list.
+const lists = new WeakMap<Outline, { version: number; nodes: Node[] }>();
+function inOrder(o: Outline): Iterable<Node> {
+  const saved = lists.get(o);
+  return saved?.version === o.version ? saved.nodes : collect(o);
+}
+
+function* collect(o: Outline) {
+  const { version } = o;
+  const nodes: Node[] = [];
+  for (const node of o.walk()) {
+    nodes.push(node);
+    yield node;
+  }
+  // A canceled or interrupted walk is never reused.
+  if (o.version === version) lists.set(o, { version, nodes });
+}
+
 /** Reads every bullet once, so that the first letter of a search does not have to wait for it. */
 export function* indexing(o: Outline): Steps<void> {
   let n = 0;
-  for (const node of [...o.walk()]) {
+  for (const node of inOrder(o)) {
     indexed(node);
     if (++n % STEP === 0) yield;
   }
@@ -269,22 +288,32 @@ function mistakes(a: string, b: string): number {
  */
 export function* respelling(o: Outline, input: string): Steps<string | null> {
   const unknown = new Set([...input.matchAll(/(?<!\S)[\p{L}\p{N}]{4,}(?!\S)/gu)].map((m) => fold(m[0])));
+  if (!unknown.size) return null;
+  const initials = new Set([...unknown].map((word) => word[0]!));
+  const only = initials.size === 1 ? [...initials][0] : undefined;
   const words = new Map<string, number>();
   let n = 0;
-  for (const node of [...o.walk()]) {
-    const { text } = indexed(node);
-    for (const word of unknown) if (text.includes(word)) unknown.delete(word);
-    for (const word of text.match(/[\p{L}\p{N}]{3,}/gu) ?? []) words.set(word, (words.get(word) ?? 0) + 1);
+  for (const node of inOrder(o)) {
     if (++n % STEP === 0) yield;
+    const { text } = indexed(node);
+    // A correction always starts with the same letter. Most lines may have no such word.
+    if (only && !text.includes(only)) continue;
+    for (const word of unknown) if (text.includes(word)) unknown.delete(word);
+    if (!unknown.size) return null;
+    for (const word of text.match(/[\p{L}\p{N}]{3,}/gu) ?? []) {
+      if (initials.has(word[0]!)) words.set(word, (words.get(word) ?? 0) + 1);
+    }
   }
   const better = new Map<string, string>();
   for (const typed of unknown) {
     const most = typed.length < 8 ? 1 : 2;
     let best = most + 1;
     for (const [word, count] of words) {
+      if (++n % STEP === 0) yield;
       if (word[0] !== typed[0] || word.length < typed.length - most) continue;
       // Someone may still be typing, so the start of a longer word will do. Of two that are as good, the more common one.
-      const off = Math.min(mistakes(typed, word), mistakes(typed, word.slice(0, typed.length)) + 0.5);
+      const whole = word.length > typed.length + most ? Infinity : mistakes(typed, word);
+      const off = word.length <= typed.length ? whole : Math.min(whole, mistakes(typed, word.slice(0, typed.length)) + 0.5);
       if (off >= most + 1 || off - count / 1e6 >= best) continue;
       best = off - count / 1e6;
       better.set(typed, word);
@@ -300,17 +329,25 @@ export const says = (node: Node, words: string) => indexed(node).text.includes(w
 
 /** Best matches for a jump-to box: name starts with it, then a word does, then anywhere. */
 export function findBullets(o: Outline, input: string, limit = 40, accept: (n: Node) => boolean = () => true): Node[] {
+  return finish(findingBullets(o, input, limit, accept));
+}
+
+/** A picker can give the keyboard a turn and cancel the old lookup when another letter arrives. */
+export function* findingBullets(o: Outline, input: string, limit: number, accept: (n: Node) => boolean): Steps<Node[]> {
   const words = fold(input).split(/\s+/).filter(Boolean);
+  const phrase = words.join(' ');
   const starts = words.map((w) => new RegExp(`(^|[^\\p{L}\\p{N}])${w.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}`, 'u'));
   const scored: { node: Node; score: number }[] = [];
-  for (const node of o.walk()) {
+  let n = 0;
+  for (const node of inOrder(o)) {
+    if (++n % STEP === 0) yield;
     if (node.mirrorOf || !node.text) continue;
     let score = node.updated / 1e14 - (node.done !== null ? 2 : 0) + (node.starred !== null ? 1 : 0);
     if (words.length) {
       const { text } = indexed(node);
       const title = text.slice(0, text.indexOf('\n'));
       if (!words.every((w) => title.includes(w))) continue;
-      if (title === words.join(' ')) score += 8;
+      if (title === phrase) score += 8;
       if (title.startsWith(words[0]!)) score += 4;
       else if (starts.some((start) => start.test(title))) score += 2;
       score -= title.length / 1000;

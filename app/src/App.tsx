@@ -27,7 +27,7 @@ import { NewCardBox } from './panels/NewCard.tsx';
 import { NotSynced } from './panels/NotSynced.tsx';
 import { OnlyHere } from './panels/OnlyHere.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
-import { SettingsPage } from './panels/Settings.tsx';
+import { Later } from './panels/Part.tsx';
 import { Sheet } from './panels/Sheet.tsx';
 import { PLACES, type Page } from './places.ts';
 import { caretNow, focusLater, isApart, isTitle, selectedRows } from './screen.ts';
@@ -113,7 +113,7 @@ const PAGES: Record<Page, (day: string) => React.ReactNode> = {
   journal: (day) => <JournalPage key={day} />,
   trends: (day) => <Trends key={day} />,
   trash: () => <Trash />,
-  settings: () => <SettingsPage />,
+  settings: () => <Later load={() => import('./panels/Settings.tsx')}>{({ SettingsPage }) => <SettingsPage />}</Later>,
 };
 
 function Main() {

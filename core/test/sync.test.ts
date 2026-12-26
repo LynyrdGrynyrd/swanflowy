@@ -1108,6 +1108,47 @@ describe('sync', () => {
     expect(b.outline.isDeleted(JOURNAL)).toBe(true);
   });
 
+  it.each(['a lost reply', 'a partial reply', 'a tab taking over', 'a check-in from another tab'])('keeps the new check-in after emptying the trash with %s', (how) => {
+    const { a, b, server } = pair();
+    const o = a.outline;
+    const day = '2026-12-01';
+    const check = (tab: Outline, v: number) => tab.run(checkIn(tab, day, { key: 'coffee', kind: 'count' }, v));
+    const pull = (page: number) => {
+      const confirmed = o.confirmedSoFar();
+      const request = o.nextRequest(500, true);
+      o.receive(request, server.sync(structuredClone(request), page), confirmed);
+    };
+    b.outline.onChange = (c) => {
+      o.importPending(structuredClone(c.putOps));
+      o.noteConfirmedElsewhere(c.delOps);
+    };
+    check(how === 'a check-in from another tab' ? b.outline : o, 5);
+    if (how === 'a lost reply') a.sync(true);
+    else if (how === 'a partial reply') pull(1);
+    else {
+      if (how === 'a tab taking over') {
+        b.outline.importPending(structuredClone(o.snapshot().pending));
+        b.outline.adopt(() => true);
+      }
+      b.sync();
+    }
+    // This tab knows the old value but has not fetched the row that confirms it.
+    o.run(remove(o, [JOURNAL]));
+    o.run(purge(o, JOURNAL), { undo: false });
+    check(o, 2);
+    expect(o.get(day)?.note).toBe('#coffee:2');
+    pull(100);
+    a.sync(false, 500);
+    a.open();
+    const fresh = new Outline();
+    settleOne(fresh, server);
+    for (const copy of [a.outline, fresh]) {
+      expect(copy.pendingCount).toBe(0);
+      expect(copy.get(day)?.note).toBe('#coffee:2');
+      expect(copy.isDeleted(day)).toBe(false);
+    }
+  });
+
   it('goes on showing a day that was made again right after the trash was emptied', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const { a } = pair();
@@ -1520,8 +1561,7 @@ describe('a server that went back to an earlier state', () => {
       for (const d of [phone, laptop]) d.server = server;
       return server;
     };
-    // The backup has the name that the devices know.
-    const save = () => Object.assign(server.copy(), { epoch: server.epoch });
+    const save = () => server.backup();
     const backup = save();
     goesOn(phone, ids);
     phone.sync();
@@ -1654,6 +1694,192 @@ describe('a server that went back to an earlier state', () => {
     expect(end(laptop, phone)).toHaveLength(3);
   });
 
+  it.each([
+    { when: 'once', keepNewer: false, original: 'Family Plan', aside: ['Plan for the summer'] },
+    { when: 'twice during catch-up', keepNewer: false, original: 'Plan', aside: ['Family Plan', 'Plan for the summer'] },
+    { when: 'twice after catch-up', keepNewer: false, original: 'Plan', aside: ['Family Plan', 'Plan for the summer'] },
+    { when: 'once', keepNewer: true, original: 'Family Plan for the summer', aside: [] },
+    { when: 'twice during catch-up', keepNewer: true, original: 'Family Plan', aside: ['Plan for the summer'] },
+    { when: 'twice after catch-up', keepNewer: true, original: 'Family Plan for the summer', aside: [] },
+  ])('keeps both edits when restoring the same backup $when (keep newer: $keepNewer)', ({ when, keepNewer, original, aside }) => {
+    const { phone, laptop, plan, backup, goBackTo } = begin((d, ids) => type(d, ids.plan, 'Plan for the summer'), !keepNewer);
+    type(laptop, plan, 'Family Plan');
+    laptop.sync();
+    // The phone knows the server went back but has yet to send its copy.
+    once(phone);
+    expect(phone.outline.pendingCount).toBeGreaterThan(0);
+    if (when === 'twice after catch-up') settle(phone, laptop);
+    if (when !== 'once') goBackTo(backup);
+    const expected = [original, 'Speech | Dear all', ...(aside.length ? ['Newer versions', ...aside] : [])].sort();
+    expect(end(phone, laptop).sort()).toEqual(expected);
+    for (const device of [phone, laptop]) {
+      device.open();
+      expect(device.outline.pendingCount).toBe(0);
+      expect(device.outline.get(plan)?.text).toBe(original);
+      expect(device.outline.children('newer-versions').map((id) => device.outline.get(id)!.text).sort()).toEqual(aside);
+      expect(all(device).sort()).toEqual(expected);
+    }
+  });
+
+  it.each([false, true])('keeps an older offer even after the first page of a reply and another restore (on purpose: %s)', (wentBack) => {
+    const { phone, laptop, plan, save, goBackTo } = begin((d, ids) => type(d, ids.plan, 'Plan for the summer'), wentBack);
+    type(laptop, plan, 'Family Plan');
+    laptop.sync();
+    once(phone);
+    const later = save();
+    const request = phone.outline.nextRequest();
+    const page = phone.server.sync(structuredClone(request), 1);
+    expect(page.more).toBe(true);
+    expect(page.acked).toHaveLength(2);
+    phone.outline.receive(request, page);
+    // Until the last page the device still needs its copy, even though it sends nothing on the next request.
+    expect(phone.outline.nextRequest().ops).toEqual([]);
+    goBackTo(later);
+    expect(end(phone, laptop).sort()).toEqual(['Family Plan', 'Newer versions', 'Plan for the summer', 'Speech | Dear all']);
+    phone.open();
+    expect(phone.outline.pendingCount).toBe(0);
+    expect(phone.outline.get(plan)?.text).toBe('Family Plan');
+  });
+
+  it.each([false, true])('still remembers the earlier restore when a more recent edit arrives first (on purpose: %s)', (wentBack) => {
+    const { phone, laptop, plan, save, goBackTo } = begin((d, ids) => type(d, ids.plan, 'Plan for the summer'), wentBack);
+    type(laptop, plan, 'Family Plan');
+    laptop.sync();
+    once(phone);
+    const later = save();
+    type(laptop, plan, 'Family Plan for December');
+    laptop.sync();
+    goBackTo(later);
+    const kept = ['Family Plan for December', 'Plan for the summer', 'Newer versions', 'Speech | Dear all'];
+    if (wentBack) kept.push('Family Plan');
+    expect(end(laptop, phone).sort()).toEqual(kept.sort());
+    expect(laptop.outline.get(plan)?.text).toBe(wentBack ? 'Family Plan' : 'Family Plan for December');
+  });
+
+  it.each([
+    { wentBack: true, when: 'before sending' }, { wentBack: false, when: 'before sending' },
+    { wentBack: true, when: 'between pages' }, { wentBack: false, when: 'between pages' },
+  ])('keeps edits from two devices even if neither is in the second backup (interrupted $when, on purpose: $wentBack)', ({ wentBack, when }) => {
+    const { phone, laptop, plan, save, goBackTo } = begin((d, ids) => type(d, ids.plan, 'Plan for the summer'), wentBack);
+    const second = save();
+    type(laptop, plan, 'Family Plan');
+    laptop.sync();
+    once(phone);
+    if (when === 'between pages') {
+      const request = phone.outline.nextRequest();
+      const page = phone.server.sync(structuredClone(request), 1);
+      expect(page.more).toBe(true);
+      phone.outline.receive(request, page);
+      expect(phone.outline.nextRequest().ops).toEqual([]);
+    } else phone.open();
+    goBackTo(second);
+    const kept = ['Family Plan', 'Plan for the summer', 'Newer versions', 'Speech | Dear all'];
+    if (wentBack) kept.push('Plan');
+    expect(end(laptop, phone).sort()).toEqual(kept.sort());
+    expect(laptop.outline.get(plan)?.text).toBe(wentBack ? 'Plan' : 'Family Plan');
+  });
+
+  it.each([false, true])('leaves a file removed before both backups alone during catch-up (on purpose: %s)', (wentBack) => {
+    const server = new MemoryServer();
+    const [phone, laptop] = [new Device(server, Date.now), new Device(server, Date.now)];
+    const plan = add(phone, 'Plan');
+    phone.outline.run([{ t: 'file+', id: plan, file: file('draft') }]);
+    settle(phone, laptop);
+    laptop.outline.run([{ t: 'file-', id: plan, file: file('draft') }]);
+    laptop.sync();
+    phone.server = laptop.server = server.copy(wentBack);
+    once(phone);
+    laptop.sync();
+    phone.server = laptop.server = laptop.server.copy(wentBack);
+    expect(end(phone, laptop)).toEqual(['Plan']);
+  });
+
+  it.each(['before', 'after'])('leaves a bullet purged %s restoring a second backup alone', (when) => {
+    const { phone, laptop, plan, save, goBackTo } = begin(() => {});
+    type(laptop, plan, 'Family Plan');
+    laptop.sync();
+    once(phone);
+    if (when === 'before') {
+      forGood(laptop, plan);
+      laptop.sync();
+    }
+    goBackTo(save());
+    laptop.sync();
+    if (when === 'after') {
+      forGood(laptop, plan);
+      laptop.sync();
+    }
+    expect(end(phone, laptop)).toEqual(['Speech | Dear all']);
+    expect(phone.outline.trash()).toEqual([]);
+  });
+
+  it.each([false, true])('does not bring back a removed attachment when another one is added (title changed: %s)', (rename) => {
+    const { phone, laptop, plan, save, goBackTo } = begin(() => {});
+    phone.outline.run([{ t: 'file+', id: plan, file: file('draft') }]);
+    settle(phone, laptop);
+    goBackTo(save());
+    laptop.sync();
+    laptop.outline.run([{ t: 'file-', id: plan, file: file('draft') }]);
+    laptop.sync();
+    once(phone);
+    goBackTo(save());
+    laptop.sync();
+    laptop.outline.run([{ t: 'file+', id: plan, file: file('final') }]);
+    if (rename) type(laptop, plan, 'Family Plan');
+    laptop.sync();
+    expect(end(phone, laptop)).toEqual([rename ? 'Family Plan | final' : 'Plan | final', 'Speech | Dear all']);
+  });
+
+  it('keeps distinct copies from the same millisecond only once each', () => {
+    const { phone, laptop, plan, save, goBackTo } = begin((d, ids) => type(d, ids.plan, 'Summer Plan'));
+    type(laptop, plan, 'Family Plan');
+    laptop.sync();
+    once(phone);
+    const server = goBackTo(save());
+    once(phone);
+    const request = phone.outline.nextRequest();
+    const summer = request.ops.find((op) => op.id === plan)!;
+    if (summer.t !== 'create') throw new Error('Expected an offer');
+    // Another copy made before the clock advanced. Each device can send the same version again.
+    for (const text of ['Summer Plan', 'Winter Plan', 'Winter Plan']) {
+      server.sync({ ...request, ops: [{ ...summer, op: newId(), node: { ...summer.node, text } }] });
+    }
+    expect(end(phone, laptop).sort()).toEqual(['Family Plan', 'Newer versions', 'Speech | Dear all', 'Summer Plan', 'Winter Plan']);
+  });
+
+  it('keeps the earlier offer even when a third device missed a restore', () => {
+    const { phone, laptop, plan, save, goBackTo, backup } = begin(() => {});
+    const tablet = new Device(backup, Date.now);
+    tablet.sync();
+    settle(phone, laptop);
+    const later = save();
+    type(phone, plan, 'Plan for the summer');
+    phone.sync();
+    tablet.server = goBackTo(later);
+    settle(tablet, laptop);
+    type(laptop, plan, 'Family Plan');
+    laptop.sync();
+    once(phone);
+    tablet.server = goBackTo(save());
+    expect(end(phone, laptop)).toContain('Plan for the summer');
+    expect(end(tablet, laptop)).toContain('Family Plan');
+  });
+
+  it.each(['Plan Trip', 'Trip', 'Plan', ''])('keeps a later change to “%s” even if every word was there already', (text) => {
+    const { phone, laptop, plan, save, goBackTo } = begin(() => {});
+    settle(phone, laptop);
+    type(laptop, plan, 'Trip Plan');
+    laptop.outline.run([{ t: 'file+', id: plan, file: file('ticket') }]);
+    settle(laptop, phone);
+    const backup = save();
+    type(laptop, plan, text);
+    laptop.outline.run([{ t: 'file-', id: plan, file: file('ticket') }]);
+    settle(laptop, phone);
+    goBackTo(backup);
+    end(laptop, phone);
+    expect(phone.outline.get(plan)).toMatchObject({ text, files: [] });
+  });
+
   it('keeps apart what is typed before a device has offered what it has', () => {
     const { phone, laptop, plan } = begin(() => {});
     type(laptop, plan, 'Plan for the winter');
@@ -1740,7 +1966,7 @@ function play(story: Story) {
   n = 0;
   try {
     let server = new MemoryServer();
-    let backup = server.copy();
+    let backup = server.backup();
     const devices = Array.from({ length: 5 }, () => new Device(server, () => Date.now()));
     const typed = new Map<string, string>();
     const by = new Map<string, Device>();
@@ -1776,7 +2002,7 @@ function play(story: Story) {
       }
       if (s.emptiesTrash) each('purge', () => { for (const { id } of d.outline.trash(true)) if (d.outline.get(id)) d.outline.run(purge(d.outline, id), { undo: false }); });
       if (s.then !== 'offline') d.sync(s.then === 'lost');
-      if (s.server === 'backup') backup = server.copy();
+      if (s.server === 'backup') backup = server.backup();
       else if (s.server !== 'fine') {
         server = backup.copy(s.server === 'went back');
         for (const x of devices) x.server = server;

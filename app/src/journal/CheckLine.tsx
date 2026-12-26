@@ -134,7 +134,10 @@ export function Questions({ day }: { day: string }) {
   useOutlineVersion();
   const { written } = readDay(outline, day);
   return questions(outline).filter((c) => !written.some((n) => isAnswer(n, c)))
-    .map((c) => <button key={c.id} className="jot" onClick={() => openCapture({ as: 'note', to: day, answers: c })}>{c.question || c.name}</button>);
+    .map((c) => {
+      const question = c.question || c.name;
+      return <button key={c.id} className="jot" onClick={() => openCapture({ as: 'note', to: day, answers: { key: c.key, question } })}>{question}</button>;
+    });
 }
 
 /** The part of the page of today that is not about what has to be done. */

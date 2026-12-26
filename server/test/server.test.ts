@@ -11,7 +11,7 @@ import { create, formatDate, insertTrees, moveTo, orderAfter, Outline, purge, re
 import { Agents } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
-import { Backups, makeBackup, pruneBackups, restoreBackup } from '../src/backups.ts';
+import { Backups, checkSnapshot, makeBackup, pruneBackups, restoreBackup } from '../src/backups.ts';
 import { Database } from '../src/db.ts';
 import { Desk } from '../src/desk.ts';
 import { Files } from '../src/files.ts';
@@ -551,11 +551,137 @@ describe('a second backup folder', () => {
     writeFileSync(join(copy, hash), '');
     await backups.run();
     expect(readFileSync(join(copy, hash))).toEqual(content);
+    const damaged = Buffer.alloc(content.length);
+    writeFileSync(join(copy, hash), damaged);
+    await backups.run();
+    expect(readFileSync(join(copy, hash))).toEqual(content);
+    writeFileSync(join(here, hash), damaged);
+    await backups.run();
+    expect(readFileSync(join(copy, hash))).toEqual(content);
     writeFileSync(join(here, hash), 'half');
     await backups.run();
     expect(readFileSync(join(copy, hash))).toEqual(content);
     expect(listed(copy)).toEqual([hash]);
     expect(backups.status().problem).toBeNull();
+  });
+
+  it('checks a changed copy again, and reports damage right away when neither disk has the right bytes', async () => {
+    const second = join(dir, 'second');
+    const here = join(db.dir, 'files', hash.slice(0, 2));
+    const copy = join(second, 'files', hash.slice(0, 2), hash);
+    mkdirSync(here, { recursive: true });
+    mkdirSync(second);
+    writeFileSync(join(here, hash), content);
+    const backups = new Backups(db, second);
+    await backups.run();
+    const date = new Date('2025-06-11T01:00:00Z');
+    utimesSync(copy, date, date);
+    await backups.run();
+    const reads = vi.spyOn(fs, 'createReadStream');
+    syncBuiltinESMExports();
+    try {
+      await backups.run();
+      expect(reads).not.toHaveBeenCalledWith(copy);
+      // If even the file's change time is unreliable, the cached result still expires.
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 7 * 86_400_000 });
+      await backups.copy();
+      expect(reads).toHaveBeenCalledWith(copy);
+    } finally {
+      reads.mockRestore();
+      syncBuiltinESMExports();
+    }
+    writeFileSync(join(here, hash), Buffer.alloc(content.length, 1));
+    const other = Buffer.alloc(content.length, 2);
+    writeFileSync(copy, other);
+    utimesSync(copy, date, date);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await backups.run();
+    log.mockRestore();
+    expect(backups.status().problem).toContain(hash);
+    expect(readFileSync(copy)).toEqual(other);
+    writeFileSync(join(here, hash), content);
+    await backups.run();
+    expect(backups.status().problem).toBeNull();
+    expect(readFileSync(copy)).toEqual(content);
+  });
+
+  it.each(['ENOSPC', 'EIO'])('reports a damaged copy immediately when replacing it fails with %s', async (code) => {
+    const second = join(dir, 'second');
+    const here = join(db.dir, 'files', hash.slice(0, 2));
+    const copy = join(second, 'files', hash.slice(0, 2), hash);
+    mkdirSync(here, { recursive: true });
+    mkdirSync(second);
+    writeFileSync(join(here, hash), content);
+    const backups = new Backups(db, second);
+    await backups.run();
+    expect(backups.status()).toMatchObject({ second: { copied: expect.any(Number) }, problem: null });
+    const damaged = Buffer.alloc(content.length);
+    writeFileSync(copy, damaged);
+    const rename = fs.promises.rename;
+    const disk = vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      if (to === copy) throw Object.assign(new Error(`${code}: rename to ${copy}`), { code });
+      await rename(from, to);
+    });
+    syncBuiltinESMExports();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await backups.run();
+      expect(backups.status()).toMatchObject({ second: { copied: null }, problem: expect.stringContaining(`Attachment ${hash} is damaged`) });
+      expect(backups.status().problem).toContain(code === 'ENOSPC' ? 'disk is full' : code);
+      expect(readFileSync(copy)).toEqual(damaged);
+      expect(listed(join(second, 'files'))).toEqual([hash]);
+    } finally {
+      disk.mockRestore();
+      syncBuiltinESMExports();
+      log.mockRestore();
+    }
+    await backups.run();
+    expect(readFileSync(copy)).toEqual(content);
+    expect(backups.status()).toMatchObject({ second: { copied: expect.any(Number) }, problem: null });
+  });
+
+  it('checks a chosen backup and its attachments on either disk, without writing to it or opening live data', async () => {
+    const token = await setUp();
+    const o = new Outline();
+    const id = add(o, 'Receipt');
+    const also = add(o, 'Invoice');
+    const file = { id: 'f', hash, name: 'receipt.txt', type: 'text/plain', size: content.length };
+    o.run([{ t: 'file+', id, file }, { t: 'file+', id: also, file }]);
+    await call(`/api/files/${hash}`, { token, method: 'PUT', body: content });
+    o.run(remove(o, [id]));
+    await sync(o, token);
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    const first = makeBackup(db, 'manual')!;
+    await new Backups(db, second).copy();
+    const backup = join(second, 'backups', 'swanflowy-manual.db');
+    const copy = join(second, 'files', hash.slice(0, 2), hash);
+    const absent = join(dir, 'no live server');
+    const check = (file: string) => spawnSync(process.execPath, [join(import.meta.dirname, '../src/main.ts'), 'check-backup', file],
+      { env: { ...process.env, DATA_DIR: absent }, encoding: 'utf8' });
+    const before = listed(second);
+    const snapshot = readFileSync(backup);
+    expect(check(first)).toMatchObject({ status: 0, stdout: expect.stringMatching(/1 attachment.*\d+ ms/) });
+    expect(await checkSnapshot(backup)).toBe(1);
+    writeFileSync(copy, Buffer.alloc(1));
+    await expect(checkSnapshot(backup)).rejects.toThrow(hash);
+    const damaged = Buffer.alloc(content.length);
+    writeFileSync(copy, damaged);
+    const result = check(backup);
+    expect(result.status).toBe(1);
+    for (const part of [hash, id, also, backup]) expect(result.stderr).toContain(part);
+    expect(result.stderr).toMatch(/\d+ ms/);
+    expect(result.stderr).not.toMatch(/Receipt|Invoice|receipt.txt/);
+    expect(readFileSync(copy)).toEqual(damaged);
+    expect(readFileSync(backup)).toEqual(snapshot);
+    expect(listed(second)).toEqual(before);
+    rmSync(copy);
+    await expect(checkSnapshot(backup)).rejects.toThrow(hash);
+    expect(existsSync(copy)).toBe(false);
+    writeFileSync(backup, 'bad database');
+    await expect(checkSnapshot(backup)).rejects.toThrow('damaged');
+    expect(await checkSnapshot(first)).toBe(1);
+    expect(existsSync(absent)).toBe(false);
   });
 
   it('says so when the folder is not there, instead of filling an empty place', async () => {
@@ -1117,6 +1243,95 @@ describe('a server that went back in time', () => {
     }
     for (const o of [phone, laptop, tablet, phone]) await sync(o, token);
     for (const o of [phone, laptop, tablet]) expect(texts(o)).toEqual(expected);
+  });
+
+  it.each([
+    { keepNewer: false, when: 'before' }, { keepNewer: false, when: 'after' },
+    { keepNewer: true, when: 'before' }, { keepNewer: true, when: 'after' },
+  ])('keeps the phone’s edits when a newer backup is restored before it catches up (made $when the laptop edit, keep newer: $keepNewer)', async ({ keepNewer, when }) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const token = await setUp();
+    const [phone, laptop] = [new Outline(), new Outline()];
+    const [plan, route, tickets] = [add(phone, 'Plan'), add(phone, 'Route'), add(phone, 'Tickets')];
+    for (const device of [phone, laptop]) await sync(device, token);
+    const first = makeBackup(db, '2026-01-02')!;
+    const restore = async (path: string) => {
+      await stop();
+      restoreBackup(join(dir, 'data'), path, keepNewer);
+      await start();
+    };
+    vi.setSystemTime(Date.now() + 2000);
+    const body = 'Return ticket';
+    const hash = createHash('sha256').update(body).digest('hex');
+    const file = { id: 'ticket', hash, name: 'ticket.txt', type: 'text/plain', size: body.length };
+    expect((await call(`/api/files/${hash}`, { token, method: 'PUT', body })).status).toBe(201);
+    edit(phone, plan, 'Plan for summer');
+    phone.run([{ t: 'text', id: route, f: 'note', base: '', v: 'Walk east' }, { t: 'file+', id: tickets, file }]);
+    await sync(phone, token);
+    await restore(first);
+    await sync(laptop, token);
+    const early = when === 'before' ? makeBackup(db, '2026-01-03') : null;
+    if (when === 'before') expect(early).toBeTruthy();
+    vi.setSystemTime(Date.now() + 2000);
+    for (const id of [plan, route, tickets]) edit(laptop, id, `Family ${laptop.get(id)!.text}`);
+    await sync(laptop, token);
+
+    // The phone knows about the first restore, but its three offers still come from before it.
+    const request = phone.nextRequest();
+    const response = await (await call('/api/sync', { json: request, token })).json() as SyncResponse;
+    expect(response.reset).toBe(true);
+    phone.receive(request, response);
+    expect(phone.pendingCount).toBe(3);
+    vi.setSystemTime(Date.now() + 2000);
+    await restore(early ?? makeBackup(db, '2026-01-03')!);
+    const reopened = new Outline();
+    reopened.load(structuredClone(phone.snapshot()));
+    reopened.adopt(() => true);
+    const fresh = new Outline();
+    if (early) {
+      // The laptop's newer copy arrives first. It cannot speak for the phone.
+      await sync(laptop, token);
+      await stop();
+      await start();
+    }
+    for (const device of [reopened, laptop, reopened, fresh]) await sync(device, token);
+    const rows = [...fresh.walk()];
+    expect(rows.map((n) => n.text)).toEqual(expect.arrayContaining([
+      expect.stringContaining('Family Plan'), 'Family Route', 'Family Tickets', expect.stringContaining('summer'),
+    ]));
+    expect(rows.map((n) => n.note)).toContain('Walk east');
+    expect(rows.flatMap((n) => n.files)).toEqual([file]);
+    expect(await (await call(`/api/files/${hash}`, { token })).text()).toBe(body);
+    for (const device of [reopened, laptop]) {
+      expect(device.pendingCount).toBe(0);
+      expect([...device.walk()]).toEqual(rows);
+    }
+  });
+
+  it('can return to an earlier wording after the previous restore has finished', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const token = await setUp();
+    const device = new Outline();
+    const id = add(device, 'Plan');
+    const restore = async (file: string) => {
+      await stop();
+      restoreBackup(join(dir, 'data'), file, true);
+      await start();
+      await sync(device, token);
+    };
+    await sync(device, token);
+    await restore(makeBackup(db, '2026-01-02')!);
+    vi.setSystemTime(Date.now() + 12 * 60_000);
+    edit(device, id, 'Trip Plan');
+    await sync(device, token);
+    expect(db.hasSaid(id, 'Plan', '')).toBe(true);
+    const later = makeBackup(db, '2026-01-03')!;
+    vi.setSystemTime(Date.now() + 2000);
+    edit(device, id, 'Plan');
+    await sync(device, token);
+    await restore(later);
+    expect(device.get(id)?.text).toBe('Plan');
+    expect(db.get(id)?.text).toBe('Plan');
   });
 
   it('has the words in the history that a newer version from a device replaced', async () => {

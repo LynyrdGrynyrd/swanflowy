@@ -232,6 +232,8 @@ sudo mkdir -p -m 700 /mnt/disk2/swanflowy && sudo chown -R 1000:1000 /mnt/disk2/
 ```
 
 Every hour the server copies there what is missing: backups and attachments. It never removes an attachment there.
+The server checks the contents of each attachment it copies, and checks again when the copy changes or a week has passed.
+If the copy is damaged, only a file with the right contents can replace it.
 *Settings → Backups* shows when it last worked, and the app warns you when it does not.
 
 In the folder of the server:
@@ -240,11 +242,20 @@ In the folder of the server:
 docker compose exec swanflowy swanflowy backup            # make one now, in both folders
 docker compose exec swanflowy swanflowy reset-password    # when you can't get in
 
+# check a backup on the first or second disk
+docker compose exec swanflowy swanflowy check-backup /data/backups/<file>.db
+docker compose exec swanflowy swanflowy check-backup /backup/backups/<file>.db
+
 # go back to a backup
 docker compose stop
 docker compose run --rm swanflowy swanflowy restore /data/backups/<file>.db
 docker compose start
 ```
+
+`check-backup` reads the database and checks the size and contents of each attachment it refers to, including those in the
+trash. It reads the files again every time, uses only the disk you chose and changes nothing. Replace `<file>.db` with
+a name from that disk's `backups` folder. For a missing or damaged file it lists the IDs of the bullets that need it.
+Check the other disk or an earlier backup before restoring.
 
 Going back changes the outline, not who may get in: devices, passkeys and agents that you removed since stay out. A backup
 that is damaged is refused, and then nothing changes.
@@ -252,8 +263,12 @@ that is damaged is refused, and then nothing changes.
 Your devices still have what you wrote after the backup. After a plain `restore` they put it in a list called *Newer
 versions*, so that you can compare; no agent sees that list. With `--keep-newer` they bring everything up to date again. What
 two of them changed in one bullet is merged, or one version goes to that list. The same happens when an older copy of the
-`data` folder was put back. Words that were replaced are also in the bullet's *History…*. Before you go back a second time,
-open Swanflowy on every device and wait for *Everything is synced*. Otherwise words can be lost.
+`data` folder was put back. Words that were replaced are also in the bullet's *History…*.
+
+**Before another restore, open Swanflowy on every device and wait for *Everything is synced*.** A device that is still
+catching up may have a different starting point, and words can be lost. When Swanflowy recognizes this, it keeps the two
+copies apart. Check *Newer versions* even with `--keep-newer`. For example, one copy may still have a file that you removed
+on another device. Compare the text, notes and files before deleting either copy.
 
 ### After a broken disk
 
@@ -284,6 +299,14 @@ Under *Settings → Agents* you give each agent access of its own: to only read,
 The journal and the moments are hidden from them, unless you tick *May see the journal and moments*. The page *Private*
 always is. What an agent adds carries its name, and *What they did* in the same place can undo each change, or all that an
 agent did in one go. Unless it names a place, its to-dos go to *Inbox*, its notes to *Notes* and its ideas to *Ideas*.
+All three levels can open files attached to visible bullets. *Only read* cannot edit the outline. *Read and add* can
+add entries and undo its own work. *Read and change* can also edit, complete, move and delete existing bullets. A key
+starts without journal access. Turning it on extends the selected level to the journal, including daily plans, check-ins
+and moments. *Private* and *Newer versions* stay hidden. Changes to a key take effect on the server once saved.
+
+*Undo all* keeps later edits. Expand the group to inspect the individual changes and the name on each. Undo cannot
+retrieve words or files an agent has already read. Removing a key stops its future use after the server confirms it.
+
 Changing the password disconnects all agents unless you untick that; `reset-password` always does.
 
 - An agent that may see the journal can check something in for a day, also when it may only add. The other check-ins of that

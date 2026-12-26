@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Ellipsis, X } from 'lucide-react';
-import { addDays, blankNode, CHECK_INS, compareTexts, describeDue, describeMoment, describeRepeat, findBullets, finish, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, MOMENTS, moveDue, parseDate, parseDue, respelling, ROOT, searchOf, splitDue, type FileRef, type Node, type Version } from '@swanflowy/core';
+import { addDays, addTo, blankNode, CHECK_INS, compareTexts, describeDue, describeMoment, describeRepeat, findingBullets, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, MOMENTS, moveDue, parseDate, parseDue, quoteDates, respelling, ROOT, schedule, searchOf, splitDue, type FileRef, type Node, type Version } from '@swanflowy/core';
 import { go, openBullet, placeFor, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { api, outline, syncNow } from '../data/engine.ts';
@@ -16,9 +16,9 @@ import { pointTo } from '../outline/suggest.ts';
 import { inPieces } from '../pieces.ts';
 import { PLACES, type Place } from '../places.ts';
 import { permissionState, type Permission } from '../reminders.ts';
-import { focusLater, isTitle, selectedRows, suggest } from '../screen.ts';
+import { focusLater, isTitle, run, selectedRows, suggest } from '../screen.ts';
 import { useStore } from '../store.ts';
-import { said, say, toast, ui } from '../ui.ts';
+import { said, say, toast, ui, type PickerRequest } from '../ui.ts';
 import { useRowOf, Veil } from '../Veil.tsx';
 import { pinch } from './pinch.ts';
 
@@ -130,34 +130,69 @@ export function ContextMenu() {
   );
 }
 
+function* choices(request: PickerRequest, text: string) {
+  const typed = text.trim().toLowerCase();
+  const moving = new Set(request.ids.map((id) => outline.contentId(id)));
+  // Nothing goes next to the people whose moments are kept, only to one of them.
+  const fits = (n: Node) => !outline.isInside(n.id, CHECK_INS) && !(n.id === MOMENTS && request.mode !== 'jump') && ![...moving].some((id) => outline.isInside(n.id, id));
+  const find = (name: string) => findingBullets(outline, name, 40, (n) => fits(n) && !(n.id === JOURNAL && request.mode === 'jump'));
+  // For something new the lists come first; typing finds any bullet.
+  let nodes = request.mode === 'add' && !typed ? outline.children(ROOT).flatMap((id) => (id === MOMENTS ? outline.children(id) : [id])).flatMap((id) => outline.content(id) ?? []).filter((n) => n.text && n.done === null)
+    : yield* find(text);
+  if (!nodes.length && typed) {
+    const instead = yield* respelling(outline, text);
+    if (instead) nodes = yield* find(instead);
+  }
+  // These can be chosen before there is anything in them.
+  const lists = request.mode === 'jump' ? [] : Object.values(LIST_FOR).map((id) => outline.content(id) ?? blankNode(id, ROOT, '', { text: nameOf(id) }))
+    .filter((n) => n.text.toLowerCase().startsWith(typed) && fits(n));
+  // The first two letters are more likely to be the start of a bullet.
+  const places = request.mode === 'jump' && typed.length > 2 ? Object.values(PLACES) : [PLACES.outline];
+  return [...places.filter((p) => p.name.toLowerCase().startsWith(typed)), ...lists, ...nodes.filter((n) => !lists.some((l) => l.id === n.id))];
+}
+
+const nextChoice = (i: number, key: string, length: number) => Math.max(0, Math.min(i + (key === 'ArrowDown' ? 1 : -1), length - 1));
+
 /** Find a bullet by name: to go there, or as the target for moving and mirroring. */
 export function Picker() {
   const request = useStore(ui, (s) => s.picker);
   const [text, setText] = useState('');
   const [index, setIndex] = useState(0);
   const list = useRef<HTMLDivElement>(null);
+  const [found, setFound] = useState<(Node | Place)[]>([]);
+  const [busy, setBusy] = useState(true);
+  const press = useRef<(key: string) => void>(() => {});
   useEffect(() => { setText(''); setIndex(0); }, [request]);
-  useEffect(() => (request ? inPieces(indexing(outline), () => {}) : undefined), [request]);
-  const found = useMemo((): (Node | Place)[] => {
-    if (!request) return [];
-    const typed = text.trim().toLowerCase();
-    const moving = new Set(request.ids.map((id) => outline.contentId(id)));
-    // Nothing goes next to the people whose moments are kept, only to one of them.
-    const fits = (n: Node) => !outline.isInside(n.id, CHECK_INS) && !(n.id === MOMENTS && request.mode !== 'jump') && ![...moving].some((id) => outline.isInside(n.id, id));
-    const find = (name: string) => findBullets(outline, name, 40, (n) => fits(n) && !(n.id === JOURNAL && request.mode === 'jump'));
-    const forgiving = (name: string) => {
-      const exact = find(name);
-      return exact.length ? exact : find(finish(respelling(outline, name)) ?? name);
-    };
-    // For something new the lists come first; typing finds any bullet.
-    const nodes = request.mode === 'add' && !typed ? outline.children(ROOT).flatMap((id) => (id === MOMENTS ? outline.children(id) : [id])).flatMap((id) => outline.content(id) ?? []).filter((n) => n.text && n.done === null)
-      : forgiving(text);
-    // These can be chosen before there is anything in them.
-    const lists = request.mode === 'jump' ? [] : Object.values(LIST_FOR).map((id) => outline.content(id) ?? blankNode(id, ROOT, '', { text: nameOf(id) }))
-      .filter((n) => n.text.toLowerCase().startsWith(typed) && fits(n));
-    // The first two letters are more likely to be the start of a bullet.
-    const places = request.mode === 'jump' && typed.length > 2 ? Object.values(PLACES) : [PLACES.outline];
-    return [...places.filter((p) => p.name.toLowerCase().startsWith(typed)), ...lists, ...nodes.filter((n) => !lists.some((l) => l.id === n.id))];
+  // Once there is input, the lookup itself reads every title.
+  useEffect(() => (request && !text && !busy ? inPieces(indexing(outline), () => {}) : undefined), [request, text, busy]);
+  useLayoutEffect(() => {
+    setBusy(true);
+    if (!request) {
+      press.current = () => {};
+      setFound((items) => items.length ? [] : items);
+      return;
+    }
+    // Keys pressed during a long lookup belong to this input only. A new letter cancels them along with the lookup.
+    const pressed: string[] = [];
+    press.current = (key) => pressed.push(key);
+    return inPieces(choices(request, text), (items) => {
+      setBusy(false);
+      setFound(items);
+      let at = 0;
+      press.current = (key) => {
+        if (key === 'Enter') {
+          const item = items[at];
+          if (item) choose(item);
+        } else {
+          at = nextChoice(at, key, items.length);
+          setIndex(at);
+        }
+      };
+      for (const key of pressed) {
+        press.current(key);
+        if (key === 'Enter') break;
+      }
+    });
   }, [request, text]);
   useEffect(() => void list.current?.children[index]?.scrollIntoView({ block: 'nearest' }), [index]);
   if (!request) return null;
@@ -179,17 +214,16 @@ export function Picker() {
     <Veil close={close}>
       <div className="dialog picker" role="dialog" aria-label={label}>
         <input
-          autoFocus placeholder={request.mode === 'add' ? 'A list, or any bullet by name' : label} value={text} aria-label={label} role="combobox" aria-expanded aria-controls="results" aria-activedescendant={`result-${index}`}
+          autoFocus placeholder={request.mode === 'add' ? 'A list, or any bullet by name' : label} value={text} aria-label={label} role="combobox" aria-expanded aria-controls="results" aria-activedescendant={!busy && found[index] ? `result-${index}` : undefined}
           onChange={(e) => { setText(e.target.value); setIndex(0); }}
           onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') setIndex((i) => Math.max(0, Math.min(i + 1, found.length - 1)));
-            else if (e.key === 'ArrowUp') setIndex((i) => Math.max(i - 1, 0));
-            else if (e.key === 'Enter' && found[index]) choose(found[index]);
-            else return;
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter') return;
+            if (e.nativeEvent.isComposing) return;
+            press.current(e.key);
             e.preventDefault();
           }}
         />
-        <div className="results" ref={list} id="results" role="listbox" aria-label="Found">
+        <div className="results" ref={list} id="results" role="listbox" aria-label="Found" aria-busy={busy} inert={busy}>
           {found.map((n, i) => 'to' in n ? (
             <button key={n.to} id={`result-${i}`} role="option" tabIndex={-1} aria-selected={i === index} onClick={() => choose(n)}><span><n.icon size={16} />{n.name}</span></button>
           ) : (
@@ -198,7 +232,7 @@ export function Picker() {
               <small>{pathOf(n.id)}</small>
             </button>
           ))}
-          {!found.length && <p>No bullet has that name.</p>}
+          {!found.length && <p>{busy ? 'Searching…' : 'No bullet has that name.'}</p>}
         </div>
       </div>
     </Veil>
@@ -260,8 +294,19 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
     return parseDue(joinDue(date, repeat), now) ?? date;
   };
   const due = dueOn(value);
+  const ids = target.ids;
+  const details = outline.get(row.cid)?.note.split('\n').filter((s) => /^(Deadline @\d{4}-\d\d-\d\d|Takes \d+ \w+)$/.test(s)).join(' · ');
   const apply = (v = due) => {
     ui.set({ datePicker: null });
+    if (ids) {
+      const drafts = ids.flatMap((id) => {
+        const node = outline.get(id);
+        return node?.kind === 'todo' && node.done === null && !outline.isDeleted(id) ? [schedule(node, v)] : [];
+      });
+      if (run(drafts.filter((d) => d.t !== 'text' || d.v !== d.base))) toast(describeDue(v, now), { label: 'Undo', run: undo });
+      else toast(drafts.length ? 'Already scheduled for that day' : 'None of those to-dos are still open');
+      return;
+    }
     const text = target.seen;
     const lead = target.start > 0 && !/\s$/.test(text.slice(0, target.start)) ? ' ' : '';
     if (!replaceText(row, target.field, target.start, target.end, `${lead}@${v}`, { text })) return;
@@ -292,8 +337,9 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   return (
     <Veil close={close}>
       <div className="dialog dates" role="dialog" aria-label="Date"><form onSubmit={(e) => { e.preventDefault(); apply(guess ?? due); }}>
-        <input autoFocus={!matchMedia('(pointer: coarse)').matches} placeholder="tomorrow 5pm, every fri, 3 jan…" value={typed} aria-label="Type a date"
-          onChange={(e) => { setTyped(e.target.value); const v = parseDue(e.target.value, now); if (v) show(v); }} />
+        {ids ? <p>Schedule {ids.length} open {ids.length === 1 ? 'to-do' : 'to-dos'}. Times and repeats stay the same.</p> : details && <p>{details}</p>}
+        {!ids && <input autoFocus={!matchMedia('(pointer: coarse)').matches} placeholder="tomorrow 5pm, every fri, 3 jan…" value={typed} aria-label="Type a date"
+          onChange={(e) => { setTyped(e.target.value); const v = parseDue(e.target.value, now); if (v) show(v); }} />}
         <div className="soon">
           {soon.map(([name, date]) => (
             <button type="button" key={name} aria-pressed={!!target.date && date === day} onClick={() => apply(dueOn(joinDue(date, time)))}>
@@ -316,7 +362,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
             );
           })}
         </div>
-        <label className="time">Remind me at
+        {!ids && <><label className="time">Remind me at
           <input type="time" className={time ? '' : 'none'} value={time} onChange={(e) => setValue(joinDue(day, e.target.value))} />
         </label>
         <label className="time">Repeat
@@ -324,7 +370,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
             <option value="">Never</option>
             {repeats.map((r) => <option key={r} value={r}>{describeRepeat(r).replace(/^e/, 'E')}</option>)}
           </select>
-        </label>
+        </label></>}
         <p className="chosen" role="status">{describeDue(guess ?? due, now)}{splitDue(guess ?? due).time && <Silent />}</p>
         <div className="actions">
           {target.date && <button type="button" onClick={clear}>Remove</button>}
@@ -363,15 +409,26 @@ function HistoryDialog({ id, close }: { id: string; close: () => void }) {
     outline.run((['text', 'note'] as const).map((f) => ({ t: 'text', id, f, base: node[f], v: v[f] })));
     toast('Restored', { label: 'Undo', run: undo });
   };
+  const keep = (v: Version) => {
+    close();
+    // A repeating parent reopens completed children. Quote dates instead, in both fields.
+    if (outline.isDeleted(id)) return toast('The original is in the trash');
+    const copy = addTo(outline, id, [{ text: quoteDates(v.text), note: quoteDates(v.note), children: [] }]);
+    if (run(copy.drafts)) toast('Kept the earlier words inside this bullet', { label: 'Undo', run: undo });
+  };
   const earlier = versions?.filter((v) => v.text !== node.text || v.note !== node.note);
   const marked = (text: string, now: string) => compareTexts(text, now).map((part, i) => (part.gone ? <mark key={i}>{part.text}</mark> : part.text));
   return (
     <Veil close={close}>
       <div className="dialog history" role="dialog" aria-label="History">
         <h2>History</h2>
+        {!!earlier?.length && <p className="hint">Keep both puts the earlier words inside this bullet. Dates are quoted so reminders stay off.</p>}
         {earlier?.map((v, i) => (
           <section key={i}>
-            <header><small>{describeMoment(v.at)}</small><button onClick={() => restore(v)}>Restore</button></header>
+            <header><small>{describeMoment(v.at)}</small>
+              <button onClick={() => keep(v)}>Keep both</button>
+              <button onClick={() => restore(v)}>Restore</button>
+            </header>
             {v.text && <p>{marked(v.text, node.text)}</p>}
             {v.note && <p className="note">{marked(v.note, node.note)}</p>}
           </section>

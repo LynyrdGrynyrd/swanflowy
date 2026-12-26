@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { CalendarDays, CornerDownRight, Trash2, X } from 'lucide-react';
-import { describeDue, dueIn, joinDue, oneLine, withDue, withWords, type Node, type Row, type TextField } from '@swanflowy/core';
+import { describeDue, joinDue, oneLine, withDue, withWords, workDate, type Node, type Row, type TextField } from '@swanflowy/core';
 import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, toggleDoneRows } from '../outline/actions.ts';
@@ -30,7 +30,7 @@ const close = () => ui.set({ sheet: null });
 
 function Open({ row }: { row: Row }) {
   const node = outline.get(row.cid)!;
-  const due = dueIn(node);
+  const due = workDate(node);
   const isDone = node.done !== null;
   return (
     <Veil close={close}>
@@ -83,6 +83,7 @@ function Words({ node, field, label }: { node: Node; field: TextField; label: st
 }
 
 const wordsOf = (node: Node, field: TextField) => {
+  if (!workDate(node)) return node[field];
   const without = withDue(node, null);
   return without.field === field ? without.v : node[field];
 };

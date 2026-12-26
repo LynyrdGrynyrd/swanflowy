@@ -110,6 +110,7 @@ const LEFT = /^Fetch API cannot load \S+ due to access control checks\.\n/;
 const LEFT_FONT = /downloadable font: download failed .* status=2152398850 /;
 
 interface Fixtures {
+  webkitProfile: 'private' | 'files' | 'routes';
   server: TestServer;
   /** Opens another signed-in device. */
   device: (options?: BrowserContextOptions) => Promise<Page>;
@@ -120,6 +121,7 @@ interface Fixtures {
 }
 
 export const test = base.extend<Fixtures>({
+  webkitProfile: 'private',
   problems: async ({}, use) => {
     const problems: string[] = [];
     await use(problems);
@@ -131,22 +133,30 @@ export const test = base.extend<Fixtures>({
     await use(server);
     await server.dispose();
   },
-  device: async ({ browser, browserName, server, problems }, use, info) => {
+  device: async ({ browser, browserName, server, problems, webkitProfile }, use, info) => {
     const contexts: { close: () => Promise<void> }[] = [];
     let ready = false;
     await use(async (options = {}) => {
       const { viewport, locale, timezoneId } = info.project.use;
       // The others don't know these names, and stop at them.
       const permissions = browserName === 'chromium' ? ['clipboard-read', 'clipboard-write'] : [];
-      const context = await browser.newContext({ viewport, locale, timezoneId, permissions, ...options });
+      const settings = { viewport, locale, timezoneId, permissions, ...options };
+      // WebKit cannot save files in a private window. An empty path gives each device its own temporary profile.
+      const context = browserName === 'webkit' && webkitProfile !== 'private'
+        ? await browser.browserType().launchPersistentContext('', settings)
+        : await browser.newContext(settings);
       contexts.push(context);
+      // In WebKit a service worker hides requests from page.route. Model a browser without one for those tests.
+      if (browserName === 'webkit' && webkitProfile === 'routes') {
+        await context.addInitScript(() => Reflect.deleteProperty(Navigator.prototype, 'serviceWorker'));
+      }
       const headers = { 'x-swanflowy': '1' };
       const answer = await context.request.post(`${server.url}/api/${ready ? 'login' : 'setup'}`, {
         data: { password: PASSWORD, code: server.code, device: 'Test' }, headers,
       });
       expect(answer.ok(), await answer.text()).toBe(true);
       ready = true;
-      const page = await context.newPage();
+      const page = context.pages()[0] ?? await context.newPage();
       page.on('pageerror', (e) => { if (!LEFT.test(String(e.stack))) problems.push(String(e.stack)); });
       page.on('console', (m) => { if (m.type() === 'error' && !EXPECTED.test(m.text()) && !LEFT_FONT.test(m.text())) problems.push(m.text()); });
       // Without an address a phone starts on Today.
@@ -158,6 +168,8 @@ export const test = base.extend<Fixtures>({
   },
   app: async ({ device }, use) => use(await device()),
 });
+
+export const withFiles = test.extend({ webkitProfile: 'files' });
 
 /**
  * What is on the page, as indented lines. Marks: x done, + collapsed, ~ mirror, > selected; `| note` behind the text.

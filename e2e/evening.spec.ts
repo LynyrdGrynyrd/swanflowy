@@ -1,4 +1,4 @@
-import { devices, type Page } from '@playwright/test';
+import { devices, type Locator, type Page } from '@playwright/test';
 import { expect, outlineOf, paste, synced, test } from './fixtures.ts';
 
 /** Two days in the past: a server does not believe a device whose clock is ahead. */
@@ -284,4 +284,113 @@ test('what is still in the field when the third is chosen is kept for tomorrow, 
   await go(app, '#/inbox');
   await expect.poll(() => outlineOf(app)).toEqual([`Write to Kim and Sam @${TOMORROW}`]);
   await expect(app.locator('.outline .p1')).toHaveCount(0);
+});
+
+test('at double text size on a small phone, the evening buttons leave the entry field and Add in reach', async ({ device }) => {
+  const phone = await device({ ...devices['Pixel 7'], viewport: { width: 320, height: 568 } });
+  await at(phone, TODAY, '20:00');
+  await phone.evaluate(() => document.documentElement.style.setProperty('--size', '32px'));
+  await line(phone).tap();
+  await expect(step(phone)).toBeFocused();
+  const field = box(phone).getByRole('textbox', { name: 'Something new for tomorrow' });
+  const add = box(phone).getByRole('button', { name: 'Add', exact: true });
+  // Focus by keyboard first. A tap alone can scroll a covered control into view.
+  const inReach = (control: Locator) => expect.poll(() => control.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el;
+  })).toBe(true);
+  await inReach(field);
+  await phone.keyboard.press('Tab');
+  await expect(field).toBeFocused();
+  await phone.keyboard.type('Draft the proposal for the team to review');
+  await phone.keyboard.press('Tab');
+  await expect(add).toBeFocused();
+  await inReach(add);
+  await add.tap();
+  await expect(chosen(phone)).toHaveText(['Draft the proposal for the team to review']);
+  await press(phone, 'Next');
+  await expect(step(phone)).toBeFocused();
+  await press(phone, 'Plan tomorrow…');
+  const choose = phone.getByRole('button', { name: /^Set aside time for Draft/ });
+  await expect(choose).toBeVisible();
+  expect(await choose.evaluate((el) => el.getBoundingClientRect().right <= document.documentElement.clientWidth)).toBe(true);
+  await choose.tap();
+  await expect(phone.getByRole('textbox', { name: /^Time for Draft/ })).toBeFocused();
+});
+
+test('the keyboard returns to the priority whose time was edited', async ({ app }) => {
+  await at(app, TODAY, '20:00');
+  await line(app).click();
+  const field = box(app).getByRole('textbox');
+  for (const title of ['Bake bread', 'Call Ana']) {
+    await field.fill(title);
+    await field.press('Enter');
+  }
+  await press(app, 'Next');
+  await press(app, 'Plan tomorrow…');
+  const choose = app.getByRole('button', { name: 'Set aside time for Bake bread' });
+  const change = app.getByRole('button', { name: 'Change 9-10 for Bake bread' });
+  await choose.press('Enter');
+  await expect(app.getByLabel('Time for Bake bread', { exact: true })).toBeFocused();
+  await app.keyboard.type('9-10');
+  await app.keyboard.press('Enter');
+  await expect(change).toBeFocused();
+  await app.keyboard.press('Enter');
+  await app.keyboard.press('Escape');
+  await expect(change).toBeFocused();
+  await app.keyboard.press('Enter');
+  await app.getByRole('button', { name: 'Cancel' }).press('Enter');
+  await expect(change).toBeFocused();
+  await app.keyboard.press('Enter');
+  await app.getByRole('button', { name: 'Remove block' }).press('Enter');
+  await expect(choose).toBeFocused();
+});
+
+test('a priority gets a time block offline and is still one to-do after syncing', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  await phone.clock.setFixedTime(new Date(TODAY + 'T10:00:00'));
+  await todos(phone, 'Call Ana @' + TOMORROW + ' 15:00', 'Bake bread @' + TOMORROW);
+  await synced(phone);
+  await at(phone, TODAY, '20:00');
+  await phone.context().setOffline(true);
+  await line(phone).tap();
+  await press(phone, /^Call Ana/);
+  await press(phone, 'Next');
+  await press(phone, 'Plan tomorrow…');
+  const choose = phone.getByRole('button', { name: 'Set aside time for Call Ana' });
+  const field = phone.getByLabel('Time for Call Ana', { exact: true });
+  const save = phone.getByRole('button', { name: 'Save block' });
+  await choose.tap();
+  await field.fill('9-10:30 Report');
+  await expect(save).toBeDisabled();
+  await field.fill('9-10:30');
+  await expect(phone.locator('.blocks [role=status]')).toHaveText('9:00 AM to 10:30 AM');
+  await save.tap();
+  const change = phone.getByRole('button', { name: /Change .* for Call Ana/ });
+  await change.tap();
+  await field.fill('11-12');
+  await save.tap();
+  await expect(change).toContainText('11-12');
+  await change.tap();
+  await save.tap();
+  await expect(change).toContainText('11-12');
+  await change.tap();
+  await phone.getByRole('button', { name: 'Remove block' }).tap();
+  await expect(choose).toBeVisible();
+  await phone.locator('.toast').getByRole('button', { name: 'Undo' }).tap();
+  await expect(change).toContainText('11-12');
+  await phone.context().setOffline(false);
+  await synced(phone);
+  const laptop = await device();
+  await at(laptop, TOMORROW, '07:00');
+  const planned = laptop.locator('.appointments li');
+  await expect(planned.getByRole('link')).toHaveText('11:00 AM until 12:00 PM');
+  await expect(planned.getByRole('button', { name: /Date of Call Ana/ })).toContainText('3:00 PM');
+  await expect(laptop.getByRole('checkbox', { name: 'Complete Call Ana' })).toHaveCount(1);
+  await planned.getByRole('checkbox').click();
+  await expect(planned).toHaveCount(0);
+  await laptop.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await expect(planned).toBeVisible();
+  await go(laptop, '#/');
+  await expect.poll(() => outlineOf(laptop)).toContain('Call Ana @' + TOMORROW + ' 15:00');
 });

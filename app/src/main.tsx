@@ -8,7 +8,7 @@ import { startAppointments } from './appointments.ts';
 import { App, Safety } from './App.tsx';
 import { watchBackups } from './backups.ts';
 import { isNative, messageOf } from './data/api.ts';
-import { openEngine, outline, sync } from './data/engine.ts';
+import { localDrafts, openEngine, outline, sync } from './data/engine.ts';
 import { isDayFirst } from './locale.ts';
 import { watchSounds } from './music.ts';
 import { startPhone } from './phone.ts';
@@ -22,7 +22,7 @@ try {
   watchBackups();
   watchDisk();
   await openEngine(dropUndo);
-  await startAppointments();
+  await Promise.all([startAppointments(), localDrafts.load().catch(() => toast('Couldn’t check for saved drafts. Reload to try again.'))]);
   startNavigation();
   startReminders();
   startPhone();

@@ -1,8 +1,8 @@
 import { memo, useEffect, useState } from 'react';
 import { CalendarDays, ExternalLink, Lightbulb, Plus, Repeat, StickyNote } from 'lucide-react';
 import {
-  addressesIn, agenda, agendaOfDates, appointmentsOn, blocksOn, dateInside, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, joinDue, moveDue, moveTo,
-  openList, plainText, postpone, purge, redate, setDone, splitDue, tagsIn, titleOf, withAppointments, type Node, type Task,
+  addressesIn, agenda, agendaOfDates, appointmentsOn, blocksOn, dateInside, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, duesIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, isDeadline, moveTo,
+  openList, plainText, postpone, purge, schedule, setDone, tagsIn, titleOf, withAppointments, workDate, type Node, type Task,
 } from '@swanflowy/core';
 import { openBullet, openSettings, reveal } from '../address.ts';
 import { useAppointments } from '../appointments.ts';
@@ -33,15 +33,24 @@ export function later(node: Node, entry: HTMLElement, now?: Date) {
   toast(`Moved to ${dateInside(dayOf(dueIn(outline.get(node.id)!)!.date), now)}`, { label: 'Undo', run: undo });
 }
 
+export function deadlineLabel(node: Node, now?: Date) {
+  if (!node.note.includes('Deadline @')) return;
+  const due = duesIn(node).find((d) => isDeadline(node, d));
+  return due && `Deadline ${dateInside(due.date, now)}`;
+}
+
 /** One bullet outside the outline: check it off, change its date, or go to where it is. */
 const Entry = memo(function Entry({ node, when, repeat, detail, path, done = false }: { node: Node; when?: string; repeat?: string | null; detail?: string; path: string; done?: boolean }) {
   const title = labelOf(node.id);
   const isIdea = node.kind === 'idea';
   const isOpen = !isIdea && !done;
-  const isLater = dayOf(dueIn(node)?.date ?? '') > formatDate(new Date());
+  const work = workDate(node);
+  const isLater = dayOf(work?.date ?? '') > formatDate(new Date());
+  const deadline = isOpen && deadlineLabel(node);
+  if (deadline && !work) when = undefined;
   const menu = (x: number, y: number) => ui.set({ menu: { key: node.id, x, y } });
   const page = isIdea && !done ? addressesIn(node.text)[0] : undefined;
-  const small = [page && page !== title && new URL(page).hostname.replace(/^www\./, ''), detail, path, node.by && `added by ${node.by}`].filter(Boolean).join('  ·  ');
+  const small = [page && page !== title && new URL(page).hostname.replace(/^www\./, ''), deadline, detail, path, node.by && `added by ${node.by}`].filter(Boolean).join('  ·  ');
   return (
     <div className={`entry${node.priority ? ` p${node.priority}` : ''}${done ? ' done' : ''}`} data-id={node.id} data-later={isLater ? 'A day later' : 'Tomorrow'} onPointerDown={isOpen ? (e) => { const el = e.currentTarget; swipe(e, () => complete(node, el), () => later(node, el)); } : undefined} onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
       {isIdea ? <Lightbulb className="idea" size={17} aria-label="Idea" /> : (
@@ -59,7 +68,7 @@ const Entry = memo(function Entry({ node, when, repeat, detail, path, done = fal
         {small && <small>{small}</small>}
       </button>
       {isOpen && (
-        <button className="when" title={repeat ? describeRepeat(repeat) : 'Change the date'} aria-label={[`Date of ${title}`, when].filter(Boolean).join(': ')} onClick={() => addDate(rowOf(node.id)!)}>
+        <button className="when" title={repeat ? describeRepeat(repeat) : deadline ? 'Schedule work' : 'Change the date'} aria-label={[deadline ? `Work date for ${title}` : `Date of ${title}`, when].filter(Boolean).join(': ')} onClick={() => addDate(rowOf(node.id)!)}>
           {repeat && <Repeat size={13} aria-label={describeRepeat(repeat)} />}{when || (!repeat && <CalendarDays size={16} />)}
         </button>
       )}
@@ -98,9 +107,15 @@ export function Today() {
   const finished = finishedToday(outline);
   const day = formatDate(new Date());
   const appointments = appointmentsOn([...(useAppointments()?.appointments ?? []), ...blocksOn(outline, day)], day);
+  const planned = new Set(appointments.flatMap((a) => a.task ?? []));
+  const inPlan = (id: string) => {
+    const node = outline.get(id)!;
+    const due = dueIn(node);
+    return <Entry node={node} path={listOf(node)} when={due ? describeTime(due.date) : ''} repeat={due?.repeat} />;
+  };
   const catchUp = () => {
     const day = formatDate(new Date());
-    run(overdue.map(({ node, due }) => redate(node, moveDue(joinDue(due!.date, due!.repeat), joinDue(day, splitDue(due!.date).time)))));
+    run(overdue.map(({ node }) => schedule(node, day)));
     toast(`Moved ${overdue.length} to today`, { label: 'Undo', run: undo });
   };
   return (
@@ -115,8 +130,8 @@ export function Today() {
       )}
       <section>
         <h2>{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
-        <AppointmentsToday day={formatDate(new Date())} shown={appointments} />
-        {entries(today)}
+        <AppointmentsToday day={day} shown={appointments} task={inPlan} />
+        {entries(today.filter(({ node, due }) => !planned.has(node.id) || due?.date !== dueIn(node)?.date))}
         {!today.length && (
           overdue.length + appointments.length ? <p>Nothing else for today.</p>
           : finished.length ? <Empty title="All done for today">{finished.length === 1 ? 'One thing finished.' : `${finished.length} things finished.`} The rest of the day is yours.</Empty>

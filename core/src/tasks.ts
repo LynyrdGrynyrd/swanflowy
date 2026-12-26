@@ -1,4 +1,4 @@
-import { finishedOn, type Tree } from './commands.ts';
+import { finishedOn, isDeadline, type Tree } from './commands.ts';
 import { DAY, dayOf, formatDate, parseDate, parseDue, splitDue } from './dates.ts';
 import { DASHES, fromText } from './formats.ts';
 import type { Outline } from './outline.ts';
@@ -34,15 +34,16 @@ const throughTheDay = (a: Task, b: Task) => (timeOf(a) < timeOf(b) ? -1 : timeOf
 
 // Nodes are immutable, so what we work out about one stays true for that object.
 const dues = new WeakMap<Node, Due[]>();
-function duesOf(node: Node): Due[] {
+/** A deadline stands in for the work date only until one is chosen. */
+export function agendaDates(node: Node): readonly Due[] {
   let hit = dues.get(node);
-  if (!hit) dues.set(node, (hit = duesIn(node)));
+  if (!hit) dues.set(node, (hit = duesIn(node).filter((due, i) => !i || !isDeadline(node, due))));
   return hit;
 }
 
 /** Only a to-do and what repeats can be overdue, and only by the first date: other dates just pass. */
 export function isOverdue(node: Node, today: string): boolean {
-  const due = node.done === null ? duesOf(node)[0] : undefined;
+  const due = node.done === null ? agendaDates(node)[0] : undefined;
   return !!due && dayOf(due.date) < today && (node.kind === 'todo' || due.repeat !== null);
 }
 
@@ -56,7 +57,7 @@ export function agenda(o: Outline, now = new Date(), nodes: Iterable<Node> = o.w
   const days = new Map<string, Task[]>();
   for (const node of nodes) {
     if (node.done !== null || node.mirrorOf) continue;
-    const dues = duesOf(node);
+    const dues = agendaDates(node);
     if (!dues.length && node.kind === 'todo' && node.text) out.undated.push({ node, due: null });
     const listed = new Set<string>();
     for (const [i, due] of dues.entries()) {

@@ -3,6 +3,7 @@ import { journal, Outline, SYNC_VERSION, type Pending, type SyncResponse } from 
 import { createStore } from '../store.ts';
 import { Api, ApiError, deviceName, isNative, messageOf } from './api.ts';
 import { Disk } from './disk.ts';
+import { Drafts } from './drafts.ts';
 
 export type SyncState =
   /** Android app used without a server. */
@@ -26,6 +27,7 @@ export const useJournal = () => {
 /** How many edits the server does not have yet. */
 export const usePendingCount = () => useSyncExternalStore(outline.subscribe, () => outline.pendingCount);
 export let disk: Disk;
+export let localDrafts: Drafts;
 export let api = new Api();
 
 export const sync = createStore({
@@ -44,6 +46,7 @@ const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('swanflo
 /** `onEdit` is called for what is edited in this tab, and not for what comes from elsewhere. */
 export async function openEngine(onEdit: () => void): Promise<void> {
   disk = await Disk.open();
+  localDrafts = new Drafts(disk, outline.tab);
   disk.onError = (error) => {
     const newer = error instanceof Error && error.name === 'VersionError';
     sync.set({ diskProblem: newer ? 'Swanflowy was updated. Reload this page.' : messageOf(error) });
@@ -53,10 +56,14 @@ export async function openEngine(onEdit: () => void): Promise<void> {
   void navigator.storage?.persist?.();
 
   // Held for as long as this tab lives, so that others can tell.
-  void navigator.locks?.request(`tab:${outline.tab}`, () => new Promise(() => {}));
+  void navigator.locks?.request(`tab:${outline.tab}`, () => untilClosed);
   const loaded = disk.load().then((stored) => outline.load(stored));
   outline.onChange = (change) => {
-    disk.save(change);
+    if (!adopting) disk.save(change);
+    else {
+      const putOps = change.putOps.filter(adopting);
+      if (putOps.length) disk.save({ ...change, putOps });
+    }
     if (change.putOps.length || change.delOps.length) {
       channel?.postMessage({ ops: change.putOps, confirmed: change.delOps } satisfies TabMessage);
     }
@@ -66,9 +73,11 @@ export async function openEngine(onEdit: () => void): Promise<void> {
   };
   if (channel) {
     channel.onmessage = async ({ data }: MessageEvent<TabMessage>) => {
+      fromDisk = false;
       // It can be about the edits that are being read right now.
       await loaded;
       if ('signedOut' in data) {
+        localDrafts.leave();
         disk.stop();
         return void setTimeout(() => location.reload(), 500);
       }
@@ -86,8 +95,8 @@ export async function openEngine(onEdit: () => void): Promise<void> {
   }
 
   await loaded;
-  void disk.waitingUploads().then((files) => sync.set({ files: files.length }), () => {});
-  await adoptClosedTabs();
+  void disk.uploadCount().then((files) => sync.set({ files }), () => {});
+  await adoptClosedTabs(true);
 
   if (isNative) {
     const server = await disk.getMeta<{ url: string; token: string }>('server');
@@ -105,12 +114,57 @@ export async function openEngine(onEdit: () => void): Promise<void> {
   });
 }
 
+const untilClosed = new Promise<never>(() => {});
+/** Only for the synchronous change from outline.adopt. New edits always go to disk. */
+let adopting: ((entry: Pending) => boolean) | undefined;
+function adopt(isGone: (tab: string) => boolean, needsWrite = (_: Pending) => true) {
+  adopting = needsWrite;
+  try {
+    outline.adopt(isGone);
+  } finally {
+    adopting = undefined;
+  }
+}
+
+// Until a message arrives, all edits of other tabs came straight from the journal.
+let fromDisk = true;
+const held = new Set<string>();
+
+async function hold(owner: string): Promise<boolean> {
+  // Another edit of that owner can still arrive in a late message.
+  if (held.has(owner)) return true;
+  return new Promise<boolean>((done, fail) => {
+    void navigator.locks.request(`tab:${owner}`, { ifAvailable: true }, (lock) => {
+      if (!lock) return done(false);
+      held.add(owner);
+      done(true);
+      return untilClosed;
+    }).catch(fail);
+  });
+}
+
 /** Sends what a closed tab left behind. The edits of a tab that is still open are its own to send. */
-async function adoptClosedTabs() {
-  const others = () => [...outline.pendingTabs()].filter((t) => t !== outline.tab);
-  if (!others().length) return;
+async function adoptClosedTabs(atStartup = false) {
+  const others = [...outline.pendingTabs()].filter((t) => t !== outline.tab);
+  if (!others.length) return;
   let alive: Set<string>;
   if (navigator.locks) {
+    // Keep each previous owner's lock as well as our own. At startup we can wait for a
+    // full handover. Once typing is possible, new words could be lost behind a long write.
+    if (channel && (!atStartup || (others.length === 1 && fromDisk))) {
+      const closed = await Promise.all(others.map(hold));
+      if (!closed.some(Boolean)) return;
+      const gone = (tab: string) => held.has(tab);
+      if (fromDisk) return adopt(gone, () => false);
+      // A broadcast can get here before the write finishes. Even the same edit may have
+      // new text under its old key. Write only what the owner did not leave on disk.
+      const saved = new Map<string, Pending>();
+      for (const p of await disk.journal().catch(() => [])) if (held.has(p.tab)) saved.set(p.op.op, p);
+      return adopt(gone, ({ n, op }) => {
+        const was = saved.get(op.op);
+        return was?.n !== n || JSON.stringify(was.op) !== JSON.stringify(op);
+      });
+    }
     alive = new Set((await navigator.locks.query()).held?.map((l) => l.name!.replace('tab:', '')));
   } else {
     // Ask around.
@@ -119,7 +173,7 @@ async function adoptClosedTabs() {
     await new Promise((done) => setTimeout(done, ANSWER_MS));
     alive = new Set(answers);
   }
-  outline.adopt((tab) => !alive.has(tab));
+  adopt((tab) => !alive.has(tab));
 }
 const answers = new Set<string>();
 
@@ -252,7 +306,13 @@ type Credentials = { password: string } | { passkey: unknown } | { code: string;
 export async function connect(url: string, credentials: Credentials, path: '/api/login' | '/api/setup' = '/api/login'): Promise<void> {
   const fresh = new Api(url);
   const { token } = await fresh.json<{ token?: string }>(path, { json: { ...credentials, device: deviceName(), token: isNative } });
-  if (isNative) await disk.setMeta('server', { url, token });
+  if (isNative) {
+    if (api.url && api.url !== url) {
+      await localDrafts.enable(false);
+      localDrafts.leave();
+    }
+    await disk.setMeta('server', { url, token });
+  }
   api = new Api(url, token ?? null);
   sync.set({ state: 'syncing', message: '' });
   await syncNow();
@@ -269,8 +329,23 @@ async function endPush() {
 export async function disconnect(): Promise<void> {
   listening?.abort();
   clearTimeout(timer);
-  await api.send('/api/logout', { json: {} }).catch(() => {});
+  const before = outline.version;
+  const expected = sync.get().files;
+  const ended = await api.send('/api/logout', { json: {} }).then(() => true, () => false);
+  if (!isNative) {
+    // The request can take half a minute. The owner never agreed to lose work added in the meantime.
+    const files = await disk.uploadCount();
+    // Without tab messages another tab's edits may only be visible in the shared journal.
+    const elsewhere = !channel && (await disk.journal()).some((p) => p.tab !== outline.tab);
+    if (elsewhere || files > expected || (outline.pendingCount && outline.version !== before)) {
+      sync.set({ files, ...(ended && { state: 'signed-out' as const, message: 'Sign in again to keep syncing' }) });
+      if (elsewhere) throw new Error('Another tab has unsynced edits. Swanflowy kept the copy in this browser. Close the other tab, reload here and sync before signing out again.');
+      throw new Error('New work arrived. Swanflowy kept the copy in this browser. Sync it before signing out again.');
+    }
+  }
+  localDrafts.leave();
   if (isNative) {
+    await localDrafts.enable(false);
     await disk.setMeta('server', undefined);
     api = new Api();
     sync.set({ state: 'local', message: '' });

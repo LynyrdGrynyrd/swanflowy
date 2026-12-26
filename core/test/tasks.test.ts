@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   addTo, agenda, captured, datesIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, isPages, layout, mirror, moveDue, nextDue, nextStep, NOTES, Outline, postpone, setDone, splitDue, parseDue, parseInline, parseQuery,
-  purge, readTask, remindersIn, remove, ROOT, spoken, toggleDone, toOpml, fromOpml, toText, withDue, withoutSaved, withWords, type Tree,
+  isFirst, letGo, purge, readTask, remindersIn, remove, ROOT, schedule, spoken, toClose, toggleDone, toOpml, fromOpml, toText, withDue, withoutSaved, withWords, type Tree,
 } from '../src/index.ts';
 
 const NOW = new Date(2026, 11, 23, 10, 0); // a Wednesday
@@ -16,6 +16,44 @@ const itself = (o: Outline, text: string) => {
   const query = parseQuery(text, NOW)!;
   return [...o.walk()].filter((n) => query.testInside(n, query.parts));
 };
+
+describe('a deadline from Todoist', () => {
+  it('is the day to show the task until work is scheduled, and stays when that date is taken away', () => {
+    const note = 'Ask Ana\nDeadline @2026-12-24\nTakes 30 minutes';
+    const o = build([{ text: 'Call', kind: 'todo', priority: 1, note, children: [] }]);
+    const call = () => find(o, 'Call');
+    expect(toClose(o, NOW).tomorrow).toEqual([call()]);
+    o.run([schedule(call(), '2026-12-23')]);
+    expect(call()).toMatchObject({ text: 'Call @2026-12-23', note });
+    expect(agenda(o, NOW).later).toEqual([]);
+    expect(isFirst(call(), NOW)).toBe(false);
+    o.run([schedule(call(), '2026-12-25')]);
+    expect(agenda(o, NOW).later.map((d) => d.day)).toEqual(['2026-12-25']);
+    o.run([letGo(call(), NOW)]);
+    expect(call()).toMatchObject({ text: 'Call', note });
+    expect(toClose(o, NOW).tomorrow).toEqual([call()]);
+    o.run([letGo(call(), NOW)]);
+    expect(call().note).toBe(note);
+  });
+
+  it('leaves Today when postponed without changing the deadline', () => {
+    const note = 'Deadline @2026-12-23';
+    const o = build([{ text: 'Pay', kind: 'todo', note, children: [] }]);
+    o.run([postpone(find(o, 'Pay'), NOW)]);
+    expect(agenda(o, NOW).today).toEqual([]);
+    expect(find(o, 'Pay')).toMatchObject({ text: 'Pay @2026-12-24', note });
+    o.undo();
+    expect(agenda(o, NOW).today).toHaveLength(1);
+  });
+
+  it('keeps ordinary dates in a note, even beside the word Deadline', () => {
+    const note = 'Deadline @2026-12-23 15:00 every week\nDeadline @2026-12-24 for Ana\nDeadline @2026-12-25';
+    const o = build([{ text: 'Pay', kind: 'todo', note, children: [] }]);
+    o.run([schedule(find(o, 'Pay'), '2026-12-26')]);
+    expect(find(o, 'Pay').note).toContain('Deadline @2026-12-26 15:00 every week');
+    expect(agenda(o, NOW).later.map((d) => d.day)).toEqual(['2026-12-24', '2026-12-26']);
+  });
+});
 
 describe('repeating dates', () => {
   it.each([

@@ -173,10 +173,20 @@ test('a document in Paperless is found while typing, and linked', async ({ app, 
     await synced(app);
     const phone = await device(devices['Pixel 7']);
     await caretIn(phone, 'About insurance');
-    const told = phone.waitForResponse('**/api/services');
+    // The name can be complete before the other device hears that Paperless is connected.
+    let release!: () => void;
+    const waiting = new Promise<void>((done) => { release = done; });
+    await phone.route('**/api/services', async (route) => {
+      await waiting;
+      await route.continue();
+    });
+    const asked = phone.waitForRequest('**/api/services');
     await phone.keyboard.type(' [[');
-    await told;
+    await asked;
     await phone.keyboard.type('insurance');
+    await expect(suggestions(phone).last()).toHaveText('New page “insurance”Notes');
+    release();
+    await expect(suggestions(phone).last()).toHaveText('Find “insurance” in Paperless');
     await suggestions(phone).filter({ hasText: 'in Paperless' }).tap();
     await suggestions(phone).filter({ hasText: 'Letter about the car' }).tap();
     await expect.poll(() => focusedText(phone)).toBe(`About insurance [Letter about the car](${there.url}/documents/7) |`);

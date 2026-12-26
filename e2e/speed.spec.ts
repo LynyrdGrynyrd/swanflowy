@@ -63,6 +63,38 @@ test('30,000 bullets are not much slower than 900', async ({ app, server }) => {
     console.log(`      ${it} with ${o.size} bullets: ${many[it].toFixed(0)} ms, ${times.toFixed(1)} times as much as with few`);
     expect.soft(times, it).toBeLessThan(limit);
   }
+
+  // Press Enter before the latest results have had time to replace the old ones.
+  const search = app.getByLabel('Search', { exact: true });
+  const first = app.locator('.rows .text').first();
+  await search.fill('List 20.');
+  await expect(first).toHaveText('List 20.');
+  await search.fill('List 67.');
+  await app.keyboard.press('Enter');
+  await expect(first).toHaveText('List 67.');
+  await expect(first).toBeFocused();
+
+  await app.keyboard.press('Control+k');
+  const jump = app.getByRole('combobox', { name: 'Go to…' });
+  await jump.fill('List 20.');
+  await expect(app.getByRole('option').first()).toContainText('List 20.');
+  await jump.fill('List 41.');
+  await jump.fill('List 67.');
+  await app.keyboard.press('Enter');
+  await expect(app.locator('.title .text')).toHaveText('List 67.');
+
+  // The arrow may arrive before a choice has been drawn. Enter during composition is for the keyboard itself.
+  await app.keyboard.press('Control+k');
+  await jump.fill('List 3');
+  await expect(app.getByRole('option').first().locator('span')).toHaveText('List 3.');
+  const wanted = await app.getByRole('option').nth(1).locator('span').innerText();
+  await jump.dispatchEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true });
+  await expect(jump).toBeFocused();
+  await jump.fill('List 20.');
+  await jump.fill('List 3');
+  await app.keyboard.press('ArrowDown');
+  await app.keyboard.press('Enter');
+  await expect(app.locator('.title .text')).toHaveText(wanted);
 });
 
 /**

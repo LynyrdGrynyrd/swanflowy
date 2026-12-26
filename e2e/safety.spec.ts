@@ -2,7 +2,9 @@ import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, rmSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { attach, bullet, caretIn, expect, expectOutline, HERE, menu, outlineOf, part, PASSWORD, synced, test, write } from './fixtures.ts';
+import { attach, bullet, caretIn, expect, expectOutline, HERE, menu, outlineOf, part, PASSWORD, synced, test, withFiles, write } from './fixtures.ts';
+
+const withRoutes = test.extend({ webkitProfile: 'routes' });
 
 const attachNotes = (app: Page, text: string, buffer = Buffer.from('hello')) => attach(app, text, { name: 'notes.txt', mimeType: 'text/plain', buffer });
 /** Starts again from what is stored on the device, without help from the server. */
@@ -59,7 +61,7 @@ test('nobody is bothered when it does so once more while all is written again', 
   expect(problems).toEqual([]);
 });
 
-test('attachments get back to a server that lost them, also when the app is closed right then', async ({ app, server }) => {
+withFiles('attachments get back to a server that lost them, also when the app is closed right then', async ({ app, server }) => {
   const [data, copy] = [server.dir, `${server.dir}-copy`];
   const uploaded = () => (existsSync(join(data, 'files')) ? readdirSync(join(data, 'files')).length : 0);
   await write(app, 'Photos');
@@ -122,6 +124,75 @@ test('nothing is missing on the device after writing to it failed for a while', 
   expect(problems).toEqual([]);
 });
 
+for (const failure of ['synchronous', 'asynchronous']) {
+  test(`a failed quick add leaves no partial list on disk before retrying (${failure} error)`, async ({ app }) => {
+    await app.getByRole('link', { name: 'Inbox' }).click();
+    // Create the inbox before testing the transaction that adds the three rows.
+    await write(app, 'Already here');
+    await synced(app);
+    await app.context().setOffline(true);
+    await app.evaluate((failure) => {
+      const { put } = IDBObjectStore.prototype;
+      let first: unknown;
+      IDBObjectStore.prototype.put = function (...args) {
+        if (this.name !== 'ops') return put.apply(this, args);
+        if (!first) {
+          first = args[0];
+          return put.apply(this, args);
+        }
+        IDBObjectStore.prototype.put = put;
+        const check = this.transaction.db.transaction('ops').objectStore('ops').count();
+        check.onsuccess = () => { sessionStorage.beforeRetry = String(check.result); };
+        if (failure === 'synchronous') throw new DOMException('No room for the list', 'QuotaExceededError');
+        return this.add(first); // duplicate key
+      };
+    }, failure);
+    const field = app.getByRole('dialog', { name: 'Quick add' }).getByRole('textbox');
+    await app.keyboard.press('Control+j');
+    const list = 'Train tickets\nPack lunch\nPassports';
+    await field.fill(list);
+    await field.press('Enter');
+    await expectOutline(app, list + '\nAlready here');
+    await expect.poll(() => app.evaluate(() => sessionStorage.beforeRetry)).toBe('0');
+    await expect(app.locator('.sync')).not.toHaveAttribute('aria-label', /can’t save/);
+    await app.context().setOffline(false);
+    await app.reload();
+    await synced(app);
+    await expectOutline(app, list + '\nAlready here');
+  });
+}
+
+test('a failed row write cannot mark an edit as saved and then forget it on reload', async ({ app, device }) => {
+  await write(app, 'Train tickets\nLunch');
+  await synced(app);
+  const other = await device();
+  await expectOutline(other, 'Train tickets\nLunch');
+  await app.context().setOffline(true);
+  await caretIn(other, 'Train tickets');
+  await other.keyboard.insertText(' for two');
+  await caretIn(other, 'Lunch');
+  await other.keyboard.insertText(' at noon');
+  await synced(other);
+  await app.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'nodes' && args[0].text === 'Lunch at noon') {
+        IDBObjectStore.prototype.put = put;
+        throw new DOMException('No room for lunch', 'QuotaExceededError');
+      }
+      return put.apply(this, args);
+    };
+  });
+  await app.context().setOffline(false);
+  const all = 'Train tickets for two\nLunch at noon';
+  await expectOutline(app, all);
+  await expect(app.locator('.toast')).toContainText('No room for lunch');
+  await synced(app);
+  await app.reload();
+  await synced(app);
+  await expectOutline(app, all);
+});
+
 test('signing out empties the device, also with another tab open', async ({ app }) => {
   const all = `
     One
@@ -161,7 +232,52 @@ test('signing out empties the device, also with another tab open', async ({ app 
   `);
 });
 
-test('edits wait for a server that is too old, and those it does not accept stay here', async ({ app, device }) => {
+for (const messages of [true, false]) {
+  withRoutes(`a slow sign-out keeps new work that another tab saved after confirmation${messages ? '' : ' without tab messages'}`, async ({ app }) => {
+    if (!messages) {
+      await app.context().addInitScript(() => { Reflect.deleteProperty(globalThis, 'BroadcastChannel'); });
+      await app.reload();
+      await synced(app);
+      expect(await app.evaluate(() => 'BroadcastChannel' in globalThis)).toBe(false);
+    }
+    await write(app, 'Lunch');
+    await synced(app);
+    const other = await app.context().newPage();
+    await other.goto(app.url());
+    await synced(other);
+    await app.getByRole('link', { name: 'Settings' }).click();
+    await part(app, 'Signed-in devices');
+    let release!: () => void;
+    const waiting = new Promise<void>((done) => { release = done; });
+    await app.route('**/api/logout', async (route) => {
+      await waiting;
+      await route.continue();
+    });
+    // Nothing new reaches the server until the owner signs in again.
+    await other.route('**/api/sync', (route) => route.abort());
+    const started = app.waitForRequest('**/api/logout');
+    await app.getByRole('button', { name: 'Sign out here' }).click();
+    await app.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await started;
+    await caretIn(other, 'Lunch');
+    const saving = other.waitForRequest('**/api/sync');
+    await other.keyboard.insertText(' for two');
+    await saving;
+    if (messages) await expect(app.getByRole('button', { name: /lose 1 unsynced edit/ })).toBeVisible();
+    release();
+    await expect(app.getByRole('alert')).toContainText('kept the copy in this browser');
+    await other.close();
+    await app.reload();
+    await app.getByRole('link', { name: 'Home' }).click();
+    await expectOutline(app, 'Lunch for two');
+    await app.getByLabel(/password/i).fill(PASSWORD);
+    await app.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await synced(app);
+    await expectOutline(app, 'Lunch for two');
+  });
+}
+
+withRoutes('edits wait for a server that is too old, and those it does not accept stay here', async ({ app, device }) => {
   const other = await device();
   await write(app, 'Known');
   await synced(app);
@@ -198,7 +314,7 @@ test('edits wait for a server that is too old, and those it does not accept stay
   await synced(app);
 });
 
-test('an attachment that the server did not take is not lost by signing out unawares', async ({ app }) => {
+withRoutes('an attachment that the server did not take is not lost by signing out unawares', async ({ app }) => {
   await write(app, 'Photos');
   await synced(app);
   await app.route('**/api/files/*', (r) => r.fulfill({ status: 413, json: { error: 'Files can be up to 1 MB' } }));
@@ -217,7 +333,88 @@ test('an attachment that the server did not take is not lost by signing out unaw
   await expect(app.getByRole('button', { name: 'Sign out and lose 1 attachment' })).toBeVisible();
 });
 
-test('an attachment that the server refuses does not hold up the others', async ({ app }) => {
+withRoutes('an attachment that arrives during a slow upload goes next without another edit', async ({ app }) => {
+  await write(app, 'Photos');
+  await synced(app);
+  let release!: () => void;
+  const waiting = new Promise<void>((done) => { release = done; });
+  const sent: string[] = [];
+  await app.route('**/api/files/*', async (route) => {
+    sent.push(route.request().url());
+    if (sent.length === 1) await waiting;
+    await route.continue();
+  });
+  await attachNotes(app, 'Photos');
+  await expect.poll(() => sent.length).toBe(1);
+  await attachNotes(app, 'Photos', Buffer.from('another'));
+  await expect(app.locator('.attachment')).toHaveCount(2);
+  // Both references reached the server while the first file was still in flight.
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /2 attachments are only/);
+  release();
+  await expect.poll(() => sent.length).toBe(2);
+  await synced(app);
+  expect(await Promise.all(sent.map(async (url) => (await app.request.get(url)).text()))).toEqual(['hello', 'another']);
+});
+
+withRoutes('an attachment that was sent before a restore is still sent to the restored server', async ({ app }) => {
+  await write(app, 'Photos');
+  await synced(app);
+  let release!: () => void;
+  const waiting = new Promise<void>((done) => { release = done; });
+  const sent: string[] = [];
+  await app.route('**/api/files/*', async (route) => {
+    sent.push(route.request().url());
+    if (sent.length > 1) return route.continue();
+    await waiting;
+    await route.fulfill({ status: 200 });
+  });
+  // The replacement has a different epoch and no files, just as after restoring an old backup.
+  let restored = false;
+  await app.route('**/api/sync', async (route) => {
+    const request = route.request().postDataJSON();
+    if (!sent.length) return route.continue();
+    if (request.epoch !== 'restored') return route.fulfill({
+      json: { reset: true, epoch: 'restored', cursor: 0, rows: [], acked: [], refused: [], more: false },
+    });
+    const reply = await route.fetch({ postData: { ...request, epoch: null } });
+    await route.fulfill({ json: { ...await reply.json(), epoch: 'restored' } });
+    restored = true;
+  });
+  await attachNotes(app, 'Photos');
+  await expect.poll(() => restored).toBe(true);
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 attachment is only/);
+  release();
+  await expect.poll(() => sent.length).toBe(2);
+  await synced(app);
+  expect(sent[1]).toBe(sent[0]);
+  expect(await (await app.request.get(sent[1]!)).text()).toBe('hello');
+});
+
+withRoutes('an attachment that is still offline in another tab is counted before signing out', async ({ app, browserName }) => {
+  await write(app, 'Photos');
+  await synced(app);
+  const other = await app.context().newPage();
+  await other.goto(app.url());
+  await synced(other);
+  await other.getByRole('link', { name: 'Settings' }).click();
+  await part(other, 'Signed-in devices');
+  // Playwright's offline mode in WebKit also prevents reading local files. Disconnect both tabs from the server.
+  if (browserName === 'webkit') await app.context().route('**/api/**', (route) => route.abort());
+  else await app.context().setOffline(true);
+  await attachNotes(app, 'Photos');
+  await expect(app.locator('.attachment')).toContainText('notes.txt');
+  await other.getByRole('button', { name: 'Sign out here' }).click();
+  const confirm = other.getByRole('button', { name: /Sign out and lose/ });
+  await expect(confirm).toContainText('1 attachment');
+  await expect(other.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await attachNotes(app, 'Photos', Buffer.from('one more'));
+  await expect(app.locator('.attachment')).toHaveCount(2);
+  await confirm.click();
+  await expect(confirm).toContainText('2 attachments');
+  await expect(other.locator('.toast')).toContainText('Check again before signing out');
+});
+
+withRoutes('an attachment that the server refuses does not hold up the others', async ({ app }) => {
   await write(app, 'Photos');
   await synced(app);
   let first = '';
@@ -230,7 +427,7 @@ test('an attachment that the server refuses does not hold up the others', async 
   await expect(app.locator('.sync')).toHaveClass(/error/);
 });
 
-test('cutting and pasting a bullet moves its attachments too', async ({ app }) => {
+withFiles('cutting and pasting a bullet moves its attachments too', async ({ app }) => {
   await write(app, `
     Invoice
     Archive
@@ -299,7 +496,10 @@ test('an earlier version of a bullet can be put back', async ({ app }) => {
   await expectOutline(app, 'Call Ben');
   await menu(app, 'Call Ben', 'History…');
   await expect(history.locator('section')).toHaveCount(1);
-  await app.keyboard.press('Escape');
+  await history.getByRole('button', { name: 'Keep both' }).click();
+  await expectOutline(app, 'Call Ben\n  Call Ana about the trip to Rome');
+  await app.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+  await expectOutline(app, 'Call Ben');
   await synced(app);
   await app.context().setOffline(true);
   await menu(app, 'Call Ben', 'History…');

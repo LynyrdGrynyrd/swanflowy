@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { fromJournalTable, fromOpml, fromText, fromTodoist, insertTrees, isDay, remove, ROOT, type TodoistData, type Tree } from '@swanflowy/core';
+import { fromJournalTable, fromOpml, fromText, fromTodoist, insertTrees, isDay, link, remove, ROOT, searchLink, type TodoistData, type Tree } from '@swanflowy/core';
 import { go, openBullet, START } from '../address.ts';
 import { bringBack } from '../data/copy.ts';
 import { api, outline } from '../data/engine.ts';
@@ -10,10 +10,12 @@ import { PLACES } from '../places.ts';
 import { fail, toast } from '../ui.ts';
 
 /** Everything that is imported goes into one new bullet, to sort out from there. */
-function put(name: string, trees: Tree[], message: (bullets: number) => string) {
+function put(name: string, trees: Tree[], message: (bullets: number) => string, note?: (id: string) => string) {
   const { drafts } = insertTrees(outline, [{ text: name, children: trees }], ROOT, null);
+  const root = drafts[0]!;
+  if (note && root.t === 'create') root.node.note = note(root.id);
   outline.run(drafts);
-  openBullet(drafts[0]!.id);
+  openBullet(root.id);
   toast(message(drafts.length - 1), { label: 'Undo', run: undo }, 12_000);
 }
 
@@ -30,9 +32,12 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
     put(`Imported from ${file.name}`, trees, (n) => `Imported ${n} bullets`);
   };
   const keep = async (files: File[]) => {
-    const { trees, tasks } = await readKeep(files, (n, all) => n % 20 === 0 && setBusy(`Reading ${n} of ${all}…`));
+    const { trees, tasks, missing } = await readKeep(files, (n, all) => n % 20 === 0 && setBusy(`Reading ${n} of ${all}…`));
     if (!tasks) return toast('There are no Keep notes in there. Choose the .zip that Google Takeout made.');
-    put('Google Keep', trees, () => `Imported ${tasks} ${tasks === 1 ? 'note' : 'notes'}`);
+    const left = `${missing} ${missing === 1 ? 'file' : 'files'} missing`;
+    const help = crypto.subtle ? 'Check the other parts of the export or the originals in Google Keep.' : 'Use https to import attached files.';
+    put('Google Keep', trees, () => `Imported ${tasks} ${tasks === 1 ? 'note' : 'notes'}${missing ? '. ' + left : ''}`,
+      (id) => missing ? `${left}. ${link('Show affected notes', searchLink('"Missing from Keep"', id))}. ${help}` : '');
   };
   const copy = async (file: File) => {
     const { bullets, files, damaged, damagedFiles, missing } = await bringBack(file, setBusy);
@@ -90,7 +95,7 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
       </details>
       <details name="import">
         <summary>From Google Keep</summary>
-        <p>At takeout.google.com, deselect everything, select only Keep and create an export. Google sends you a .zip; choose it here as it is. Labels become tags, and pinned notes get a star. Reminders are not part of what Google exports.</p>
+        <p>At takeout.google.com, deselect everything, select only Keep and create an export. Choose all the .zip files Google sends you together. Labels become tags, and pinned notes get a star. Reminders are not part of what Google exports.</p>
         <button className="primary" disabled={busy !== ''} onClick={() => chooseFiles((files) => during('Reading…', () => keep(files)), { accept: '.zip,.json,image/*' })}>{busy || 'Choose the export'}</button>
       </details>
       <details name="import">

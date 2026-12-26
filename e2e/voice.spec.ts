@@ -1,8 +1,11 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { devices } from '@playwright/test';
+import { devices, type Locator } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
 import { expect, expectOutline, part, synced, test as base } from './fixtures.ts';
+
+// A one-second reading can come and go between the usual assertion retries.
+const oneSecond = (status: Locator) => expect.poll(() => status.allTextContents(), { intervals: [100] }).toEqual(['0:01']);
 
 /** Stands in for the service that turns speech into text. */
 const test = base.extend<{ service: { url: string; text: string | null; heard: number[] } }>({
@@ -46,7 +49,9 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   service.text = 'Remind me to call Ana tomorrow at nine.';
   await app.keyboard.press('Control+j');
   await box.getByRole('button', { name: 'Speak' }).click();
-  await expect(box.getByRole('status')).toHaveText('0:01');
+  await oneSecond(box.getByRole('status'));
+  await expect(box.getByRole('status')).toHaveAttribute('aria-live', 'off');
+  await expect(box.locator('[aria-live=polite]')).toHaveText('Listening');
   await box.getByRole('button', { name: 'Stop' }).click();
   await expect(box.getByRole('textbox')).toHaveValue('Call Ana tomorrow at 9');
   await expect(box.locator('.chips')).toContainText('Tomorrow 9:00');
@@ -56,7 +61,7 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   // Adding while still speaking takes along what is being said.
   service.text = 'Buy milk.';
   await box.getByRole('button', { name: 'Speak' }).click();
-  await expect(box.getByRole('status')).toHaveText('0:01');
+  await oneSecond(box.getByRole('status'));
   await box.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(box).toHaveCount(0);
   const tomorrow = new Date(Date.now() + 86_400_000);
@@ -69,7 +74,7 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   await app.keyboard.press('Control+j');
   await box.getByRole('radio', { name: 'Note' }).click();
   await box.getByRole('button', { name: 'Speak' }).click();
-  await expect(box.getByRole('status')).toHaveText('0:01');
+  await oneSecond(box.getByRole('status'));
   await box.getByRole('button', { name: 'Stop' }).click();
   await expect(box.getByRole('alert')).toContainText('error 500');
   service.text = 'It works again.';
@@ -77,7 +82,7 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   await expect(box.getByRole('textbox')).toHaveValue('It works again');
   service.text = null;
   await box.getByRole('button', { name: 'Speak' }).click();
-  await expect(box.getByRole('status')).toHaveText('0:01');
+  await oneSecond(box.getByRole('status'));
   await box.getByRole('button', { name: 'Stop' }).click();
   await expect(box.getByRole('alert')).toBeVisible();
   await box.getByRole('button', { name: 'Add', exact: true }).click();
@@ -88,13 +93,107 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   // Escape first ends the listening, and then closes the box.
   await app.keyboard.press('Control+j');
   await box.getByRole('button', { name: 'Speak' }).click();
-  await expect(box.getByRole('status')).toHaveText('0:01');
+  await oneSecond(box.getByRole('status'));
   await box.getByRole('textbox').press('Escape');
   await expect(box.getByRole('button', { name: 'Speak' })).toBeVisible();
   await app.keyboard.press('Escape');
   await expect(box).toHaveCount(0);
   // The browser itself reports the two failed requests.
   problems.splice(0, problems.length, ...problems.filter((p) => !/status of 424/.test(p)));
+});
+
+test('typing while speaking survives both a late transcript and Escape', async ({ app }) => {
+  await app.route('**/api/voice', (route) => route.fulfill({ json: { ready: true } }));
+  let release!: () => void;
+  const wait = new Promise<void>((done) => { release = done; });
+  await app.route('**/api/transcribe', async (route) => {
+    await wait;
+    await route.fulfill({ json: { text: 'Bring tickets.' } });
+  });
+  await app.keyboard.press('Control+j');
+  const box = app.getByRole('dialog', { name: 'Quick add' });
+  const field = box.getByRole('textbox');
+  const speak = box.getByRole('button', { name: 'Speak' });
+  await field.fill('Pack');
+  await speak.click();
+  await oneSecond(box.getByRole('status'));
+  await field.fill('Pack lunch');
+  await box.getByRole('button', { name: 'Stop' }).click();
+  await expect(box.getByRole('status')).toHaveText('Writing it down…');
+  await field.fill('Pack lunch for two');
+  release();
+  await expect(field).toHaveValue('Pack lunch for two\nBring tickets');
+  await speak.click();
+  await expect(box.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await field.fill('Just the tickets');
+  await field.press('Escape');
+  await expect(speak).toBeVisible();
+  await expect(field).toHaveValue('Just the tickets');
+});
+
+test('canceling a retry leaves the original recording available to attach', async ({ app }) => {
+  await app.route('**/api/voice', (route) => route.fulfill({ json: { ready: true } }));
+  let release!: () => void;
+  const wait = new Promise<void>((done) => { release = done; });
+  let retry = false;
+  await app.route('**/api/transcribe', async (route) => {
+    if (!retry) return route.fulfill({ json: { text: '' } });
+    await wait;
+    await route.fulfill({ json: { text: 'Too late' } });
+  });
+  await app.keyboard.press('Control+j');
+  const box = app.getByRole('dialog', { name: 'Quick add' });
+  await box.getByRole('button', { name: 'Speak' }).click();
+  await oneSecond(box.getByRole('status'));
+  await box.getByRole('button', { name: 'Stop' }).click();
+  await expect(box.getByRole('alert')).toContainText('No words were understood');
+  retry = true;
+  await box.getByRole('button', { name: 'Try again' }).click();
+  await expect(box.getByRole('status')).toHaveText('Writing it down…');
+  await box.getByRole('textbox').press('Escape');
+  const reply = app.waitForResponse('**/api/transcribe');
+  release();
+  await reply;
+  await expect(box.getByRole('button', { name: 'Attach the recording' })).toBeVisible();
+  await box.getByRole('button', { name: 'Attach the recording' }).click();
+  await expect(box.locator('.chips')).toContainText('Voice note');
+  await expect(box.getByRole('textbox')).toHaveValue('');
+});
+
+test('typing into a phone transcript survives later words and the final result', async ({ page, server }) => {
+  // The phone sends the whole transcript so far, and may still correct it at the end.
+  await page.addInitScript(() => {
+    const methods = ['addListener', 'removeListener', 'speech', 'listen', 'stop', 'cancel', 'schedule', 'connect', 'answered', 'permission', 'setStyle']
+      .map((name) => ({ name, rtype: name === 'addListener' ? 'callback' : 'promise' }));
+    Object.assign(window, {
+      androidBridge: {},
+      Capacitor: {
+        PluginHeaders: ['App', 'Phone', 'Reminders', 'SystemBars'].map((name) => ({ name, methods })),
+        nativePromise: async () => ({ available: true, done: [], state: 'granted' }),
+        nativeCallback: (_plugin: string, _method: string, { eventName }: { eventName: string }, tell: (data: { text: string }) => void) => {
+          addEventListener(eventName, (e) => tell({ text: (e as CustomEvent<string>).detail }));
+          return Promise.resolve('id');
+        },
+      },
+    });
+  });
+  const say = (event: string, detail: string) => page.evaluate(([event, detail]) =>
+    dispatchEvent(new CustomEvent(event, { detail })), [event, detail] as const);
+  await page.goto(server.url + '/#/');
+  await page.getByRole('button', { name: /this phone only/ }).click();
+  await page.getByRole('button', { name: 'Quick add', exact: true }).click();
+  const box = page.getByRole('dialog', { name: 'Quick add' });
+  const field = box.getByRole('textbox');
+  await field.fill('Pack');
+  await box.getByRole('button', { name: 'Speak' }).click();
+  await expect(box.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await say('words', 'Bring');
+  await expect(field).toHaveValue('Pack\nBring');
+  await field.fill('Pack lunch\nBring');
+  await say('words', 'Bring tickets');
+  await expect(field).toHaveValue('Pack lunch\nBring');
+  await say('ended', 'Bring both tickets.');
+  await expect(field).toHaveValue('Pack lunch\nBring both tickets');
 });
 
 test('several keys: the next one is tried when one does not work', async ({ app, server, service, problems }) => {
@@ -128,7 +227,7 @@ test('several keys: the next one is tried when one does not work', async ({ app,
   const box = app.getByRole('dialog', { name: 'Quick add' });
   await app.keyboard.press('Control+j');
   await box.getByRole('button', { name: 'Speak' }).click();
-  await expect(box.getByRole('status')).toHaveText('0:01');
+  await oneSecond(box.getByRole('status'));
   await box.getByRole('button', { name: 'Stop' }).click();
   await expect(box.getByRole('textbox')).toHaveValue('Buy milk');
   await app.keyboard.press('Escape');
@@ -148,7 +247,7 @@ test('a moment keeps the voice itself, also when nothing can write it down', asy
   const speak = async () => {
     await app.getByRole('button', { name: 'Write one down' }).click();
     await box.getByRole('button', { name: 'Speak' }).click();
-    await expect(box.getByRole('status')).toHaveText('0:01');
+    await oneSecond(box.getByRole('status'));
   };
   await app.getByRole('button', { name: 'Add a page…' }).click();
   await app.getByLabel('Moments').fill('Kim');
@@ -184,7 +283,7 @@ test('on a phone, one to-do after another is spoken, and a recording belongs to 
   await phone.getByRole('button', { name: 'Quick add' }).tap();
   const speak = async (end: 'Add' | 'Stop') => {
     await box.getByRole('button', { name: 'Speak' }).tap();
-    await expect(box.locator('.voice-state')).toHaveText('0:01');
+    await oneSecond(box.locator('.voice-state'));
     await box.getByRole('button', { name: end, exact: true }).tap();
   };
   for (const text of ['Buy milk', 'Call Ana']) {

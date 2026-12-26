@@ -92,6 +92,8 @@ export interface FocusTarget {
   field?: TextField;
   at?: number | 'end';
 }
+// Only the cursor, in this tab. Never store words from a private page.
+export const lastPlace: { cursor?: FocusTarget } = {};
 let wanted: FocusTarget | null = null;
 
 export function focusLater(target: FocusTarget) {

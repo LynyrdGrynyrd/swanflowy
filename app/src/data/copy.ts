@@ -8,21 +8,21 @@ import { readZip, writeZip } from './zip.ts';
 const OUTLINE = 'swanflowy.json';
 
 /** Whether a file is still what it was when it was attached. Its name says that, but browsers can only work it out over https. */
-const isWhole = async (file: Blob, hash: string) => !crypto.subtle || (await hashOf(file)) === hash;
+const isWhole = async (file: Blob, hash: string) => !crypto.subtle || (await hashOf(file).catch(() => null)) === hash;
 
 /** Saves a copy where the owner wants it. `missing` files could not be read, or are damaged. */
-export async function saveCopy(tell: (text: string) => void): Promise<{ saved: boolean; missing: number }> {
+export async function saveCopy(tell: (text: string) => void): Promise<{ saved: boolean; missing: string[] }> {
   const files = [
     { name: OUTLINE, blob: new Blob([toCopy(outline)]) },
     { name: 'for-other-apps.opml', blob: new Blob([toOpml(outline, outline.children(ROOT))]) },
   ];
   const refs = [...new Map(outline.all().flatMap((n) => n.files.map((f) => [f.hash, f]))).values()];
-  let missing = 0;
+  const missing: string[] = [];
   for (const [i, ref] of refs.entries()) {
     if (i % 10 === 0) tell(`Reading file ${i + 1} of ${refs.length}…`);
     const blob = await loadFile(ref, false).catch(() => null);
     if (blob && (await isWhole(blob, ref.hash))) files.push({ name: `files/${ref.hash}/${fileName(ref.name)}`, blob });
-    else missing++;
+    else missing.push(ref.name);
   }
   tell('Saving…');
   return { saved: await saveFile(`swanflowy-${formatDate(new Date())}.zip`, await writeZip(files)), missing };
@@ -44,6 +44,8 @@ export async function bringBack(zip: File, tell: (text: string) => void): Promis
   const wanted = [...refs, ...here];
   for (const [hash, { type }] of wanted) {
     if (i++ % 10 === 0) tell(`Reading file ${i} of ${wanted.length}…`);
+    // Even a new bullet can refer to a file already here. Never overwrite it with unchecked bytes.
+    if (!crypto.subtle && await disk.getBlob(hash)) continue;
     const entry = packed.get(hash);
     if (!entry) {
       missing++;
@@ -63,10 +65,12 @@ export async function bringBack(zip: File, tell: (text: string) => void): Promis
   return { bullets, files, damaged, damagedFiles, missing };
 }
 
-/** Whether the server doesn't have it. When it can't be asked, whether it is not on this device. */
+/** This device reads its own copy first, even when the server still has a good one. */
 async function isLost(hash: string): Promise<boolean> {
+  const local = await disk.getBlob(hash);
+  if (local && !(await isWhole(local, hash))) return true;
   const there = !connected() ? null : await api.send(`/api/files/${hash}`, { method: 'HEAD' }).then(() => true, (e) => (e instanceof ApiError && e.status === 404 ? false : null));
-  return there === null ? !(await disk.getBlob(hash)) : !there;
+  return there === null ? !local : !there;
 }
 
 const filesIn = (d: Draft): FileRef[] => (d.t === 'create' ? d.node.files : d.t === 'file+' ? [d.file] : []);

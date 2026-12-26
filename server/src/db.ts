@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import {
   addressOf, compareSiblings, DAY, goBack, isInTrash, receiveOp, remindersAround, remindersIn, ROOT, toOpml, withoutUnseen, type Content, type Node,
-  type Op, type Reminder, type Store, type SyncRequest, type SyncResponse, type Version,
+  UNKNOWN, type Op, type Reminder, type Store, type SyncRequest, type SyncResponse, type Version,
 } from '@swanflowy/core';
 
 const SCHEMA = `
@@ -77,8 +77,12 @@ export function goOnFrom(sql: DatabaseSync, keepNewer: boolean, replaced: string
   sql.exec(`
     DELETE FROM meta WHERE key IN ('went_back', 'lost');
     INSERT INTO meta SELECT 'lost', value FROM meta WHERE key = 'epoch';
-    DELETE FROM versions WHERE node LIKE '~%';
+    DELETE FROM versions WHERE node LIKE '~%' AND NOT EXISTS
+      (SELECT 1 FROM nodes WHERE id = substr(versions.node, 2) AND purged = 0);
   `);
+  // These bullets changed after an earlier restore. Its starting point still identifies a stale
+  // copy, but its date cannot tell us which devices have seen a later edit.
+  sql.prepare("UPDATE versions SET at = ? WHERE node LIKE '~%'").run(UNKNOWN.updated);
   sql.prepare(`UPDATE meta SET value = ? WHERE key = 'epoch'`).run(randomUUID());
   if (!keepNewer) sql.prepare(`INSERT INTO meta VALUES ('went_back', '1')`).run();
   if (!replaced) return;
@@ -236,10 +240,10 @@ export class Database implements Store {
   }
 
   /** Whether everything a device has seen is still here, by the epoch and cursor it got from an earlier answer. */
-  private remembers(theirs: string, cursor: number): boolean {
+  private remembers(theirs: string, cursor: number, ops: Op[]): boolean {
     const [epoch, start] = theirs.split('.') as [string, string?];
     if (epoch !== this.meta('epoch')) {
-      this.transaction(() => goBack(this, epoch, this.query('SELECT id FROM nodes').all().map((row) => row.id as string)));
+      this.transaction(() => goBack(this, epoch, this.lost === null ? this.query('SELECT id FROM nodes').all().map((row) => row.id as string) : [], ops));
       return false;
     }
     if ((start === undefined || start === this.start) && cursor <= this.seq) return true;
@@ -251,7 +255,7 @@ export class Database implements Store {
     this.transaction(() => {
       // This is not the backup that the owner went back to, but a new loss: the newest state has to win again.
       this.setMeta('went_back', null);
-      goBack(this, `${epoch}.${end}`, this.query('SELECT id FROM nodes WHERE seq > ?').all(end).map((row) => row.id as string));
+      goBack(this, `${epoch}.${end}`, this.query('SELECT id FROM nodes WHERE seq > ?').all(end).map((row) => row.id as string), ops);
     });
     return false;
   }
@@ -263,7 +267,7 @@ export class Database implements Store {
       this.start = start;
     }
     const epoch = `${this.meta('epoch')}.${this.start}`;
-    if (request.epoch !== null && !this.remembers(request.epoch, request.cursor)) {
+    if (request.epoch !== null && !this.remembers(request.epoch, request.cursor, ops)) {
       return { epoch, cursor: 0, rows: [], acked: [], refused: [], more: false, reset: true };
     }
     const before = this.seq;

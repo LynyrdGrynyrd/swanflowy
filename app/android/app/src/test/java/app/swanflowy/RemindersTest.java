@@ -34,6 +34,7 @@ import java.util.TimeZone;
 import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -54,6 +55,11 @@ public class RemindersTest {
         app = RuntimeEnvironment.getApplication();
         notifications = app.getSystemService(NotificationManager.class);
         WorkManagerTestInitHelper.initializeTestWorkManager(app);
+    }
+
+    @After
+    public void close() {
+        WorkManagerTestInitHelper.closeWorkDatabase();
     }
 
     private static String minutesFromNow(int minutes) {

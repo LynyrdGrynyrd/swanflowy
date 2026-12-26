@@ -6,6 +6,11 @@ import { fail, toast } from '../ui.ts';
 import { AskForm, NoAnswer, useServer } from './Part.tsx';
 
 const ACCESS: Record<Access, string> = { write: 'Read and change', add: 'Read and add', read: 'Only read' };
+const MAY: Record<Access, string> = {
+  read: 'Can read visible bullets and open their files.',
+  add: 'Can also add bullets and take back its own changes.',
+  write: 'Can also edit, move, complete and delete existing bullets.',
+};
 const day = (t: number) => describeMoment(t, false);
 
 /** Only reachable over https from outside can claude.ai or ChatGPT find the server; programs at home can always. */
@@ -20,6 +25,7 @@ export function Agents() {
   const [made, setMade] = useState<{ name: string; token: string } | null>(null);
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
+  const [report, setReport] = useState('');
   const [undoing, setUndoing] = useState(false);
   const address = api.url || location.origin;
   // The log grows while an agent is at work.
@@ -27,7 +33,10 @@ export function Agents() {
     const timer = setInterval(load, 15_000);
     return () => clearInterval(timer);
   }, []);
-  const send = (path: string, init: Parameters<typeof api.send>[1]) => api.send(path, init).then(load, fail);
+  const send = (path: string, init: Parameters<typeof api.send>[1], message?: string) => api.send(path, init).then(() => {
+    load();
+    if (message) toast(message);
+  }, fail);
 
   const create = async ({ name, access }: Record<string, string>) => {
     const { agent, token } = await api.json<NewAgent>('/api/agents', { json: { name, access } });
@@ -41,10 +50,12 @@ export function Agents() {
     try {
       const { undone } = await api.json<{ undone: number }>('/api/agents/undo', { json: { agent, from, to } satisfies UndoRun, timeout: 120_000 });
       const stay = left - undone;
-      toast([
+      const result = [
         `Took back ${undone} ${undone === 1 ? 'change' : 'changes'} by ${agent}`,
         stay === 1 ? 'One stays, because it was changed since' : stay > 1 && `${stay} stay, because they were changed since`,
-      ].filter(Boolean).join('. '));
+      ].filter(Boolean).join('. ');
+      setReport(result);
+      toast(result);
     } catch (error) {
       fail(error);
     } finally {
@@ -66,18 +77,20 @@ export function Agents() {
 
   return (
     <>
-      <p>Let AI agents and scripts work with your outline. Each gets access of its own, puts its name on what it adds, and can be undone below. The journal and the moments you keep stay hidden from them until you allow it, and the page <i>Private</i> always does.</p>
+      <p>Each agent or script gets its own key and signs what it adds. By default all agents can read your outline and open its files, except for the journal, moments and private pages. <i>Private</i> and <i>Newer versions</i> always stay hidden.</p>
+      <p id="journal-access">Journal access includes daily plans, check-ins and moments. The same access applies there, including adding entries and recording check-ins for agents that may add. Turning access off cannot take back what they already read.</p>
       {!now ? <NoAnswer now={now} /> : now.agents.map((a) => (
         <div className="entry" key={a.id}>
           <div className="what">
             <span>{a.name}</span>
             <small>{[a.client && `signed in from ${a.client}`, a.seen ? `last used ${day(a.seen)}` : 'not used yet'].filter(Boolean).join('  ·  ')}</small>
-            <label><input type="checkbox" checked={a.journal} onChange={(e) => void send(`/api/agents/${a.id}`, { json: { journal: e.target.checked } })} />May see the journal and moments</label>
+            <label><input type="checkbox" aria-describedby="journal-access" checked={a.journal} onChange={(e) => void send(`/api/agents/${a.id}`, { json: { journal: e.target.checked } })} />May see the journal and moments</label>
+            <small id={`may-${a.id}`}>{MAY[a.access]} {a.journal ? 'Journal shared.' : 'Journal hidden.'}</small>
           </div>
-          <select aria-label={`What ${a.name} may do`} value={a.access} onChange={(e) => void send(`/api/agents/${a.id}`, { json: { access: e.target.value } })}>
+          <select aria-describedby={`may-${a.id}`} aria-label={`What ${a.name} may do`} value={a.access} onChange={(e) => void send(`/api/agents/${a.id}`, { json: { access: e.target.value } })}>
             {Object.entries(ACCESS).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
           </select>
-          <button onClick={() => void send(`/api/agents/${a.id}`, { method: 'DELETE' }).then(() => toast(`${a.name} has no access any more`))}>Remove</button>
+          <button onClick={() => void send(`/api/agents/${a.id}`, { method: 'DELETE' }, `${a.name} has no access any more`)}>Remove</button>
         </div>
       ))}
       {now && now.agents.some((a) => a.access === 'write') && (
@@ -100,7 +113,13 @@ export function Agents() {
           <label>Name<input name="name" required maxLength={60} autoFocus placeholder="Claude Code on the laptop" /></label>
           <fieldset>
             <legend>It may</legend>
-            {(Object.entries(ACCESS) as [Access, string][]).map(([v, label]) => <label key={v}><input type="radio" name="access" value={v} defaultChecked={v === 'add'} />{label}</label>)}
+            {(Object.entries(ACCESS) as [Access, string][]).map(([v, label]) => (
+              <div key={v}>
+                <label><input type="radio" name="access" value={v} aria-describedby={`role-${v}`} defaultChecked={v === 'add'} />{label}</label>
+                <small id={`role-${v}`}>{MAY[v]}</small>
+              </div>
+            ))}
+            <p>Journal access starts off. You can turn it on for this key after creating it.</p>
           </fieldset>
         </AskForm>
       ) : <div className="buttons"><button onClick={() => { setMade(null); setAdding(true); }}>New key</button></div>}
@@ -114,6 +133,8 @@ export function Agents() {
       {runs.length > 0 && (
         <>
           <h4>What they did</h4>
+          <p>Undo leaves later edits in place. It cannot recall a file or information an agent has already copied.</p>
+          {report && <p>{report}</p>}
           {runs.slice(0, all ? undefined : 8).map((r) => (r.count === 1 ? entry(r.log[0]!) : (
             <div key={r.from}>
               <div className="entry">

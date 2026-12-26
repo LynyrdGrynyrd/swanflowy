@@ -1,4 +1,4 @@
-import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
+import { openDB, unwrap, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import { DAY, type Change, type Node, type Pending, type Snapshot } from '@swanflowy/core';
 
 export interface StoredBlob {
@@ -18,6 +18,26 @@ interface Schema extends DBSchema {
 
 /** When the browser aborts a transaction, a request in it fails first. After that nobody would wait for the end of it. */
 const heard = (tx: { done: Promise<void> }) => tx.done.catch(() => {});
+
+type Write = IDBPTransaction<Schema, ('nodes' | 'ops' | 'meta')[], 'readwrite'>;
+
+/** A thrown put must not let the rest of a batch commit, especially the cursor for rows we did not save.
+ * Use one transaction promise even for thousands of edits. Keep the original error if a request fails later. */
+async function writeBatch(db: IDBPDatabase<Schema>, write: (tx: Write) => void | Promise<void>, options?: IDBTransactionOptions) {
+  const tx = db.transaction(['nodes', 'ops', 'meta'], 'readwrite', options);
+  heard(tx);
+  let cause: DOMException | null = null;
+  unwrap(tx).addEventListener('error', ({ target }) => {
+    if (target instanceof IDBRequest) cause ??= target.error;
+  }, { capture: true });
+  try {
+    await write(tx);
+    await tx.done;
+  } catch (error) {
+    try { tx.abort(); } catch { /* already finished */ }
+    throw cause ?? error;
+  }
+}
 
 /** Everything the app keeps on this device, in IndexedDB. */
 export class Disk {
@@ -71,6 +91,11 @@ export class Disk {
     return (this.db = db);
   }
 
+  /** Edits another tab had time to save before closing. */
+  async journal(): Promise<Pending[]> {
+    return (await this.connect()).getAll('ops');
+  }
+
   async load(): Promise<Snapshot> {
     const tx = (await this.connect()).transaction(['nodes', 'ops', 'meta']);
     const meta = tx.objectStore('meta');
@@ -87,31 +112,26 @@ export class Disk {
 
   /**
    * IndexedDB runs overlapping transactions in the order in which they were opened, so a later state is never overtaken
-   * by an earlier one. An edit is handed over completely right away: it is kept even if the page closes the next moment.
+   * by an earlier one. Hand the edit over before returning, even if the page closes the next moment.
    */
   save(change: Change): void {
     if (this.stopped) return;
     if (change.clearRows) this.reupload = true;
-    this.write(change);
+    if (this.behind || !this.db) this.catchUp();
+    else this.last = writeBatch(this.db, (tx) => {
+      const ops = unwrap(tx.objectStore('ops'));
+      if (change.clearRows) {
+        unwrap(tx.objectStore('nodes')).clear();
+        unwrap(tx.objectStore('meta')).put(true, 'reupload');
+      }
+      for (const id of change.delOps) ops.delete(id);
+      for (const p of change.putOps) ops.put({ ...p, key: p.op.op });
+      if (change.synced) return this.saveRows(tx, change, change.synced);
+      // Hand off a keystroke immediately. With an explicit commit Firefox can keep a
+      // partial batch if a later request fails, so let the browser commit batches.
+      if (change.putOps.length + change.delOps.length === 1) tx.commit?.();
+    }, { durability: 'relaxed' }).catch((error: unknown) => this.failed(error));
     if (change.clearRows) void this.reuploadAll();
-  }
-
-  private write(change: Change): void {
-    if (this.behind || !this.db) return this.catchUp();
-    try {
-      const tx = this.db.transaction(['nodes', 'ops', 'meta'], 'readwrite', { durability: 'relaxed' });
-      heard(tx);
-      const [nodes, ops] = [tx.objectStore('nodes'), tx.objectStore('ops')];
-      const writes: Promise<unknown>[] = [];
-      if (change.clearRows) writes.push(nodes.clear(), tx.objectStore('meta').put(true, 'reupload'));
-      for (const id of change.delOps) writes.push(ops.delete(id));
-      for (const p of change.putOps) writes.push(ops.put({ ...p, key: p.op.op }));
-      if (change.synced) writes.push(this.saveRows(tx, change, change.synced));
-      else tx.commit();
-      this.last = Promise.all([...writes, tx.done]).catch((error: unknown) => this.failed(error));
-    } catch (error) {
-      this.failed(error);
-    }
   }
 
   private failed(error: unknown) {
@@ -130,21 +150,23 @@ export class Disk {
         this.again = false;
         const db = await this.connect();
         const { rows, pending, cursor, epoch } = this.whole!();
-        const tx = db.transaction(['nodes', 'ops', 'meta'], 'readwrite');
-        heard(tx);
-        const [nodes, ops, meta] = [tx.objectStore('nodes'), tx.objectStore('ops'), tx.objectStore('meta')];
-        const [stored = 0, storedEpoch = null, count] = await Promise.all([
-          meta.get('cursor') as Promise<number | undefined>, meta.get('epoch') as Promise<string | undefined>, nodes.count(),
-        ]);
-        const writes: Promise<unknown>[] = pending.map((p) => ops.put({ ...p, key: p.op.op }));
-        if (this.reupload) writes.push(meta.put(true, 'reupload'));
-        // Rows are always written together with the cursor, so when that is right they are too.
-        if (storedEpoch !== epoch || stored < cursor || count < rows.length) {
-          writes.push(nodes.clear(), meta.put(cursor, 'cursor'));
-          for (const row of rows) writes.push(nodes.put(row));
-          writes.push(epoch === null ? meta.delete('epoch') : meta.put(epoch, 'epoch'));
-        }
-        await Promise.all([...writes, tx.done]);
+        await writeBatch(db, async (tx) => {
+          const [nodes, ops, meta] = [tx.objectStore('nodes'), unwrap(tx.objectStore('ops')), tx.objectStore('meta')];
+          const [stored = 0, storedEpoch = null, count] = await Promise.all([
+            meta.get('cursor') as Promise<number | undefined>, meta.get('epoch') as Promise<string | undefined>, nodes.count(),
+          ]);
+          for (const p of pending) ops.put({ ...p, key: p.op.op });
+          if (this.reupload) unwrap(meta).put(true, 'reupload');
+          // Rows are always written together with the cursor, so when that is right they are too.
+          if (storedEpoch !== epoch || stored < cursor || count < rows.length) {
+            const store = unwrap(nodes);
+            store.clear();
+            for (const row of rows) store.put(row);
+            unwrap(meta).put(cursor, 'cursor');
+            if (epoch === null) unwrap(meta).delete('epoch');
+            else unwrap(meta).put(epoch, 'epoch');
+          }
+        });
       }
       this.behind = false;
       this.failures = 0;
@@ -160,7 +182,7 @@ export class Disk {
     }).finally(() => (this.catching = false));
   }
 
-  private async saveRows(tx: IDBPTransaction<Schema, ('nodes' | 'ops' | 'meta')[], 'readwrite'>, change: Change, synced: NonNullable<Change['synced']>) {
+  private async saveRows(tx: Write, change: Change, synced: NonNullable<Change['synced']>) {
     const [nodes, meta] = [tx.objectStore('nodes'), tx.objectStore('meta')];
     const { from, cursor, epoch } = synced;
     const [stored = 0, storedEpoch] = await Promise.all([meta.get('cursor') as Promise<number | undefined>, meta.get('epoch')]);
@@ -169,13 +191,14 @@ export class Disk {
     // Rows in between never got here. With the cursor where it was they are fetched again next time.
     const gap = !change.clearRows && stored < from;
     if (gap) this.catchUp();
-    await Promise.all([
-      ...change.putRows.map(async (row) => {
-        if (!check || ((await nodes.get(row.id))?.seq ?? 0) <= row.seq) await nodes.put(row);
-      }),
-      meta.put(gap ? stored : check ? Math.max(stored, cursor) : cursor, 'cursor'),
-      meta.put(epoch, 'epoch'),
-    ]);
+    const store = unwrap(nodes);
+    if (check) {
+      await Promise.all(change.putRows.map(async (row) => {
+        if (((await nodes.get(row.id))?.seq ?? 0) <= row.seq) store.put(row);
+      }));
+    } else for (const row of change.putRows) store.put(row);
+    unwrap(meta).put(gap ? stored : check ? Math.max(stored, cursor) : cursor, 'cursor');
+    unwrap(meta).put(epoch, 'epoch');
   }
 
   async getMeta<T>(key: string): Promise<T | undefined> {
@@ -184,6 +207,25 @@ export class Disk {
 
   async setMeta(key: string, value: unknown): Promise<void> {
     await (await this.connect()).put('meta', value, key);
+  }
+
+  /** Read and change a device preference in one transaction, even with several tabs writing. */
+  async changeMeta<T>(key: string, change: (was: T | undefined) => T | undefined, afterEdit = false): Promise<void> {
+    if (afterEdit) {
+      await this.last;
+      if (this.behind) throw new Error('The edit is still waiting to be saved.');
+    }
+    const db = this.db ?? await this.connect();
+    if (this.stopped) return;
+    const tx = db.transaction('meta', 'readwrite');
+    heard(tx);
+    const was = await tx.store.get(key) as T | undefined;
+    const value = change(was);
+    if (value !== was) {
+      if (value === undefined) await tx.store.delete(key);
+      else await tx.store.put(value, key);
+    }
+    await tx.done;
   }
 
   /** After signing out: whatever this page still shows must not be written to the device again. */
@@ -200,8 +242,18 @@ export class Disk {
   // ---- attachments ----------------------------------------------------------
 
   async getBlob(hash: string): Promise<Blob | undefined> {
-    const hit = await (await this.connect()).get('blobs', hash);
-    if (hit && Date.now() - hit.used > DAY) void (await this.connect()).put('blobs', { ...hit, used: Date.now() });
+    const db = await this.connect();
+    const hit = await db.get('blobs', hash);
+    // Recording the last use is optional. Read the upload flag again under the write lock.
+    if (hit && Date.now() - hit.used > DAY) {
+      try {
+        const tx = db.transaction('blobs', 'readwrite');
+        heard(tx);
+        const current = await tx.store.get(hash);
+        if (current) await tx.store.put({ ...current, used: Date.now() });
+        await tx.done;
+      } catch { /* A full disk should not stop a download or a backup. */ }
+    }
     return hit?.blob;
   }
 
@@ -210,17 +262,37 @@ export class Disk {
   }
 
   async putBlob(hash: string, blob: Blob, upload: boolean): Promise<void> {
-    const old = await (await this.connect()).get('blobs', hash);
-    await (await this.connect()).put('blobs', { hash, blob, upload: upload || old?.upload ? 1 : 0, used: Date.now() });
+    const db = await this.connect();
+    if (this.stopped) return;
+    const tx = db.transaction('blobs', 'readwrite');
+    heard(tx);
+    if (upload || !(await tx.store.get(hash))?.upload) {
+      await tx.store.put({ hash, blob, upload: upload ? 1 : 0, used: Date.now() });
+    }
+    await tx.done;
   }
 
-  async waitingUploads(): Promise<StoredBlob[]> {
-    return (await this.connect()).getAllFromIndex('blobs', 'upload', 1);
+  async uploadCount(): Promise<number> {
+    return (await this.connect()).countFromIndex('blobs', 'upload', 1);
   }
 
-  async markUploaded(hash: string): Promise<void> {
+  async waitingUploads(): Promise<string[]> {
+    return (await this.connect()).getAllKeysFromIndex('blobs', 'upload', 1);
+  }
+
+  async waitingFile(hash: string): Promise<Blob | undefined> {
     const hit = await (await this.connect()).get('blobs', hash);
-    if (hit) await (await this.connect()).put('blobs', { ...hit, upload: 0 });
+    return hit?.upload ? hit.blob : undefined;
+  }
+
+  async markUploaded(hash: string, epoch: string | null): Promise<void> {
+    // A reply from before a restore says nothing about the files on the new server.
+    const tx = (await this.connect()).transaction(['blobs', 'meta'], 'readwrite');
+    heard(tx);
+    const blobs = tx.objectStore('blobs');
+    const [hit, server] = await Promise.all([blobs.get(hash), tx.objectStore('meta').get('epoch')]);
+    if (hit?.upload && (server ?? null) === epoch) await blobs.put({ ...hit, upload: 0 });
+    await tx.done;
   }
 
   /** Not together with the rows: this can take long, and edits would have to wait for it. */
@@ -243,8 +315,15 @@ export class Disk {
     }
     for (const b of found.sort((x, y) => x.used - y.used)) {
       if (total <= 500 * 1024 * 1024) return;
-      await (await this.connect()).delete('blobs', b.hash);
-      total -= b.size;
+      // Another tab may have put this file back in the upload queue since the scan.
+      const tx = (await this.connect()).transaction('blobs', 'readwrite');
+      heard(tx);
+      const current = await tx.store.get(b.hash);
+      if (current && !current.upload && current.used === b.used) {
+        await tx.store.delete(b.hash);
+        total -= b.size;
+      }
+      await tx.done;
     }
   }
 }

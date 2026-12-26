@@ -376,7 +376,7 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .history h2 { font-size: 1.05rem; }
 .history section { padding: 10px 0; border-top: 1px solid var(--line); }
 .history h2 + section { border: 0; }
-.history header { display: flex; align-items: baseline; justify-content: space-between; color: var(--soft); }
+.history header { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; justify-content: space-between; color: var(--soft); }
 .history header button { color: var(--accent); font-weight: 550; font-size: 15px; }
 .history p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .history .note { font-size: 0.93em; }
@@ -409,14 +409,22 @@ button.danger { background: var(--danger); color: var(--bg); }
 .capture .kinds { flex-wrap: wrap; white-space: nowrap; }
 /* Four of them fit in one line on a small phone without their icons. */
 @media (max-width: 400px) { .capture .kinds:has(> :nth-child(4)) svg { display: none; } }
-.capture textarea { display: block; width: 100%; max-height: 50vh; resize: none; border: 0; outline: none; background: none; color: inherit; font: inherit; font-size: 17px; padding: 12px 18px 8px; }
+.capture textarea { display: block; width: 100%; max-height: 50vh; resize: none; border: 0; outline: none; background: none; color: inherit; font: inherit; font-size: max(17px, 1rem); padding: 12px 18px 8px; }
 :is(.capture, .sheet) textarea::placeholder { color: var(--faint); }
-.capture .actions { flex-wrap: nowrap; align-items: center; padding-top: 4px; }
+.capture .actions { align-items: center; padding-top: 4px; }
 .capture .actions .icon { padding: 0; background: none; }
-.capture .place { display: flex; align-items: center; gap: 4px; margin-left: auto; min-width: 0; flex-shrink: 1; background: none; color: var(--soft); font-weight: 400; }
+/* Give the destination a second line before shortening it to “Goes to…”. */
+.capture .place {
+  display: flex; align-items: center; gap: 4px; margin-left: auto; padding-inline: 0; flex: 1 1 4em; min-width: 0; max-width: max-content;
+  background: none; color: var(--soft); font-size: max(16px, 0.875rem); font-weight: 400; line-height: 1.2;
+}
 .capture .place:hover { background: var(--hover); }
-.capture .place span { overflow: hidden; text-overflow: ellipsis; }
+.capture .place span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; overflow: hidden; }
 .capture .place svg { flex: none; }
+.draft-recovery { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--soft); font-size: .875rem; }
+.draft-recovery button { color: var(--accent); }
+.capture .draft-recovery { padding: 0 18px 8px; }
+.draft-copy p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .capture .added { display: flex; align-items: center; gap: 7px; padding: 0 18px 8px; color: var(--accent); font-weight: 550; }
 .sheet { width: min(520px, 100%); padding: 14px 14px 16px 18px; }
 .sheet .first { display: flex; align-items: flex-start; --lh: 44px; }
@@ -454,12 +462,14 @@ button.danger { background: var(--danger); color: var(--bg); }
 .new-year .buttons { margin-top: 16px; }
 .new-year button:first-child { background: var(--accent); color: var(--accent-ink); }
 /* The end of the day. */
-.closing { display: flex; flex-direction: column; min-height: min(440px, 100%); padding: 18px 20px 0; overflow-x: hidden; }
+.closing { display: flex; flex-direction: column; min-height: min(440px, 100%); }
+/* Leave the buttons in reach without covering a field that Tab just brought into view. */
+.closing .step { min-height: 120px; padding: 18px 20px 4px; overflow: auto; scroll-padding-block: 4px; }
 .closing h2 { font-size: 1.15rem; outline: none; }
 .closing.end { text-align: center; }
-.closing.end h2 { margin-top: auto; }
-.closing > p { margin: 4px 0 8px; color: var(--soft); }
-.closing > p b { font-weight: 600; color: var(--ink); }
+.closing.end .step { margin-top: auto; }
+.closing .step > p { margin: 4px 0 8px; color: var(--soft); }
+.closing .step > p b { font-weight: 600; color: var(--ink); }
 .closing .about { margin: 14px 0; }
 .closing .entry .buttons { width: 100%; margin: 0 0 4px calc(var(--box) + 12px); gap: 6px; }
 .closing .entry .buttons button { padding: 6px 11px; color: var(--soft); font-size: 15px; font-weight: 500; }
@@ -471,8 +481,9 @@ button.danger { background: var(--danger); color: var(--bg); }
 .closing .entry[aria-pressed='true'] { background: var(--select); }
 .closing .entry[aria-pressed='true'] > svg { fill: color-mix(in srgb, var(--flag) 25%, transparent); }
 .closing form { display: flex; gap: 8px; margin: 4px 0 8px; }
+.closing form input { font-size: max(16px, 1rem); }
 .closing form button { padding: 7px 13px; border-radius: 9px; background: var(--panel); font-weight: 550; }
-.closing .actions { position: sticky; bottom: 0; margin: auto -20px 0; padding: 12px 20px 16px; background: var(--raised); }
+.closing .actions { flex: none; margin-top: auto; padding: 12px 20px 16px; }
 .check-in .drop { margin-right: auto; color: var(--danger); }
 .goal { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .goal input { width: 5.5em; }
@@ -574,13 +585,16 @@ kbd { font: inherit; }
   .menu, .sheet { animation: slide-up 0.24s cubic-bezier(0.2, 0.9, 0.3, 1); }
   /* What goes on to the next step is always in the same place, under the thumb. */
   .closing { min-height: 100%; }
-  @media (max-width: 380px) { .closing .entry .buttons { margin-left: 0; } }
+  @media (max-width: 380px) {
+    .closing .entry .buttons { margin-left: 0; }
+    .closing .actions { padding-inline: 8px; }
+  }
   .veil:has(> .closing) { padding-bottom: calc(16px + var(--lift, 0px)); }
   .veil:has(> .sheet) { align-items: end; padding: 0 0 var(--lift, 0px); }
   .sheet { border-radius: 18px 18px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
   .menu > strong { display: block; padding: 4px 10px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .menu .list { display: grid; grid-template-columns: 1fr 1fr; gap: 0 6px; }
-  .menu .list button { min-height: 44px; }
+  .menu .list button, .draft-recovery button { min-height: 44px; }
   .menu .split { margin-top: 0; }
   .menu .split::before { content: none; }
 }
@@ -639,6 +653,9 @@ kbd { font: inherit; }
 .earlier:hover { color: var(--ink); }
 .earlier:not(:has(+ .appointments)) { margin-bottom: 12px; }
 .appointments li { display: flex; align-items: baseline; gap: 12px; padding: 5px 0; }
+.appointments li.planned { display: block; }
+.appointments .planned a.block { width: fit-content; padding-block: 9px; }
+.appointments .planned .entry { border: 0; }
 .appointments time { flex: none; width: 66px; color: var(--soft); font-size: 14px; font-variant-numeric: tabular-nums; }
 .appointments span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .appointments small { display: block; color: var(--soft); font-size: 13px; }
@@ -784,6 +801,9 @@ small.asked { display: block; margin: 4px 0 0; color: var(--soft); font-size: 13
 .planning li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; }
 .planning b { color: var(--soft); font-weight: 400; }
 .planning span { min-width: 0; overflow-wrap: anywhere; }
+.planning .blocks { margin-top: 10px; font-size: 1rem; overflow-wrap: anywhere; }
+.planning .blocks button { max-width: 100%; min-height: 44px; white-space: normal; text-align: left; }
+.planning .blocks input { width: 9em; max-width: calc(100% - 16px); min-height: 44px; margin-inline: 8px; padding: 7px; border: 1px solid var(--line); border-radius: 6px; }
 .planning p { display: flex; flex-wrap: wrap; gap: 0 18px; margin: 8px 0 0; }
 .planning a { padding: 6px 0; color: var(--accent); }
 

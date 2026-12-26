@@ -7,7 +7,7 @@ import { createStore } from './store.ts';
 
 export type Theme = 'auto' | 'light' | 'dark';
 /** The parts of the settings, by their titles. */
-export type PartName = 'Your server' | 'Appearance' | 'Reminders' | 'Add from anywhere' | 'Lock' | 'Save a web page' | 'Calendars' | 'Weather' | 'Links' | 'Voice notes'
+export type PartName = 'Your server' | 'Appearance' | 'Draft recovery' | 'Reminders' | 'Add from anywhere' | 'Lock' | 'Save a web page' | 'Calendars' | 'Weather' | 'Links' | 'Voice notes'
   | 'LubeLogger' | 'Paperless' | 'Other services' | 'Backups' | 'Copy and export' | 'Bring things over' | 'Signing in' | 'Signed-in devices' | 'Agents';
 
 export interface PickerRequest {
@@ -52,7 +52,7 @@ export interface UiState {
   menu: { key: string; x: number; y: number; all?: boolean; back?: () => void } | null;
   picker: PickerRequest | null;
   /** `seen` is the text that `start` and `end` are about; it may change while the dialog is open. */
-  datePicker: { key: string; field: TextField; seen: string; start: number; end: number; date: string | null; repeat: string | null } | null;
+  datePicker: { ids?: string[]; key: string; field: TextField; seen: string; start: number; end: number; date: string | null; repeat: string | null } | null;
   /** The key of the row whose earlier versions are shown. */
   history: string | null;
   /** The to-do that is changed on a page like Today. */

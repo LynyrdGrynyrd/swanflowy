@@ -1,0 +1,324 @@
+import { readFileSync } from 'node:fs';
+import type { Page } from '@playwright/test';
+import { readZip } from '../app/src/data/zip.ts';
+import { bullet, expect, part, synced, test, write } from './fixtures.ts';
+
+const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
+const words = (page: Page) => box(page).getByRole('textbox');
+const resume = (page: Page) => page.getByRole('button', { name: 'Continue draft', exact: true });
+const quick = async (page: Page) => {
+  await expect(page.locator('.sync')).toBeVisible();
+  await page.keyboard.press('Control+j');
+  await expect(words(page)).toBeFocused();
+};
+const enable = async (page: Page) => {
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('heading', { name: 'Draft recovery' }).click();
+  await page.getByRole('button', { name: 'Keep drafts on this device' }).click();
+  await expect(page.getByRole('button', { name: 'Turn off draft recovery' })).toBeVisible();
+  await page.getByRole('link', { name: 'Home' }).click();
+};
+
+// Read back what would be left after a crash, separately from the open tab's memory.
+function saved(page: Page) {
+  return page.evaluate(() => new Promise<string[] | null>((resolve, reject) => {
+    const db = indexedDB.open('swanflowy');
+    db.onerror = () => reject(db.error);
+    db.onsuccess = () => {
+      const data = db.result.transaction('meta').objectStore('meta').get('drafts');
+      data.onsuccess = () => resolve(data.result?.items.map((d: { text: string }) => d.text).sort() ?? null);
+      data.onerror = () => reject(data.error);
+      db.result.close();
+    };
+  }));
+}
+
+test('drafts stay off by default and a device can recover an unsent note offline', async ({ app, device, browserName }) => {
+  const other = await device();
+  await quick(app);
+  await words(app).fill('Never stored');
+  await words(app).press('Escape');
+  expect(await saved(app)).toBeNull();
+  await app.reload();
+  await enable(app);
+  await synced(app);
+  await app.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await app.context().setOffline(true);
+  await quick(app);
+  await expect(words(app)).toHaveValue('');
+  await box(app).getByRole('radio', { name: 'Note' }).click();
+  await words(app).fill('Take the ferry\nBring tickets');
+  await expect.poll(() => saved(app)).toEqual(['Take the ferry\nBring tickets']);
+  const next = await app.context().newPage();
+  const url = app.url();
+  if (browserName === 'chromium') {
+    // A hard stop gives the page no opportunity to save anything else.
+    const session = await app.context().newCDPSession(app);
+    const crash = app.waitForEvent('crash');
+    void session.send('Page.crash').catch(() => {});
+    await crash;
+  }
+  await app.close();
+  await next.goto(url);
+  await next.getByRole('link', { name: 'Ideas' }).click();
+  await quick(next);
+  await expect(words(next)).toHaveValue('');
+  await expect(resume(next)).toHaveCount(0);
+  await words(next).press('Escape');
+  await next.getByRole('link', { name: 'Home' }).click();
+  await quick(next);
+  await resume(next).click();
+  await expect(words(next)).toHaveValue('Take the ferry\nBring tickets');
+  await expect(words(next)).toBeFocused();
+  await expect(box(next).getByRole('radio', { name: 'Note' })).toBeChecked();
+  await quick(other);
+  await expect(words(other)).toHaveValue('');
+  expect(await saved(other)).toBeNull();
+  await box(next).getByRole('button', { name: 'Add', exact: true }).click();
+  await expect.poll(() => saved(next)).toEqual([]);
+  await next.context().setOffline(false);
+  await synced(next);
+  await next.reload();
+  await quick(next);
+  await expect(resume(next)).toHaveCount(0);
+  await expect(words(next)).toHaveValue('');
+});
+
+test('two tabs keep separate drafts and clearing one leaves the other alone', async ({ app }) => {
+  await enable(app);
+  const other = await app.context().newPage();
+  await other.goto(app.url());
+  await quick(app);
+  await words(app).fill('First');
+  await expect.poll(() => saved(app)).toEqual(['First']);
+  await quick(other);
+  await expect(words(other)).toHaveValue('');
+  await words(other).fill('Second');
+  await expect.poll(() => saved(app)).toEqual(['First', 'Second']);
+  await words(other).fill('');
+  await expect.poll(() => saved(app)).toEqual(['First']);
+  await app.close();
+  await other.reload();
+  await quick(other);
+  await resume(other).click();
+  await expect(words(other)).toHaveValue('First');
+  await other.getByRole('button', { name: 'Discard draft', exact: true }).click();
+  await expect.poll(() => saved(other)).toEqual([]);
+  await expect(words(other)).toHaveValue('');
+});
+
+test('the unfinished priority is offered for its own day and is only added once', async ({ app }) => {
+  await enable(app);
+  await app.clock.setFixedTime(new Date('2027-06-11T19:00:00'));
+  await app.getByRole('link', { name: 'Today' }).click();
+  const close = app.getByRole('button', { name: 'Close the day…' });
+  const first = app.getByLabel('Something new for tomorrow');
+  await close.click();
+  await first.fill('Reserve the court');
+  await expect.poll(() => saved(app)).toEqual(['Reserve the court']);
+  await app.reload();
+  await close.click();
+  await expect(first).toHaveValue('');
+  await resume(app).click();
+  await expect(first).toHaveValue('Reserve the court');
+  await first.press('Enter');
+  await expect.poll(() => saved(app)).toEqual([]);
+  await expect(app.getByRole('dialog').getByText('Reserve the court')).toHaveCount(1);
+  await app.getByRole('button', { name: 'Stop here' }).click();
+  await close.click();
+  await expect(resume(app)).toHaveCount(0);
+  await expect(app.getByRole('dialog').getByText('Reserve the court')).toHaveCount(1);
+});
+
+test('turning recovery off clears every saved copy without taking words out of an open field', async ({ app }) => {
+  await enable(app);
+  const other = await app.context().newPage();
+  await other.goto(app.url());
+  // Give the newly opened tab keyboard focus before using the shortcut.
+  await other.getByRole('button', { name: 'Quick add', exact: true }).focus();
+  await quick(other);
+  await words(other).fill('Keep the window open');
+  await expect.poll(() => saved(app)).toEqual(['Keep the window open']);
+  await app.getByRole('link', { name: 'Settings' }).click();
+  await app.getByRole('heading', { name: 'Draft recovery' }).click();
+  await app.getByText('Read saved drafts (1)').click();
+  await expect(app.locator('.draft-copy')).toContainText('Keep the window open');
+  const turnOff = app.getByRole('button', { name: 'Turn off draft recovery' });
+  await turnOff.click();
+  await app.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(await saved(app)).toEqual(['Keep the window open']);
+  await turnOff.click();
+  await app.getByRole('button', { name: 'Delete drafts and turn off' }).click();
+  await expect.poll(() => saved(app)).toBeNull();
+  await expect(box(other).locator('.draft-recovery')).toHaveCount(0);
+  await expect(words(other)).toHaveValue('Keep the window open');
+  await words(other).fill('Still private');
+  await app.getByRole('button', { name: 'Keep drafts on this device' }).click();
+  await expect(box(other).locator('.draft-recovery')).toBeVisible();
+  expect(await saved(app)).toEqual([]);
+  await words(other).fill('New words after the choice');
+  await expect.poll(() => saved(app)).toEqual(['New words after the choice']);
+});
+
+test('signing out clears drafts even while another tab is writing', async ({ app }) => {
+  await enable(app);
+  const other = await app.context().newPage();
+  await other.goto(app.url());
+  await quick(other);
+  await words(other).pressSequentially('Private words');
+  await expect.poll(() => saved(app)).toEqual(['Private words']);
+  await app.getByRole('link', { name: 'Settings' }).click();
+  await app.getByRole('heading', { name: 'Signed-in devices' }).click();
+  await app.getByRole('button', { name: 'Sign out here' }).click();
+  await expect(app.getByText(/also deletes saved drafts/)).toBeVisible();
+  await app.getByRole('button', { name: 'Sign out', exact: true }).click();
+  for (const page of [app, other]) {
+    await expect(page.locator('.welcome')).toBeVisible();
+    expect(await saved(page)).toBeNull();
+  }
+});
+
+test('an interrupted save leaves the previous draft intact and shows when writing works again', async ({ app }) => {
+  await enable(app);
+  await quick(app);
+  await words(app).fill('Previous');
+  await expect(box(app)).toContainText('Draft saved on this device');
+  await app.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === 'meta' && key === 'drafts') {
+        IDBObjectStore.prototype.put = put;
+        this.transaction.abort();
+      }
+      return put.call(this, value, key);
+    };
+  });
+  await words(app).fill('Unfinished');
+  await expect(box(app).getByRole('alert')).toContainText('Couldn’t save');
+  expect(await saved(app)).toEqual(['Previous']);
+  await expect(words(app)).toHaveValue('Unfinished');
+  await words(app).fill('Finished');
+  await expect(box(app)).toContainText('Draft saved on this device');
+  expect(await saved(app)).toEqual(['Finished']);
+});
+
+test('only one tab can continue the same draft, with a reminder to attach the file again', async ({ app }) => {
+  await enable(app);
+  await quick(app);
+  const chooser = app.waitForEvent('filechooser');
+  await box(app).getByRole('button', { name: 'Attach file' }).click();
+  await (await chooser).setFiles({ name: 'tickets.txt', mimeType: 'text/plain', buffer: Buffer.from('two seats') });
+  await expect(box(app)).toContainText('tickets.txt');
+  await words(app).fill('Print these');
+  await expect(box(app)).toContainText('Draft saved on this device');
+  await app.reload();
+  const other = await app.context().newPage();
+  await other.goto(app.url());
+  for (const page of [app, other]) {
+    await quick(page);
+    await expect(resume(page)).toBeVisible();
+  }
+  await resume(other).click();
+  await expect(words(other)).toHaveValue('Print these');
+  await expect(box(other)).toContainText('Choose the files again.');
+  await expect(box(other)).not.toContainText('tickets.txt');
+  await resume(app).click();
+  await expect(resume(app)).toHaveCount(0);
+  await expect(words(app)).toHaveValue('');
+  await words(app).fill('Another list');
+  await expect.poll(() => saved(app)).toEqual(['Another list', 'Print these']);
+});
+
+test('discarding an unfinished capture also removes the files meant for it', async ({ app }) => {
+  await enable(app);
+  await quick(app);
+  const chooser = app.waitForEvent('filechooser');
+  await box(app).getByRole('button', { name: 'Attach file' }).click();
+  await (await chooser).setFiles({ name: 'old.txt', mimeType: 'text/plain', buffer: Buffer.from('earlier') });
+  await expect(box(app)).toContainText('old.txt');
+  await words(app).fill('Old');
+  await box(app).getByRole('button', { name: 'Discard draft' }).click();
+  await expect(words(app)).toHaveValue('');
+  await expect(box(app)).not.toContainText('old.txt');
+  await expect(box(app).getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+  await expect.poll(() => saved(app)).toEqual([]);
+});
+
+test('after a move from Today the draft comes back at its chosen destination', async ({ app }) => {
+  await write(app, 'Projects');
+  await enable(app);
+  const moveTo = async (name: string) => {
+    await box(app).locator('.place').click();
+    await app.getByRole('option', { name, exact: true }).click();
+    await expect(box(app).locator('.place')).toHaveText('Goes to ' + name);
+    await expect(box(app)).toContainText('Draft saved on this device');
+    await app.reload();
+  };
+  await app.getByRole('link', { name: 'Today' }).click();
+  await quick(app);
+  await words(app).fill('Take a photo');
+  await moveTo('Projects');
+  await app.getByRole('link', { name: 'Home' }).click();
+  await bullet(app, 'Projects').locator('> .line .bullet').click();
+  await expect(app.locator('.title .text')).toHaveText('Projects');
+  await quick(app);
+  await resume(app).click();
+  await expect(words(app)).toHaveValue('Take a photo');
+  await expect(box(app).getByTitle('No date')).toHaveText('Today');
+  await moveTo('Notes');
+  await app.getByRole('link', { name: 'Notes' }).click();
+  await quick(app);
+  await resume(app).click();
+  await expect(words(app)).toHaveValue('Take a photo');
+  await expect(box(app).getByRole('radio', { name: 'To-do' })).toBeChecked();
+  await expect(box(app).locator('.place')).toHaveText('Goes to Notes');
+  await words(app).press('Enter');
+  await expect(bullet(app, 'Take a photo')).toBeVisible();
+  await expect.poll(() => saved(app)).toEqual([]);
+});
+
+test('copies omit unsubmitted drafts and opening a share does not replace them', async ({ app, server }) => {
+  await write(app, 'Export this outline');
+  await enable(app);
+  await quick(app);
+  await words(app).fill('Private draft');
+  await expect(box(app)).toContainText('Draft saved on this device');
+  await words(app).press('Escape');
+  await app.goto(server.url + '/#/add?as=todo&text=From%20outside');
+  await expect(words(app)).toHaveValue('From outside');
+  await words(app).fill('External draft');
+  await words(app).press('Escape');
+  expect(await saved(app)).toEqual(['Private draft']);
+  await app.getByRole('link', { name: 'Settings' }).click();
+  await part(app, 'Copy and export');
+  const download = app.waitForEvent('download');
+  await app.getByRole('button', { name: 'Save a copy' }).click();
+  const files = await readZip(new Blob([new Uint8Array(readFileSync(await (await download).path()))]));
+  expect(files.map((file) => file.name).sort()).toEqual(['for-other-apps.opml', 'swanflowy.json']);
+  for (const file of files) {
+    const text = await (await file.read()).text();
+    expect(text).toContain('Export this outline');
+    expect(text).not.toContain('Private draft');
+    expect(text).not.toContain('External draft');
+  }
+});
+
+test('Add keeps the draft if the outline cannot be saved offline', async ({ app }) => {
+  await enable(app);
+  await synced(app);
+  await app.context().setOffline(true);
+  await quick(app);
+  await words(app).fill('Keep until written');
+  await expect(box(app)).toContainText('Draft saved on this device');
+  await app.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'ops') throw new DOMException('Disk full', 'QuotaExceededError');
+      return put.apply(this, args);
+    };
+  });
+  await words(app).press('Enter');
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /Disk full/);
+  await expect(app.locator('.toast')).toContainText('Couldn’t remove the saved draft');
+  expect(await saved(app)).toEqual(['Keep until written']);
+});
