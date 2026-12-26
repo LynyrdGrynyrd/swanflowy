@@ -33,7 +33,7 @@ import { PLACES, type Page } from './places.ts';
 import { caretNow, focusLater, isApart, isTitle, selectedRows } from './screen.ts';
 import { useStore } from './store.ts';
 import { CLOSED, openBox, openCapture, setPreference, ui, UNSELECTED } from './ui.ts';
-import { isCovered } from './Veil.tsx';
+import { isCovered, onePress } from './Veil.tsx';
 
 type Gate = 'checking' | 'sign-in' | 'welcome' | 'open';
 
@@ -124,6 +124,7 @@ function Main() {
   const state = useStore(sync, (s) => s.state);
   const day = useToday();
   useEffect(globalKeys, []);
+  useEffect(onePress, []);
   useEffect(backButton, []);
   useEffect(liftAboveKeyboard, []);
   useEffect(keepGoing, []);

@@ -74,6 +74,31 @@ test('Enter splits, Backspace joins', async ({ app }) => {
   expect(await focusedText(app)).toBe('|One twoThree');
 });
 
+test('Enter puts a new bullet in the place of what is selected, in one step', async ({ app }) => {
+  await write(app, 'One two three');
+  const undone = async () => {
+    await app.keyboard.press('Control+z');
+    await expectOutline(app, 'One two three');
+  };
+  await caretIn(app, 'One', 4);
+  for (let i = 0; i < 4; i++) await app.keyboard.press('Shift+ArrowRight');
+  await app.keyboard.press('Enter');
+  await expect.poll(() => outlineOf(app)).toEqual(['One ', 'three']);
+  expect(await focusedText(app)).toBe('|three');
+  await undone();
+  // At the beginning the new one is above, and with all of it nothing is left.
+  await caretIn(app, 'One', 0);
+  for (let i = 0; i < 4; i++) await app.keyboard.press('Shift+ArrowRight');
+  await app.keyboard.press('Enter');
+  await expect.poll(() => outlineOf(app)).toEqual(['', 'two three']);
+  await undone();
+  await caretIn(app, 'One');
+  await app.keyboard.press('Control+a');
+  await app.keyboard.press('Enter');
+  await expect.poll(() => outlineOf(app)).toEqual(['', '']);
+  await undone();
+});
+
 test('Enter on an open bullet starts a child', async ({ app }) => {
   await write(app, `
     Parent

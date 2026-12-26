@@ -129,6 +129,40 @@ jobs:
           curl -fsS http://127.0.0.1:8420 > /dev/null
           if curl -s "$network" > /dev/null; then echo 'The network can still reach it'; exit 1; fi
           docker rm -f swanflowy
+      # The browser tests bring notes from older versions into this one. This is about the installer, and the way back in the README.
+      - name: It updates an old version that is in use, and goes back to it
+        run: |
+          mkdir older && cd older
+          printf 'services:\n  swanflowy:\n    image: ghcr.io/lynyrdgrynyrd/swanflowy:0.11.0\n' > ../0.11.0.yml
+          install() { ../install.sh --folder "$PWD"; }
+          version() { docker compose exec -T swanflowy wget -qO- http://127.0.0.1:8420/api/status | grep "\"version\":\"$1\".*\"setUp\":true"; }
+          # Each backup also has it all in words.
+          everything() { docker compose exec -T swanflowy swanflowy backup > /dev/null; sudo sh -c 'cat "$(ls -t data/backups/*manual*.opml | head -n 1)"'; }
+
+          cp ../0.11.0.yml docker-compose.override.yml
+          PULL=missing install | tee installed.txt
+          code=$(grep -oE '[[:alnum:]]{4}-[[:alnum:]]{4}-[[:alnum:]]{4}' installed.txt)
+          curl -fsS http://localhost:8420/api/setup -H 'X-Swanflowy: 1' -H 'Content-Type: application/json' -d "{\"code\":\"$code\",\"password\":\"only for this test\"}"
+          key=$(docker compose exec -T swanflowy swanflowy add-agent Robo | grep -oE 'swan_[A-Za-z0-9_-]+' | head -n 1)
+          for what in '{"text":"Call Ana @2030-01-02 09:30 every week","kind":"todo"}' '{"text":"Ünï 🦢 <b> & \"so on\"","kind":"idea"}'; do
+            curl -fsS http://localhost:8420/api/v1/add -H "Authorization: Bearer $key" -H 'Content-Type: application/json' -d "$what"
+          done
+          everything > before.opml
+          grep 'Call Ana' before.opml
+          # How its own installer left it.
+          sudo chmod 755 data
+
+          rm docker-compose.override.yml
+          install | grep 'Now only the server can'
+          version "$(sed -n 's/^  "version": "\(.*\)",/\1/p' ../package.json)"
+          test "$(stat -c %a data)" = 700
+          curl -fsS http://localhost:8420/api/v1/search -H "Authorization: Bearer $key" -H 'Content-Type: application/json' -d '{"query":"Ana"}' | grep '09:30 every week'
+
+          cp ../0.11.0.yml docker-compose.override.yml
+          install | grep 'up to date'
+          version 0.11.0
+          everything | diff before.opml -
+          docker rm -f swanflowy
       - name: On a NAS it goes next to the other Docker apps
         run: |
           sudo mkdir -p /volume1/docker && sudo chown "$USER" /volume1/docker
