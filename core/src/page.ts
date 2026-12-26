@@ -1,4 +1,4 @@
-import { describeDate, formatDate, joinDue } from './dates.ts';
+import { dayInWords, formatDate, joinDue } from './dates.ts';
 import { escapeXml, unescapeXml } from './formats.ts';
 import { isMoments } from './lists.ts';
 import type { Outline } from './outline.ts';
@@ -92,7 +92,7 @@ export function toPage(o: Outline, id: string, { showDone, contents, now = new D
       : /^h\d$/.test(node.kind) ? `<h${Number(node.kind[1]) + 1}>${inline(node.text)}</h${Number(node.kind[1]) + 1}>`
       : node.kind === 'todo' ? `<label><input type="checkbox"${node.done === null ? '' : ' checked'}><span>${inline(node.text)}</span></label>`
       : inline(node.text);
-    const day = isMoments(o, node.parent) ? `<p class="note">${describeDate(formatDate(new Date(node.created)), new Date(0), 'en-US')}</p>` : '';
+    const day = isMoments(o, node.parent) ? `<p class="note">${dayInWords(formatDate(new Date(node.created)))}</p>` : '';
     // The same bullet can be there more than once. Links lead to the first.
     const anchor = written.has(node.id) ? '' : ` id="${escapeXml(node.id)}"`;
     written.add(node.id);

@@ -8,11 +8,12 @@ test('the menu of a bullet shows what is used most, and the rest after More…',
   await phone.locator('.text', { hasText: 'Piranesi' }).tap();
   await actions.tap();
   const lines = phone.locator('.menu .list span');
+  await expect(inMenu(phone, 'Priority 1'), 'only for a to-do').toHaveCount(0);
   await expect(lines).toHaveText(['Complete', 'To-do', 'Add note', 'Date or reminder…', 'Attach file…', 'Select several', 'Move to…', 'More…', 'Delete']);
   await inMenu(phone, 'More…').tap();
   await expect(inMenu(phone, 'More…')).toHaveCount(0);
   await expect(lines.last()).toHaveText('Delete');
-  for (const name of ['Star', 'Duplicate', 'Copy link', 'History…', 'Heading 1']) await expect(inMenu(phone, name)).toBeVisible();
+  for (const name of ['Star', 'Duplicate', 'Copy link', 'History…', 'Heading 1', 'Priority 1']) await expect(inMenu(phone, name)).toBeVisible();
   // Each menu starts short again.
   await phone.keyboard.press('Escape');
   await actions.tap();
@@ -23,13 +24,19 @@ test('the menu of a bullet shows what is used most, and the rest after More…',
   await synced(phone);
   await expectOutline(app, 'Piranesi');
   await bullet(app, 'Piranesi').locator('.bullet').first().click({ button: 'right' });
-  for (let i = 0; i < 2; i++) await app.keyboard.press('ArrowUp');
+  await app.keyboard.press('ArrowUp');
   await expect(app.locator(':focus')).toContainText('Delete');
   await app.keyboard.press('ArrowUp');
   await app.keyboard.press('Enter');
   await expect(app.getByRole('menuitemradio', { name: 'To-do' })).toBeVisible();
   await app.getByRole('menuitemradio', { name: 'To-do' }).press('Enter');
   await expect(bullet(app, 'Piranesi').getByRole('checkbox')).toBeVisible();
+  // Now it has priorities. They are one line, above the others.
+  await bullet(app, 'Piranesi').locator('.bullet').first().click({ button: 'right' });
+  await app.keyboard.press('ArrowUp');
+  await app.keyboard.press('ArrowRight');
+  await app.keyboard.press('Enter');
+  await expect(bullet(app, 'Piranesi').locator('> .line')).toHaveClass(/ p\d/);
 });
 
 test('settings: one line for each part, which says how it stands', async ({ app, server }) => {

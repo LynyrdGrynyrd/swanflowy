@@ -52,12 +52,12 @@ test('quick add says which date it understood once the typing is over, and at on
   await phone.keyboard.type('Call Ana tomorrow 9am p1', { delay: 20 });
   await expect(region).toHaveText('Priority 1, Tomorrow 9:00 AM');
   await phone.keyboard.press('Enter');
-  await expect(region).toHaveText('Added to Inbox');
+  await expect(region).toHaveText('Added to Inbox, for tomorrow 9:00 AM');
   await phone.keyboard.type('Milk');
   await phone.keyboard.press('Enter');
   await expect(region).toHaveText('Added to Inbox');
   // Nothing in the middle of a word, and the same message again for the next one.
-  expect(await said.jsonValue()).toEqual(['Priority 1, Tomorrow 9:00 AM', 'Added to Inbox', '', 'Added to Inbox']);
+  expect(await said.jsonValue()).toEqual(['Priority 1, Tomorrow 9:00 AM', 'Added to Inbox, for tomorrow 9:00 AM', '', 'Added to Inbox']);
 });
 
 test('notes have a page of their own, from the beginning', async ({ app, device }) => {
@@ -101,9 +101,10 @@ test('notes, ideas, choosing a place, and a box closed by accident', async ({ ap
   await write(app, 'Projects');
   await app.getByRole('button', { name: 'Quick add' }).click();
   await box(app).getByRole('radio', { name: 'Note' }).click();
-  await field(app).fill('Paint\ngreen\nblue tomorrow');
+  await field(app).fill('Paint\ngreen\nblue');
   await app.keyboard.press('Escape');
   await app.keyboard.press('Control+j');
+  await app.keyboard.type(' tomorrow');
   await expect(field(app)).toHaveValue('Paint\ngreen\nblue tomorrow');
   await box(app).getByRole('radio', { name: 'Note' }).click();
   await box(app).locator('.place').click();

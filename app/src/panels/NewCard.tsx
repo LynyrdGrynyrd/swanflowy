@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { addCard, formatDate, spendUntil } from '@swanflowy/core';
 import { openBullet } from '../address.ts';
 import { outline } from '../data/engine.ts';
@@ -22,7 +22,6 @@ function Box({ page }: { page: string }) {
   // It follows the day before it, until it is changed.
   const [chosen, choose] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
-  const typed = useRef(false);
 
   const save = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -33,12 +32,14 @@ function Box({ page }: { page: string }) {
     run(drafts);
     close();
     toast(`Added to ${nameOf(column)}`, { label: 'Open', run: () => openBullet(card) }, 4000);
+    // On a phone, that column is half beside the screen.
+    requestAnimationFrame(() => document.querySelector(`.card[data-key$="${card}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' }));
   };
 
   return (
-    <Veil close={() => typed.current || close()} escape={close}>
+    <Veil close={close} form>
       <div className="dialog check-in" role="dialog" aria-label="New card or account">
-        <form className="stack" onSubmit={save} onChange={() => { typed.current = true; }}>
+        <form className="stack" onSubmit={save}>
           <label>Name<input name="name" required pattern=".*\S.*" title="A name, such as Blue card" maxLength={60} autoFocus autoComplete="off" autoCapitalize="words" placeholder="Blue card" /></label>
           <div className="pair">
             <label>Opened on<input type="date" required min="1980-01-01" max={today} value={opened} onChange={(e) => setOpened(e.target.value)} /></label>

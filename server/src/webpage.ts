@@ -77,8 +77,20 @@ export async function open(address: string, { headers: asked, body, signal, allo
   }
 }
 
-/** What it answers, unpacked. */
-export function bodyOf(response: IncomingMessage): AsyncIterable<Buffer> {
+/** What it answers, unpacked, until that is enough. One of more than `most` bytes is cut off after them. */
+export async function fileIn(response: IncomingMessage, most: number, isEnough = (_part: Buffer) => false): Promise<Buffer> {
+  const parts: Buffer[] = [];
+  let size = 0;
+  for await (const part of bodyOf(response)) {
+    parts.push(part);
+    size += part.length;
+    if (size > most || isEnough(part)) break;
+  }
+  response.destroy();
+  return Buffer.concat(parts);
+}
+
+function bodyOf(response: IncomingMessage): AsyncIterable<Buffer> {
   const unpack = { gzip: createGunzip, br: createBrotliDecompress, deflate: createInflate }[response.headers['content-encoding'] ?? ''];
   // Without a listener, what goes wrong when we stop reading would stop the server.
   return unpack ? pipeline(response, unpack(), () => {}) : response;
@@ -95,15 +107,7 @@ export async function readPage(address: string, withText: boolean, signal: Abort
     response.destroy();
     return null;
   }
-  const parts: Buffer[] = [];
-  let size = 0;
-  for await (const part of bodyOf(response)) {
-    parts.push(part);
-    size += part.length;
-    if (size > MOST || (!withText && part.includes('</head'))) break;
-  }
-  response.destroy();
-  const html = decode(Buffer.concat(parts), type);
+  const html = decode(await fileIn(response, MOST, (part) => !withText && part.includes('</head')), type);
   return { title: titleIn(html, host), text: withText ? textIn(html) : '' };
 }
 

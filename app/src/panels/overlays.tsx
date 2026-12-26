@@ -114,7 +114,8 @@ export function ContextMenu() {
     <Veil close={close} clear>
       <div className="popup menu" ref={ref} role="menu" aria-label="Actions" onKeyDown={onKeyDown}>
         <strong>{rows.length > 1 ? `${rows.length} bullets` : labelOf(row.cid)}</strong>
-        {strip('priority', 'Priority')}
+        {/* For what is no to-do, it is among the rest. */}
+        {(!short || node.kind === 'todo' || node.priority) && strip('priority', 'Priority')}
         {menu.all && strip('kind', 'Kind')}
         <div className="list">
           {plain.map((c, i) => (

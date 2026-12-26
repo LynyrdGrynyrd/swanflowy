@@ -19,6 +19,8 @@ test('questions of the journal: asked on Today, answered in a line, and read tog
   await dialog.getByRole('button', { name: 'Grateful for' }).click();
   await expect(dialog.getByRole('radio', { name: 'In words' })).toBeChecked();
   await dialog.getByLabel('Question').fill('What was good today?');
+  // A click beside the box does not throw that away.
+  await app.locator('.veil').click({ position: { x: 8, y: 8 } });
   await press(app, 'Add');
 
   await go(app, '#/today');
@@ -200,12 +202,18 @@ test('trends and goals: by the week and the month, in a row, and how it is going
 
 test('a notebook: a bullet in the notes that is in the menu, and takes notes', async ({ app }) => {
   await go(app, '#/notes');
+  // The first notes need none.
+  await expect(app.getByRole('button', { name: 'Start writing' })).toBeVisible();
+  await expect(app.getByRole('button', { name: 'New notebook' })).toHaveCount(0);
+  await write(app, 'Sizes');
   await press(app, 'New notebook');
   await app.keyboard.press('Escape');
   await press(app, 'New notebook');
   await app.keyboard.type('Recipes');
   await app.keyboard.press('Enter');
   await expect(app.locator('.title .text')).toHaveText('Recipes');
+  await app.keyboard.type('From Ana');
+  await expectOutline(app, 'From Ana');
   await expect(app.locator('.trail')).toContainText('Notes');
   await expect(inMenu(app, 'Recipes')).toBeVisible();
   await app.keyboard.press('Control+j');
@@ -213,7 +221,9 @@ test('a notebook: a bullet in the notes that is in the menu, and takes notes', a
   await app.keyboard.type('Pancakes\n3 eggs, *milk*');
   await app.keyboard.press('Control+Enter');
   // As in the notes, there is a title and how it goes on.
-  await expectOutline(app, '    + Pancakes');
+  await expectOutline(app, `
+    From Ana
+    + Pancakes`);
   await expect(app.locator('.first-line')).toHaveText('3 eggs, milk');
   await inMenu(app, 'Notes').click();
   await expect(bullet(app, 'Recipes')).toBeVisible();
@@ -305,6 +315,7 @@ test('a page for cards and bonuses: a name is enough, also without a network, an
   await expect(form).toHaveCount(0);
   const toast = phone.locator('.toast');
   await expect(toast).toContainText('Added to Working on it');
+  await expect(phone.locator('.card')).toBeInViewport({ ratio: 1 });
   // The board says what comes next, and the card has all of it.
   await expect(phone.locator('.next')).toContainText('Meet the spending');
   await toast.getByRole('button', { name: 'Open' }).tap();

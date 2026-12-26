@@ -183,3 +183,48 @@ difference to 0.14.0.
 **Could not be checked here**
 
 - A real phone, and Safari. The times are from Chromium on a computer.
+
+## Run 5, December 2026 (starting from `ed9d930`, which is 0.18.0)
+
+A new wiring diagram, one reader for the code, and one person's first hour with the app, compared with 0.14.1 without knowing which was which.
+
+**Fixed: knots**
+
+1. Which reminder rings when was worked out by the browser and again by the server → `ringsOf` in `core/src/text.ts`.
+2. Paperless and LubeLogger each had their own address, key, time limit and errors → `askService` and `homeOf` in `server/src/service.ts`.
+3. A tap beside a form that is half filled in: two boxes stayed open, and the one for a check-in threw the words away → `form` of `Veil`.
+4. The files of a page were read by two loops, one for each way to share it → `readFiles`.
+5. *Today* and the plans each picked and sorted what is due → `agendaOfDates`.
+6. The form that connects a service was there twice → `Connection`.
+7. A button that asks for a name was there twice, and one took a name of only spaces → `NameForm`.
+8. `desk.ts` did four things. What an undo may touch is in `undo.ts` now, without the database. It guessed from a second picture of the tree
+   what each step would leave. Now each step is done before the next one is asked for, and it looks at the tree itself.
+9. The desk and the tools of the agents needed each other. Now only the tools need the desk.
+10. A list was found by its name in two ways. A fill-up and a car from LubeLogger missed one that was on Home as a mirror, or had a colon after
+    its name, and made it again → `insideNamed`.
+
+**Fixed: what was wrong besides**
+
+- The line *In LubeLogger* under a fill-up counted as somebody going on with it, and then neither the agent nor its owner could undo it.
+- An undo left an empty list behind when another agent had deleted something that was moved there.
+- A new notebook begins with its first line. Its button is quieter, and is not there before the first note.
+- Quick add goes on at the end of what was kept, and says the date that it took. A new card is in view on a phone.
+- What was typed after `((` to find a bullet was in the trash afterward.
+- Priorities are after *More…* in the menu of what is no to-do.
+
+**Rolled back:** nothing.
+
+**Left out on purpose**
+
+- One loop for the weather, the links, LubeLogger and the reminders. See run 2.
+- Splitting `tools.ts`, `createApp` and `overlays.tsx`: more files, not less to know.
+- Small copies: the end of a sentence after a date (`tasks.ts`, `tools.ts`), HTML in a text (`formats.ts`, `Editable.tsx`), the name of a passkey and of an
+  app that signs in, and the keys and weekdays of the two calendars.
+- An undo by an agent of a check-in does not wait for the weather that the server wrote there. If it did, the weather would go too.
+
+**Could not be checked here**
+
+- 1: a reminder that arrives in a real browser. Google's push service took a real message, but nobody was there to see it.
+- 2, 6: a real Paperless and a real LubeLogger. The tests have stand-ins.
+- 3, 7: a real phone, Safari and Firefox. GitHub runs some of the tests in WebKit and Firefox.
+- 8: only made-up stories. In 39,000 of them the new undo ended like the old one but for 3, which looked right or did not happen again.

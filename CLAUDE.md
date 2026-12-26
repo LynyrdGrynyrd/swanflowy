@@ -38,6 +38,15 @@ npm run build && npm run e2e -- --trace off    # the browser tests run on what w
 ```
 
 One test: `npx vitest run core/test/text.test.ts`, or `npm run e2e -- --trace off -g "part of its name"`.
+After a change to typing, storage, signing in or out, or the service worker, also run those in WebKit and Firefox. They come
+in Playwright's Docker image, also in a cloud session (start `dockerd` there first):
+
+```sh
+docker run --rm --init --ipc=host -v "$PWD:$PWD" -w "$PWD" \
+  "mcr.microsoft.com/playwright:v$(node -p "require('@playwright/test/package.json').version")-noble" \
+  npx playwright test --config e2e/other-browsers.config.ts --trace off
+```
+
 `npm run apk` also rebuilds `app/dist`, so don't run the browser tests at the same time.
 
 ## A new version
@@ -66,18 +75,21 @@ New features often brought their own copy of something, and then only one of the
 these:
 
 - **A finished file on the server** gets its name with `putInPlace` (`server/src/files.ts`). The address and the key of a
-  service go through `readAddress`, `readKey`, `keepSecret` and `readSecret` (`server/src/secrets.ts`).
+  service go through `readAddress`, `readKey`, `keepSecret` and `readSecret` (`server/src/secrets.ts`), and it is
+  asked with `askService` (`server/src/service.ts`).
 - **A code or a link that works only once** is a `Once` (`server/src/once.ts`).
 - **Another website** is opened by `open` (`server/src/webpage.ts`). It stays out of the home network, unless the owner
   chose the address.
 - **What agents may not see:** `hiddenFrom` and `isWithin` (`core/src/lists.ts`), and `without` (`server/src/private.ts`).
 - **A date in words:** `describeDate`, and `dateInside` in the middle of a sentence. `splitDue` and `joinDue` take one
   with its repeat apart (all in `core/src/dates.ts`).
+- **A list by its name:** `insideNamed` (`core/src/commands.ts`). **Which reminder rings when:** `ringsOf` (`core/src/text.ts`).
 - **What a bullet is called, and where it is:** `nameOf`, `labelOf` and `pathOf` (`app/src/outline/names.ts`).
 - **A link** to a bullet is made by `nodeLink` and read by `linkedId` (`core/src/text.ts`). One to a page of the app takes
   `linkProps` (`app/src/address.ts`).
 - **A form that waits for the server** is an `AskForm`, and a part of the settings asks with `useServer`
-  (`app/src/panels/Part.tsx`). What went wrong is said by `fail` (`app/src/ui.ts`).
+  (`app/src/panels/Part.tsx`). In a box that is filled in, `Veil` gets `form`, so a tap beside it loses nothing. What went
+  wrong is said by `fail` (`app/src/ui.ts`).
 - **What is in one of the app's lists:** `inList` (`core/src/lists.ts`), which knows when the list is in the trash.
 - **Files:** `chooseFiles` and `saveFile` (`app/src/data/files.ts`), on the phone too.
 

@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { addTo, cars, contradicts, describeDate, formatDate, listNamed, ROOT, writeFillUp } from '@swanflowy/core';
+import { useState } from 'react';
+import { addTo, cars, contradicts, describeDate, formatDate, insideNamed, ROOT, writeFillUp } from '@swanflowy/core';
 import { openBullet } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { nameOf } from '../outline/names.ts';
@@ -22,7 +22,6 @@ function Box({ at }: { at?: string }) {
   // The one of last time. Empty is for a car that has no list yet.
   const [id, choose] = useState(at ?? all[0]?.id ?? '');
   const [question, ask] = useState('');
-  const typed = useRef(false);
   const car = all.find((c) => c.id === id);
   const last = car?.fillUps[0];
   const today = formatDate(new Date());
@@ -38,7 +37,7 @@ function Box({ at }: { at?: string }) {
     if (odd) return ask(`Another fill-up has ${miles(odd.odometer)} (${describeDate(odd.day)}). Is ${miles(odometer)} right?`);
     const line = { text: writeFillUp({ day, odometer, gallons: number('gallons'), cost: number('cost'), isFull: data.get('full') !== null }), children: [] };
     const name = String(data.get('name') ?? '').trim();
-    const list = id || listNamed(outline, name);
+    const list = id || insideNamed(outline, ROOT, name);
     const { drafts, ids } = list ? addTo(outline, list, [line], 'first') : addTo(outline, ROOT, [{ text: name, children: [line] }]);
     run(drafts);
     close();
@@ -48,10 +47,9 @@ function Box({ at }: { at?: string }) {
   };
 
   return (
-    // At the pump it is easy to tap beside the box.
-    <Veil close={() => typed.current || close()} escape={close}>
+    <Veil close={close} form>
       <div className="dialog check-in" role="dialog" aria-label="Fill-up">
-        <form className="stack" onSubmit={save} onChange={() => { typed.current = true; ask(''); }}>
+        <form className="stack" onSubmit={save} onChange={() => ask('')}>
           {all.length > 0 && (
             <label>Car
               <select value={id} onChange={(e) => choose(e.target.value)}>

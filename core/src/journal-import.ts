@@ -5,8 +5,7 @@ import { isPlan } from './id.ts';
 import { besides, checkIns, noteOf, readCheckIn, readNumber, tagOf, valuesOf, type CheckIn } from './journal.ts';
 import { openDays } from './lists.ts';
 import type { Outline } from './outline.ts';
-import { fold } from './search.ts';
-import { oneLine } from './text.ts';
+import { fold, oneLine } from './text.ts';
 import { CHECK_INS, JOURNAL, type Draft } from './types.ts';
 
 /**

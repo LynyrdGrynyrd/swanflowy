@@ -377,6 +377,9 @@ test('link to a bullet with [[ and mirror one with ((', async ({ app }) => {
   await linked.locator('button').click();
   await expect(linked).toHaveCount(0);
   await expect(bullet(app, 'Report')).toBeVisible();
+  // What was typed to find them is nowhere, also not in the trash.
+  await app.evaluate(() => { location.hash = '#/trash'; });
+  await expect(app.locator('.page')).toContainText('The trash is empty');
 });
 
 test('[[ makes a page when there is none, and a page shows what mentions it without a link', async ({ app, context }) => {

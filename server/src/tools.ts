@@ -1,11 +1,11 @@
 import {
   addDays, addTo, agenda, blankNode, canMove, CHECK_INS, checkIn, checkIns, dueIn, FILTERS, finish, fold, formatDate, fromText, hasTime, hiddenFrom, INBOX, isAnswer, isDay, isId, isWithin, joinDue, JOURNAL, lineOf, LIST_FOR, LISTS, MOMENTS, moveTo,
   nameOfList, nodeLink, NEVER, oneLine, openList, parseDate, parseDue, parseInline, parseQuery, plainText, readCheckIn, readNumber, readTask, remove, respelling, ROOT, setDone, splitDue, titleOf, withDue, type Access, type Agent, type Capture, type CheckIn,
-  type CheckKind, type Draft, type FileRef, type Kind, type Node, type Outline, type Priority, type Query, type Task, type TextField, type Tree,
+  type CheckKind, type Draft, type Kind, type Node, type Outline, type Priority, type Query, type Task, type TextField, type Tree,
 } from '@swanflowy/core';
 import { allows } from './agents.ts';
 import { sha256 } from './auth.ts';
-import type { Change, Desk, OwnChange, Seen } from './desk.ts';
+import type { Desk, OwnChange, Result, Seen } from './desk.ts';
 import type { Files } from './files.ts';
 import { isHidden } from './private.ts';
 
@@ -22,17 +22,6 @@ export interface Context {
   now?: Date;
   /** The answer is one of many that go out together. */
   isBatch?: boolean;
-}
-
-export interface Result {
-  /** For a model to read. */
-  text: string;
-  /** The same for a program. */
-  data: Record<string, unknown>;
-  /** What was asked for, when that is a file. It is on the server. */
-  file?: FileRef;
-  /** What it changed. */
-  change?: Change | null;
 }
 
 /** The part of JSON Schema that is used here. */

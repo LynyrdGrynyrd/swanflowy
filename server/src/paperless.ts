@@ -2,11 +2,9 @@ import { join } from 'node:path';
 import { isDay, isObject, type FoundDocument, type PaperlessSettings } from '@swanflowy/core';
 import { HttpError } from './http.ts';
 import { isService, keepSecret, readAddress, readKey, readSecret } from './secrets.ts';
-import { bodyOf, onOneLine, open } from './webpage.ts';
+import { askService, homeOf } from './service.ts';
+import { onOneLine } from './webpage.ts';
 
-const PATIENCE = 20_000;
-/** An answer has the numbers of all that was found, but the rest of only a few. */
-const MOST = 2 * 1024 * 1024;
 /** As many as fit in the list that is shown. */
 const SHOWN = 8;
 
@@ -37,8 +35,7 @@ export class Paperless {
     if (to === null) return this.#keep(null);
     const { url: typed, key: given } = isObject(to) ? to : {};
     const at = readAddress(typed);
-    // It may be copied from one of its pages.
-    const url = (at.origin + at.pathname).replace(/\/(dashboard|documents|view|settings|accounts|api)(\/.*)?$/i, '').replace(/\/+$/, '');
+    const url = homeOf(at, /\/(dashboard|documents|view|settings|accounts|api)(\/.*)?$/i);
     const kept = { url, key: readKey(given, at, this.#kept) };
     await ask(kept, { page_size: '1', fields: 'id' });
     this.#keep(kept);
@@ -67,36 +64,13 @@ export class Paperless {
 
 /** The documents in its answer. What it says went wrong is not passed on: it could have anything in it. */
 async function ask({ url, key }: Kept, what: Record<string, string>): Promise<unknown[]> {
+  const { status, answer } = await askService(`${url}/api/documents/?${new URLSearchParams(what)}`, key ? { Authorization: `Token ${key}` } : {});
+  if (status === 200 && isObject(answer) && Array.isArray(answer.results)) return answer.results;
   const { host } = new URL(url);
-  const wrong = (why: string) => new HttpError(424, why);
-  const notUnderstood = `${host} answers, but not like Paperless`;
-  const headers = { Accept: 'application/json', ...(key ? { Authorization: `Token ${key}` } : {}) };
-  const { response } = await open(`${url}/api/documents/?${new URLSearchParams(what)}`, { headers, signal: AbortSignal.timeout(PATIENCE), chosen: true, follow: false }).catch(() => {
-    throw wrong(`The server can’t reach ${host}`);
-  });
-  const { statusCode: status = 0 } = response;
-  if (status !== 200) {
-    response.destroy();
-    if (status >= 300 && status < 400) throw wrong(`${host} sends on to another address. Enter that one`);
-    if (status === 400 && what.query) throw wrong('Paperless does not understand that search. Try it with words only');
-    if (status === 401) throw wrong(key ? `${host} does not accept the token` : `${host} asks for a token`);
-    if (status === 403) throw wrong(`${host} does not let this token see documents`);
-    throw wrong(status === 404 ? notUnderstood : `${host} answered with error ${status}`);
-  }
-  const parts: Buffer[] = [];
-  let size = 0;
-  try {
-    for await (const part of bodyOf(response)) {
-      parts.push(part);
-      if ((size += part.length) > MOST) break;
-    }
-  } catch {
-    throw wrong(`The answer from ${host} broke off`);
-  }
-  response.destroy();
-  try {
-    const { results } = JSON.parse(Buffer.concat(parts).toString()) as { results: unknown };
-    if (Array.isArray(results)) return results;
-  } catch { /* neither is this */ }
-  throw wrong(notUnderstood);
+  const why = status === 400 && what.query ? 'Paperless does not understand that search. Try it with words only'
+    : status === 401 ? `${host} ${key ? 'does not accept the token' : 'asks for a token'}`
+    : status === 403 ? `${host} does not let this token see documents`
+    : status === 200 || status === 404 ? `${host} answers, but not like Paperless`
+    : `${host} answered with error ${status}`;
+  throw new HttpError(424, why);
 }

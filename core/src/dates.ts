@@ -196,6 +196,9 @@ export function describeDate(value: string, now = new Date(), locale?: string): 
 export const dateInside = (value: string, now?: Date, locale?: string) =>
   describeDate(value, now, locale).replace(/^(Today|Tomorrow|Yesterday)\b/, (day) => day.toLowerCase());
 
+/** For a text: "Fri, Dec 25, 2026", also on that day. These are only words. With an @ it would be due then. */
+export const dayInWords = (day: string) => describeDate(day, new Date(0), 'en-US');
+
 /** "9:00 AM", or nothing for a day without a time. */
 export const describeTime = (value: string, locale?: string) =>
   hasTime(value) ? inWords(parseDate(value), 'time', locale) : '';

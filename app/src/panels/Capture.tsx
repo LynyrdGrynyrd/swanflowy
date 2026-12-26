@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, FileText, Fuel, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, cars, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, isPlan, LIST_FOR, readTask, spoken, withoutSaved, type Capture, type Tree, type Found } from '@swanflowy/core';
+import { addTo, captured, cars, dateInside, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, isPlan, LIST_FOR, readTask, spoken, withoutSaved, type Capture, type Tree, type Found } from '@swanflowy/core';
 import { go, openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { outline } from '../data/engine.ts';
@@ -50,6 +50,8 @@ function Box({ request }: { request: CaptureRequest }) {
   const [garage] = useState(() => cars(outline));
   const now = new Date();
   useEffect(() => field.current?.focus(), [request.to, as]);
+  // What was kept from last time goes on at its end.
+  useEffect(() => field.current?.setSelectionRange(text.length, text.length), []);
   useHeight(field, text);
 
   const change = (v: string) => {
@@ -103,9 +105,10 @@ function Box({ request }: { request: CaptureRequest }) {
     if (attached.length) void attachFiles({ cid: ids[0]! }, attached);
     // What is due today is easier to find there than in the inbox.
     const isToday = !request.to && as === 'todo' && trees.every((t) => dayOf(dueOf(t)?.date ?? '9') <= formatDate(now));
+    const due = as === 'todo' && trees.length === 1 && dueOf(trees[0]!)?.date;
     const count = as === 'idea' && trees.length > 1 ? `${trees.length} ` : '';
     const left = known.length ? `. ${known.length} ${known.length > 1 ? 'were' : 'was'} there already` : '';
-    const said = `Added ${count}to ${place}${isToday ? ', for today' : ''}${left}`;
+    const said = `Added ${count}to ${place}${isToday ? ', for today' : due ? `, for ${dateInside(due, now)}` : ''}${left}`;
     unsaved = '';
     if (staysOpen(request, as)) {
       setText('');

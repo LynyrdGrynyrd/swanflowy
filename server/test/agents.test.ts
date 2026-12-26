@@ -454,6 +454,17 @@ describe('tools', () => {
       expect(await me.text()).toMatch(/\n- Bread$/);
     });
 
+    it('leave no empty list behind when another agent deleted something in what was moved there', async () => {
+      const wild = use(await newKey('write', 'Wild'));
+      const plants = await me.write('- Plants\n  - Prune').then(() => me.id('Plants'));
+      const { change: from } = await act('add', { text: 'Garden', to: 'top' });
+      await me.sync();
+      const { change: to } = await act('move', { ids: [plants], to: me.id('Garden') });
+      await wild('delete', { ids: [me.id('Prune')] });
+      expect(await undoAll('Robo', from, to)).toBe(2);
+      expect(await me.text()).toMatch(/\n- C\n- Plants$/);
+    });
+
     it('wait for each other when one has no place without the other', async () => {
       const start = await me.text();
       const [milk, a, b] = ['Milk', 'A', 'B'].map(me.id) as [string, string, string];

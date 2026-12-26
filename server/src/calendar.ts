@@ -1,10 +1,9 @@
-import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { DAY, isDay, newId, type Appointment, type Appointments, type CalendarList } from '@swanflowy/core';
 import { HttpError, textOf } from './http.ts';
 import { appointmentsIn, readCalendar, type Event } from './ical.ts';
 import { isService, keepSecret, readAddress, readSecret } from './secrets.ts';
-import { bodyOf, open } from './webpage.ts';
+import { fileIn, open } from './webpage.ts';
 
 /** Many years of meetings, with everybody who was invited, are a few megabytes. */
 const MOST = 20 * 1024 * 1024;
@@ -113,7 +112,9 @@ async function read({ url }: Source, known: Known): Promise<void> {
         const isGone = [401, 403, 404, 410].includes(statusCode);
         throw new Problem(isGone ? `${host} has no calendar at this address, or not any more` : `${host} answered with error ${statusCode}`);
       }
-      known.events = eventsIn(await fileIn(response), url);
+      const file = await fileIn(response, MOST);
+      if (file.length > MOST) throw new Problem(`This calendar is larger than ${MOST / 1024 / 1024} MB`);
+      known.events = eventsIn(file, url);
       const [tag, changed] = [headers.etag, headers['last-modified']];
       known.marks = { ...(tag ? { 'if-none-match': tag } : {}), ...(changed ? { 'if-modified-since': changed } : {}) };
     }
@@ -123,17 +124,6 @@ async function read({ url }: Source, known: Known): Promise<void> {
     known.problem = error instanceof Problem ? error.message : `The answer from ${host} broke off`;
     console.error(`Could not read a calendar: ${known.problem}`);
   }
-}
-
-async function fileIn(response: IncomingMessage): Promise<Buffer> {
-  const parts: Buffer[] = [];
-  let size = 0;
-  for await (const part of bodyOf(response)) {
-    parts.push(part);
-    size += part.length;
-    if (size > MOST) throw new Problem(`This calendar is larger than ${MOST / 1024 / 1024} MB`);
-  }
-  return Buffer.concat(parts);
 }
 
 function eventsIn(file: Buffer, url: string): Event[] {

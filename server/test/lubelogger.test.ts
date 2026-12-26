@@ -9,6 +9,7 @@ import { Database } from '../src/db.ts';
 import { Desk } from '../src/desk.ts';
 import { readBody } from '../src/http.ts';
 import { LubeLogger } from '../src/lubelogger.ts';
+import { runTool, type Context } from '../src/tools.ts';
 import { listen, shut } from './helpers.ts';
 
 const KEYS: Record<string, 'edit' | 'view'> = { 'k-edit': 'edit', 'k-view': 'view' };
@@ -151,6 +152,21 @@ describe('fill-ups for LubeLogger', () => {
     edit((o) => restore(o, id));
     await settled();
     expect(there.records).toHaveLength(1);
+  });
+
+  it('that an agent wrote down can be undone when they are there, by the agent and by the owner', async () => {
+    const ctx = { desk, agent: { id: 'a', name: 'Robo', access: 'write', journal: false } } as unknown as Context;
+    await lube.change({ url, key: 'k-edit' });
+    const goThere = async (odometer: number) => {
+      const { change } = runTool('add', { text: writeFillUp({ ...one, odometer }), to: wagon }, ctx).data as { change: number };
+      await vi.waitFor(() => expect(outline().children(wagon).map(noteOf)).toEqual(['In LubeLogger']));
+      return change;
+    };
+    const first = await goThere(41_200);
+    expect(runTool('undo', { changes: [first] }, ctx).data).toEqual({ undone: [first], not_undone: [] });
+    const second = await goThere(41_300);
+    expect(desk.undoRun({ agent: 'Robo', from: second, to: second })).toBe(1);
+    expect(outline().children(wagon)).toEqual([]);
   });
 
   it('are the same one when two devices wrote it down, or when it was typed there already', async () => {

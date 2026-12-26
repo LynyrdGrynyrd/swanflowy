@@ -134,7 +134,7 @@ describe('Paperless', () => {
     for (const [status, body, why] of [
       [200, '<html>A router</html>', other], [200, '[]', other], [200, 'null', other], [200, '{"results":{"id":1}}', other], [404, '{}', other],
       // It is not read to its end.
-      [200, `{"results":[],"more":"${'x'.repeat(3_000_000)}"}`, other],
+      [200, `{"results":[],"more":"${'x'.repeat(22_000_000)}"}`, other],
       [403, `{"detail":"${TOKEN}"}`, `424 ${host} does not let this token see documents`], [401, TOKEN, `424 ${host} does not accept the token`], [500, TOKEN, `424 ${host} answered with error 500`],
     ] as const) {
       there.says = { status, body };

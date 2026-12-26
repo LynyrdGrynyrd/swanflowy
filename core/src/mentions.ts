@@ -1,7 +1,7 @@
 import { isMadeAlike } from './id.ts';
 import { linksTo, type Outline } from './outline.ts';
-import { fold, says, type Steps } from './search.ts';
-import { link, nodeLink, parseInline, titleOf } from './text.ts';
+import { says, type Steps } from './search.ts';
+import { fold, link, nodeLink, parseInline, titleOf } from './text.ts';
 import type { Draft, Node } from './types.ts';
 
 const isWordy = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}]/u.test(c);

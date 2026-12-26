@@ -1,6 +1,5 @@
 import { isDay } from './dates.ts';
 import type { Outline } from './outline.ts';
-import { fold } from './search.ts';
 import { titleOf } from './text.ts';
 import { ROOT, type Draft, type Node } from './types.ts';
 
@@ -72,9 +71,6 @@ export const isCar = (o: Outline, id: string) => vehicleOf(o.get(id) ?? { note: 
 /** The fill-up that this one does not go with: one from before with more miles, or one from later with fewer. */
 export const contradicts = ({ fillUps }: Pick<Car, 'fillUps'>, { day, odometer }: Pick<FillUp, 'day' | 'odometer'>) =>
   fillUps.find((f) => (f.day > day ? f.odometer < odometer : f.odometer > odometer));
-
-/** The list on Home with this name. */
-export const listNamed = (o: Outline, name: string) => o.children(ROOT).find((id) => fold(titleOf(o.get(id)!.text)) === fold(name));
 
 /** A line for the note of a list, which has it go with this car in LubeLogger. */
 export const vehicleLink = ({ id, name }: { id: number; name: string }, address: string) => `[${name.replace(/[[\]]/g, '')}](${address}/Vehicle/Index?vehicleId=${id})`;

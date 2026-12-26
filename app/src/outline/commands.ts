@@ -116,7 +116,7 @@ async function share(id: string, all = false) {
     const files = [...filesOnPage(outline, id, showDone).values()];
     // It can take minutes. An Undo that comes up in the meantime stays.
     const tell = (text: string) => ui.get().toast?.action || toast(text, undefined, 0);
-    const { saved, missing } = await (all ? shareAll : sharePage)(id, showDone, tell);
+    const { saved, missing } = await (all ? shareAll : sharePage)(id, files, showDone, tell);
     if (!saved && !files.length) return;
     const more = !all && files.length > 0;
     const bullets = (done: boolean) => [...nodesOnPage(outline, id, done)].length;

@@ -77,6 +77,10 @@ export function agenda(o: Outline, now = new Date(), nodes: Iterable<Node> = o.w
   return out;
 }
 
+/** The same without the to-dos that have no date, and a lot quicker: only what has a mark can be due. */
+export const agendaOfDates = (o: Outline, now = new Date()): Agenda =>
+  agenda(o, now, [...o.walkMarked()].filter((n) => n.done === null).sort((a, b) => o.compare(a.id, b.id)));
+
 /** What was checked off today, the last one first. */
 export function finishedToday(o: Outline, now = new Date()): Node[] {
   const out: Node[] = [];

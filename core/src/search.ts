@@ -2,7 +2,7 @@ import { addDays, DAY, dayOf, formatDate, hasTime, parseWhen, splitDue } from '.
 import type { Outline } from './outline.ts';
 import { keysUnder } from './rows.ts';
 import { isOverdue } from './tasks.ts';
-import { datesIn, dueIn, plainText, tagsIn } from './text.ts';
+import { datesIn, dueIn, fold, plainText, tagsIn } from './text.ts';
 import type { Node } from './types.ts';
 
 interface Indexed {
@@ -12,8 +12,6 @@ interface Indexed {
 }
 // Nodes are immutable, so what we work out about one stays true for that object.
 const cache = new WeakMap<Node, Indexed>();
-
-export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 function indexed(node: Node): Indexed {
   let hit = cache.get(node);

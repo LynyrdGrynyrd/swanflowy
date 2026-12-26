@@ -49,7 +49,7 @@ export function JournalPage() {
         <>
           <Empty title="Nothing here yet">
             {all.length ? 'Check in above, one tap each. It is on the Today page too, and all your days come together here.'
-              : 'Write a line about your day, or check in with one tap: how you feel, how you slept, whether you went out. Choose what to begin with:'}
+              : 'Write a line about your day, or choose what to check in each day with a tap: how you feel, how you slept, whether you went out.'}
           </Empty>
           <div className="buttons">
             {STARTERS.slice(0, 4).filter((s) => !all.some((c) => c.name === s.name)).map((s) => <button key={s.name} onClick={() => run(saveCheckIn(s))}><Plus size={15} />{s.name}</button>)}

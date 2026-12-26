@@ -13,7 +13,8 @@ export function mirrorInto(row: Row, text: string, source: string) {
   if (outline.isInside(parent, outline.contentId(source))) return toast('A bullet can’t be mirrored inside itself');
   const made = mirror(outline, source, parent, row.id);
   const empty = isBlank({ ...node, text }) && !outline.children(row.cid).length && row.id === row.cid;
-  const tidy: Draft[] = empty ? remove(outline, [row.id]) : [{ t: 'text', id: row.cid, f: 'text', base: node.text, v: text }];
+  // Without its text first, or what was typed to find the other one would be in the trash.
+  const tidy: Draft[] = [{ t: 'text', id: row.cid, f: 'text', base: node.text, v: text }, ...empty ? remove(outline, [row.id]) : []];
   run([...made.drafts, ...tidy], { id: made.id, at: 'end' });
 }
 
