@@ -4,8 +4,8 @@ import { isBlank } from './id.ts';
 import { checkIns, readDay } from './journal.ts';
 import { inList } from './lists.ts';
 import type { Outline } from './outline.ts';
-import { agenda, readTask } from './tasks.ts';
-import { dueIn, duesIn, withDue } from './text.ts';
+import { agenda, agendaDates, readTask } from './tasks.ts';
+import { dueIn, withDue } from './text.ts';
 import { INBOX, type Draft, type Node } from './types.ts';
 
 /**
@@ -62,7 +62,7 @@ export function letGo(node: Node, now = new Date()): Draft {
   return redate(node, due?.repeat ? nextDue(due.date, due.repeat, now) : null);
 }
 
-const isFor = (node: Node, day: string) => duesIn(node).some((d) => dayOf(d.date) === day);
+const isFor = (node: Node, day: string) => agendaDates(node).some((d) => dayOf(d.date) === day);
 
 /** Whether it is one of the three for tomorrow. */
 export const isFirst = (node: Node, now = new Date()) => node.priority === 1 && isFor(node, tomorrowOf(now));

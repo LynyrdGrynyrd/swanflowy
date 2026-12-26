@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { devices } from '@playwright/test';
-import { bullet, caretIn, day, expect, expectOutline, focusedText, outlineOf, PASSWORD, pasteFiles, synced, test, write } from './fixtures.ts';
+import { bullet, caretIn, day, expect, expectOutline, focusedText, outlineOf, PASSWORD, pasteFiles, synced, test, withFiles, write } from './fixtures.ts';
 
 // What people ran into who used it for the first time, and what went wrong on a bad day.
 
@@ -84,7 +84,7 @@ test('an opened to-do can be checked off, and has its menu', async ({ app }) => 
   await expect(app.locator('.title').getByRole('checkbox', { name: 'Paint the fence, priority 2' })).toBeVisible();
 });
 
-test('a picture opens on the whole screen, and a tap closes it', async ({ app }) => {
+withFiles('a picture opens on the whole screen, and a tap closes it', async ({ app }) => {
   await write(app, 'Holiday');
   await caretIn(app, 'Holiday');
   await pasteFiles(app, 'red.png');
@@ -369,9 +369,12 @@ test('the phone says when it may know less than the server, and keeps a â€œDoneâ
   expect(await left()).toBe('[]');
   await expect(bullet(phone, 'Water').locator('.line').first()).toHaveClass(/done/);
 
-  // Also when the page was there all the time, but out of sight.
-  answer = 'signed out';
+  // A last successful sync can finish as the page comes back, just before it learns it was signed out.
+  const resumed = phone.waitForResponse((r) => r.url().endsWith('/api/sync') && r.ok());
   await phone.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await resumed;
+  answer = 'signed out';
+  await phone.evaluate(() => dispatchEvent(new Event('online')));
   await expect(phone.getByText('This device is signed out.')).toBeVisible();
   await caretIn(phone, 'Medicine');
   await phone.keyboard.type('!');

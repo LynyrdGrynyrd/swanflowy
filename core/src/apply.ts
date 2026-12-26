@@ -7,7 +7,7 @@ const returns = (row: Node | undefined) => row?.purged === true && isMadeAlike(r
 /** And this one was made again by a device that knew that it was deleted for good, and was still working on it. */
 const madeAgain = (row: Node, op: CreateOp) => op.again === true && row.purged === true && op.node.updated > row.updated;
 /** One that a device offers because the server went back to an earlier state comes with the time when it was first made. */
-const isOffer = (op: CreateOp) => op.again === true && op.ts === op.node.created;
+export const isOffer = (op: Op) => op.t === 'create' && op.again === true && op.ts === op.node.created;
 
 /** Whether an edit has something in it that has to stay, also when it arrives after the bullet was deleted for good. */
 export const writes = (op: Op): op is TextOp | AddFileOp => op.t === 'file+' || (op.t === 'text' && op.v.trim() !== '' && op.v !== op.base);
@@ -88,7 +88,7 @@ export function applyToRow(row: Node | undefined, op: Op): Node | undefined {
 }
 
 /** For a bullet of which nobody can tell what it said. */
-const UNKNOWN: Content = { text: '', note: '', files: [], updated: -1 };
+export const UNKNOWN: Content = { text: '', note: '', files: [], updated: -1 };
 /** For `lost`, when they went on from more than one. */
 const SEVERAL = '?';
 
@@ -160,7 +160,9 @@ function applyOp(store: Store, op: Op): void {
       else if (op.again && !row.purged) change(store, row, placed(store, row, newest(row, op.node)));
       return;
     }
-    if (isOffer(op)) store.setBefore(op.id, null);
+    // A missing bullet brought back by one device is not part of the backup.
+    // Another device may still offer a different copy of it.
+    if (isOffer(op)) store.setBefore(op.id, op.node);
     else if (row || isMadeAlike(op.id)) remember(store, op.id, row ?? UNKNOWN);
     const parent = standing(store, op.node.parent);
     store.put({ ...op.node, id: op.id, seq: 0, parent });
@@ -185,24 +187,35 @@ function applyOp(store: Store, op: Op): void {
 
 function change(store: Store, row: Node, next: Node): void {
   if (next === row) return;
-  if (next.updated !== row.updated) remember(store, row.id, row);
+  if (next.updated !== row.updated) remember(store, row.id, row, next);
   store.put(next);
   const was = next.purged && store.before(row.id);
   // When it was last known stays, and nothing of what it said.
-  if (was) store.setBefore(row.id, { ...UNKNOWN, updated: was.updated });
+  if (was) store.setBefore(row.id, { ...UNKNOWN, updated: was.updated < 0 ? row.updated : was.updated });
 }
 
-function remember(store: Store, id: string, was: Content): void {
-  if (store.lost !== null && store.lost !== SEVERAL && !store.before(id)) store.setBefore(id, was);
+function remember(store: Store, id: string, was: Content, next?: Content): void {
+  const lost = store.lost;
+  if (lost === null) return;
+  const before = store.before(id);
+  // File removals leave no other history. Keep a copy that includes the attachment
+  // when there is no longer a common starting point for a merge.
+  if (!before) store.setBefore(id, lost === SEVERAL ? { ...was, updated: UNKNOWN.updated } : was);
+  else if (before.updated < 0 && next && hasMoreFiles(was, next) && hasMoreFiles(was, before)) {
+    store.setBefore(id, { ...was, updated: UNKNOWN.updated });
+  }
 }
 
 /**
  * A device comes that has seen more than the server, which is at an earlier state now: `lost`. `changed` are the bullets that
  * may have been made or edited here since then.
  */
-export function goBack(store: Store, lost: string, changed: string[]): void {
+export function goBack(store: Store, lost: string, changed: string[], pending: Op[] = []): void {
   if (store.lost === null) for (const id of changed) store.setBefore(id, UNKNOWN);
-  store.lost = store.lost === null || store.lost === lost ? lost : SEVERAL;
+  // An offer in this request was already waiting after an earlier restore. Its copy
+  // can predate the server named on the request, as can others in the same queue.
+  const interrupted = pending.some(isOffer);
+  store.lost = interrupted || (store.lost !== null && store.lost !== lost) ? SEVERAL : lost;
 }
 
 /**
@@ -211,7 +224,11 @@ export function goBack(store: Store, lost: string, changed: string[]): void {
  * edits of two devices. If not, or if the owner went back on purpose, the one that loses goes to a list.
  */
 function compare(store: Store, row: Node, theirs: Node): void {
-  let base = store.lost === SEVERAL ? UNKNOWN : store.before(row.id) ?? row;
+  const before = store.before(row.id);
+  // Even after several restores an untouched bullet still has its original stamp.
+  // Keep the last known stamp of a purged one too, so a stale copy stays gone.
+  const changedAgain = before !== undefined && (store.lost === SEVERAL || before.updated === UNKNOWN.updated);
+  let base = changedAgain && !row.purged ? UNKNOWN : before ?? row;
   if (store.lost?.includes('.')) {
     // Only devices come that have seen more than the server had then. So what it never had is new, however old it is. And words
     // that are replaced stay in the history, but attachments do not.
@@ -233,18 +250,30 @@ function compare(store: Store, row: Node, theirs: Node): void {
     return;
   }
 
-  const isNew = isKnown
-    ? theirs.updated > base.updated && !sameContent(theirs, base)
-    : hasMoreFiles(theirs, row) || (hasMoreWords(theirs, row) && !store.hasSaid(row.id, theirs.text, theirs.note));
+  // A device may still be offering its copy from before the previous restore. Its clock can be behind
+  // the restored copy even though the two never saw each other. Keep the original in place.
+  const uncertain = changedAgain && !isMadeAlike(row.id);
+  const older = uncertain && theirs.updated <= row.updated;
+  const different = theirs.text !== row.text || theirs.note !== row.note;
+  let isNew: boolean;
+  if (isKnown) isNew = theirs.updated > base.updated && !sameContent(theirs, base);
+  // A more recent edit can be a removal, a return to an earlier version, or just a change of order.
+  else if (uncertain && !older) isNew = !sameContent(theirs, row);
+  else if (older && sameContent(theirs, before)) isNew = false;
+  else {
+    const words = older ? different && !isBlank(theirs) : hasMoreWords(theirs, row);
+    isNew = hasMoreFiles(theirs, row) || (words && !store.hasSaid(row.id, theirs.text, theirs.note));
+  }
   if (store.wentBack) {
-    if (!isNew || (theirs.text === row.text && theirs.note === row.note && !hasMoreFiles(theirs, row))) return;
+    if (!isNew || (!different && !hasMoreFiles(theirs, row))) return;
     setAside(store, theirs);
-    store.setBefore(row.id, theirs);
+    if (isKnown) store.setBefore(row.id, theirs);
     return;
   }
 
   let next = newest(row, { ...theirs, updated: 0 });
-  if (isNew) {
+  if (isNew && older) setAside(store, theirs);
+  else if (isNew) {
     const { text, note, files } = theirs;
     if (isKnown ? sameContent(row, base) : !hasMoreWords(row, theirs) && !hasMoreFiles(row, theirs)) next = { ...next, text, note, files, updated };
     else if (isKnown || isMadeAlike(row.id)) next = { ...next, ...merged(base, row, theirs), updated: updated + 1 };
@@ -252,8 +281,10 @@ function compare(store: Store, row: Node, theirs: Node): void {
       setAside(store, row);
       next = { ...next, text, note, files, updated };
     } else setAside(store, theirs);
-    if (store.before(row.id)) store.setBefore(row.id, theirs);
   } else if (isKnown && theirs.updated > row.updated) next = { ...next, updated };
+  // Remember even the first offer to advance the stamp. Another device may still
+  // be bringing back a different copy from before a previous restore.
+  if (isKnown && (isNew || (!before && theirs.updated > row.updated))) store.setBefore(row.id, theirs);
   if (next !== row) store.put(placed(store, row, next));
 }
 
@@ -284,9 +315,16 @@ function hasMoreWords(a: Content, b: Content): boolean {
 const hasMoreFiles = (a: Content, b: Content) => a.files.some((f) => !b.files.some(({ id }) => id === f.id));
 
 function setAside(store: Store, node: Node): void {
-  // Several devices may have the same version, and the owner may have deleted it by now.
-  const id = `${node.id}-${node.updated.toString(36)}`.slice(-64);
-  if (store.get(id)) return;
+  // Several devices may have the same version, or different ones stamped in the same millisecond.
+  // Leave a copy the owner already edited or deleted alone.
+  const key = `${node.id}-${node.updated.toString(36)}`;
+  let id = key.slice(-64);
+  for (let i = 2; ; i++) {
+    const kept = store.get(id);
+    if (!kept) break;
+    if (kept.purged || kept.deleted !== null || kept.updated !== node.updated || sameContent(kept, node)) return;
+    id = `${key}-${i}`.slice(-64);
+  }
   const list = store.get(NEWER);
   if (!isLive(list)) {
     store.put(blankNode(NEWER, ROOT, 'Zz', {

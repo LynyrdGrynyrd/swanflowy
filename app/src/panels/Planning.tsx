@@ -1,5 +1,7 @@
+import { useRef, useState } from 'react';
 import {
-  addDays, agendaOfDates, appointmentsOn, blocksOn, checkIns, describeDate, describeTime, formatDate, GOALS, INBOX, nextWeek, nodeLink, openIn, planOfWeek, ROOT, VALUES, type Task,
+  addDays, addTo, agendaOfDates, appointmentsOn, blockLink, blocksOn, blockText, blockTime, checkIns, describeDate, describeTime, dueIn, formatDate, GOALS, INBOX,
+  isWithin, NEVER, nextWeek, nodeLink, openIn, planOf, planOfWeek, remove, ROOT, timeRange, VALUES, type Node, type Task,
 } from '@swanflowy/core';
 import { linkProps } from '../address.ts';
 import { useAppointments } from '../appointments.ts';
@@ -27,7 +29,7 @@ function useDays() {
     ].filter(Boolean);
     return <li key={day}><b>{describeDate(day, now)}</b> <span>{all.join(' · ') || '–'}</span></li>;
   };
-  return { now, overdue, line };
+  return { now, overdue, line, tasks };
 }
 
 /** What a week is planned around: the days that come, and what else there is to look at. It stands above *This week*. */
@@ -55,7 +57,7 @@ export function Planning({ page }: { page: string }) {
 
 /** What a day is planned around: all that is there already, and what the week is for. When the day is over, only the plan is left. */
 export function AroundPlan({ day }: { day: string }) {
-  const { now, line } = useDays();
+  const { now, line, tasks } = useDays();
   if (day < formatDate(now)) return null;
   const week = planOfWeek(outline).map((n) => labelOf(n.id)).join(', ');
   return (
@@ -64,7 +66,75 @@ export function AroundPlan({ day }: { day: string }) {
         {line(day, Infinity)}
         {week && <li><b>This week</b> <span>{week}</span></li>}
       </ul>
+      <Priorities key={day} day={day} tasks={tasks.get(day) ?? []} />
       {!blocksOn(outline, day).length && <p className="hint">Write a line such as “9-10:30 Report”, and it stands on Today, between the appointments.</p>}
     </div>
+  );
+}
+
+/** The three for tomorrow can go straight into the plan. Both clients and text exports understand a normal link. */
+function Priorities({ day, tasks }: { day: string; tasks: Task[] }) {
+  const plan = planOf(day);
+  const [editing, edit] = useState<{ id: string; before?: Node }>();
+  const [range, setRange] = useState('');
+  // The form replaces all the choices. Go back to the one that opened it.
+  const backTo = useRef('');
+  const choices = new Map<string, Node>();
+  for (const { node } of tasks) {
+    if (node.kind === 'todo' && node.priority === 1 && dueIn(node)?.date.startsWith(day) && !isWithin(outline, node.id, NEVER)) choices.set(node.id, node);
+  }
+  if (!choices.size) return null;
+  const placed = new Map<string, Node>();
+  for (const id of outline.children(plan)) {
+    const n = outline.get(id)!;
+    const task = blockLink(n.text);
+    if (task && n.done === null && n.kind === 'bullet' && !n.mirrorOf) placed.set(task.id, n);
+  }
+  const current = editing && choices.get(editing.id);
+  const before = editing?.before;
+  const save = (node: Node, clear = false) => {
+    const last = placed.get(node.id);
+    edit(undefined);
+    if (before !== last) return toast('The plan changed. Choose the time again.');
+    // The title is a snapshot for readers of the raw text. The task and its reminders stay where they were.
+    const text = blockText(range, node);
+    if (before && !clear && before.text === text) return;
+    const drafts = before
+      ? clear ? remove(outline, [before.id]) : [{ t: 'text' as const, id: before.id, f: 'text' as const, base: before.text, v: text }]
+      : addTo(outline, plan, [{ text, children: [] }], 'first').drafts;
+    if (run(drafts)) toast(clear ? 'Removed the time block' : 'Time set aside', { label: 'Undo', run: undo });
+  };
+  if (!current) return (
+    <div className="buttons blocks" onFocus={() => { backTo.current = ''; }}>
+      {[...choices.values()].map((n) => {
+        const line = placed.get(n.id);
+        const when = line && blockLink(line.text)?.range;
+        return <button key={n.id} autoFocus={backTo.current === n.id} onClick={() => {
+          backTo.current = n.id;
+          edit({ id: n.id, before: line });
+          setRange(when ?? '');
+        }}>
+          {when ? 'Change ' + when + ' for ' : 'Set aside time for '}{labelOf(n.id)}
+        </button>;
+      })}
+    </div>
+  );
+  const times = timeRange(range);
+  const clock = (at: number) => describeTime(blockTime(day, at));
+  return (
+    <form className="blocks" onSubmit={(e) => { e.preventDefault(); if (times) save(current); }}
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); edit(undefined); } }}>
+      <label>Time for {labelOf(current.id)}
+        <input autoFocus required value={range} placeholder="9-10:30" onChange={(e) => setRange(e.target.value)} />
+      </label>
+      <p className="hint" role="status">{times ? `${clock(times.from)} to ${clock(times.to)}${times.to > 1440 ? ' the next day' : ''}` : 'Enter a start and end time, like 9-10:30.'}</p>
+      <p className="hint">Adds a link in the journal. The due date and reminder stay the same.</p>
+      <div className="buttons">
+        <button disabled={!times} className="primary">Save block</button>
+        <button type="button" onClick={() => edit(undefined)}>Cancel</button>
+        {before && !before.note && !before.files.length && !outline.children(before.id).length &&
+          <button type="button" onClick={() => save(current, true)}>Remove block</button>}
+      </div>
+    </form>
   );
 }

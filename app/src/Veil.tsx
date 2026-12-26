@@ -5,6 +5,16 @@ import { stops } from './focus.ts';
 import { keepPlace } from './outline/caret.ts';
 import { rowOf } from './screen.ts';
 
+/** Give the writer a chance to save a draft before a reload. Submitted edits already live on the device. */
+export function useDraftWarning(pending: boolean) {
+  useEffect(() => {
+    if (!pending) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    addEventListener('beforeunload', warn);
+    return () => removeEventListener('beforeunload', warn);
+  }, [pending]);
+}
+
 /** The boxes that are open, the top one last. */
 const boxes: { box: HTMLElement; goBack: () => void }[] = [];
 export const isCovered = () => boxes.length > 0;

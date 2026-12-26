@@ -169,6 +169,21 @@ export function datesWritten(text: string): DateInText[] {
   return out;
 }
 
+/** Old words in History may include a reminder. A literal date shows the time without scheduling anything. */
+export function quoteDates(text: string): string {
+  const dates = datesWritten(text);
+  if (!dates.length) return text;
+  let out = '';
+  let from = 0;
+  for (const { start, end } of dates) {
+    out += text.slice(from, start) + '`' + text.slice(start, end) + '`';
+    from = end;
+  }
+  out += text.slice(from);
+  // An unmatched backtick in the old words can pair with a new one. Escape the @ instead in that case.
+  return datesWritten(out).length ? text.replace(/@(?=\d{4}-\d\d-\d\d)/g, '@@') : out;
+}
+
 /** Every link in a text and where it is written, with the marks around it. */
 export function linksWritten(text: string): { href: string; start: number; end: number }[] {
   const out: { href: string; start: number; end: number }[] = [];

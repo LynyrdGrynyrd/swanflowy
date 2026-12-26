@@ -1,6 +1,6 @@
 import { datesWritten, oneLine, setDone, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
-import { focusLater, isTitle, linger, live, run } from '../screen.ts';
+import { focusLater, isTitle, lastPlace, linger, live, run } from '../screen.ts';
 import { redraw, ui, UNSELECTED } from '../ui.ts';
 import { enter, joinUp, redo, undo } from './actions.ts';
 import { caretIn, endIn, openDates, setCaret } from './caret.ts';
@@ -143,7 +143,10 @@ export function attachTyping({ root, signal, on }: Area) {
     const spot = spotOf(e.target);
     if (spot) ui.set({ editing: { key: spot.row.key, field: spot.field }, ...UNSELECTED });
   });
-  on('focusout', () => {
+  on('focusout', (e) => {
+    const spot = spotOf(e.target);
+    const at = spot && !isTitle(spot.row) && caretIn(spot.el);
+    if (at) lastPlace.cursor = { id: spot.row.cid, field: spot.field, at: at.start };
     composition.active = false;
     // Moving between bullets blurs one and focuses the next: only react when the focus is really gone.
     setTimeout(() => {

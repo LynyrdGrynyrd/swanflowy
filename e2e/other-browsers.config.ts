@@ -22,17 +22,11 @@ const needsPhone = [
 // Without a window, only text and web pages get on the clipboard of Firefox.
 const needsWindow = [/cutting and pasting a bullet moves its attachments/];
 const notInWebKit = [
-  // Tests get a private window, and WebKit keeps no files in one. In a usual window it does.
-  /a picture opens on the whole screen/,
-  /attachments get back to a server/,
-  /an attachment that the server/,
-  /cutting and pasting a bullet moves its attachments/,
-  // Playwright's WebKit can't load a page again without a network,
+  // Playwright's WebKit can't load a page again without a network.
   /works offline, starts offline/,
+  /drafts stay off by default/,
   /nothing is missing on the device after writing to it failed/,
   /signing out empties the device/,
-  // and lets no test answer for the server once the app is kept for offline use.
-  /edits wait for a server that is too old/,
   // After Escape, Tab begins at the top of the page there.
   /Tab goes into the outline/,
 ];
@@ -42,11 +36,12 @@ const notInWebKit = [
  * and working without a connection. Not a part of `npm run e2e`, which stays as quick as it was.
  */
 export default defineConfig(usual, {
-  testMatch: /(writing|syncing|safety|firstday)\.spec\.ts/,
+  testMatch: /(writing|syncing|safety|firstday|drafts|restart|spoken)\.spec\.ts/,
   // The microphone of the usual ones is a flag that only Chromium knows.
   use: { launchOptions: {} },
   projects: [
-    { name: 'webkit', use: { browserName: 'webkit' }, grepInvert: [...needsChromium, ...needsPhone, ...notInWebKit] },
+    // All restart tests require offline navigation, unavailable in Playwright's WebKit.
+    { name: 'webkit', use: { browserName: 'webkit' }, testIgnore: /restart\.spec\.ts/, grepInvert: [...needsChromium, ...needsPhone, ...notInWebKit] },
     // `Cross-Origin-Opener-Policy` puts a page into another process while it loads. Playwright's Firefox then misses now and then that it arrived.
     { name: 'firefox', use: { browserName: 'firefox', launchOptions: { firefoxUserPrefs: { 'browser.tabs.remote.useCrossOriginOpenerPolicy': false } } }, grepInvert: [...needsChromium, ...needsPhone, ...needsWindow] },
   ],

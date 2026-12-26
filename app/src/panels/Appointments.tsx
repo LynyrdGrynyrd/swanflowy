@@ -16,7 +16,8 @@ function lastDay(day: string, { begins, ends }: Shown): string {
 }
 
 /** What is in the calendars on a day. Only to look at, unlike a to-do, or a block of the plan. With `now`, what is over steps back. */
-export function AppointmentList({ day, shown, now }: { day: string; shown: Shown[]; now?: number }) {
+type TaskRow = (id: string) => React.ReactNode;
+export function AppointmentList({ day, shown, now, task }: { day: string; shown: Shown[]; now?: number; task?: TaskRow }) {
   if (!shown.length) return null;
   return (
     <ul className="appointments" aria-label="Appointments">
@@ -24,6 +25,14 @@ export function AppointmentList({ day, shown, now }: { day: string; shown: Shown
         const page = addressesIn(a.place ?? '')[0];
         const small = [lastDay(day, a), a.place?.replace(page ?? '', '').trim()].filter(Boolean).join('  ·  ');
         const time = timeOn(day, a);
+        if (a.task && isPlan(a.calendar) && task) return (
+          <li key={i} className="planned">
+            <a className="block" title="Open the plan" {...linkProps(nodeLink(a.calendar))}>
+              <time>{time}</time> <small>until {clock(a.ends)}</small>
+            </a>
+            {task(a.task)}
+          </li>
+        );
         return (
           <li key={i} className={now && a.ends.getTime() <= now ? 'over' : undefined}>
             {time && <time>{time}</time>}
@@ -49,7 +58,7 @@ export function AppointmentLine({ day }: { day: string }) {
   return shown.length > 0 && <p>In your calendar: {inShort(day, shown)}.</p>;
 }
 
-export function AppointmentsToday({ day, shown }: { day: string; shown: Shown[] }) {
+export function AppointmentsToday({ day, shown, task }: { day: string; shown: Shown[]; task: TaskRow }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -57,14 +66,14 @@ export function AppointmentsToday({ day, shown }: { day: string; shown: Shown[] 
   }, []);
   // By the evening of a day full of meetings, the to-dos would be far down.
   const [all, showAll] = useState(false);
-  const over = shown.filter((a) => a.ends.getTime() <= now);
+  const over = shown.filter((a) => !a.task && a.ends.getTime() <= now);
   const isFolded = over.length > 1 && !all;
   // Something may be missing here, and that nobody would notice.
   const lost = useAppointments()?.calendars.filter((c) => c.problem && (c.read ?? 0) < now - DAY) ?? [];
   return (
     <>
       {isFolded && <button className="earlier" onClick={() => showAll(true)}>{over.length} earlier</button>}
-      <AppointmentList day={day} shown={isFolded ? shown.filter((a) => !over.includes(a)) : shown} now={now} />
+      <AppointmentList day={day} task={task} shown={isFolded ? shown.filter((a) => !over.includes(a)) : shown} now={now} />
       {lost.length > 0 && <p className="hint">{lost.map((c) => c.name).join(' and ')} can’t be read, so there may be more. <button onClick={() => openSettings('Calendars')}>See why</button></p>}
     </>
   );

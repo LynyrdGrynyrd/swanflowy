@@ -14,11 +14,13 @@ for (const [size, options] of Object.entries({ phone: PHONE, wide: {} })) {
   test(`the bullet with the caret is never behind a bar: ${size}`, async ({ device }) => {
     const page = await device(options);
     await write(page, `\n${Array.from({ length: 80 }, (_, i) => `    Line ${i + 1}.`).join('\n')}\n  `);
-    /** Nothing lies on it, neither above nor below. */
-    const free = (n: number) => expect.poll(() => bullet(page, `Line ${n}.`).locator('.text').evaluate((el) => {
+    // Check the line with the caret directly. Searching through 80 rows after every key can time out.
+    const free = (n: number) => expect.poll(() => page.evaluate((line) => {
+      const el = document.activeElement;
+      if (!el?.matches('.outline .row > .line .text') || !el.textContent?.includes(line)) return false;
       const { left, top, bottom } = el.getBoundingClientRect();
       return [top + 1, bottom - 1].every((y) => el.contains(document.elementFromPoint(left + 5, y)));
-    }), `line ${n}`).toBe(true);
+    }, `Line ${n}.`), `line ${n}`).toBe(true);
     await caretIn(page, 'Line 60.');
     for (let n = 59; n >= 33; n--) {
       await page.keyboard.press('ArrowUp');

@@ -1,5 +1,5 @@
 import { makeAgain, offers } from './again.ts';
-import { applyToRow, isLive, sameContent, waitsFor } from './apply.ts';
+import { applyToRow, isLive, isOffer, sameContent, waitsFor } from './apply.ts';
 import { isMadeAlike, isShared, newId } from './id.ts';
 import { compareSiblings } from './order.ts';
 import { nodeLink } from './text.ts';
@@ -561,16 +561,36 @@ export class Outline {
     let size = 0;
     for (const entry of this.pending.values()) {
       if (entry.tab !== this.tab || this.acked.has(entry.op.op) || entry.n > barrier || held.has(entry.op.op)) continue;
+      if (entry.op.t === 'purge' && isMadeAlike(entry.op.id) && this.waitsForRow(entry.op)) break;
       size += weight(entry.op);
       if (ops.length === limit || size > MAX_BATCH) break;
       ops.push(entry.op);
-      this.inFlight.add(entry.op.op);
     }
+    for (const op of ops) this.inFlight.add(op.op);
     return { epoch: this.epoch, cursor: this.cursor, ops };
+  }
+
+  /** Another tab or a lost reply may have put the old day on the server beyond our cursor.
+   * Fetch it before purging, or the server skips the purge and mixes the new day with the old. */
+  private waitsForRow(op: Op): boolean {
+    for (const earlier of this.pendingById.get(op.id)!) {
+      if (earlier === op.op) break;
+      if (this.inFlight.has(earlier) || this.confirmedElsewhere.has(earlier)) return true;
+    }
+    return false;
   }
 
   receive(request: SyncRequest, response: SyncResponse, confirmedBefore: Iterable<string> = []): void {
     if (response.reset) {
+      // A restore between pages can hide the offers the old server acknowledged.
+      // Send them once under the old name so the new server sees the interruption.
+      if (this.acked.size && !request.ops.some(isOffer) && [...this.acked].some((id) => {
+        const entry = this.pending.get(id);
+        return entry?.tab === this.tab && isOffer(entry.op);
+      })) {
+        this.acked.clear();
+        return;
+      }
       this.startOver(response.epoch);
       return;
     }

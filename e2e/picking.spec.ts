@@ -1,6 +1,6 @@
 import { devices, type Locator, type Page } from '@playwright/test';
-import { formatDate } from '@swanflowy/core';
-import { bullet, expect, expectOutline, focusedText, inMenu, outlineOf, synced, test, write } from './fixtures.ts';
+import { addDays, formatDate, moveDue } from '@swanflowy/core';
+import { bullet, expect, expectOutline, focusedText, inMenu, outlineOf, paste, synced, test, write } from './fixtures.ts';
 
 /** Selecting bullets one by one, by touch. */
 
@@ -41,8 +41,12 @@ async function moveTo(page: Page, target: string) {
 async function pick(page: Page, first: string, ...others: string[]) {
   await openMenu(page, first);
   await inMenu(page, 'Select several').tap();
-  for (const text of others) await touch(page, text);
-  await expect(count(page)).toHaveText(`${others.length + 1} selected`);
+  // Wait for the selection toolbar before another tap can be mistaken for editing.
+  await expect(count(page)).toHaveText('1 selected');
+  for (const [i, text] of others.entries()) {
+    await touch(page, text);
+    await expect(count(page)).toHaveText(`${i + 2} selected`);
+  }
 }
 
 /** Undo is with the editing buttons. */
@@ -360,4 +364,22 @@ test('with a mouse, and in lists, there is no such line in the menu', async ({ a
   await inMenu(phone, 'More…').tap();
   await expect(inMenu(phone, 'Copy as text')).toBeVisible();
   await expect(phone.getByRole('menuitem', { name: 'Select several' })).toHaveCount(0);
+});
+
+test('schedule open to-dos together and undo once', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  const tomorrow = formatDate(addDays(new Date(), 1));
+  const day = '2025-12-10';
+  await phone.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
+  await paste(phone, '[ ] Milk @' + day + ' 10:30 every week\n[ ] Bread\nGroceries');
+  await pick(phone, 'Milk', 'Bread', 'Groceries');
+  await act(phone, 'More');
+  await inMenu(phone, 'Schedule open to-dos…').tap();
+  const dates = phone.getByRole('dialog', { name: 'Date' });
+  await expect(dates).toContainText('Schedule 2 open to-dos');
+  await dates.getByRole('button', { name: /^Tomorrow/ }).tap();
+  const words = phone.locator('.rows > .row .text');
+  await expect(words).toHaveText(['Milk @' + moveDue(day + ' 10:30 every week', tomorrow + ' 10:30'), 'Bread @' + tomorrow, 'Groceries']);
+  await phone.locator('.toast').getByRole('button', { name: 'Undo' }).tap();
+  await expect(words).toHaveText(['Milk @' + day + ' 10:30 every week', 'Bread', 'Groceries']);
 });

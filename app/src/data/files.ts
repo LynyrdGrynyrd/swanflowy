@@ -3,7 +3,7 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { fileName, isPicture, newId, type FileRef } from '@swanflowy/core';
 import { ApiError, isNative, messageOf } from './api.ts';
-import { api, connected, disk, onSynced, sync } from './engine.ts';
+import { api, connected, disk, onSynced, outline, sync } from './engine.ts';
 
 export const showsInline = (f: FileRef) => isPicture(f.type);
 
@@ -30,8 +30,8 @@ export async function storeFile(file: File): Promise<FileRef> {
 /** To be called when files were put on this device that the server may not have. */
 export async function uploadNew() {
   untidy = true;
-  sync.set({ files: (await disk.waitingUploads()).length });
-  void upload();
+  sync.set({ files: await disk.uploadCount() });
+  upload();
 }
 
 /** Opens a picture for as long as it is used; null when it can't be shown. */
@@ -65,14 +65,34 @@ export const lighter = (file: Blob) => withPicture(file, async (img) => {
 });
 
 let uploading = false;
+let again = false;
 /** Whether something was stored, or can be dropped, since the last look at what takes up space. */
 let untidy = true;
-async function upload() {
-  if (uploading || !connected()) return;
+function upload() {
+  if (!connected() || sync.get().state === 'offline') return;
+  // Both the next attachment and the sync of its bullet can arrive during a single slow upload.
+  if (uploading) {
+    again = true;
+    return;
+  }
   uploading = true;
+  void sendFiles().catch((error) => sync.set({ fileProblem: messageOf(error) })).finally(() => {
+    uploading = false;
+    if (again) {
+      again = false;
+      upload();
+    }
+  });
+}
+
+async function sendFiles() {
   let problem = '';
   try {
-    for (const { hash, blob } of await disk.waitingUploads()) {
+    const epoch = outline.epoch;
+    for (const hash of await disk.waitingUploads()) {
+      const blob = await disk.waitingFile(hash);
+      if (!connected() || outline.epoch !== epoch) return;
+      if (!blob) continue;
       try {
         await api.send(`/api/files/${hash}`, { method: 'PUT', body: blob, timeout: 30 * 60_000 });
       } catch (error) {
@@ -82,7 +102,7 @@ async function upload() {
         problem = `${error.status === 413 ? 'It is too large for the server.' : 'Your server did not accept it.'} ${error.message}`;
         continue;
       }
-      await disk.markUploaded(hash);
+      await disk.markUploaded(hash, epoch);
       untidy = true;
     }
     if (untidy) {
@@ -90,11 +110,11 @@ async function upload() {
       await disk.trimBlobs();
     }
   } finally {
-    uploading = false;
-    sync.set({ files: (await disk.waitingUploads()).length, fileProblem: problem });
+    const files = await disk.uploadCount();
+    sync.set({ files, fileProblem: files ? problem : '' });
   }
 }
-onSynced(() => void upload());
+onSynced(upload);
 
 /** The contents of a file, from the server when they are not here. They stay here then, unless `keep` is false. */
 export async function loadFile(ref: FileRef, keep = true): Promise<Blob> {

@@ -4,7 +4,7 @@ import {
   Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
 } from 'lucide-react';
 import { agenda, INBOX, isDay, LISTS, MOMENTS, nodeLink, NOTES, openIn, ROOT, searchLink, searchOf, type Node } from '@swanflowy/core';
-import { comesFrom, endSearch, linkProps, linkTo, setQuery } from '../address.ts';
+import { comesFrom, endSearch, linkProps, linkTo, reveal, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, useOutlineVersion, usePendingCount, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
@@ -14,7 +14,7 @@ import { setQuiet } from '../outline/motion.ts';
 import { nameOf } from '../outline/names.ts';
 import { spotOf } from '../outline/spot.ts';
 import { ADDED, FIXED, PLACES, type Page } from '../places.ts';
-import { caretNow, focusLater, isTitle, live, rowOf, selectedRows } from '../screen.ts';
+import { caretNow, focusLater, isTitle, lastPlace, live, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { NARROW, openCapture, say, setPreference, toast, ui, UNSELECTED } from '../ui.ts';
 import { useFocusIn } from '../Veil.tsx';
@@ -81,13 +81,21 @@ export function TopBar() {
           onChange={(e) => setQuery(e.target.value)}
           onFocus={(e) => comesFrom(spotOf(e.relatedTarget)?.row ?? null)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
             if (e.key === 'Escape') {
               e.currentTarget.value = '';
               e.currentTarget.blur();
               endSearch();
             } else if (e.key === 'Enter' || e.key === 'ArrowDown') {
               e.preventDefault();
-              document.querySelector<HTMLElement>('.rows [data-field=text]')?.focus();
+              // The previous results can still be on screen while the next search runs.
+              const input = e.currentTarget;
+              const enter = () => {
+                if (document.activeElement !== input || input.value !== query) return;
+                if (document.querySelector('.outline[aria-busy=true]')) requestAnimationFrame(enter);
+                else document.querySelector<HTMLElement>('.rows [data-field=text]')?.focus();
+              };
+              enter();
             }
           }}
         />
@@ -129,6 +137,7 @@ export function Sidebar() {
   const marked = [...outline.walkMarked()];
   const starred = marked.filter((n) => n.starred !== null && !n.mirrorOf).sort((a, b) => a.starred! - b.starred! || outline.compare(a.id, b.id));
   const search = page === 'outline' && query && searchLink(query, root);
+  const cursor = page !== 'outline' && lastPlace.cursor;
   const kept = search && starred.find((n) => searchOf(n.text) === search);
   const has = (id: string) => outline.children(ROOT).includes(id);
   const lists: Node[] = [];
@@ -164,6 +173,9 @@ export function Sidebar() {
         {ADDED.filter(has).map((id) => list(id))}
         {has(MOMENTS) && outline.children(MOMENTS).map((id) => link(nodeLink(id), page === 'outline' && root === id, <Heart size={17} />, nameOf(id)))}
         <button onClick={() => ui.set({ addPage: true })}><Plus size={17} /><span>Add a page…</span></button>
+        {cursor && outline.get(cursor.id) && !outline.isDeleted(cursor.id) && (
+          <button onClick={() => { reveal(cursor.id); focusLater(cursor); }}><Undo2 size={17} /><span>Resume writing</span></button>
+        )}
         {starred.length > 0 && <h2>Starred</h2>}
         {starred.map((n) => {
           const to = searchOf(n.text);

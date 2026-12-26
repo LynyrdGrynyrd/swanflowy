@@ -127,12 +127,12 @@ export function isKeepNote(value: unknown): value is KeepNote {
 }
 
 /** Notes become bullets with their text or checklist inside: pinned ones first and starred, then the newest; archived ones in a list of their own. */
-export function fromKeep(notes: { note: KeepNote; files?: FileRef[] }[]): Imported {
+export function fromKeep(notes: { note: KeepNote; files?: FileRef[]; missing?: string[] }[]): Imported {
   const list = notes.filter(({ note }) => !note.isTrashed).sort((a, b) =>
     Number(b.note.isPinned ?? false) - Number(a.note.isPinned ?? false) || (b.note.userEditedTimestampUsec ?? 0) - (a.note.userEditedTimestampUsec ?? 0));
   const archive: Tree[] = [];
   const trees: Tree[] = [];
-  for (const { note, files = [] } of list) {
+  for (const { note, files = [], missing = [] } of list) {
     const edited = Math.round((note.userEditedTimestampUsec ?? note.createdTimestampUsec ?? 0) / 1000);
     const text = (note.textContent ?? note.textContentHtml?.replace(/<br\s*\/?>|<\/p>/gi, '\n').replace(/<[^>]*>/g, '') ?? '').trim();
     const title = note.title && oneLine(note.title).trim();
@@ -148,6 +148,11 @@ export function fromKeep(notes: { note: KeepNote; files?: FileRef[] }[]): Import
     if (!tree.text && !tree.children.length) continue;
     tree.text = tagged(tree.text || 'Note', (note.labels ?? []).map((l) => l.name));
     tree.files = files;
+    // A file name can contain a date or a tag. Keep it literal and with the note it belongs to.
+    if (missing.length) {
+      const names = missing.map((name) => '`' + oneLine(name).replaceAll('`', 'ˋ') + '`');
+      tree.note = [tree.note, `Missing from Keep: ${names.join(', ')}`].filter(Boolean).join('\n');
+    }
     tree.collapsed = tree.children.length > 0;
     if (note.isPinned && !note.isArchived) tree.starred = edited || Date.now();
     Object.assign(tree, times(Math.round((note.createdTimestampUsec ?? 0) / 1000) || edited || undefined, edited || undefined));

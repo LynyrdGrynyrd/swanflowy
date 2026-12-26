@@ -15,7 +15,11 @@ Each part stands on its own: read what you need. How to install it is in the [RE
   A card says what comes next in it: its first open to-do
 - What has an end, such as a new kitchen, is a project. What goes on, such as recipes or books, is a notebook: a bullet in
   *Notes* with a star, which puts it in the menu. *New notebook* there makes one, and quick add on its page puts notes into it
-- *History…* after *More…* in a bullet's menu has what it said before, for a year and up to 100 versions, to put back
+- After leaving the outline for *Today* or another page, choose *Resume writing* in the menu to return to the last bullet
+  and character you left in this tab. Closing or reloading the tab forgets the position
+- *History…* after *More…* in a bullet's menu has what it said before, for a year and up to 100 versions.
+  *Restore* replaces the words and note. *Keep both* leaves them alone and puts the old words and note inside the bullet.
+  Dates in the copy are quoted so the reminder sounds only once. Both choices have *Undo*
 - Search as you type, also for words that are spread over a list and what is in it, and with a typo; `#tags` and `@people`,
   `is:done`, `has:file` and more. *Keep this search* puts one that you need again in the menu, under a name of its own
 - Paste from web pages and documents: lists stay nested, and links and headings stay. `Ctrl` `Shift` `V` pastes only the text
@@ -27,6 +31,32 @@ Quick add is `Ctrl` `J`, or the + on a phone. It understands a date, a time, a r
 it: to the right it is done, to the left it is for tomorrow. A phone starts on *Today*.
 Make a to-do of what has to happen: it stays under *Overdue* until it is done, and so does what repeats. A date on anything
 else just passes, like a dinner that is over, and a search for `before:today -is:todo` finds it.
+
+To give several to-dos a day, choose *Select several* in a bullet’s menu, tap the others, then *More → Schedule open
+to-dos…*. Each keeps its place, time and repeat. Completed items and ordinary bullets stay as they were. *Undo* takes back
+the whole change. If a Todoist import has a separate deadline, choosing the day to do the work keeps that deadline and
+duration in the note. A line written exactly like `Deadline @2026-12-29` works the same way.
+
+If you dismiss Quick add by accident, open it again from the same place in the same tab. It remembers the words,
+the kind you chose and which date phrases to leave as text. A journal answer stays with its day and question.
+You will need to choose attachments again. Clear the text to discard a draft.
+
+To save your work, choose *Add* in Quick add or *Three for tomorrow*, even offline. Enter also works for to-dos and
+ideas. In a note, Enter begins a new line. A browser may warn before a reload with the box still open. Unsubmitted
+words can be lost if the browser or phone closes.
+
+To keep unfinished text across restarts, open *Settings → Draft recovery* and choose *Keep drafts on this device*.
+This is off by default. Wait for *Draft saved on this device*. After a restart, open Quick add in the same place or
+*Three for tomorrow* for the same day and choose *Continue draft*. Choose attachments again. This saves text you
+start in the app. A share or a voice capture opened from another app still needs *Add*.
+
+Anyone using this app on the device can open *Read saved drafts* in Settings, including text from earlier days.
+Drafts stay out of sync, exports and backups. Adding the text or choosing *Discard draft* removes that draft.
+Turning recovery off, signing out here or disconnecting the phone removes all saved drafts on that device.
+
+Before signing out on a shared computer, finish editing in every tab and wait for *Everything is synced*. Check
+the number of edits and attachments still on this device. If new work arrives during sign-out, Swanflowy may keep
+the browser copy and warn you. Sign in again if needed, let it sync, then sign out again before handing back the computer.
 
 Below the to-dos, *Today* asks one thing at most, such as a moment with someone you wrote nothing about for a month. When it
 has nothing to ask, it shows what you wrote on this day in earlier years. *Not today* takes it away until tomorrow. An idea
@@ -57,6 +87,12 @@ what is there already on top: the appointments and to-dos of that day, and what 
 to 6 is in the afternoon. *Today* shows them between the appointments. When the day changes, tap one there and change the
 lines. Nothing rings when one begins; a to-do with a time does. The plan is a bullet in that day of the journal, so agents see
 it only when they may see the journal. It does not count as something that you wrote that day.
+
+To plan one of your three priorities, choose *Set aside time* beside its name. Type a range such as `9-10:30` and choose
+*Save block*. This writes an ordinary link into the journal with the title as it was then. *Today* shows the current name
+and the original to-do once, at that time. Its reminder stays where it was. Tap the time to go back to the plan and
+change or remove the block. That leaves the to-do alone. If you added a note, file or bullets inside the block, edit the
+line directly to keep them. Priorities on *Private* and *Newer versions* are never offered for this shortcut.
 
 ## Journal
 
@@ -226,7 +262,10 @@ repeating that hardly any calendar app makes, such as "in week 20 of every year"
 ## Voice notes
 
 The microphone in quick add turns speech into text, and dates in what you say are understood as if you had typed them.
-It is there once one of these can do it:
+You can keep typing while you wait for the words. If the service fails, choose *Try again* or *Attach the recording*.
+Escape during a retry keeps that choice open. Add the recording before closing the box to keep it.
+
+The microphone appears when one of these is available.
 
 - **On the phone.** Android 12 and later can do it without a connection, on phones that have on-device speech
   recognition, such as Pixels. The app uses this when it is there.
@@ -261,7 +300,13 @@ made goes back to where everything was.
 - **Todoist**: open tasks with projects, sections, subtasks, dates, repeats, priorities, labels and comments. Not
   completed tasks, attachments (they become links) and reminders at another time than the task itself.
 - **Google Keep**: the .zip from Google Takeout, with checklists, labels and pictures. Google leaves out reminders.
+  Select all parts of a split export together. If a file is missing, *Show affected notes* finds the notes to check.
+  Each keeps the name of its missing file. Before importing the complete set again, undo the first import to avoid duplicates.
 - **WorkFlowy**: its OPML export, with notes and completed items. Files, mirrors and sharing are not in it.
+
+Under *Settings → Copy and export*, a copy with files missing still contains the words. Keep the last complete copy
+until the missing files are back. Reconnect, or recover the files from another copy, then use *Try again*. An incomplete
+copy does not reset the reminder on a phone that keeps everything locally.
 
 A **journal** goes into the days of yours. It is a .csv file with a line for each day, from any spreadsheet:
 
@@ -281,3 +326,9 @@ it are photos, files, voice notes, stars, and when something was written or done
 what the note of a day says besides its check-ins becomes one too. In front of a cell that begins with `=`, `+`, `-` or `@`
 stands a `'`, so that no spreadsheet takes it for a formula. The import takes it off again. Dates have to stay like
 2026-12-31 when you save the file: Excel likes to change them.
+
+## Add a note from the Android home screen
+
+Press and hold an empty spot on your home screen and choose **Widgets → Swanflowy → Add a note**.
+Tap **Add a note** to type or the microphone to dictate. If Swanflowy is locked, unlock it first.
+Check the words and tap **Add** to save them in *Notes*. The widget only shows the two buttons, even when unlocked.

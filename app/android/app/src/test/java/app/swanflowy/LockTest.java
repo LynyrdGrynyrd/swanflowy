@@ -2,6 +2,7 @@ package app.swanflowy;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
@@ -23,6 +24,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowSystemClock;
 
 @RunWith(RobolectricTestRunner.class)
@@ -102,6 +104,14 @@ public class LockTest {
     }
 
     @Test
+    @Config(sdk = 26)
+    public void canPrepareTheAndroidPromptOnTheOldestSupportedPhone() {
+        // MainActivity prepares the prompt on every launch, even with the lock off.
+        Screen screen = Robolectric.buildActivity(Screen.class).create().get();
+        assertNotNull(Lock.byAndroid(screen));
+    }
+
+    @Test
     public void isOffUntilTheOwnerTurnsItOn() {
         ActivityController<Screen> app = start();
         Screen screen = app.get();
@@ -172,6 +182,30 @@ public class LockTest {
         app.restart().start().resume();
         assertTrue(screen.isCovered());
         assertEquals(3, screen.asked.size());
+    }
+
+    @Test
+    public void onlyTimeAwayCountsWhenSomethingComesIn() {
+        turnOn();
+        ActivityController<Screen> app = start();
+        Screen screen = app.get();
+        screen.answer(true);
+        List<String> done = new ArrayList<>();
+        away(app, 59);
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(3));
+        screen.lock.whenOpen(() -> done.add("first"));
+        assertEquals(List.of("first"), done);
+
+        // An intent can arrive before onStart on the way back.
+        app.pause().stop();
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(60));
+        screen.lock.whenOpen(() -> done.add("second"));
+        app.restart().start().resume();
+        assertTrue(screen.isCovered());
+        assertEquals(2, screen.asked.size());
+        assertEquals(List.of("first"), done);
+        screen.answer(true);
+        assertEquals(List.of("first", "second"), done);
     }
 
     @Test

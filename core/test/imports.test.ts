@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agenda, formatDate, fromKeep, fromTodoist, insertTrees, isKeepNote, Outline, ROOT, toText, type KeepNote, type TodoistData, type Tree } from '../src/index.ts';
+import { agenda, datesWritten, formatDate, fromKeep, fromTodoist, insertTrees, isKeepNote, Outline, ROOT, tagsIn, toText, type KeepNote, type TodoistData, type Tree } from '../src/index.ts';
 
 const NOW = new Date(2026, 11, 23, 10, 0);
 const show = (trees: Tree[]) => {
@@ -98,6 +98,18 @@ describe('from Google Keep', () => {
   - Put away`.trim());
     expect(trees[0]).toMatchObject({ starred: 5e11, collapsed: true });
     expect(trees[2]).toMatchObject({ created: 9e11, updated: 1e12 });
+  });
+  it('keeps missing file names by their note without turning them into reminders or tags', () => {
+    const { trees } = fromKeep([
+      { ...note({ title: 'Tickets', isArchived: true }), missing: ['flight @2030-01-15 12:00.jpg', 'map` #home.png'] },
+      note({ title: 'Pinned', isPinned: true }),
+    ]);
+    const ticket = trees[1]!.children[0]!;
+    expect(ticket.text).toBe('Tickets');
+    expect(ticket.note).toContain('flight @2030-01-15 12:00.jpg');
+    expect(ticket.note).toContain('#home.png');
+    expect(datesWritten(ticket.note!)).toEqual([]);
+    expect(tagsIn(ticket.note!)).toEqual([]);
   });
   it('knows a note from the other files in the export', () => {
     expect(isKeepNote({ title: '', isTrashed: false })).toBe(true);

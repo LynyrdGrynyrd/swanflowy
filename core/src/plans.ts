@@ -2,10 +2,10 @@ import type { Appointment } from './answers.ts';
 import { canMove, create, insideNamed, insertTrees, orderAfter } from './commands.ts';
 import { dayInWords, formatDate, parseDate } from './dates.ts';
 import { blankNode, isBlank, planOf } from './id.ts';
-import { openList } from './lists.ts';
+import { isWithin, NEVER, openList } from './lists.ts';
 import { ordersBetween } from './order.ts';
 import type { Outline } from './outline.ts';
-import { titleOf } from './text.ts';
+import { dueIn, link, linkedId, linksWritten, nodeLink, titleOf } from './text.ts';
 import type { Draft, Node } from './types.ts';
 
 // ---- the week ----------------------------------------------------------------------
@@ -91,7 +91,9 @@ function timesOf(hour: string, minutes = '0', half?: string): number[] {
 }
 
 const TIME = String.raw`(\d{1,2})(?:[:.]([0-5]\d))?(?: ?([ap])(?:m\b|\.m\.))?`;
-const BLOCK = new RegExp(String.raw`^${TIME}\s*(?:[-–—]|to\b|until\b)\s*${TIME}:?\s+(\S.*)$`, 'i');
+const RANGE = String.raw`^${TIME}\s*(?:[-–—]|to\b|until\b)\s*${TIME}:?`;
+const BLOCK = new RegExp(RANGE + String.raw`\s+(\S.*)$`, 'i');
+const RANGE_ONLY = new RegExp(RANGE + '$', 'i');
 
 /** Reads "9-10:30 Report". */
 export function readBlock(text: string): Block | null {
@@ -108,20 +110,50 @@ export function readBlock(text: string): Block | null {
   return null;
 }
 
+/** A time range on its own, as typed when setting aside time for a to-do. */
+export function timeRange(text: string) {
+  const range = text.trim();
+  return RANGE_ONLY.test(range) ? readBlock(range + ' _') : null;
+}
+
+// The arrow distinguishes the shortcut from links already written in plans.
+export const blockText = (range: string, node: Node) => range.trim() + ' ' + link('→ ' + (titleOf(node.text) || 'To-do'), nodeLink(node.id));
+
+/** Other links in a plan are just words. */
+export function blockLink(text: string) {
+  const [link] = linksWritten(text);
+  if (!link || link.end !== text.length || !text.startsWith('[→ ', link.start)) return null;
+  const id = linkedId(link.href);
+  const range = text.slice(0, link.start).trim();
+  return id && timeRange(range) ? { id, range } : null;
+}
+
+/** Use the same local clock for the preview and the appointment, including across midnight. */
+export function blockTime(day: string, minutes: number): string {
+  const date = parseDate(day);
+  date.setMinutes(minutes);
+  return formatDate(date, true);
+}
+
 /** The blocks in the plan of a day, to stand between its appointments. What was crossed out does not count. */
-export function blocksOn(o: Outline, day: string): Appointment[] {
+export function blocksOn(o: Outline, day: string): (Appointment & { task?: string })[] {
   const plan = planOf(day);
   if (!o.get(plan) || o.isDeleted(plan)) return [];
-  const at = (minutes: number) => {
-    const date = parseDate(day);
-    date.setMinutes(minutes);
-    return formatDate(date, true);
-  };
-  const read = (id: string): Appointment[] => o.children(id).flatMap((kid) => {
+  const read = (id: string): (Appointment & { task?: string })[] => o.children(id).flatMap((kid) => {
     const node = o.content(kid);
     if (!node || node.done !== null) return [];
     const block = readBlock(node.text);
-    return [...(block ? [{ calendar: plan, title: block.title, start: at(block.from), end: at(block.to) }] : []), ...read(kid)];
+    const inside = read(kid);
+    if (!block) return inside;
+    const when = { calendar: plan, start: blockTime(day, block.from), end: blockTime(day, block.to) };
+    const link = blockLink(node.text);
+    const task = link && o.get(link.id);
+    if (link) {
+      // Finishing a repeating to-do moves it to another day. The plan itself is still a record.
+      if (task?.kind !== 'todo' || task.done !== null || o.isDeleted(task.id) || isWithin(o, task.id, NEVER) || dueIn(task)?.date.slice(0, 10) !== day) return inside;
+      return [{ ...when, task: task.id, title: titleOf(task.text) || 'To-do' }, ...inside];
+    }
+    return [{ ...when, title: block.title }, ...inside];
   });
   return read(plan);
 }

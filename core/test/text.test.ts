@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
   addressesIn, compareTexts, create, dateInside, datesIn, describeDate, finish, formatDate, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, linksWritten, mirror, nodeLink, oneLine, Outline, ordersBetween, orderBetween, parseInline,
-  parseDue, parseQuery, parseWhen, plainText, relink, remindersAround, remindersIn, respelling, ringsOf, ROOT, search, searchLink, searchOf, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, type Tree,
+  parseDue, parseQuery, parseWhen, plainText, quoteDates, relink, remindersAround, remindersIn, respelling, ringsOf, ROOT, search, searchLink, searchOf, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, indexing, remove, type Tree,
 } from '../src/index.ts';
 
 const styled = (s: string) => parseInline(s).filter((x) => !x.syntax).map((x) => [x.text, x.styles.join('+')]);
@@ -49,6 +49,13 @@ describe('markup', () => {
     expect(linksWritten(text).map(({ href, start, end }) => [href, text.slice(start, end)])).toEqual([
       ['https://d.e/f_(g)', '[**b** c](https://d.e/f_(g))'], ['https://h.i', 'https://h.i'], ['#/abc', '[l](#/abc)'],
     ]);
+  });
+  it('keeps earlier words without bringing back their reminders, even after a stray backtick', () => {
+    const before = 'Mail @2026-12-25 09:00 every day or @2026-12-26';
+    const text = quoteDates(before);
+    expect(plainText(text)).toBe(before);
+    expect(quoteDates(text)).toBe(text);
+    expect(remindersIn({ id: 'x', text, note: quoteDates('First `draft ' + before) })).toEqual([]);
   });
   it('makes reminders from dates that have a time', () => {
     expect(remindersIn({ id: 'x', text: 'Call **Bo** @2026-12-25 09:00 or @2026-12-26', note: '' }))
@@ -267,6 +274,20 @@ describe('rows and search', () => {
     const j = build(fromText('- the workshop notes\n- Work\n- work in progress\n- homework'));
     expect(findBullets(j, 'work').map((n) => n.text)[0]).toBe('Work');
     expect(findBullets(j, 'work').at(-1)!.text).toBe('homework');
+  });
+  it('a jump or spelling correction sees changes made during and after indexing', () => {
+    const j = build(Array.from({ length: 250 }, (_, i) => ({ text: i ? `Item ${i}` : 'Norway', children: [] })));
+    const id = j.children(ROOT)[0]!;
+    const steps = indexing(j);
+    expect(steps.next().done).toBe(false);
+    j.run([{ t: 'text', id, f: 'text', base: 'Norway', v: 'Scotland' }]);
+    finish(steps);
+    expect(findBullets(j, 'norway')).toEqual([]);
+    expect(finish(respelling(j, 'scotladn'))).toBe('scotland');
+    j.run(remove(j, [id]));
+    expect(finish(respelling(j, 'scotladn'))).toBeNull();
+    j.undo();
+    expect(findBullets(j, 'scotland')).toEqual([j.get(id)]);
   });
   it('jumps to words with any sign in them', () => {
     const titles = ['Read #book', 'The co-op', 'Please don’t', "Why don't we", 'At 9:00', 'Salt & pepper', 'What is 1+1?', 'See (a.b)', 'C:\\temp [x] {y} a|b ^ $5 *'];

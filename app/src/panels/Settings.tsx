@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { describeMoment, type BackupStatus, type PushStatus, type ServerStatus, type Services, type SessionList } from '@swanflowy/core';
 import { version } from '../../package.json';
 import { isNative } from '../data/api.ts';
-import { api, disconnect, sync, usePendingCount } from '../data/engine.ts';
+import { api, disconnect, disk, localDrafts, outline, sync, usePendingCount } from '../data/engine.ts';
 import { phone } from '../phone.ts';
 import { askPermission, minutesAhead, permissionState, remindAhead, tellServer, type Permission } from '../reminders.ts';
 import { useStore } from '../store.ts';
@@ -10,11 +10,12 @@ import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
 import { Agents } from './Agents.tsx';
 import { Calendars } from './Calendars.tsx';
 import { ConnectForm } from './Connect.tsx';
+import { DraftRecovery } from './DraftRecovery.tsx';
 import { Links } from './Links.tsx';
 import { LubeLogger } from './LubeLogger.tsx';
-import { lastCopy } from './OnlyHere.tsx';
+import { copies } from './OnlyHere.tsx';
 import { Paperless } from './Paperless.tsx';
-import { Attention, Later, NoAnswer, Part, ServerPart, useDevice, useServer } from './Part.tsx';
+import { Attention, Later, NoAnswer, Part, ServerPart, useAttempt, useDevice, useServer } from './Part.tsx';
 import { SigningIn } from './SigningIn.tsx';
 import { Clipper, Export } from './Transfer.tsx';
 import { VoiceNotes } from './VoiceNotes.tsx';
@@ -24,6 +25,8 @@ export function SettingsPage() {
   const theme = useStore(ui, (s) => s.theme);
   const state = useStore(sync, (s) => s.state);
   const hasServer = state !== 'local';
+  const { last, missing } = useStore(copies, (s) => s);
+  const lastCopy = last ? `Last copy ${describeMoment(last, false)}` : 'No copy yet';
   useEffect(() => () => ui.set({ part: '' }), []);
   const themes: Record<Theme, string> = { auto: 'Like the device', light: 'Light', dark: 'Dark' };
   return (
@@ -50,13 +53,14 @@ export function SettingsPage() {
           )}
         </Part>
         <Reminders />
+        <DraftRecovery />
         {isNative && <AddAnywhere />}
         {isNative && <Lock />}
         {!isNative && matchMedia('(pointer: fine)').matches && <Part title="Save a web page">{() => <Clipper />}</Part>}
       </Group>
       <Group title="Your data">
         {hasServer && <Backups />}
-        <Part title="Copy and export" now={hasServer ? undefined : lastCopy() ? `Last copy ${describeMoment(lastCopy(), false)}` : 'No copy yet'}>{() => <Export />}</Part>
+        <Part title="Copy and export" now={missing ? <Attention /> : hasServer ? undefined : lastCopy}>{() => <Export />}</Part>
         <Part title="Bring things over">{() => <Later load={() => import('./BringOver.tsx')}>{({ BringOver }) => <BringOver hasServer={hasServer} />}</Later>}</Part>
         {hasServer && <Part title="Other services" now="Calendars, weather, voice…" holds={['Calendars', 'Weather', 'Links', 'Voice notes', 'LubeLogger', 'Paperless']}>{() => <OtherServices />}</Part>}
       </Group>
@@ -181,10 +185,24 @@ function Lock() {
 
 function Devices() {
   const { now: list, load } = useServer<SessionList>('/api/sessions');
+  const drafts = useStore(localDrafts.state, (s) => !!s.session);
   const edits = usePendingCount();
   const files = useStore(sync, (s) => s.files);
   const losing = [edits && `${edits} unsynced edit${edits > 1 ? 's' : ''}`, files && `${files} attachment${files > 1 ? 's' : ''}`].filter(Boolean).join(' and ');
   const [sure, setSure] = useState(false);
+  const { busy, error, attempt } = useAttempt();
+  const signOut = () => void attempt(async () => {
+    if (!isNative) {
+      // Another tab can save a file while offline, even after this question was opened.
+      const waiting = await disk.uploadCount();
+      sync.set({ files: waiting });
+      if (sure && (waiting > files || outline.pendingCount > edits)) {
+        return toast('There is more waiting to sync. Check again before signing out.');
+      }
+    }
+    if (sure) await disconnect();
+    else setSure(true);
+  });
   const end = (s: SessionList[number]) => void api.send(`/api/sessions/${s.id}`, { method: 'DELETE' }).then(load, fail);
   return (
     <>
@@ -195,14 +213,15 @@ function Devices() {
         </div>
       ))}
       <div className="buttons">
-        {!sure ? <button onClick={() => setSure(true)}>{isNative ? 'Disconnect from server' : 'Sign out here'}</button> : (
+        {!sure ? <button aria-disabled={busy} onClick={() => !busy && signOut()}>{isNative ? 'Disconnect from server' : 'Sign out here'}</button> : (
           <>
-            <button className="danger" onClick={() => void disconnect()}>{isNative ? 'Disconnect' : losing ? `Sign out and lose ${losing}` : 'Sign out'}</button>
-            <button onClick={() => setSure(false)}>Cancel</button>
+            <button className="danger" disabled={busy} onClick={signOut}>{isNative ? 'Disconnect' : losing ? `Sign out and lose ${losing}` : 'Sign out'}</button>
+            <button autoFocus aria-disabled={busy} onClick={() => !busy && setSure(false)}>Cancel</button>
           </>
         )}
       </div>
-      {sure && <p>{isNative ? 'The outline stays on this phone, but stops syncing.' : 'The copy of your outline in this browser is removed. The one on your server stays.'}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {sure && <p>{isNative ? 'The outline stays on this phone, but stops syncing.' : 'The copy of your outline in this browser is removed. The one on your server stays.'}{drafts && ' This also deletes saved drafts on this device.'}</p>}
     </>
   );
 }

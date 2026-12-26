@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, FileText, Fuel, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, cars, dateInside, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, isPlan, LIST_FOR, readTask, spoken, withoutSaved, type Capture, type Tree, type Found } from '@swanflowy/core';
+import { addTo, captured, cars, dateInside, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, isPlan, LIST_FOR, merge3, readTask, ROOT, spoken, withoutSaved, type Capture, type Tree, type Found } from '@swanflowy/core';
 import { go, openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { outline } from '../data/engine.ts';
@@ -13,10 +13,8 @@ import { useStore } from '../store.ts';
 import { saved, toast, ui, type CaptureRequest } from '../ui.ts';
 import { Veil } from '../Veil.tsx';
 import { canListen, canRecord, listen, transcribe, VoiceError, type Listening } from '../voice.ts';
+import { useAfterTyping, useWriting } from './DraftRecovery.tsx';
 import { useHeight } from './Sheet.tsx';
-
-/** What was typed when the box got closed by accident. */
-let unsaved = '';
 
 const KINDS: [Capture, string, typeof FileText, string][] = [
   ['todo', 'To-do', SquareCheck, 'Call Ana friday 3pm'],
@@ -36,13 +34,18 @@ export function CaptureBox() {
 }
 
 function Box({ request }: { request: CaptureRequest }) {
-  const [as, setAs] = useState(request.as);
-  const [text, setText] = useState(request.text ?? unsaved);
-  /** Phrases that look like a date or priority, but are not meant as one. */
-  const [keep, setKeep] = useState<string[]>([]);
-  const [today, setToday] = useState(request.today === true);
+  // A draft moved from Today belongs to the chosen list. Keep the date and the explicit destination with its words.
+  const placeKey = request.to === ROOT ? LIST_FOR.todo : request.to ?? LIST_FOR[request.as];
+  const key = JSON.stringify([placeKey, request.to ? undefined : request.today, request.answers?.key]);
+  const external = request.text !== undefined || !!request.files || !!request.voice;
   const [files, setFiles] = useState<File[]>(request.files ?? []);
   const field = useRef<HTMLTextAreaElement>(null);
+  const { value: { as, text, keep, today, to: chosen }, update, forget, note: recovery, description, notice } = useWriting(key,
+    { as: request.as, text: request.text ?? '', keep: [], today: request.today === true, to: request.to },
+    () => field.current?.focus(), {
+      external, files: files.length > 0,
+      onDiscard: () => { voice.cancel(); voice.forget(); setFiles([]); },
+    });
   /** Where the last one went, while the box stays open for the next. */
   const [added, setAdded] = useState('');
   const canWrite = useCanSpeak(request);
@@ -53,11 +56,9 @@ function Box({ request }: { request: CaptureRequest }) {
   // What was kept from last time goes on at its end.
   useEffect(() => field.current?.setSelectionRange(text.length, text.length), []);
   useHeight(field, text);
-
   const change = (v: string) => {
     if (v) setAdded('');
-    unsaved = v;
-    setText(v);
+    update({ text: v });
   };
   const close = () => ui.set({ capture: null });
   const lines = as === 'todo' ? text.split('\n').filter((l) => l.trim()).map((l) => readTask(l, now, keep)) : [];
@@ -66,7 +67,8 @@ function Box({ request }: { request: CaptureRequest }) {
   const usesToday = as === 'todo' && today && (!lines.length || lines.some((l) => !dueIn({ text: l.text, note: '' })));
 
   // The list that a bullet opened from the page belongs to is only right for as long as that is what is being added.
-  const to = request.to ?? LIST_FOR[as];
+  const destination = request.to ?? chosen;
+  const to = destination ?? LIST_FOR[as];
   const place = isDay(to) ? describeDate(to) : nameOf(to);
   // Later, the voice says more than the words.
   const isMoment = isMoments(outline, to);
@@ -75,13 +77,9 @@ function Box({ request }: { request: CaptureRequest }) {
   const voice = useVoice(text, as, change, () => latest.current(), isMoment ? (recording) => attach([recording]) : undefined);
 
   /** The chips below the text, for who can't see them. Once the typing is over, and not while the voice has something of its own to say. */
-  const [understood, setUnderstood] = useState('');
   const chips = [...found.map(inWords), ...(usesToday ? ['Today'] : []), ...files.map((f) => f.name)].join(', ');
-  useEffect(() => {
-    if (added || voice.state !== 'off') return setUnderstood('');
-    const timer = setTimeout(() => setUnderstood(chips), 1000);
-    return () => clearTimeout(timer);
-  }, [text, chips, added, voice.state]);
+  const message = [chips, notice].filter(Boolean).join('. ');
+  const understood = useAfterTyping(text, message, !!added || voice.state !== 'off');
 
   const save = () => {
     // What is being said belongs to it. This runs again when it is written down.
@@ -92,7 +90,7 @@ function Box({ request }: { request: CaptureRequest }) {
     // Among many open tabs there are often some that were saved before.
     const { fresh: trees, known } = to === IDEAS && !attached.length ? withoutSaved(outline, written) : { fresh: written, known: [] };
     if (known.length && !trees.length) {
-      change('');
+      forget();
       close();
       return toast(known.length > 1 ? 'They are all in Ideas already' : 'That is in Ideas already', { label: 'Show', run: () => openBullet(known.length > 1 ? to : known[0]!) });
     }
@@ -104,19 +102,16 @@ function Box({ request }: { request: CaptureRequest }) {
     outline.run(drafts);
     if (attached.length) void attachFiles({ cid: ids[0]! }, attached);
     // What is due today is easier to find there than in the inbox.
-    const isToday = !request.to && as === 'todo' && trees.every((t) => dayOf(dueOf(t)?.date ?? '9') <= formatDate(now));
+    const isToday = !destination && as === 'todo' && trees.every((t) => dayOf(dueOf(t)?.date ?? '9') <= formatDate(now));
     const due = as === 'todo' && trees.length === 1 && dueOf(trees[0]!)?.date;
     const count = as === 'idea' && trees.length > 1 ? `${trees.length} ` : '';
     const left = known.length ? `. ${known.length} ${known.length > 1 ? 'were' : 'was'} there already` : '';
     const said = `Added ${count}to ${place}${isToday ? ', for today' : due ? `, for ${dateInside(due, now)}` : ''}${left}`;
-    unsaved = '';
-    if (staysOpen(request, as)) {
-      setText('');
-      setKeep([]);
+    forget();
+    if (staysOpen({ ...request, to: destination }, as)) {
       setFiles([]);
       voice.forget();
       setAdded(said);
-      field.current?.focus();
       return;
     }
     close();
@@ -128,20 +123,21 @@ function Box({ request }: { request: CaptureRequest }) {
 
   const hint = request.answers ? 'A line is enough' : as === 'note' && isDay(to) ? 'How was it?' : as === 'note' && isMoment ? 'What happened?' : KINDS.find(([k]) => k === as)![3];
   const pick = () => chooseFiles(attach);
+  const describedBy = [request.answers?.question && 'capture-question', description].filter(Boolean).join(' ') || undefined;
 
   return (
     <Veil close={() => voice.state === 'off' && close()} escape={() => voice.cancel() || close()}>
       <div className="dialog capture" role="dialog" aria-label="Quick add"><form onSubmit={(e) => { e.preventDefault(); save(); }}>
-        {request.answers ? <p className="question">{request.answers.question}</p> : (
+        {request.answers ? <p className="question" id="capture-question">{request.answers.question}</p> : (
           <div className="kinds" role="radiogroup" aria-label="Kind">
             {KINDS.map(([kind, label, Icon]) => (
-              <button key={kind} type="button" role="radio" aria-checked={as === kind} onClick={() => { setAs(kind); field.current?.focus(); }}><Icon size={16} />{label}</button>
+              <button key={kind} type="button" role="radio" aria-checked={as === kind} onClick={() => { update({ as: kind }); field.current?.focus(); }}><Icon size={16} />{label}</button>
             ))}
             {garage.length > 0 && <button type="button" role="radio" aria-checked={false} onClick={() => ui.set({ capture: null, fillUp: { car: garage.find((c) => c.id === request.to)?.id } })}><Fuel size={16} />Fill-up</button>}
           </div>
         )}
         <textarea
-          ref={field} rows={as === 'note' ? 4 : 2} value={text} aria-label="What is on your mind?" placeholder={hint}
+          ref={field} rows={as === 'note' ? 4 : 2} value={text} aria-label="What is on your mind?" aria-describedby={describedBy} placeholder={hint}
           enterKeyHint={as === 'note' ? 'enter' : 'done'} autoCapitalize="sentences"
           onChange={(e) => change(e.target.value)}
           onPaste={(e) => {
@@ -159,16 +155,19 @@ function Box({ request }: { request: CaptureRequest }) {
         {(found.length > 0 || usesToday || files.length > 0) && (
           <div className="chips" onClick={() => field.current?.focus()}>
             {found.map((f) => (
-              <button key={f.phrase} type="button" className={f.priority ? `p${f.priority}` : ''} title={`Keep “${f.phrase}” as text`} onClick={() => setKeep([...keep, f.phrase])}>
+              <button key={f.phrase} type="button" className={f.priority ? `p${f.priority}` : ''} title={`Keep “${f.phrase}” as text`} onClick={() => update({ keep: [...keep, f.phrase] })}>
                 {inWords(f)}<X size={13} />
               </button>
             ))}
-            {usesToday && <button type="button" title="No date" onClick={() => setToday(false)}>Today<X size={13} /></button>}
+            {usesToday && <button type="button" title="No date" onClick={() => update({ today: false })}>Today<X size={13} /></button>}
             {files.map((f, i) => <button key={i} type="button" title="Remove" onClick={() => setFiles(files.filter((x) => x !== f))}><Paperclip size={13} />{f.name}<X size={13} /></button>)}
           </div>
         )}
+        {!text && recovery}
         {added && <p className="added"><Check size={16} />{added}</p>}
-        {voice.state === 'off' && <p className="unseen" role="status">{added || understood}</p>}
+        {voice.state === 'off' && <p className="unseen" role="status">{added || (!text && notice ? message : understood)}</p>}
+        {/* Say when recording starts, without reading each second of the clock. */}
+        <span className="unseen" aria-live="polite">{voice.state === 'listening' && 'Listening'}</span>
         {voice.problem && (
           <div className="problem" role="alert">
             <p>{voice.problem.message}</p>
@@ -182,12 +181,14 @@ function Box({ request }: { request: CaptureRequest }) {
             type="button" className={`icon mic ${voice.state}`} disabled={voice.state === 'working'} aria-pressed={voice.state === 'listening'}
             aria-label={voice.state === 'listening' ? 'Stop' : 'Speak'} title={voice.state === 'listening' ? 'Stop' : 'Speak'} onClick={voice.toggle}
           >{voice.state === 'listening' ? <Square size={15} fill="currentColor" /> : <Mic size={18} />}</button>}
-          {voice.state !== 'off' && <span className="voice-state" role="status">{{ starting: 'Starting…', listening: <Clock />, working: 'Writing it down…' }[voice.state]}</span>}
+          {voice.state !== 'off' && <span className="voice-state" role="status" aria-live={voice.state === 'listening' ? 'off' : undefined}>{{ starting: 'Starting…', listening: <Clock />, working: 'Writing it down…' }[voice.state]}</span>}
           <button type="button" className="icon" aria-label="Attach file" title="Attach file" onClick={pick}><Paperclip size={18} /></button>
           {request.answers ? <span className="place">{place}</span>
             : <button type="button" className="place" title="Choose another place" onClick={() => ui.set({ picker: { mode: 'add', ids: [] } })}><span>Goes to {place}</span><ChevronDown size={15} /></button>}
           <button className="primary" disabled={voice.state === 'working' || (voice.state === 'off' && !text.trim() && !files.length && !voice.problem?.recording)}>Add</button>
         </div>
+        {/* On a small screen Add must come before Discard, even with large text. */}
+        {text && recovery}
       </form></div>
     </Veil>
   );
@@ -218,11 +219,11 @@ function useVoice(text: string, as: Capture, change: (text: string) => void, sav
   const [saveNow, setSaveNow] = useState(0);
   // An effect, so that what was said has arrived in the box.
   useEffect(() => { if (saveNow) save(); }, [saveNow]);
-  const session = useRef<{ before: string; listening?: Listening; saveAfter?: boolean } | null>(null);
+  const session = useRef<{ before: string; preview?: string; listening?: Listening; saveAfter?: boolean; retry?: VoiceError } | null>(null);
   const now = useRef({ text, as });
   now.current = { text, as };
 
-  const write = (before: string, said: string) => change(before.trim() && said ? `${before.trimEnd()}\n${said}` : before + said);
+  const append = (before: string, said: string) => before.trim() && said ? `${before.trimEnd()}\n${said}` : before + said;
   const begin = (work: (mine: NonNullable<typeof session.current>) => Promise<string>) => {
     const mine: NonNullable<typeof session.current> = { before: now.current.text };
     session.current = mine;
@@ -235,8 +236,12 @@ function useVoice(text: string, as: Capture, change: (text: string) => void, sav
     };
     work(mine).then(
       (said) => over(() => {
-        write(mine.before, spoken(said, now.current.as));
-        if (mine.saveAfter && (said || keep || mine.before.trim())) setSaveNow((n) => n + 1);
+        const words = spoken(said, now.current.as);
+        const current = now.current.text;
+        // A late answer must also keep what was typed, even into an Android preview.
+        const result = mine.preview === undefined ? append(current, words) : merge3(mine.preview, current, append(mine.before, words));
+        change(result);
+        if (mine.saveAfter && (result.trim() || keep)) setSaveNow((n) => n + 1);
         else if (!said && !keep) setProblem(new VoiceError('No words were understood'));
       }),
       (error: unknown) => over(() => setProblem(error instanceof VoiceError ? error : new VoiceError(messageOf(error)))),
@@ -246,7 +251,14 @@ function useVoice(text: string, as: Capture, change: (text: string) => void, sav
   const start = () => {
     setState('starting');
     begin(async (mine) => {
-      const listening = await listen((said) => session.current === mine && write(mine.before, said), keep && ((r) => session.current === mine && keep(r)));
+      const listening = await listen((said) => {
+        if (session.current !== mine) return;
+        if (mine.preview === undefined) mine.before = now.current.text;
+        else if (mine.preview !== now.current.text) return;
+        mine.preview = append(mine.before, said);
+        now.current.text = mine.preview;
+        change(mine.preview);
+      }, keep && ((r) => session.current === mine && keep(r)));
       mine.listening = listening;
       if (session.current !== mine) listening.cancel();
       else setState('listening');
@@ -259,7 +271,8 @@ function useVoice(text: string, as: Capture, change: (text: string) => void, sav
     if (!mine) return false;
     session.current = null;
     mine.listening?.cancel();
-    write(mine.before, '');
+    if (mine.preview === now.current.text) change(mine.before);
+    if (mine.retry) setProblem(mine.retry);
     setState('off');
     return true;
   };
@@ -278,11 +291,12 @@ function useVoice(text: string, as: Capture, change: (text: string) => void, sav
     toggle: () => (session.current ? (session.current.listening ? session.current.listening.stop() : cancel()) : start()),
     retry: () => {
       const recording = problem?.recording;
-      if (!recording) return;
+      if (!recording || !problem) return;
       setState('working');
-      begin(async () => {
+      begin(async (mine) => {
+        mine.retry = problem;
         const said = await transcribe(recording);
-        keep?.(recording);
+        if (session.current === mine) keep?.(recording);
         return said;
       });
     },

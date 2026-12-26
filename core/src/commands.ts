@@ -2,7 +2,7 @@ import { addDays, dayInWords, formatDate, joinDue, moveDue, nextDue, parseDate, 
 import { blankNode, isBlank, lineId, newId } from './id.ts';
 import { orderBetween, ordersBetween } from './order.ts';
 import type { Outline } from './outline.ts';
-import { dueIn, fold, relink, remindersIn, titleOf, withDue, type Reminder } from './text.ts';
+import { dueIn, fold, relink, remindersIn, titleOf, withDue, type Due, type Reminder } from './text.ts';
 import { ROOT, type Draft, type Node } from './types.ts';
 
 /** Which completed bullets to skip over: moves should follow what is on screen. */
@@ -225,19 +225,38 @@ export function finishedOn(node: Node, now: Date): number | null {
   return at && at >= new Date(now).setHours(0, 0, 0, 0) ? at : null;
 }
 
+/** Only the separate, date-only line that Todoist imports. */
+export function isDeadline(node: Node, due: Due): boolean {
+  return due.field === 'note' && !due.repeat && due.date.length === 10 &&
+    (due.end === node.note.length || node.note[due.end] === '\n') && /(?:^|\n)Deadline $/.test(node.note.slice(0, due.start));
+}
+
+/** The day to work on something can change without moving its deadline. */
+export function workDate(node: Node) {
+  const due = dueIn(node);
+  return due && isDeadline(node, due) ? null : due;
+}
+
 /** Gives a bullet another date; `due` is what goes behind the @. */
 export function redate(node: Node, due: string | null): Draft {
-  const { field, v } = withDue(node, due);
+  const { field, v } = withDue(workDate(node) ? node : { text: node.text, note: '' }, due);
   return { t: 'text', id: node.id, f: field, base: node[field], v };
+}
+
+/** Move just the first date. Its time and the rule for the following dates stay with it. */
+export function schedule(node: Node, day: string): Draft {
+  const due = workDate(node);
+  if (!due) return redate(node, day);
+  return redate(node, moveDue(joinDue(due.date, due.repeat), joinDue(day, splitDue(due.date).time)));
 }
 
 /** To the day after the one it is for, or after today when that is past or there is none. Only this time, if it repeats. */
 export function postpone(node: Node, now = new Date()): Draft {
-  const due = dueIn(node);
-  const { day, time } = splitDue(due?.date ?? '');
+  const due = workDate(node);
+  const { day } = splitDue(due?.date ?? '');
   const today = formatDate(now);
   const next = formatDate(addDays(parseDate(day > today ? day : today), 1));
-  return redate(node, due ? moveDue(joinDue(due.date, due.repeat), joinDue(next, time)) : next);
+  return schedule(node, next);
 }
 
 /** Collapse or expand a bullet and everything under it. */

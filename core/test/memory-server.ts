@@ -1,4 +1,4 @@
-import { goBack, receiveOp, waitsFor, withoutUnseen, type Content, type Store } from '../src/apply.ts';
+import { goBack, receiveOp, UNKNOWN, waitsFor, withoutUnseen, type Content, type Store } from '../src/apply.ts';
 import { newId } from '../src/id.ts';
 import type { Outline } from '../src/outline.ts';
 import type { Node, Op, SyncRequest, SyncResponse } from '../src/types.ts';
@@ -57,16 +57,29 @@ export class MemoryServer implements Store {
     return [...this.rows.values()].filter((r) => r.mirrorOf === id && !r.purged);
   }
 
+  /** Making a backup, unlike putting it back, does not change the server's name. */
+  backup(): MemoryServer {
+    const { rows, seq, applied, said, befores, epoch, lost, wentBack } = this;
+    return Object.assign(new MemoryServer(this.now), structuredClone({ rows, seq, applied, said, befores, epoch, lost, wentBack }));
+  }
+
   /** What there is after a backup of now is put back. */
   copy(wentBack = false): MemoryServer {
-    const { epoch: lost, rows, seq, applied, said } = this;
-    return Object.assign(new MemoryServer(this.now), { ...structuredClone({ rows, seq, applied, said }), lost, wentBack });
+    const next = this.backup();
+    next.epoch = newId();
+    next.lost = this.epoch;
+    next.wentBack = wentBack;
+    for (const [id, was] of next.befores) {
+      if (next.rows.has(id) && !next.rows.get(id)!.purged) next.befores.set(id, { ...was, updated: UNKNOWN.updated });
+      else next.befores.delete(id);
+    }
+    return next;
   }
 
   sync(request: SyncRequest, pageSize = 7): SyncResponse {
     const base = { epoch: this.epoch, rows: [], acked: [], more: false };
     if (request.epoch !== null && (request.epoch !== this.epoch || request.cursor > this.seq)) {
-      goBack(this, request.epoch, [...this.rows.keys()]);
+      goBack(this, request.epoch, [...this.rows.keys()], request.ops);
       return { ...base, cursor: 0, reset: true };
     }
     const refused: string[] = [];

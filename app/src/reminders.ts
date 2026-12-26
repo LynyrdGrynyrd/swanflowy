@@ -66,8 +66,9 @@ function plan() {
   const ahead = minutesAhead();
   if (list.length) void offer();
   if (isNative) {
-    // Signed out, it knows no more than without a connection.
-    const behind = sync.get().state !== 'local' && !isCurrent;
+    // A sync can finish just before the phone learns that it was signed out.
+    const { state } = sync.get();
+    const behind = state === 'signed-out' || (state !== 'local' && !isCurrent);
     void plugin.schedule({ reminders: list, unsent: outline.pendingCount > 0, behind, ahead }).catch(console.error);
     return;
   }

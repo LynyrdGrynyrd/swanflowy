@@ -228,3 +228,43 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
 - 2, 6: a real Paperless and a real LubeLogger. The tests have stand-ins.
 - 3, 7: a real phone, Safari and Firefox. GitHub runs some of the tests in WebKit and Firefox.
 - 8: only made-up stories. In 39,000 of them the new undo ended like the old one but for 3, which looked right or did not happen again.
+
+## Following up on run 4 (starting from `cbb8ed9`, which is 0.18.2)
+
+- A phone had a title, note or attachment from before a restore. The laptop edited the same bullet, and the owner made
+  and restored a **new** backup before the phone finished syncing. Both devices then agreed on the laptop's version alone.
+  Making a backup in the tests used to give it a new name, which hid this case. Now only putting it back does that.
+  In `goOnFrom`, keep the earlier contents of changed bullets that still exist, with their time marked unknown.
+  In `compare`, an older copy that cannot be accounted for goes to *Newer versions*. Two different copies can have
+  the same time. A known stale copy, including a file removed since then, can be recognized by its contents.
+  The history is limited and a device still does not say which backup each copy came from. Keep the precaution in the README.
+- With a reply lost or another tab taking over, a check-in could come back after emptying the trash, replacing a new one on
+  the same day. The server had the old day past the device's cursor, so it passed over the purge. For a day or another
+  bullet that can be made again with the same id, `nextRequest` fetches the earlier change before sending that purge.
+- A tab reopening offline with 50,000 waiting edits used to write them all before showing the first bullet. With one previous
+  owner and Web Locks it now holds that owner's lock and sends the edits as they are. When ownership has to be written,
+  the editor still waits. Showing it sooner lost a new edit when a tab closed while that transaction was blocked.
+- An already open tab could do the same long write on reconnect. Where Web Locks and BroadcastChannel are available,
+  it claims closed owners and checks what reached disk before they closed. Compare the contents as well as the id.
+  One more character can change an edit without changing its id. Keep this lock separate from the one for draft text.
+- Draft recovery is a device setting. Changing it and saving text both use the same IndexedDB transaction for the read
+  and the write. Turning recovery on again gives it a fresh id so a late write cannot bring back older text.
+  On Add, wait for the edit to reach disk before removing the draft. A crash between the two can leave both copies.
+- The app made its fingerprint prompt even with the lock off. Android 8 had no `getMainExecutor`, so the app failed to
+  launch. Use the AndroidX equivalent. Clear the departure time on return so an incoming share after a short absence
+  is not left waiting for a prompt that never opens.
+- A second backup may predate both edits. A device that offers an earlier copy as the server tells it to start over
+  has yet to finish the previous restore. Treat those copies as coming from more than one starting point. If a reset
+  arrives between pages, try the acknowledged offers once more so the server can see them. Older clients may omit them.
+- A failed write could leave the cursor ahead of a changed row. After a reload the device never asked for that row
+  again. Abort the whole transaction on a thrown write, also during a retry. For several edits in one action, let the
+  browser commit after the last request succeeds. In Firefox, committing early can keep part of a failed batch.
+- A long upload could outlast the next attachment and the sync of its bullet. Check the queue again in that case.
+  Count the upload index directly, load one file at a time and check the server identity before clearing the upload flag.
+  Check the count again when signing out. A second tab may already have saved another file.
+- Another tab can write while the server is signing the browser out. Before clearing the device, check again for
+  unsent work. Without tab messages, look in the shared journal for edits that only the other tab knows about.
+- A sync may finish just before the phone learns it was signed out. When handing over reminders, the page can
+  no longer assume it knows about all the reminders that Android fetched while the app was closed.
+- Quick add used the text from the start of a recording even after someone typed more. Append to the latest words
+  or merge an edited phone preview. Canceling a transcription retry still leaves the recording available to attach.

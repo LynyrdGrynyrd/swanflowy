@@ -7,6 +7,8 @@ export const DAYS_AHEAD = 28;
 
 /** An appointment as it is on one day, where this device is. */
 export interface Shown extends Appointment {
+  /** Present only for a linked time block in the local plan. */
+  task?: string;
   begins: Date;
   ends: Date;
   /** It takes all of this day, so that there is nothing to say about the time. */

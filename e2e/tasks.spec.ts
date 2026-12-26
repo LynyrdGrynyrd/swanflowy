@@ -39,6 +39,24 @@ test('quick add reads dates and priorities, and files in the inbox', async ({ ap
   await expect(box(app).locator('.place')).toHaveText('Goes to Ideas');
 });
 
+test('quick add shows the destination before saving at double text size on a small phone', async ({ device }) => {
+  const phone = await device({ ...devices['Pixel 7'], viewport: { width: 320, height: 568 } });
+  await phone.evaluate(() => { location.hash = '#/settings'; });
+  await phone.getByRole('heading', { name: 'Draft recovery' }).tap();
+  await phone.getByRole('button', { name: 'Keep drafts on this device' }).tap();
+  await expect(phone.getByRole('button', { name: 'Turn off draft recovery' })).toBeVisible();
+  await phone.evaluate(() => { location.hash = '#/'; });
+  await expect(phone.locator('.outline')).toBeVisible();
+  await phone.evaluate(() => document.documentElement.style.setProperty('--size', '32px'));
+  await phone.keyboard.press('Control+j');
+  await field(phone).fill('Draft the proposal tomorrow 9am');
+  await expect(box(phone)).toContainText('Draft saved on this device');
+  const place = box(phone).getByRole('button', { name: 'Goes to Inbox' });
+  await expect(place).toBeInViewport({ ratio: 1 });
+  expect(await place.locator('span').evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+  await expect(box(phone).getByRole('button', { name: 'Add', exact: true })).toBeInViewport({ ratio: 1 });
+});
+
 test('quick add says which date it understood once the typing is over, and at once where it went', async ({ device }) => {
   const phone = await device(devices['Pixel 7']);
   await phone.getByRole('button', { name: 'Quick add' }).last().tap();
@@ -313,6 +331,9 @@ test('an agent with a key: its work shows up at once, signed, and can be undone'
   await expect(app.locator('form.banner')).toContainText('Give every agent or chat a key of its own');
   await app.getByLabel('Name').fill('Robo');
   await expect(app.getByRole('radio', { name: 'Read and add' })).toBeChecked();
+  await expect(app.getByRole('radio', { name: 'Read and add' })).toHaveAccessibleDescription(/add bullets/);
+  await expect(app.getByRole('radio', { name: 'Only read' })).toHaveAccessibleDescription(/open their files/);
+  await expect(app.getByRole('radio', { name: 'Read and change' })).toHaveAccessibleDescription(/delete existing bullets/);
   await app.getByRole('button', { name: 'Create key' }).click();
   await expect(app.locator('.copy', { hasText: 'Claude Code' })).toContainText('--scope user');
   await expect(app.locator('.copy code').first()).toHaveText(`${server.url}/mcp`);
@@ -320,6 +341,8 @@ test('an agent with a key: its work shows up at once, signed, and can be undone'
   expect(key).toMatch(/^swan_/);
   await app.getByRole('button', { name: 'Done' }).click();
   await expect(app.locator('.page')).not.toContainText(key);
+  await expect(app.getByLabel('What Robo may do')).toHaveAccessibleDescription(/Journal hidden/);
+  await expect(app.getByLabel('May see the journal and moments')).toHaveAccessibleDescription(/daily plans/);
   // This one can't move anything.
   await expect(app.locator('.page')).not.toContainText('Sort my inbox');
   await app.goto(`${server.url}/#/`);
@@ -344,7 +367,15 @@ test('an agent with a key: its work shows up at once, signed, and can be undone'
   await expectOutline(app, 'Mine');
   await app.goto(`${server.url}/#/settings`);
   await part(app, 'Agents');
-  await app.locator('.entry', { hasText: 'Robo' }).first().getByRole('button', { name: 'Remove' }).click();
+  const remove = app.locator('.entry', { hasText: 'Robo' }).first().getByRole('button', { name: 'Remove' });
+  // The list must arrive before the connection drops.
+  await expect(remove).toBeVisible();
+  await app.context().setOffline(true);
+  await remove.click();
+  await expect(app.locator('.toast')).toContainText('Can’t reach the server');
+  await expect(remove).toBeVisible();
+  await app.context().setOffline(false);
+  await remove.click();
   await expect(app.locator('.toast')).toContainText('no access any more');
 });
 
@@ -383,6 +414,7 @@ test('all that an agent did in one go can be undone with one tap', async ({ app,
   await part(app, 'Agents');
   await app.getByRole('button', { name: 'Undo the other 2' }).click();
   await expect(app.locator('.toast')).toHaveText('Took back 1 change by Wild. One stays, because it was changed since');
+  await expect(app.locator('.page')).toContainText('One stays, because it was changed since');
   await app.goto(`${server.url}/#/`);
   await expect.poll(async () => (await outlineOf(app)).at(-1)).toBe('Tent for two');
   expect(await outlineOf(app)).toHaveLength(13);

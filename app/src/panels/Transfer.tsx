@@ -6,18 +6,17 @@ import { outline } from '../data/engine.ts';
 import { saveFile } from '../data/files.ts';
 import { write } from '../outline/commands.ts';
 import { fail } from '../ui.ts';
-import { useCopy } from './OnlyHere.tsx';
+import { SaveCopy } from './OnlyHere.tsx';
 
 export function Export() {
   const day = () => formatDate(new Date());
   const top = () => outline.children(ROOT);
-  const { busy, copy } = useCopy();
   const safe = useKept();
   return (
     <>
-      <p>A copy has everything in it: bullets, journal, trash, photos and files. Keep it somewhere else than on this device. Anyone who has the file can read it.</p>
+      <p>Save your bullets, journal, trash, photos and files together. Keep the copy somewhere else than on this device. Anyone who has the file can read it.</p>
       {safe !== null && <p>{safe ? 'Android keeps what is in this app, also when space runs low.' : 'Android may clear this app when space runs low, so a copy matters.'}</p>}
-      <div className="buttons"><button className="primary" disabled={busy !== ''} onClick={() => void copy()}>{busy || 'Save a copy'}</button></div>
+      <SaveCopy />
       <p>For other apps, there are only the bullets, without files:</p>
       <div className="buttons">
         <button onClick={() => void saveFile(`swanflowy-${day()}.opml`, new Blob([toOpml(outline, top())], { type: 'text/x-opml' })).catch(fail)}>Export OPML</button>

@@ -60,19 +60,24 @@ export function OutlineView() {
 
   // In a very large outline the results come a moment later; until then, those of the letters before stay.
   const [latest, setLatest] = useState<Found | null>(null);
+  const [searchingNow, setSearchingNow] = useState(false);
   useLayoutEffect(() => {
     const q = parseQuery(query);
+    setSearchingNow(!!q);
     if (!q) return setLatest(null);
-    return inPieces(finding(root, query, q, showDone), setLatest);
+    return inPieces(finding(root, query, q, showDone), (next) => {
+      setLatest(next);
+      setSearchingNow(false);
+    });
   }, [query, root, showDone]);
   const found = query && latest?.root === root ? latest : null;
 
   // Once the typing is over.
   useEffect(() => {
-    if (!found) return;
+    if (!found || searchingNow) return;
     const timer = setTimeout(() => say(`${found.result.hits || 'Nothing'} found${found.instead ? ` for “${found.instead.trim()}”` : ''}`), 1000);
     return () => clearTimeout(timer);
-  }, [found]);
+  }, [found, searchingNow]);
 
   const view = useMemo(() => {
     live.search = found?.result ?? null;
@@ -135,15 +140,15 @@ export function OutlineView() {
   const nothing = !view.rows.length && !boardRoot;
 
   return (
-    <div className={`outline${picked ? ' picking' : ''}`} ref={container}>
+    <div className={`outline${picked ? ' picking' : ''}`} ref={container} aria-busy={searchingNow}>
       {root !== ROOT && <Title id={root} />}
       {query.trim() && (
         <div className="chips">
           {from !== ROOT && <button aria-pressed={root !== ROOT} onClick={() => searchIn(root === ROOT ? from : ROOT)}>Only in {nameOf(from)}</button>}
-          <KeepSearch key={query} query={query} root={root} isEmpty={!found?.result.shown.size || !!found.instead} />
+          {searchingNow ? <span className="hint">Searching…</span> : <KeepSearch key={query} query={query} root={root} isEmpty={!found?.result.shown.size || !!found.instead} />}
         </div>
       )}
-      {found?.instead && <p className="hint instead">Nothing matches “{found.query.trim()}”. This is for “{found.instead.trim()}”.</p>}
+      {!searchingNow && found?.instead && <p className="hint instead">Nothing matches “{found.query.trim()}”. This is for “{found.instead.trim()}”.</p>}
       {boardRoot ? <Board row={null} cid={root} selected={selected} /> : (
         // A list with levels, and not a tree: in a tree the arrows open and close, here they move the caret.
         <div className={`rows${selected.size ? ' selecting' : ''}`} role="list">
@@ -154,7 +159,7 @@ export function OutlineView() {
           {drawn < view.rows.length && <div ref={sentinel} className="sentinel" />}
         </div>
       )}
-      {nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && <> Completed bullets are hidden. <button onClick={() => setPreference({ showDone: true })}>Show them</button></>}</p>}
+      {!searchingNow && nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && <> Completed bullets are hidden. <button onClick={() => setPreference({ showDone: true })}>Show them</button></>}</p>}
       {!query && nothing && root in FIXED && <p className="empty">{FIXED[root]!.about}</p>}
       {!query && !boardRoot && !isMoments(outline, root) && (
         <button className={nothing ? 'start' : 'add-row'} aria-label={nothing ? undefined : 'Add bullet'} onClick={() => addChild(null, root, 'last')}>

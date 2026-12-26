@@ -1,12 +1,13 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   chownSync, constants, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statfsSync, statSync, writeFileSync, type Dirent,
 } from 'node:fs';
-import { access, mkdir, readdir, rename, stat, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { access, mkdir, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pipeline } from 'node:stream/promises';
-import { DAY, formatDate, type BackupStatus } from '@swanflowy/core';
+import { pathToFileURL } from 'node:url';
+import { DAY, formatDate, isId, readFileRef, type BackupStatus } from '@swanflowy/core';
 import { Agents } from './agents.ts';
 import { Auth } from './auth.ts';
 import { goOnFrom, isFull, makeTables, type Database } from './db.ts';
@@ -17,6 +18,8 @@ const HOUR = 3_600_000;
 /** With less room than this, it is time to say so: for many nights and photos it is still enough. */
 const LITTLE = 1e9;
 
+class DamagedAttachment extends Error {}
+
 /** Makes the nightly backup and, when there is a second folder, keeps a copy of everything there. */
 export class Backups {
   private db: Database;
@@ -25,6 +28,9 @@ export class Backups {
   private copied: number | null = null;
   private failed: { made?: string; second?: string } = {};
   private copying = false;
+  private verified = new Map<string, { stamp: string; at: number }>();
+  // A failed repair can report an unrelated disk error. Remember bad copies until the right bytes are in place.
+  private damaged = new Set<string>();
   private readonly started = Date.now();
   private timer: NodeJS.Timeout | undefined;
 
@@ -61,19 +67,43 @@ export class Backups {
       this.failed.second = undefined;
     } catch (error) {
       console.error(`Copying the backups to ${this.second} failed:`, error);
+      // A known bad copy needs attention even if the last run succeeded an hour ago.
+      if (error instanceof DamagedAttachment) this.copied = null;
       this.failed.second = reason(error);
     }
     this.copying = false;
   }
 
+  /** Read changed attachments again. Even without a change to the file's dates, check the bytes once a week. */
+  private async verifiedCopy(file: string, hash: string): Promise<boolean> {
+    const { dev, ino, size, mtimeNs, ctimeNs } = await stat(file, { bigint: true });
+    const stamp = `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
+    const last = this.verified.get(hash);
+    const at = Date.now();
+    if (last?.stamp === stamp && at >= last.at && at - last.at < 7 * DAY) return true;
+    this.verified.delete(hash);
+    if (await hashOf(file) !== hash) {
+      this.damaged.add(hash);
+      return false;
+    }
+    this.damaged.delete(hash);
+    this.verified.set(hash, { stamp, at });
+    return true;
+  }
+
   status(): BackupStatus {
     const isMissing = (at: number | null, why?: string) => (at === null && why !== undefined) || Date.now() - (at ?? this.started) > 26 * HOUR;
     const room = roomAt(this.db.dir);
+    const hash = this.damaged.values().next().value;
+    const copied = hash ? null : this.copied;
+    const damage = hash && `Attachment ${hash} is damaged.`;
+    const failure = damage && !this.failed.second?.startsWith(damage)
+      ? `${damage} ${this.failed.second ?? 'Repair pending.'}` : this.failed.second;
     const problem = isMissing(this.made, this.failed.made) ? `The server cannot make backups: ${this.failed.made ?? 'the last one is more than a day old'}`
-      : this.second && isMissing(this.copied, this.failed.second) ? `The copy of your backups in the second folder fails: ${this.failed.second ?? 'it was not finished for more than a day. Does that disk still answer?'}`
+      : this.second && isMissing(copied, failure) ? `The copy of your backups in the second folder fails: ${failure ?? 'it was not finished for more than a day. Does that disk still answer?'}`
       : room < LITTLE ? `The disk of your server is almost full: ${Math.floor(room / 1e6)} MB left. Once it is full, nothing can be saved or backed up there.`
       : null;
-    return { made: this.made, second: this.second ? { copied: this.copied } : null, problem };
+    return { made: this.made, second: this.second ? { copied } : null, problem };
   }
 
   /**
@@ -88,31 +118,36 @@ export class Backups {
     // One file that can't be read must not keep the others here. That happens just when this disk begins to fail.
     let failed: unknown;
     const names = (entries: Dirent[]) => entries.filter((e) => e.isFile() && !e.name.endsWith('.partial')).map((e) => e.name);
-    const copyMissing = async (folder: string, isMissing: (name: string, file: string, copy: string | null) => boolean | Promise<boolean>) => {
+    const copyMissing = async (folder: string, attachments: boolean) => {
       const [source, target] = [join(this.db.dir, folder), join(to, folder)];
       await mkdir(target, { recursive: true });
       const there = new Set(names(await readdir(target, { withFileTypes: true })));
       for (const name of names(await readdir(source, { withFileTypes: true }))) {
         const [file, copy] = [join(source, name), join(target, name)];
+        if (attachments ? !/^[0-9a-f]{64}$/.test(name) : !nameOf(name)) continue;
+        // A manual backup and the hourly one can run together.
+        const partial = `${copy}.${randomUUID()}.partial`;
         try {
-          if (!(await isMissing(name, file, there.has(name) ? copy : null))) continue;
-          const partial = `${copy}.partial`;
+          if (there.has(name) && (!attachments || await this.verifiedCopy(copy, name))) continue;
           // Nothing here waits for that disk: when it hangs, the server would stand still. Without a flush of the folder a power cut may
           // take the new name away again. Then it is missing, and copied the next time.
           await pipeline(createReadStream(file), createWriteStream(partial, { flush: true }));
           if (!(await isAsLarge(partial, file))) throw new Error(`${name} was not copied completely`);
+          // Check what actually made it to disk before replacing anything, even when the sizes match.
+          if (attachments && await hashOf(partial) !== name) throw new DamagedAttachment(`Attachment ${name} is damaged. Check both disks.`);
           await rename(partial, copy);
+          if (attachments) this.damaged.delete(name);
         } catch (error) {
+          await rm(partial, { force: true }).catch(() => {});
           if (isFull(error)) throw error;
-          failed ??= error;
+          if (!failed || error instanceof DamagedAttachment) failed = error;
         }
       }
     };
     // The words come first.
-    await copyMissing('backups', (name, _, copy) => !copy && nameOf(name) !== undefined);
-    // A copy of another size is damaged, such as half of it after a power cut. The name says what has to be in it: only that takes its place.
+    await copyMissing('backups', false);
     for (const folder of new Files(this.db.dir).folders()) {
-      await copyMissing(join('files', folder), async (name, file, copy) => !copy || (!(await isAsLarge(copy, file)) && (await hashOf(file)) === name));
+      await copyMissing(join('files', folder), true);
     }
     const there = await readdir(join(to, 'backups'));
     for (const name of staleBackups(there)) await unlink(join(to, 'backups', name));
@@ -184,18 +219,68 @@ export function makeBackup(db: Database, name = formatDate(new Date())): string 
 const extentOf = (sql: DatabaseSync) => sql.prepare('SELECT COUNT(*) AS bullets, COALESCE(MAX(seq), 0) AS edits FROM nodes').get() as { bullets: number; edits: number };
 
 /** Opens a backup: it has to be whole, and to have everything that was there before it was written. */
-function checkBackup(file: string, before = { bullets: 0, edits: 0 }): void {
+function checkBackup(file: string, before?: ReturnType<typeof extentOf>): void {
   const sql = new DatabaseSync(file, { readOnly: true });
   try {
-    // Reads all of it, in half the time that writing it took. `integrity_check` takes four times as long, only to compare
-    // the indexes with the tables that they were made from a moment ago.
-    const { quick_check: found } = sql.prepare('PRAGMA quick_check(1)').get()!;
-    if (found !== 'ok') throw new Error('the new one is damaged', { cause: found });
-    const { bullets, edits } = extentOf(sql);
-    if (bullets < before.bullets || edits < before.edits) throw new Error(`the new one is not complete (${bullets} of ${before.bullets} bullets)`);
+    checkDatabase(sql, before);
   } finally {
     sql.close();
   }
+}
+
+function checkDatabase(sql: DatabaseSync, before = { bullets: 0, edits: 0 }): void {
+  // Reads all of it, in half the time that writing it took. `integrity_check` takes four times as long, only to compare
+  // the indexes with the tables that they were made from a moment ago.
+  const { quick_check: found } = sql.prepare('PRAGMA quick_check(1)').get()!;
+  if (found !== 'ok') throw new Error('the new one is damaged', { cause: found });
+  const { bullets, edits } = extentOf(sql);
+  if (bullets < before.bullets || edits < before.edits) throw new Error(`the new one is not complete (${bullets} of ${before.bullets} bullets)`);
+}
+
+/** A standalone backup has its own files folder on the same disk. Never use the running server's copy to fill a gap. */
+export async function checkSnapshot(file: string): Promise<number> {
+  if (basename(dirname(file)) !== 'backups' || !file.endsWith('.db')) throw new Error('Choose a .db file in the backups folder.');
+  const files = join(dirname(dirname(file)), 'files');
+  const attachments = new Map<string, { size: number; bullets: Set<string> }>();
+  try {
+    // An immutable snapshot can be opened even on a read-only disk, without SQLite making any files beside it.
+    if (NEXT_TO_IT.some((end) => existsSync(file + end))) throw new Error('This database is in use.');
+    const sql = new DatabaseSync(pathToFileURL(file).href + '?immutable=1', { readOnly: true });
+    try {
+      checkDatabase(sql);
+      if (!sql.prepare("SELECT 1 FROM meta WHERE key = 'epoch'").get()) throw new Error('Missing server identity');
+      for (const row of sql.prepare('SELECT id, data FROM nodes WHERE purged = 0').iterate()) {
+        // Include the trash. A restored bullet needs its files too.
+        const refs = JSON.parse(String(row.data)).files;
+        if (!isId(row.id) || !Array.isArray(refs)) throw new Error('Bad bullet or attachment list');
+        for (const ref of refs) {
+          const f = readFileRef(ref);
+          if (!f) throw new Error('Bad attachment reference');
+          const found = attachments.get(f.hash);
+          if (found && found.size !== f.size) throw new Error('Conflicting attachment sizes');
+          if (found) found.bullets.add(row.id);
+          else attachments.set(f.hash, { size: f.size, bullets: new Set([row.id]) });
+        }
+      }
+    } finally {
+      sql.close();
+    }
+  } catch (error) {
+    throw new Error(`${file} is damaged, unreadable or not a standalone Swanflowy backup.`, { cause: error });
+  }
+  const problems: string[] = [];
+  for (const [hash, { size, bullets }] of attachments) {
+    const path = join(files, hash.slice(0, 2), hash);
+    try {
+      if ((await stat(path)).size === size && await hashOf(path) === hash) continue;
+      problems.push(`Damaged attachment: ${path}`);
+    } catch (error) {
+      problems.push(`Cannot read attachment ${path}: ${reason(error)}`);
+    }
+    problems.push(`  Bullet IDs: ${[...bullets].join(', ')}`);
+  }
+  if (problems.length) throw new Error(problems.join('\n'));
+  return attachments.size;
 }
 
 /** Once a day, after the backup: everything that keeps something for a time clears out what is older. */

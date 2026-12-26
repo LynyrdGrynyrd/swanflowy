@@ -16,6 +16,7 @@ import android.widget.LinearLayout;
 import androidx.activity.OnBackPressedCallback;
 import androidx.biometric.BiometricManager.Authenticators;
 import androidx.biometric.BiometricPrompt;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.FragmentActivity;
 import java.util.ArrayList;
 import java.util.List;
@@ -90,6 +91,7 @@ class Lock {
 
     void onStart() {
         check();
+        leftAt = -1; // Time back on screen does not count towards the minute away.
         if (!isLocked) return;
         if (cover == null) cover();
         shouldAsk = !isAsking;
@@ -196,7 +198,7 @@ class Lock {
             private Runnable no = () -> {};
 
             // Made together with the activity, so that an answer also arrives when Android has made the screen anew.
-            private final BiometricPrompt prompt = new BiometricPrompt(activity, activity.getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+            private final BiometricPrompt prompt = new BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), new BiometricPrompt.AuthenticationCallback() {
                 @Override
                 public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
                     yes.run();
