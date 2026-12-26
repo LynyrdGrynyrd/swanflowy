@@ -65,6 +65,14 @@ describe('the installer', () => {
     expect(statSync(join(folder, 'data')).mode & 0o777).toBe(0o750);
   });
 
+  it('closes the folder that an old version left open to every account', () => {
+    first();
+    chmodSync(join(folder, 'data'), 0o755);
+    expect(install([], { SET_UP: 'true' })).toMatchObject({ status: 0, said: expect.stringMatching(/up to date[^]*Now only the server can/) });
+    expect(statSync(join(folder, 'data')).mode & 0o777).toBe(0o700);
+    expect(install([], { SET_UP: 'true' }).said).not.toContain('Other accounts');
+  });
+
   it('changes only what is said behind the command, and never opens it to the network with another port', () => {
     first('--port', '9000');
     install(['--behind-proxy']);

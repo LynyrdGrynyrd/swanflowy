@@ -52,7 +52,7 @@ explain() {
 
 # All of it is read before anything runs, also when the connection breaks off.
 main() {
-  folder="" zone="" port="" proxy="" first=""
+  folder="" zone="" port="" proxy="" first="" closed=""
   while [ $# -gt 0 ]; do
     case $1 in
       --behind-proxy) proxy=yes ;;
@@ -110,6 +110,11 @@ main() {
     chown "$owner" data
     say "# Your own settings. All that there are: $readme#settings-of-the-server" > .env
     put OWNER "$owner"
+  elif [ -n "$(find data -prune -perm -005 2> /dev/null)" ]; then
+    # Versions before 0.12 left it as the system makes a folder: open to every account of the machine.
+    if chmod 700 data 2> /dev/null; then closed="Other accounts of this machine could read what you wrote, in $folder/data. Now only the server can."
+    else closed="Other accounts of this machine can read what you write. To close that: sudo chmod 700 $folder/data"
+    fi
   fi
   [ -z "$zone" ] || put TZ "$zone"
   # Another port must not open a server to the network that only listened to this machine.
@@ -143,6 +148,7 @@ main() {
       "    $(docker compose logs --no-log-prefix | grep -oE '[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}' | tail -n 1)" ;;
   esac
   say "" "Everything is in $folder. Run this again to update it." "$https"
+  [ -z "$closed" ] || say "" "$closed"
 }
 
 # Next to its docker-compose.yml when it is run from a copy of the repository, and nowhere when it comes from curl.
