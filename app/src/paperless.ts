@@ -9,7 +9,7 @@ export const rememberPaperless = ({ paperless }: Services) => save('paperless', 
 
 /** It may have been set up, or turned off, on another device. */
 export function askForPaperless() {
-  if (connected()) void api.json<Services>('/api/services', { timeout: 5000 }).then(rememberPaperless, () => {});
+  if (connected()) return api.json<Services>('/api/services', { timeout: 5000 }).then(rememberPaperless, () => {});
 }
 
 export const findDocuments = (words: string) => api.json<FoundDocument[]>(`/api/services/documents?${new URLSearchParams({ q: words.slice(0, 500) })}`);

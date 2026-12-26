@@ -14,6 +14,7 @@ import { mirrorInto } from './place.ts';
 import { activeSpot, type Spot } from './spot.ts';
 
 const hide = () => suggest.get().items.length && suggest.set({ items: [] });
+let checkingPaperless: Promise<void> | undefined;
 
 /** The commands besides those of the strips that leave the caret where it is and show what they did only to the eye. */
 const QUIET = ['star', 'board', 'expand', 'collapse'];
@@ -61,7 +62,7 @@ export function updateSuggest(spot: Spot | null) {
       pick: mirror ? () => mirrorHere(row, field, from, at, n.id)
         : put(from, link(labelOf(n.id), nodeLink(n.id))),
     }));
-    if (m[0] === '[[') askForPaperless();
+    if (m[0] === '[[') checkingPaperless ??= askForPaperless()?.finally(() => { checkingPaperless = undefined; });
     // Code has [[ too, and what begins with a space is no name.
     const name = m[1]!.trim();
     if (!mirror && outline.get(row.cid)!.kind !== 'code' && /^\S.{0,79}$/.test(m[1]!)) {
@@ -76,7 +77,12 @@ export function updateSuggest(spot: Spot | null) {
           },
         });
       }
-      if (hasPaperless()) items.push({ label: `Find “${name}” in Paperless`, pick: () => void lookUp(spot, before, name, (link) => put(from, link)()) });
+      const find = { label: `Find “${name}” in Paperless`, pick: () => void lookUp(spot, before, name, (link) => put(from, link)()) };
+      if (hasPaperless()) items.push(find);
+      // The first answer can come after the last letter. Only extend the list that is still open.
+      else void checkingPaperless?.then(() => {
+        if (suggest.get().items === items && hasPaperless()) suggest.set({ items: [...items, find] });
+      });
     }
   } else if ((m = before.match(/(?:^|[\s(])(#[\p{L}\p{N}_:-]*)$/u))) {
     const typed = m[1]!;

@@ -57,8 +57,8 @@ test('Quick add describes the saved date and missing files and focuses the right
   await field.fill('Print these');
   await expect(box).toContainText('Draft saved on this device');
   await app.reload();
-  await button(app, 'Quick add').focus();
-  await app.keyboard.press('Control+j');
+  // The button can appear before the page has registered its keyboard shortcuts.
+  await button(app, 'Quick add').press('Enter');
   await expect(field).toBeFocused();
   const focused = await valuesOnFocus(field);
   await expect(box.getByRole('status')).toContainText('A saved draft is available');
