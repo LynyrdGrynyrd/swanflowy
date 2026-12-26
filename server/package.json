@@ -1,14 +1,14 @@
 {
   "name": "@swanflowy/server",
   "private": true,
-  "version": "0.18.1",
+  "version": "0.18.2",
   "type": "module",
   "scripts": {
     "dev": "DATA_DIR=../data node --watch src/main.ts",
     "build": "node build.mjs"
   },
   "dependencies": {
-    "@swanflowy/core": "^0.18.1"
+    "@swanflowy/core": "^0.18.2"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.6.0"

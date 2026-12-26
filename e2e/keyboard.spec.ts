@@ -1,6 +1,6 @@
 import { devices, type Locator, type Page } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
-import { bullet, caretIn, expect, expectOutline, focusedText, menu, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, menu, outlineOf, test, write } from './fixtures.ts';
 
 const PHONE = devices['Pixel 7'];
 const TODAY = formatDate(new Date());
@@ -65,6 +65,40 @@ test('the menu on a phone is a box like the others: the focus goes in, stays in 
   await button.tap();
   await box.getByRole('link', { name: 'Today' }).tap();
   await expect(phone.getByRole('heading', { name: 'Today', level: 1 })).toBeFocused();
+});
+
+test('who presses twice at once means one thing', async ({ app, device }) => {
+  // What the first press opened stays, and the second changes nothing in it: here it would be on a button of the box.
+  await write(app, Array.from({ length: 12 }, (_, i) => `    Line ${i + 1} and some more words @2030-05-20`).join('\n'));
+  const box = app.getByRole('dialog', { name: 'Date' });
+  const before = await outlineOf(app);
+  for (let i = 0; i < 12; i++) {
+    await app.locator('.row .date').nth(i).dblclick();
+    await expect(box).toBeVisible();
+    await app.keyboard.press('Escape');
+    await expect(box).toHaveCount(0);
+  }
+  expect(await outlineOf(app)).toEqual(before);
+  // In the box itself two presses are two.
+  await app.locator('.row .date').first().click();
+  await box.getByRole('button', { name: 'Next month' }).dblclick();
+  await expect(box).toContainText('July 2030');
+  await app.keyboard.press('Escape');
+
+  const phone = await device(PHONE);
+  const menu = (await phone.getByRole('button', { name: 'Menu', exact: true }).boundingBox())!;
+  await go(phone, '#/today');
+  for (let i = 0; i < 2; i++) await phone.touchscreen.tap(menu.x + menu.width / 2, menu.y + menu.height / 2);
+  await expect(phone.getByRole('dialog', { name: 'Menu' })).toBeVisible();
+  await expect(phone).toHaveURL(/#\/today$/);
+});
+
+test('when nothing has that name, the arrows and Enter do nothing', async ({ app }) => {
+  await app.keyboard.press('Control+k');
+  await app.keyboard.type('nowhere');
+  await expect(app.locator('.results')).toContainText('No bullet has that name');
+  for (const key of ['ArrowDown', 'Enter', 'ArrowUp', 'Enter']) await app.keyboard.press(key);
+  await expect(app.getByRole('dialog', { name: 'Go to…' })).toBeVisible();
 });
 
 test('when a to-do, a button or a page is gone, the focus goes on to what comes next', async ({ app }) => {
