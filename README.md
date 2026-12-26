@@ -207,7 +207,9 @@ closed app within about 15 minutes, or later when Android is saving battery, so 
 On the notification you can mark it as done, or have it come back in an hour.
 With *Settings → Reminders → Also remind me earlier*, they come some minutes earlier and again at their time, on that device.
 When the phone was signed out, for example by a new password, a notification says so once.
-In a browser, reminders only appear while Swanflowy is open.
+In a browser, reminders also come while no window of Swanflowy is open, as long as the browser itself is running. The server
+sends them through the maker of the browser, such as Google, Apple, Microsoft or Mozilla, who sees that something comes and when, but not
+what it says. A laptop that was asleep gets them up to an hour late.
 
 *Settings → Lock* asks for your fingerprint, face or PIN when the app starts and when it was away for a minute. It also
 hides the app's picture in the list of recent apps. It keeps out somebody who holds your unlocked phone; it does not
@@ -219,7 +221,8 @@ on the lock screen. Without a screen lock on the phone, this lock is off too.
 Every night the server writes the outline to `data/backups`, both as a database and as OPML, and checks that all of it is
 there. It keeps the last 14 days and the first backup of each of the last 12 months. Attachments are in `data/files`, and
 stay there for 400 days after the last bullet that used them is gone. **In no backup** are the settings in `.env`, the
-addresses of your calendars, and the keys for voice notes, LubeLogger and Paperless.
+addresses of your calendars, and the keys for voice notes, LubeLogger and Paperless. After a restore on a new server, open
+Swanflowy once in each browser that reminds you.
 
 That is all on one disk. **Give the server a second folder on another disk.** Make it first, for nobody but the
 owner that `.env` has as `OWNER`. Then set `BACKUP_FOLDER` in `.env`, and run the installer again:

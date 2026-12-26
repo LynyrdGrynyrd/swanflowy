@@ -383,6 +383,8 @@ test('the phone says when it may know less than the server, and keeps a â€œDoneâ
 /** A browser that may show notifications, and writes them down instead: the title, or also its text and its tag. */
 const madeUpNotifications = () => {
   Object.defineProperty(Notification, 'permission', { get: () => 'granted' });
+  // Tests get a private window. Chrome sends nothing to one, and complains when it is asked to.
+  Object.defineProperty(ServiceWorkerRegistration.prototype, 'pushManager', { get: () => null, configurable: true });
   const [shown, all] = [[] as string[], [] as object[]];
   Object.assign(window, { shown, all });
   ServiceWorkerRegistration.prototype.showNotification = async (title, options) => {
@@ -432,7 +434,7 @@ test('a browser also reminds some minutes earlier, when it is told to', async ({
   await laptop.clock.runFor(10 * 60_000);
   await expect.poll(shown).toEqual(['Tea', 'Medicine', 'Medicine']);
   const [, first, second] = await said();
-  expect(first!.body).toMatch(/^Today 9:00\sAM$/);
+  expect(first!.body).toMatch(/^9:00\sAM$/);
   expect(second!.body).toBe('Swanflowy');
   expect(first!.tag).not.toBe(second!.tag);
   // It slept through both: then once is enough.
@@ -446,6 +448,66 @@ test('a browser also reminds some minutes earlier, when it is told to', async ({
   await laptop.getByRole('heading', { name: 'Reminders' }).click();
   await expect(earlier.locator('option:checked')).toHaveText('10 minutes');
 });
+
+test('a browser gets its reminders from the server as well, until it signs out', async ({ device, server }) => {
+  const laptop = await device();
+  await laptop.addInitScript(madeUpNotifications);
+  // There is no push service in a test. This one hands out what the first browser in the standard has, and first refuses, as for an old key.
+  const calls: string[] = [];
+  await laptop.exposeFunction('tell', (what: string) => void calls.push(what));
+  await laptop.addInitScript(() => {
+    const { tell } = window as unknown as { tell: (what: string) => Promise<void> };
+    let isFirst = true;
+    const keys = { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' };
+    const made = { toJSON: () => ({ endpoint: 'https://push.example/one', expirationTime: null, keys }), unsubscribe: async () => { await tell('gone'); return true; } };
+    const pushManager = {
+      getSubscription: async () => made,
+      subscribe: async (options: PushSubscriptionOptionsInit) => {
+        await tell(`${options.userVisibleOnly} ${String(options.applicationServerKey).length}`);
+        if (!isFirst) return made;
+        isFirst = false;
+        throw new DOMException('Another key', 'InvalidStateError');
+      },
+    };
+    Object.defineProperty(ServiceWorkerRegistration.prototype, 'pushManager', { get: () => pushManager });
+  });
+  const told: { zone: string; ahead: number }[] = [];
+  laptop.on('request', (r) => { if (r.url().endsWith('/api/push') && r.method() === 'POST') told.push(r.postDataJSON() as (typeof told)[number]); });
+  await laptop.goto(`${server.url}/#/settings`);
+  await laptop.reload();
+  await laptop.getByRole('heading', { name: 'Reminders' }).click();
+  await expect(laptop.getByText('On, also when Swanflowy is closed, as long as this browser is running.')).toBeVisible();
+  expect(calls.splice(0)).toEqual(['true 87', 'gone', 'true 87']);
+  await laptop.getByLabel('Also remind me earlier').selectOption('10 minutes');
+  await expect.poll(() => told.map(({ zone, ahead }) => [zone, ahead])).toEqual([[expect.stringMatching(/^\w+(\/\w+)*$/), 0], [told[0]!.zone, 10]]);
+  await laptop.getByRole('heading', { name: 'Signed-in devices' }).click();
+  await laptop.getByRole('button', { name: 'Sign out here' }).click();
+  await laptop.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect.poll(() => calls).toEqual(['true 87', 'gone']);
+});
+
+for (const what of ['never answers', 'loads the page again', 'refuses']) {
+  test(`signing out empties a browser that ${what} when it is asked about push messages`, async ({ device }) => {
+    const laptop = await device();
+    await laptop.addInitScript(madeUpNotifications);
+    await laptop.reload();
+    await write(laptop, 'Secret plan');
+    await synced(laptop);
+    await laptop.evaluate((what) => navigator.serviceWorker.ready.then(() => {
+      const getSubscription = () => {
+        if (what === 'refuses') return Promise.reject(new DOMException('No', 'NotAllowedError'));
+        if (what === 'loads the page again') location.reload();
+        return new Promise(() => {});
+      };
+      Object.defineProperty(ServiceWorkerRegistration.prototype, 'pushManager', { get: () => ({ getSubscription }) });
+    }), what);
+    await laptop.evaluate(() => { location.hash = '#/settings'; });
+    await laptop.getByRole('heading', { name: 'Signed-in devices' }).click();
+    await laptop.getByRole('button', { name: 'Sign out here' }).click();
+    await laptop.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(laptop.locator('.welcome')).toBeVisible();
+  });
+}
 
 test('after the password was reset, a browser that has the outline gets back in and keeps what it wrote', async ({ app, server }) => {
   await write(app, 'Before');

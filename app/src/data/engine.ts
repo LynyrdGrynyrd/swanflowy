@@ -258,6 +258,13 @@ export async function connect(url: string, credentials: Credentials, path: '/api
   await syncNow();
 }
 
+/** Or reminders would go on coming to this browser when the server could not be told that it is signed out. */
+async function endPush() {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const worker = await navigator.serviceWorker?.getRegistration();
+  await (await worker?.pushManager?.getSubscription())?.unsubscribe();
+}
+
 /** Signs out. The outline stays on the phone, but is removed from a browser, which may be shared. */
 export async function disconnect(): Promise<void> {
   listening?.abort();
@@ -274,6 +281,8 @@ export async function disconnect(): Promise<void> {
     channel?.postMessage({ signedOut: true } satisfies TabMessage);
     await new Promise((done) => setTimeout(done, 100));
     await disk.wipe();
+    // Only now: a browser may never answer that, and the WebKit of the tests loses the page over it.
+    await Promise.race([endPush().catch(() => {}), new Promise((done) => setTimeout(done, 1000))]);
     location.replace('/#/');
     location.reload();
   }

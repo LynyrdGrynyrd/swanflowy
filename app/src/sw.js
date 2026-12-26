@@ -28,6 +28,13 @@ self.addEventListener('fetch', (event) => {
   })());
 });
 
+/* A reminder from the server, also when no window is open. One that is open shows the same, and the tag makes them one. */
+self.addEventListener('push', (event) => {
+  const { id, at, of, title } = event.data.json();
+  const body = of ? new Date(of.replace(' ', 'T')).toLocaleTimeString([], { timeStyle: 'short' }) : 'Swanflowy';
+  event.waitUntil(self.registration.showNotification(title, { body, tag: `${id} ${at}`, icon: '/icon-192.png', data: id }));
+});
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil((async () => {
