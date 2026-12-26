@@ -486,22 +486,28 @@ test('a browser gets its reminders from the server as well, until it signs out',
   await expect.poll(() => calls).toEqual(['true 87', 'gone']);
 });
 
-test('signing out empties a browser that never says whether it gets reminders', async ({ device }) => {
-  const laptop = await device();
-  await laptop.addInitScript(() => {
-    const never = () => new Promise(() => {});
-    Object.defineProperty(ServiceWorkerRegistration.prototype, 'pushManager', { get: () => ({ getSubscription: never, subscribe: never }) });
+for (const what of ['never answers', 'loads the page again', 'refuses']) {
+  test(`signing out empties a browser that ${what} when it is asked about push messages`, async ({ device }) => {
+    const laptop = await device();
+    await laptop.addInitScript(madeUpNotifications);
+    await laptop.reload();
+    await write(laptop, 'Secret plan');
+    await synced(laptop);
+    await laptop.evaluate((what) => navigator.serviceWorker.ready.then(() => {
+      const getSubscription = () => {
+        if (what === 'refuses') return Promise.reject(new DOMException('No', 'NotAllowedError'));
+        if (what === 'loads the page again') location.reload();
+        return new Promise(() => {});
+      };
+      Object.defineProperty(ServiceWorkerRegistration.prototype, 'pushManager', { get: () => ({ getSubscription }) });
+    }), what);
+    await laptop.evaluate(() => { location.hash = '#/settings'; });
+    await laptop.getByRole('heading', { name: 'Signed-in devices' }).click();
+    await laptop.getByRole('button', { name: 'Sign out here' }).click();
+    await laptop.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(laptop.locator('.welcome')).toBeVisible();
   });
-  await laptop.reload();
-  await write(laptop, 'Secret plan');
-  await synced(laptop);
-  await laptop.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
-  await laptop.evaluate(() => { location.hash = '#/settings'; });
-  await laptop.getByRole('heading', { name: 'Signed-in devices' }).click();
-  await laptop.getByRole('button', { name: 'Sign out here' }).click();
-  await laptop.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(laptop.locator('.welcome')).toBeVisible();
-});
+}
 
 test('after the password was reset, a browser that has the outline gets back in and keeps what it wrote', async ({ app, server }) => {
   await write(app, 'Before');
