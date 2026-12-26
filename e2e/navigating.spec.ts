@@ -517,6 +517,13 @@ test('words that were searched for are marked', async ({ app }) => {
   await expect(app.locator('.empty')).toBeVisible();
   await app.getByLabel('Search', { exact: true }).fill('tap OR paint');
   await expect.poll(marked).toEqual(['Paint', 'tap']);
+  // A combining accent on its own leaves no letters to mark.
+  await app.getByLabel('Search', { exact: true }).fill('\u0301 tap');
+  await expect.poll(marked).toEqual(['tap']);
+  await app.getByLabel('Search', { exact: true }).fill('\u0301');
+  await expect.poll(marked).toEqual([]);
+  await app.getByLabel('Search', { exact: true }).fill('paint');
+  await expect.poll(marked).toEqual(['Paint']);
   await app.getByRole('button', { name: 'Clear search' }).click();
   await expect.poll(marked).toEqual([]);
 });

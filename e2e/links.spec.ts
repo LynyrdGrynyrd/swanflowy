@@ -200,12 +200,11 @@ test('what is typed while Paperless looks counts more than what it finds, and it
   try {
     await app.request.post(`${server.url}/api/services`, { data: { paperless: { url: there.url, key: 't-123' } }, headers: { 'x-swanflowy': '1' } });
     await write(app, 'Pay');
-    const told = app.waitForResponse('**/api/services');
     await app.keyboard.type(' [[');
-    await told;
     const answered = () => app.waitForResponse('**/api/services/documents?*');
-    // It is the last line.
+    // The response headers can arrive before the last option appears. Until then ArrowUp picks New page.
     const look = async () => {
+      await expect(suggestions(app).last()).toContainText('in Paperless');
       await app.keyboard.press('ArrowUp');
       await app.keyboard.press('Enter');
     };

@@ -39,14 +39,14 @@ function isHidden(node: Node, options: RowOptions): boolean {
 }
 
 function makeRow(o: Outline, id: string, parent: Row | null, rootCid: string, options: RowOptions): Row | null {
-  const node = o.get(id);
-  if (!node) return null;
-  const cid = o.contentId(id);
-  const content = o.get(cid);
   const key = childKey(parent, id);
   const { search } = options;
-  if (search ? !search.shown.has(key) && !(parent && search.expanded.has(parent.key)) && !search.keep.has(id)
-    : (content && isHidden(content, options)) || options.apart?.(id)) return null;
+  if (search && !search.shown.has(key) && !(parent && search.expanded.has(parent.key)) && !search.keep.has(id)) return null;
+  const node = o.get(id);
+  if (!node) return null;
+  const cid = node.mirrorOf ?? id;
+  const content = cid === id ? node : o.get(cid);
+  if (!search && ((content && isHidden(content, options)) || options.apart?.(id))) return null;
   let loop = cid === rootCid && id !== cid;
   for (let p = parent; p && !loop; p = p.parent) loop = p.cid === cid;
   const kids = o.children(cid);

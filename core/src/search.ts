@@ -160,7 +160,12 @@ export function parseQuery(input: string, now = new Date()): Query | null {
     joinNext = false;
   });
   if (!parts.length) return null;
-  const has = (part: Part, node: Node, ix: Indexed) => part.some((t) => t.test(node, ix));
+  // Don't build a new list of terms for each bullet.
+  const positive = parts.map((part) => part.filter((t) => !t.minus));
+  const has = (part: Part, node: Node, ix: Indexed) => {
+    for (const term of part) if (term.test(node, ix)) return true;
+    return false;
+  };
   return {
     parts,
     words,
@@ -168,12 +173,12 @@ export function parseQuery(input: string, now = new Date()): Query | null {
     unread,
     testInside: (node, missing) => {
       const ix = indexed(node);
-      return missing.every((part) => has(part, node, ix))
-        && (missing.length === parts.length || parts.some((part) => has(part.filter((t) => !t.minus), node, ix)));
+      for (const part of missing) if (!has(part, node, ix)) return false;
+      return missing.length === parts.length || positive.some((part) => has(part, node, ix));
     },
     missingInside: (node, missing) => {
       const ix = indexed(node);
-      return missing.filter((part) => !has(part.filter((t) => t.word), node, ix));
+      return missing.filter((part) => !part.some((t) => t.word && t.test(node, ix)));
     },
   };
 }
@@ -206,7 +211,39 @@ export function finish<T>(steps: Steps<T>): T {
 
 export const search = (o: Outline, rootCid: string, query: Query, showDone: boolean): SearchResult => finish(searching(o, rootCid, query, showDone));
 
+// Reuse the resolved children between keystrokes. A mirror has its own row id but shows the original's contents.
+interface Child { id: string; node: Node; hasChildren: boolean }
+interface TreeIndex { version: number; children: Map<string, Child[]> }
+const trees = new WeakMap<Outline, TreeIndex>();
+
+function* readChildren(o: Outline, index: TreeIndex, cid: string) {
+  const list: Child[] = [];
+  // A copy, because edits can come in during a pause. Only a complete list can be reused.
+  for (const id of [...o.children(cid)]) {
+    const node = o.content(id);
+    if (!node) continue;
+    const child = { id, node, hasChildren: o.children(node.id).length > 0 };
+    list.push(child);
+    yield child;
+  }
+  if (list.length && o.version === index.version) index.children.set(cid, list);
+}
+
 export function* searching(o: Outline, rootCid: string, query: Query, showDone: boolean): Steps<SearchResult> {
+  for (;;) {
+    let index = trees.get(o);
+    if (index?.version !== o.version) trees.set(o, (index = { version: o.version, children: new Map() }));
+    const steps = matching(o, index, rootCid, query, showDone);
+    // An edit during a pause can change a word inherited by a whole branch.
+    while (index.version === o.version) {
+      const step = steps.next();
+      if (step.done) return step.value;
+      yield;
+    }
+  }
+}
+
+function* matching(o: Outline, index: TreeIndex, rootCid: string, query: Query, showDone: boolean): Steps<SearchResult> {
   const shown = new Set<string>();
   // Content reached through several mirrors is listed once. If it did not match in one place, it may in another, where less is missing.
   const seen = new Map<string, number>([[rootCid, 0]]);
@@ -214,18 +251,16 @@ export function* searching(o: Outline, rootCid: string, query: Query, showDone: 
   let hits = 0;
   const visit = function* (cid: string, under: string, missing: Part[]): Steps<boolean> {
     let any = false;
-    // A copy, because edits can come in during a pause.
-    for (const id of [...o.children(cid)]) {
-      const node = o.content(id);
-      if (!node || (seen.get(node.id) ?? Infinity) <= missing.length) continue;
+    for (const { id, node, hasChildren } of index.children.get(cid) ?? readChildren(o, index, cid)) {
+      if (++n % STEP === 0) yield;
+      if ((seen.get(node.id) ?? Infinity) <= missing.length) continue;
       const own = node.id;
       if (node.done !== null && !showDone && !query.wantsDone) continue;
-      if (++n % STEP === 0) yield;
       const key = under + id;
       const hit = query.testInside(node, missing);
       if (hit) hits++;
       seen.set(own, hit ? 0 : missing.length);
-      const below = o.children(own).length > 0 && (yield* visit(own, keysUnder({ key, id, cid: own }), query.missingInside(node, missing)));
+      const below = hasChildren && (yield* visit(own, keysUnder({ key, id, cid: own }), query.missingInside(node, missing)));
       if (hit || below) {
         shown.add(key);
         any = true;
