@@ -268,3 +268,12 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
   no longer assume it knows about all the reminders that Android fetched while the app was closed.
 - Quick add used the text from the start of a recording even after someone typed more. Append to the latest words
   or merge an edited phone preview. Canceling a transcription retry still leaves the recording available to attach.
+
+## Searching large outlines (starting from `f6404d4`, which is 0.19.0)
+
+- Each letter used to look up the contents and children of every bullet again. Keep the lists already read for
+  this outline and this version. Only a complete list can be reused. A mirror keeps its own row key even when
+  it shares the original's children. An edit during a pause starts the search over, since a word high in the
+  outline can change what matches below it. The words and filters are still checked for each new query.
+- A combining accent can leave no letters after folding. A highlight of length zero would never advance.
+  Ignore it when marking the results, and clear earlier marks even if no letters remain.

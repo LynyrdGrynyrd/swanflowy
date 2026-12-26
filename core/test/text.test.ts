@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as fc from 'fast-check';
 import {
   addressesIn, compareTexts, create, dateInside, datesIn, describeDate, finish, formatDate, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, linksWritten, mirror, nodeLink, oneLine, Outline, ordersBetween, orderBetween, parseInline,
-  parseDue, parseQuery, parseWhen, plainText, quoteDates, relink, remindersAround, remindersIn, respelling, ringsOf, ROOT, search, searchLink, searchOf, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, indexing, remove, type Tree,
+  parseDue, parseQuery, parseWhen, plainText, quoteDates, relink, remindersAround, remindersIn, respelling, ringsOf, ROOT, search, searching, searchLink, searchOf, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, indexing, remove, type Tree,
 } from '../src/index.ts';
 
 const styled = (s: string) => parseInline(s).filter((x) => !x.syntax).map((x) => [x.text, x.styles.join('+')]);
@@ -234,6 +234,27 @@ describe('rows and search', () => {
   it('counts what matches, without the bullets above', () => {
     const hits = (q: string) => search(o, ROOT, parseQuery(q)!, true).hits;
     expect(['washer', '#repair ', 'home', 'nothing'].map(hits)).toEqual([1, 2, 1, 0]);
+  });
+  it('reuses the same bullets between letters, but never an incomplete or outdated list', () => {
+    const j = build(Array.from({ length: 250 }, (_, i) => ({ text: `Item ${i}`, children: [] })));
+    const id = j.children(ROOT)[0]!;
+    const partial = searching(j, ROOT, parseQuery('ite')!, true);
+    expect(partial.next().done).toBe(false);
+    expect(search(j, ROOT, parseQuery('item')!, true).hits).toBe(250);
+    const read = vi.spyOn(j, 'content');
+    expect(lines(j, 'item 249')).toEqual(['Item 249']);
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
+    const underway = searching(j, ROOT, parseQuery('train')!, true);
+    expect(underway.next().done).toBe(false);
+    // This bullet was already visited before the pause.
+    j.run([{ t: 'text', id, f: 'text', base: 'Item 0', v: 'Train' }]);
+    expect(finish(underway).hits).toBe(1);
+    expect(lines(j, 'train')).toEqual(['Train']);
+    j.run(remove(j, [id]));
+    expect(lines(j, 'train')).toEqual([]);
+    j.undo();
+    expect(lines(j, 'train')).toEqual(['Train']);
   });
   it('finds words that are spread over a list and what is in it', () => {
     const t = build(fromText(`- Trip to Norway #travel
