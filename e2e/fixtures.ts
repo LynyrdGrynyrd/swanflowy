@@ -106,6 +106,8 @@ export class TestServer {
 const EXPECTED = /Failed to load resource|ERR_|^Fetch API cannot load \S+( due to access control checks)?\.$|"interactive-widget" not recognized/;
 /** WebKit's own note on a request that ended while the page went away. Playwright takes it for an error of the page, and adds where it was asked. */
 const LEFT = /^Fetch API cannot load \S+ due to access control checks\.\n/;
+/** The same in Firefox, for a font. The number says that it was stopped. */
+const LEFT_FONT = /downloadable font: download failed .* status=2152398850 /;
 
 interface Fixtures {
   server: TestServer;
@@ -146,7 +148,7 @@ export const test = base.extend<Fixtures>({
       ready = true;
       const page = await context.newPage();
       page.on('pageerror', (e) => { if (!LEFT.test(String(e.stack))) problems.push(String(e.stack)); });
-      page.on('console', (m) => { if (m.type() === 'error' && !EXPECTED.test(m.text())) problems.push(m.text()); });
+      page.on('console', (m) => { if (m.type() === 'error' && !EXPECTED.test(m.text()) && !LEFT_FONT.test(m.text())) problems.push(m.text()); });
       // Without an address a phone starts on Today.
       await page.goto(`${server.url}/#/`);
       await page.waitForSelector('.outline');
