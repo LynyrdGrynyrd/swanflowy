@@ -38,6 +38,15 @@ npm run build && npm run e2e -- --trace off    # the browser tests run on what w
 ```
 
 One test: `npx vitest run core/test/text.test.ts`, or `npm run e2e -- --trace off -g "part of its name"`.
+After a change to typing, storage, signing in or out, or the service worker, also run those in WebKit and Firefox. They come
+in Playwright's Docker image, also in a cloud session (start `dockerd` there first):
+
+```sh
+docker run --rm --init --ipc=host -v "$PWD:$PWD" -w "$PWD" \
+  "mcr.microsoft.com/playwright:v$(node -p "require('@playwright/test/package.json').version")-noble" \
+  npx playwright test --config e2e/other-browsers.config.ts --trace off
+```
+
 `npm run apk` also rebuilds `app/dist`, so don't run the browser tests at the same time.
 
 ## A new version
