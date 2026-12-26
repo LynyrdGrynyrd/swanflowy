@@ -9,19 +9,29 @@ import { rowOf } from './screen.ts';
 const boxes: { box: HTMLElement; goBack: () => void }[] = [];
 export const isCovered = () => boxes.length > 0;
 
+/** The box that is open and the page behind it. */
+const place = () => ({ box: boxes.at(-1), page: location.hash });
+const isSame = (a: ReturnType<typeof place>, b: ReturnType<typeof place>) => a.box === b.box && a.page === b.page;
+
 /**
  * Whoever presses twice at once means one thing. When the first press opened or closed a box, or went to another page, the
  * second one would be for whatever is there now: the date that was only looked at would be another one.
  */
 export function onePress() {
-  let last = { x: 0, y: 0, at: -Infinity, box: boxes.at(-1), page: '' };
+  let last: { x: number; y: number; at: number; from: ReturnType<typeof place>; to?: ReturnType<typeof place> } | undefined;
   const onClick = (e: MouseEvent) => {
     if (!e.detail) return; // a key, or the app itself
-    const now = { x: e.clientX, y: e.clientY, at: e.timeStamp, box: boxes.at(-1), page: location.hash };
-    if (now.at - last.at < 500 && Math.hypot(now.x - last.x, now.y - last.y) < 30 && (now.box !== last.box || now.page !== last.page)) {
+    const now = place();
+    const near = (e as PointerEvent).pointerType === 'touch' ? 30 : 5; // a finger does not come down in the same place
+    // The second one can come before it is known where the first one led to. Then it led here.
+    if (last && e.timeStamp - last.at < 500 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < near && !isSame(last.from, now) && isSame(last.to ?? now, now)) {
       e.preventDefault();
       e.stopPropagation();
-    } else last = now;
+      return;
+    }
+    const press: typeof last = { x: e.clientX, y: e.clientY, at: e.timeStamp, from: now };
+    last = press;
+    setTimeout(() => { press.to = place(); });
   };
   document.addEventListener('click', onClick, true);
   return () => document.removeEventListener('click', onClick, true);
