@@ -13,8 +13,9 @@ export function openLink(href: string, write = false) {
   else if (id || isSearch(href)) {
     go(href);
     if (id && write) focusLater({ id: TITLE, key: TITLE, at: 'end' });
-  } else if (/^(https?:|mailto:|tel:)/i.test(href)) window.open(href, '_blank', 'noopener');
-  else toast('Only web, mail and phone links can be opened');
+  } else if (!/^(https?:|mailto:|tel:)/i.test(href)) toast('Only web, mail and phone links can be opened');
+  else if (!URL.canParse(href)) toast('There is a mistake in this address');
+  else window.open(href, '_blank', 'noopener');
 }
 
 /** Without a mouse: the link that the caret is in, or else the only one of the bullet. */

@@ -19,23 +19,23 @@ const parentId = (row: Row) => outline.get(row.id)!.parent;
 
 const lastVisible = (cid: string) => outline.children(cid).filter(visible()).at(-1);
 
-export function addChild(row: Row | null, cid: string, where: 'first' | 'last') {
+export function addChild(row: Row | null, cid: string, where: 'first' | 'last', before: Draft[] = []) {
   const after = where === 'first' ? null : (outline.children(cid).at(-1) ?? null);
   const made = create(cid, orderAfter(outline, cid, after));
-  const drafts: Draft[] = [made.draft];
+  const drafts: Draft[] = [...before, made.draft];
   if (row && !isTitle(row)) drafts.push(...unfold(outline, row.id));
   run(drafts, newRowFocus(made.id, row && isTitle(row) ? null : row));
 }
 
-/** Enter: split the bullet at the caret, or start a new one. */
-export function enter(row: Row, offset: number) {
+/** Enter: split the bullet at the caret, or start a new one. `text` is what is left of it when some was selected. */
+export function enter(row: Row, offset: number, text: string) {
   const node = nodeOf(row);
-  if (isTitle(row)) return addChild(row, row.cid, 'first');
-  const text = node.text;
+  const becomes = (v: string): Draft[] => (v === node.text ? [] : [{ t: 'text', id: row.cid, f: 'text', base: node.text, v }]);
+  if (isTitle(row)) return addChild(row, row.cid, 'first', becomes(text));
 
   if (node.kind === 'code' && !(offset === text.length && text.endsWith('\n'))) {
     // Code can have several lines; an empty last line ends it.
-    run([{ t: 'text', id: row.cid, f: 'text', base: text, v: `${text.slice(0, offset)}\n${text.slice(offset)}` }], { id: row.id, key: row.key, at: offset + 1 });
+    run(becomes(`${text.slice(0, offset)}\n${text.slice(offset)}`), { id: row.id, key: row.key, at: offset + 1 });
     return;
   }
   const isEmpty = isBlank(node) && row.id === row.cid && !row.hasChildren;
@@ -50,17 +50,16 @@ export function enter(row: Row, offset: number) {
   if (offset === 0 && text) {
     const siblings = outline.children(parent);
     const made = create(parent, orderAfter(outline, parent, siblings[siblings.indexOf(row.id) - 1] ?? null), { kind });
-    run([made.draft], { id: row.id, key: row.key, at: 0 });
+    run([...becomes(text), made.draft], { id: row.id, key: row.key, at: 0 });
     return;
   }
-  const rest = node.kind === 'code' ? '' : text.slice(offset);
-  const drafts: Draft[] = [];
-  if (rest || node.kind === 'code') drafts.push({ t: 'text', id: row.cid, f: 'text', base: text, v: text.slice(0, offset).replace(/\n$/, '') });
+  const isCode = node.kind === 'code';
+  const rest = isCode ? '' : text.slice(offset);
   const inside = row.open && !row.board && !isCard(row);
   const made = inside
     ? create(row.cid, orderAfter(outline, row.cid, null), { text: rest, kind })
     : create(parent, orderAfter(outline, parent, row.id), { text: rest, kind });
-  run([...drafts, made.draft], newRowFocus(made.id, inside ? row : row.parent));
+  run([...becomes(isCode ? text.slice(0, offset).replace(/\n$/, '') : text.slice(0, offset)), made.draft], newRowFocus(made.id, inside ? row : row.parent));
 }
 
 /** Backspace at the start: join with the bullet above. Returns false when that would lose something. */

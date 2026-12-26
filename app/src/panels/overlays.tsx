@@ -182,9 +182,9 @@ export function Picker() {
           autoFocus placeholder={request.mode === 'add' ? 'A list, or any bullet by name' : label} value={text} aria-label={label} role="combobox" aria-expanded aria-controls="results" aria-activedescendant={`result-${index}`}
           onChange={(e) => { setText(e.target.value); setIndex(0); }}
           onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') setIndex((i) => Math.min(i + 1, found.length - 1));
+            if (e.key === 'ArrowDown') setIndex((i) => Math.max(0, Math.min(i + 1, found.length - 1)));
             else if (e.key === 'ArrowUp') setIndex((i) => Math.max(i - 1, 0));
-            else if (e.key === 'Enter' && index < found.length) choose(found[index]!);
+            else if (e.key === 'Enter' && found[index]) choose(found[index]);
             else return;
             e.preventDefault();
           }}

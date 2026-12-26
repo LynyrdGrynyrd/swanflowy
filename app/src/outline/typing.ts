@@ -63,12 +63,11 @@ export function pressEnter(spot: Spot) {
       { id: spot.row.id, key: spot.row.key, field: 'note', at: caret.start + 1 });
     return;
   }
-  if (caret.start !== caret.end) {
-    const text = outline.get(spot.row.cid)!.text;
-    if (!run([{ t: 'text', id: spot.row.cid, f: 'text', base: text, v: text.slice(0, caret.start) + text.slice(caret.end) }])) return;
-  }
+  // What is selected goes, as in any text.
+  const { text } = outline.get(spot.row.cid)!;
+  const left = text.slice(0, caret.start) + text.slice(caret.end);
   // A date at the end stays where it is.
-  enter(spot.row, caret.start && caret.start >= endIn(spot.el) ? outline.get(spot.row.cid)!.text.length : caret.start);
+  enter(spot.row, caret.start && caret.start >= endIn(spot.el) ? left.length : caret.start, left);
 }
 
 /** Backspace right behind a date, or Delete in front of one: all of it goes. */

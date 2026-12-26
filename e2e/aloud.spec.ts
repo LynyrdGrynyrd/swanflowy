@@ -214,6 +214,7 @@ test('links and photos open without a mouse, and Tab gets out of the list', asyn
     Only [one](https://example.org/c) here
     To Trip
     [Away](#/nowhere-any-more)
+    Typo https://example.com[/
   `);
   await expect(bullet(app, 'Only').getByRole('link', { name: 'one', exact: true })).toBeVisible();
   const opens = async () => {
@@ -240,6 +241,9 @@ test('links and photos open without a mouse, and Tab gets out of the list', asyn
   await app.keyboard.press('Alt+Enter');
   await expect(app.locator('.toast')).toContainText('That bullet has been deleted');
   await expect(bullet(app, 'Away').locator('.text')).toBeFocused();
+  await caretIn(app, 'Typo');
+  await app.keyboard.press('Alt+Enter');
+  await expect(app.locator('.toast')).toContainText('There is a mistake in this address');
 
   // To another bullet, and the caret with it.
   await menu(app, 'Trip', 'Copy link');
