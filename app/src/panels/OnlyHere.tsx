@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from 'react';
 import { DAY, describeMoment } from '@swanflowy/core';
+import { isNative } from '../data/api.ts';
 import { saveCopy } from '../data/copy.ts';
 import { outline, sync } from '../data/engine.ts';
 import { createStore, useStore } from '../store.ts';
@@ -8,7 +9,10 @@ import { fail, save, saved, toast, ui } from '../ui.ts';
 const WEEK = 7 * DAY;
 /** With less than this there is not much to lose yet. */
 const ENOUGH = 20;
-const SAVED = crypto.subtle ? 'Saved a copy of everything' : 'Saved a copy. Use https to check the files.';
+// A download link cannot tell us whether the browser kept the file.
+const SAVED = isNative
+  ? crypto.subtle ? 'Saved a copy of everything' : 'Saved a copy. Use https to check the files.'
+  : 'Copy prepared. Check your downloads.' + (crypto.subtle ? '' : ' Use https to check the files.');
 
 /** Older versions recorded the date even when files were missing. Keep the count but not the names between visits. */
 const copied = Number(saved('copied'));
@@ -27,8 +31,9 @@ async function copy() {
     if (!missing.length) {
       const last = Date.now();
       save('copied', String(last));
-      if (crypto.subtle) save('lastComplete', String(last));
-      copies.set({ last, complete: !!crypto.subtle });
+      const complete = isNative && !!crypto.subtle;
+      if (complete) save('lastComplete', String(last));
+      copies.set({ last, complete });
       toast(SAVED);
     }
     copies.set({ missing: missing.length, names: missing });
@@ -46,9 +51,12 @@ export function SaveCopy({ children }: { children?: React.ReactNode }) {
     <>
       {missing > 0 && (
         <p className="error" role="alert" style={{ overflowWrap: 'anywhere' }}>
-          <b>Saved with {missing} {missing === 1 ? 'file' : 'files'} missing.</b>{' '}
+          <b>{isNative ? 'Saved' : 'Copy prepared'} with {missing} {missing === 1 ? 'file' : 'files'} missing.</b>{' '}
           {names.length > 0 && `${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''}. `}
-          {!last ? 'No complete copy yet.' : complete ? `Last complete copy: ${describeMoment(last, false)}.` : `Earlier copy: ${describeMoment(last, false)}. It may be incomplete.`}{' '}
+          {!last ? 'No complete copy yet.'
+            : !isNative ? `Earlier copy prepared ${describeMoment(last, false)}. Check your downloads.`
+            : complete ? `Last complete copy: ${describeMoment(last, false)}.`
+            : `Earlier copy: ${describeMoment(last, false)}. It may be incomplete.`}{' '}
           {local ? 'Bring the files back from another copy, then try again.' : 'Reconnect or bring the files back from another copy, then try again.'}
         </p>
       )}

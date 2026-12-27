@@ -270,6 +270,17 @@ test('a bookmark saves the page you are reading', async ({ app, server }) => {
   await synced(added);
 });
 
+test('preparing a copy cannot confirm that a browser kept the download', async ({ device, server }) => {
+  const app = await device({ acceptDownloads: false });
+  await write(app, 'Trip');
+  await app.goto(server.url + '/#/settings');
+  await part(app, 'Copy and export');
+  const [download] = await Promise.all([app.waitForEvent('download'), app.getByRole('button', { name: 'Save a copy' }).click()]);
+  expect(await download.failure()).toBeTruthy();
+  await expect(app.locator('.toast')).toHaveText('Copy prepared. Check your downloads.');
+  expect(await app.evaluate(() => localStorage.getItem('swanflowy.lastComplete'))).toBeNull();
+});
+
 test('a copy of everything brings back what was lost, photos too', async ({ app, server }) => {
   await write(app, `
     Trip
@@ -282,7 +293,7 @@ test('a copy of everything brings back what was lost, photos too', async ({ app,
   await part(app, 'Copy and export');
   const [saved] = await Promise.all([app.waitForEvent('download'), app.getByRole('button', { name: 'Save a copy' }).click()]);
   expect(saved.suggestedFilename()).toMatch(/^swanflowy-\d{4}-\d\d-\d\d\.zip$/);
-  await expect(app.locator('.toast')).toHaveText(/Saved a copy of everything/);
+  await expect(app.locator('.toast')).toHaveText('Copy prepared. Check your downloads.');
   const copy = { name: 'copy.zip', mimeType: 'application/zip', buffer: readFileSync(await saved.path()) };
 
   // Another server, with something of its own.
@@ -346,7 +357,9 @@ test('a partial copy keeps the last complete date and can be tried again after r
   await app.reload();
   await part(app, 'Copy and export');
   await expect(app.locator('.part [role=alert]')).toContainText('1 file missing');
-  await expect(app.locator('.part [role=alert]')).toContainText('Last complete copy');
+  await expect(app.locator('.part [role=alert]')).toContainText('Earlier copy prepared');
+  await expect(app.locator('.part [role=alert]')).toContainText('Check your downloads');
+  await expect(app.locator('.part [role=alert]')).not.toContainText('Last complete copy');
   const complete = await save('Try again');
   expect(await (await complete.find((e) => e.name.endsWith('/receipt.txt'))!.read()).text()).toBe('receipt');
   expect(await date()).toBeGreaterThan(last);
@@ -419,6 +432,7 @@ test('a phone with no server keeps asking after a canceled or incomplete copy', 
   await bring({ [`files/${hash}/receipt.txt`]: 'receipt' });
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('.toast')).toContainText('Saved a copy of everything');
+  expect(await page.evaluate(() => localStorage.getItem('swanflowy.lastComplete'))).toBeTruthy();
   await expect(page.locator('.banner')).toHaveCount(0);
   const data = await page.evaluate(() => sessionStorage.getItem('archive')!);
   const files = await readZip(new Blob([new Uint8Array(Buffer.from(data, 'base64'))]));
