@@ -1,7 +1,9 @@
-# ![Swanflowy](docs/showcase/swanflowy.png)
+<a name="swanflowy"></a>![Swanflowy shows the same train tickets in a Lisbon trip outline and on a phone in Today.](docs/showcase/swanflowy.png)
 
-**Keep your notes, tasks and journal in one outline.** Plan a trip and give “Pick up train tickets” a time. It shows up
-in *Today*. Check it off on your phone and it’s done in the trip plan too.
+# One outline for your notes, tasks and journal
+
+Plan a trip and give “Pick up train tickets” a time. It shows up in *Today*. Check it off on your phone and it’s
+done in the trip plan too.
 
 [**Install the server**](#install-the-server) · [**Get the Android app**](#android) ·
 [**Take the tour**](docs/tour.md) · [**Download the demo**](docs/showcase/swanflowy.mp4?raw=true) (27 seconds, MP4)
