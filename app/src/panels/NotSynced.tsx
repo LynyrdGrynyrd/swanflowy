@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
-import { DAY, describeDate, formatDate } from '@swanflowy/core';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { DAY, describeDate, formatDate, PRIVATE } from '@swanflowy/core';
 import { checkMissingFiles } from '../data/copy.ts';
-import { connected, onSynced, sync, syncNow, usePendingCount } from '../data/engine.ts';
+import { connected, onSynced, outline, sync, syncNow, usePendingCount } from '../data/engine.ts';
 import { useStore } from '../store.ts';
 import { fail, save, saved, toast } from '../ui.ts';
 
@@ -42,15 +42,22 @@ export function NotSynced({ day }: { day: string }) {
 
 /** A restored reference has no upload to retry until the bytes are found. */
 export function MissingFiles() {
-  const names = useStore(sync, (s) => s.missingAfterRestore);
+  const refs = useStore(sync, (s) => s.missingAfterRestore);
   const remembered = useStore(sync, (s) => s.restoreWarningSaved);
   const [busy, setBusy] = useState(false);
-  if (!names.length) return null;
+  // A move to Private or the trash must hide the name on every page right away.
+  useSyncExternalStore(outline.subscribe, () => refs.size && outline.treeVersion);
+  if (!refs.size) return null;
+  const names = [...refs].map(([hash, id]) => {
+    if (outline.isDeleted(id)) return 'File in the trash';
+    if (outline.isInside(id, PRIVATE)) return 'File in Private';
+    return outline.get(id)?.files.find((f) => f.hash === hash)?.name ?? 'Removed file';
+  });
   const check = async () => {
     setBusy(true);
     try {
       await checkMissingFiles();
-      toast(sync.get().missingAfterRestore.length ? 'Some files are still missing.' : 'No files left to recover.');
+      toast(sync.get().missingAfterRestore.size ? 'Some files are still missing.' : 'No files left to recover.');
     } catch (error) {
       fail(error);
     } finally {
@@ -64,7 +71,10 @@ export function MissingFiles() {
         {names.slice(0, 3).join(', ')}{names.length > 3 && '…'}
       </p>
       {names.length > 3 && <details><summary>All missing files</summary><ul>{names.map((name, i) => <li key={i}>{name}</li>)}</ul></details>}
-      <p>In Settings → Bring things over, choose a copy with the files. If you restored them elsewhere, check again.</p>
+      <p>
+        In Settings → Bring things over, choose a copy with the files.
+        {connected() && ' If you restored them elsewhere, check again to read the files from your server.'}
+      </p>
       {!remembered && <p>Keep this page open. This device couldn’t save the warning.</p>}
       <div className="buttons">
         <button disabled={busy} onClick={() => void check()}>{busy ? 'Checking…' : 'Check files again'}</button>

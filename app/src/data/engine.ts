@@ -39,7 +39,7 @@ export const sync = createStore({
   files: 0,
   fileProblem: '',
   /** Attachments a restored copy could not provide. They have nothing to upload. */
-  missingAfterRestore: [] as string[],
+  missingAfterRestore: new Map<string, string>(),
   restoreWarningSaved: true,
 });
 

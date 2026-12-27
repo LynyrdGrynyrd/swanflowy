@@ -29,7 +29,7 @@ function syncDetail({ state, message, diskProblem, files, fileProblem, missingAf
   // The last keystrokes are on their way for a moment.
   const sending = state === 'synced' && waiting > refused;
   const stuck = state === 'synced' && (refused > 0 || fileProblem !== '');
-  const missing = missingAfterRestore.length;
+  const missing = missingAfterRestore.size;
   const bad = diskProblem !== '' || stuck || (state === 'synced' && missing > 0);
   const [Icon, text] = SYNC[bad ? 'error' : state];
   const detail = diskProblem ? `This device can’t save your edits: ${diskProblem}`

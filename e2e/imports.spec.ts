@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { blankNode, DAY, ordersBetween, ROOT } from '@swanflowy/core';
 import { readZip } from '../app/src/data/zip.ts';
 import { makeZip } from '../app/test/make-zip.ts';
-import { attach, bullet, choose, expect, expectOutline, outlineOf, part, PASSWORD, PNG, synced, test, TestServer, write } from './fixtures.ts';
+import { attach, bullet, caretIn, choose, expect, expectOutline, outlineOf, part, PASSWORD, PNG, synced, test, TestServer, write } from './fixtures.ts';
 
 test('an incomplete restore keeps the missing files in view until a good copy repairs them', async ({ app, server }) => {
   const text = 'Trip receipt';
@@ -26,6 +26,12 @@ test('an incomplete restore keeps the missing files in view until a good copy re
   await app.reload();
   await expect(warning).toContainText('receipt.txt');
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 file still missing/);
+  await caretIn(app, 'Trip');
+  await app.keyboard.press('Control+Shift+Backspace');
+  await expect(warning).toContainText('File in the trash');
+  await expect(warning).not.toContainText('receipt.txt');
+  await app.keyboard.press('Control+z');
+  await expect(warning).toContainText('receipt.txt');
   expect((await app.request.get(server.url + '/api/files/' + hash)).status()).toBe(404);
   await restore({ [`files/${hash}/receipt.txt`]: text });
   await expect(app.locator('.toast')).toContainText('Brought back 1 file');
@@ -62,6 +68,13 @@ test('a file in another copy can already be on the server or arrive later', asyn
   await warning.getByRole('button', { name: 'Check files again' }).click();
   await expect(app.locator('.toast')).toContainText('still missing');
   await upload(1);
+  // A successful response, even one of the expected size, need not be the right file.
+  const path = '**/api/files/' + files[1]!.hash;
+  await app.route(path, (r) => r.fulfill({ body: 'bad' }));
+  await warning.getByRole('button', { name: 'Check files again' }).click();
+  await expect(warning.getByRole('button', { name: 'Check files again' })).toBeEnabled();
+  await expect(warning).toContainText('Two.txt');
+  await app.unroute(path);
   await warning.getByRole('button', { name: 'Check files again' }).click();
   await expect(warning).toHaveCount(0);
   await app.reload();

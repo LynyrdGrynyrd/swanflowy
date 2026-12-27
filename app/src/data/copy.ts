@@ -1,4 +1,4 @@
-import { fileName, formatDate, fromCopy, PRIVATE, ROOT, toCopy, toOpml, type Draft, type FileRef } from '@swanflowy/core';
+import { fileName, formatDate, fromCopy, ROOT, toCopy, toOpml, type Draft, type FileRef } from '@swanflowy/core';
 import { ApiError } from './api.ts';
 import { api, connected, disk, outline, sync } from './engine.ts';
 import { hashOf, loadFile, saveFile, uploadNew } from './files.ts';
@@ -31,20 +31,10 @@ export async function saveCopy(tell: (text: string) => void): Promise<{ saved: b
 // File hashes and the bullets that need them. Look up names in the current outline
 // so there is no second copy of them to maintain, even across a sign-out.
 type Missing = Map<string, string>;
-let tracked: Missing = new Map();
 
 function showMissing(refs: Missing, saved = true) {
-  tracked = new Map();
-  const names: string[] = [];
-  for (const [hash, id] of refs) {
-    const file = outline.get(id)?.files.find((f) => f.hash === hash);
-    if (file) {
-      tracked.set(hash, id);
-      // The warning follows the reader onto every page, even outside Private.
-      names.push(outline.isDeleted(id) ? 'File in the trash' : outline.isInside(id, PRIVATE) ? 'File in Private' : file.name);
-    }
-  }
-  sync.set({ missingAfterRestore: names, restoreWarningSaved: saved });
+  const missing = new Map([...refs].filter(([hash, id]) => outline.get(id)?.files.some((f) => f.hash === hash)));
+  sync.set({ missingAfterRestore: missing, restoreWarningSaved: saved });
 }
 
 export async function loadMissingFiles() {
@@ -53,7 +43,7 @@ export async function loadMissingFiles() {
 }
 
 async function updateMissing(lost: Missing, found: Set<string>) {
-  const saved = sync.get().restoreWarningSaved;
+  const { restoreWarningSaved: saved, missingAfterRestore: tracked } = sync.get();
   if (!lost.size && !found.size && saved) return;
   const merge = (was: Missing = new Map()) => {
     const next = new Map(was);
@@ -78,8 +68,15 @@ async function updateMissing(lost: Missing, found: Set<string>) {
 /** Other devices may have brought back the files. Check only when asked. */
 export async function checkMissingFiles() {
   const found = new Set<string>();
-  for (const [hash, id] of tracked) {
-    if (!outline.get(id)?.files.some((f) => f.hash === hash) || !(await isLost(hash))) found.add(hash);
+  for (const [hash, id] of sync.get().missingAfterRestore) {
+    const file = outline.get(id)?.files.find((f) => f.hash === hash);
+    if (!file) {
+      found.add(hash);
+      continue;
+    }
+    // Read the bytes without caching them. A successful response can still be damaged.
+    const blob = await loadFile(file, false).catch(() => null);
+    if (blob && blob.size === file.size && await isWhole(blob, hash)) found.add(hash);
   }
   await updateMissing(new Map(), found);
 }
