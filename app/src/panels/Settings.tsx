@@ -15,7 +15,7 @@ import { Links } from './Links.tsx';
 import { LubeLogger } from './LubeLogger.tsx';
 import { copies } from './OnlyHere.tsx';
 import { Paperless } from './Paperless.tsx';
-import { Attention, Later, NoAnswer, Part, ServerPart, useAttempt, useDevice, useServer } from './Part.tsx';
+import { Attention, Later, NoAnswer, Part, ServerPart, useAttempt, useDevice, useServer, type OnServer } from './Part.tsx';
 import { SigningIn } from './SigningIn.tsx';
 import { Clipper, Export } from './Transfer.tsx';
 import { VoiceNotes } from './VoiceNotes.tsx';
@@ -52,7 +52,7 @@ export function SettingsPage() {
             </div>
           )}
         </Part>
-        <Reminders />
+        {hasServer ? <ServerReminders /> : <Reminders />}
         <DraftRecovery />
         {isNative && <AddAnywhere />}
         {isNative && <Lock />}
@@ -99,11 +99,16 @@ function ServerVersion() {
   return now === undefined ? null : now ? `, on a server with ${now.version}` : ', no connection to the server';
 }
 
-function Reminders() {
-  const [permission = 'unknown', setPermission] = useDevice(permissionState);
-  const { now: push, load } = useServer<PushStatus>('/api/push');
+function ServerReminders() {
+  const server = useServer<PushStatus>('/api/push');
   // Just after the start, the server may not have been told yet.
-  useEffect(() => void tellServer().then(load), []);
+  useEffect(() => void tellServer().then(server.load), []);
+  return <Reminders server={server} />;
+}
+
+function Reminders({ server }: { server?: OnServer<PushStatus> }) {
+  const [permission = 'unknown', setPermission] = useDevice(permissionState);
+  const push = server?.now;
   const inBrowser = push && push.on ? 'On, also when Swanflowy is closed, as long as this browser is running.' : 'On, while Swanflowy is open in this browser. The Android app also notifies you when it is closed.';
   const text: Record<Permission, string> = {
     unknown: '', granted: isNative ? 'On. This phone notifies you at the time you set, even without a connection.' : inBrowser,
@@ -114,8 +119,7 @@ function Reminders() {
   const problem = permission === 'granted' && push && push.problem;
   const allow = async () => {
     setPermission(await askPermission());
-    await tellServer();
-    load();
+    if (server) await tellServer().then(server.load);
   };
   const now = { unknown: null, granted: 'On', inexact: 'On, may be late', ask: 'Off', denied: 'Off', unavailable: 'Off' }[permission];
   return (
