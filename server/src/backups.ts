@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  chownSync, constants, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statfsSync, statSync, writeFileSync, type Dirent,
+  chownSync, constants, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statfsSync, statSync, writeFileSync, type BigIntStats, type Dirent,
 } from 'node:fs';
 import { access, mkdir, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -18,7 +18,7 @@ const HOUR = 3_600_000;
 /** With less room than this, it is time to say so: for many nights and photos it is still enough. */
 const LITTLE = 1e9;
 
-class DamagedAttachment extends Error {}
+class DamagedCopy extends Error {}
 
 /** Makes the nightly backup and, when there is a second folder, keeps a copy of everything there. */
 export class Backups {
@@ -68,26 +68,34 @@ export class Backups {
     } catch (error) {
       console.error(`Copying the backups to ${this.second} failed:`, error);
       // A known bad copy needs attention even if the last run succeeded an hour ago.
-      if (error instanceof DamagedAttachment) this.copied = null;
+      if (error instanceof DamagedCopy) this.copied = null;
       this.failed.second = reason(error);
     }
     this.copying = false;
   }
 
-  /** Read changed attachments again. Even without a change to the file's dates, check the bytes once a week. */
-  private async verifiedCopy(file: string, hash: string): Promise<boolean> {
-    const { dev, ino, size, mtimeNs, ctimeNs } = await stat(file, { bigint: true });
-    const stamp = `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
-    const last = this.verified.get(hash);
+  /** Attachments have an expected hash. For snapshots compare both files and keep both on any disagreement. */
+  private async verifiedCopy(file: string, name: string, original?: string): Promise<boolean> {
+    const copy = await stat(file, { bigint: true });
+    let stamp = stampOf(copy);
+    if (original) {
+      const source = await stat(original, { bigint: true });
+      if (sameFile(source, copy)) throw new DamagedCopy(`Both paths lead to the same file, ${name}. Check both disks.`);
+      if (source.size !== copy.size) throw new DamagedCopy(`The two copies of ${name} differ in size. Check both disks.`);
+      stamp += '/' + stampOf(source);
+    }
+    // Recheck the bytes once a week even if neither file's dates have changed.
+    const last = this.verified.get(name);
     const at = Date.now();
     if (last?.stamp === stamp && at >= last.at && at - last.at < 7 * DAY) return true;
-    this.verified.delete(hash);
-    if (await hashOf(file) !== hash) {
-      this.damaged.add(hash);
+    this.verified.delete(name);
+    if (await hashOf(file) !== (original ? await hashOf(original) : name)) {
+      if (original) throw new DamagedCopy(`The two copies of ${name} differ. Check both disks.`);
+      this.damaged.add(name);
       return false;
     }
-    this.damaged.delete(hash);
-    this.verified.set(hash, { stamp, at });
+    this.damaged.delete(name);
+    this.verified.set(name, { stamp, at });
     return true;
   }
 
@@ -121,6 +129,10 @@ export class Backups {
     const copyMissing = async (folder: string, attachments: boolean) => {
       const [source, target] = [join(this.db.dir, folder), join(to, folder)];
       await mkdir(target, { recursive: true });
+      // Check the actual folders on every run. A link or a mount can change after a good copy.
+      if (sameFile(await stat(source, { bigint: true }), await stat(target, { bigint: true }))) {
+        throw new DamagedCopy('Both paths lead to the same folder. Set BACKUP_FOLDER to a folder on another disk.');
+      }
       const there = new Set(names(await readdir(target, { withFileTypes: true })));
       for (const name of names(await readdir(source, { withFileTypes: true }))) {
         const [file, copy] = [join(source, name), join(target, name)];
@@ -128,19 +140,21 @@ export class Backups {
         // A manual backup and the hourly one can run together.
         const partial = `${copy}.${randomUUID()}.partial`;
         try {
-          if (there.has(name) && (!attachments || await this.verifiedCopy(copy, name))) continue;
+          if (there.has(name) && await this.verifiedCopy(copy, name, attachments ? undefined : file)) continue;
           // Nothing here waits for that disk: when it hangs, the server would stand still. Without a flush of the folder a power cut may
           // take the new name away again. Then it is missing, and copied the next time.
           await pipeline(createReadStream(file), createWriteStream(partial, { flush: true }));
-          if (!(await isAsLarge(partial, file))) throw new Error(`${name} was not copied completely`);
+          if (!(await isAsLarge(partial, file))) throw new DamagedCopy(`${name} was not copied completely`);
           // Check what actually made it to disk before replacing anything, even when the sizes match.
-          if (attachments && await hashOf(partial) !== name) throw new DamagedAttachment(`Attachment ${name} is damaged. Check both disks.`);
+          if (await hashOf(partial) !== (attachments ? name : await hashOf(file))) {
+            throw new DamagedCopy(attachments ? `Attachment ${name} is damaged. Check both disks.` : `${name} was not copied correctly. Check both disks.`);
+          }
           await rename(partial, copy);
           if (attachments) this.damaged.delete(name);
         } catch (error) {
           await rm(partial, { force: true }).catch(() => {});
-          if (isFull(error)) throw error;
-          if (!failed || error instanceof DamagedAttachment) failed = error;
+          if (isFull(error)) throw failed instanceof DamagedCopy ? failed : error;
+          if (!failed || error instanceof DamagedCopy) failed = error;
         }
       }
     };
@@ -149,12 +163,18 @@ export class Backups {
     for (const folder of new Files(this.db.dir).folders()) {
       await copyMissing(join('files', folder), true);
     }
-    const there = await readdir(join(to, 'backups'));
-    for (const name of staleBackups(there)) await unlink(join(to, 'backups', name));
+    // Never discard a possible recovery copy during a failed run.
     if (failed) throw failed;
+    const there = await readdir(join(to, 'backups'));
+    for (const name of staleBackups(there)) {
+      await unlink(join(to, 'backups', name));
+      this.verified.delete(name);
+    }
   }
 }
 
+const sameFile = (a: BigIntStats, b: BigIntStats) => a.dev === b.dev && a.ino === b.ino;
+const stampOf = ({ dev, ino, size, mtimeNs, ctimeNs }: BigIntStats) => `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
 const isAsLarge = async (one: string, other: string) => (await stat(one)).size === (await stat(other)).size;
 async function hashOf(file: string): Promise<string> {
   const digest = createHash('sha256');

@@ -507,6 +507,41 @@ describe('a second backup folder', () => {
     expect(fresh.get(late)!.text).toBe('written after the last backup');
   });
 
+  it('refuses to count the data folder itself as another copy', async () => {
+    const backups = new Backups(db, db.dir);
+    await expect(backups.copy()).rejects.toThrow(/same folder.*BACKUP_FOLDER/);
+  });
+
+  it('checks where a linked folder goes every time, even after a good copy', async () => {
+    const second = join(dir, 'second');
+    const link = join(dir, 'link');
+    mkdirSync(second);
+    fs.symlinkSync(second, link, 'junction');
+    const backups = new Backups(db, link);
+    await backups.run();
+    expect(backups.status()).toMatchObject({ second: { copied: expect.any(Number) }, problem: null });
+    const original = listed(second);
+    expect(original.some((name) => name.endsWith('.db'))).toBe(true);
+
+    fs.unlinkSync(link);
+    fs.symlinkSync(db.dir, link, 'junction');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      makeBackup(db, 'manual');
+      await backups.run();
+      expect(backups.status()).toMatchObject({ second: { copied: null }, problem: expect.stringMatching(/same folder.*BACKUP_FOLDER/) });
+      expect(listed(second)).toEqual(original);
+    } finally {
+      log.mockRestore();
+    }
+
+    fs.unlinkSync(link);
+    fs.symlinkSync(second, link, 'junction');
+    await backups.run();
+    expect(listed(second)).toContain('swanflowy-manual.db');
+    expect(backups.status()).toMatchObject({ second: { copied: expect.any(Number) }, problem: null });
+  });
+
   it('copies a backup that is made by hand right away, or says why not', () => {
     const second = join(dir, 'second');
     const backup = () => spawnSync(process.execPath, [join(import.meta.dirname, '../src/main.ts'), 'backup'],
@@ -537,6 +572,84 @@ describe('a second backup folder', () => {
     // The first of the month and the last fourteen days, today included.
     expect(listed(join(second, 'backups')).filter((f) => f.endsWith('.db'))).toHaveLength(1 + 13 + 1);
     expect(existsSync(join(second, 'my own file.txt'))).toBe(true);
+  });
+
+  it.each(['first', 'second'])('warns about a shorter backup on the %s disk without replacing either one', async (shorter) => {
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    const primary = makeBackup(db, 'manual')!;
+    const name = 'swanflowy-manual.db';
+    const copy = join(second, 'backups', name);
+    const backups = new Backups(db, second);
+    await backups.run();
+    expect(backups.status()).toMatchObject({ second: { copied: expect.any(Number) }, problem: null });
+    const good = readFileSync(primary);
+    const damaged = shorter === 'first' ? primary : copy;
+    truncateSync(damaged, good.length / 2);
+    const another = makeBackup(db, 'manual-new')!;
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await backups.run();
+      expect(backups.status()).toMatchObject({ second: { copied: null }, problem: expect.stringContaining(name) });
+      expect(readFileSync(damaged)).toEqual(good.subarray(0, good.length / 2));
+      expect(readFileSync(shorter === 'first' ? copy : primary)).toEqual(good);
+      expect(readFileSync(join(second, 'backups', 'swanflowy-manual-new.db'))).toEqual(readFileSync(another));
+    } finally {
+      log.mockRestore();
+    }
+    writeFileSync(damaged, good);
+    await backups.run();
+    expect(backups.status()).toMatchObject({ second: { copied: expect.any(Number) }, problem: null });
+  });
+
+  it.each(['db', 'opml'])('spots a changed byte in the %s backup, even when the size and date match', async (ext) => {
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    const primary = makeBackup(db, 'manual')!.replace(/db$/, ext);
+    const name = `swanflowy-manual.${ext}`;
+    const copy = join(second, 'backups', name);
+    const backups = new Backups(db, second);
+    await backups.run();
+    const date = new Date('2025-06-11T01:00:00Z');
+    utimesSync(copy, date, date);
+    await backups.run();
+    expect(backups.status().problem).toBeNull();
+    const reads = vi.spyOn(fs, 'createReadStream');
+    syncBuiltinESMExports();
+    try {
+      await backups.run();
+      expect(reads).not.toHaveBeenCalledWith(copy);
+    } finally {
+      reads.mockRestore();
+      syncBuiltinESMExports();
+    }
+    const good = readFileSync(primary);
+    const changed = Buffer.from(good);
+    changed[0] = changed[0]! ^ 1;
+    writeFileSync(copy, changed);
+    utimesSync(copy, date, date);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await backups.run();
+      expect(backups.status()).toMatchObject({ second: { copied: null }, problem: expect.stringContaining(name) });
+      expect(readFileSync(primary)).toEqual(good);
+      expect(readFileSync(copy)).toEqual(changed);
+    } finally {
+      log.mockRestore();
+    }
+    writeFileSync(copy, good);
+    await backups.run();
+    expect(backups.status().problem).toBeNull();
+  });
+
+  it('rejects a second folder whose backups lead to the original directory', async () => {
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    const original = makeBackup(db, 'manual')!;
+    fs.symlinkSync(join(db.dir, 'backups'), join(second, 'backups'), 'junction');
+    const backups = new Backups(db, second);
+    await expect(backups.copy()).rejects.toThrow(/same folder/);
+    expect(existsSync(original)).toBe(true);
   });
 
   it('replaces a damaged attachment there, but never by one that is damaged here', async () => {

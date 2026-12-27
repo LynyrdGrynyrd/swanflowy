@@ -231,9 +231,15 @@ owner that `.env` has as `OWNER`. Then set `BACKUP_FOLDER` in `.env`, and run th
 sudo mkdir -p -m 700 /mnt/disk2/swanflowy && sudo chown -R 1000:1000 /mnt/disk2/swanflowy
 ```
 
+Check on the host that the second folder is on another disk. The server can tell if both paths lead to the same
+folder, even through a link. Two different folders can still be on the same disk.
+
 Every hour the server copies there what is missing: backups and attachments. It never removes an attachment there.
 The server checks the contents of each attachment it copies, and checks again when the copy changes or a week has passed.
 If the copy is damaged, only a file with the right contents can replace it.
+The server compares the contents of databases and OPML files when copying them, when either file changes, and at least
+once a week. If two backups with the same name differ, it warns you and leaves both in place. Check each database with
+`check-backup` before choosing one. Even two matching copies can share the same damage.
 *Settings → Backups* shows when it last worked, and the app warns you when it does not.
 
 In the folder of the server:
@@ -257,8 +263,10 @@ trash. It reads the files again every time, uses only the disk you chose and cha
 a name from that disk's `backups` folder. For a missing or damaged file it lists the IDs of the bullets that need it.
 Check the other disk or an earlier backup before restoring.
 
-Going back changes the outline, not who may get in: devices, passkeys and agents that you removed since stay out. A backup
-that is damaged is refused, and then nothing changes.
+The `restore` command checks the database. Use `check-backup` first to check its attachments too. When the current
+database is readable and set up, going back keeps your current access settings. On a fresh installation or when
+the database is unreadable, the password, devices, passkeys and agents come from the backup. Review them after
+restoring and remove any you no longer use.
 
 Your devices still have what you wrote after the backup. After a plain `restore` they put it in a list called *Newer
 versions*, so that you can compare; no agent sees that list. With `--keep-newer` they bring everything up to date again. What
@@ -274,20 +282,31 @@ on another device. Compare the text, notes and files before deleting either copy
 
 1. Install the server on the new disk like the first time, with the same https address as before: your devices and passkeys
    only know that one. Don't choose a password: the old one comes back.
-2. In its folder, with your second folder, the `OWNER` that `.env` has now, and your `DATA_FOLDER` if you set one:
+2. Stop the server. Check your chosen backup on the second disk before you copy it. Substitute your own path and
+   the actual file name. Keep `BACKUP_FOLDER` unset until recovery is complete.
 
    ```sh
    docker compose stop
-   sudo mv data data-empty && sudo mkdir -m 700 data
-   sudo cp -r /mnt/disk2/swanflowy/. data/
-   sudo chown -R 1000:1000 data
-   sudo ls data/backups                             # take the .db with the latest date in its name
-   docker compose run --rm swanflowy swanflowy restore --keep-newer /data/backups/<file>.db
-   docker compose up -d
+   sudo ls /mnt/disk2/swanflowy/backups
+   snapshot=swanflowy-2026-12-25.db
+   docker compose run --rm -v /mnt/disk2/swanflowy:/source:ro swanflowy swanflowy check-backup "/source/backups/$snapshot"
    ```
 
-3. Open Swanflowy on your devices: they bring what is newer than that backup. Then set `BACKUP_FOLDER` again, as above, and
-   enter what is in no backup. `data-empty` can go.
+3. If the check passes, copy the folder and check the copy before restoring. In the same shell, use the `OWNER` from
+   `.env` and replace `data` on the host with your `DATA_FOLDER` if you set one. Choose an unused name for `data-empty`.
+
+   ```sh
+   sudo mv data data-empty &&
+     sudo mkdir -m 700 data &&
+     sudo cp -r /mnt/disk2/swanflowy/. data/ &&
+     sudo chown -R 1000:1000 data &&
+     docker compose run --rm swanflowy swanflowy check-backup "/data/backups/$snapshot" &&
+     docker compose run --rm swanflowy swanflowy restore --keep-newer "/data/backups/$snapshot" &&
+     docker compose up -d
+   ```
+
+4. Review who can get in. Open Swanflowy on your devices so they bring what is newer than that backup. Check the
+   outline and open an attachment. Set `BACKUP_FOLDER` again, as above, and enter what is in no backup. `data-empty` can go.
 
 **Without a second folder**, a device that you used can bring back what it has: every bullet, and the attachments that were
 added or opened there. Install the server as in step 1, open Swanflowy on that device, and enter the setup code and a

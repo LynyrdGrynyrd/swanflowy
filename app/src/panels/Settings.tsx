@@ -230,12 +230,12 @@ function Backups() {
   const { now } = useServer<BackupStatus>('/api/backups');
   const when = (at: number | null) => (at === null ? 'not yet' : describeMoment(at));
   return (
-    <ServerPart title="Backups" value={now} now={({ second }) => (second ? 'On two disks' : 'On one disk')}>
+    <ServerPart title="Backups" value={now} now={({ second }) => (second ? 'Second folder set' : 'On one disk')}>
       {({ problem, made, second }) => (
         <>
           {problem && <p className="error" role="alert">{problem}</p>}
           <p>Your server makes one every night. Last checked: {when(made)}.</p>
-          {second ? <p>A copy goes to the second disk. Last copied: {when(second.copied)}.</p> : (
+          {second ? <p>Last copied to the second folder: {when(second.copied)}. Make sure that folder is on another disk.</p> : (
             <p>They are on the same disk as the outline, so when that disk breaks, both are gone. <a href="https://github.com/LynyrdGrynyrd/swanflowy#backups" target="_blank" rel="noreferrer">How to add a second disk</a></p>
           )}
         </>
