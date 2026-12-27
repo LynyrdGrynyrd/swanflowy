@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { blankNode, ordersBetween, ROOT } from '@swanflowy/core';
+import type { Page } from '@playwright/test';
+import { blankNode, DAY, ordersBetween, ROOT } from '@swanflowy/core';
 import { readZip } from '../app/src/data/zip.ts';
 import { makeZip } from '../app/test/make-zip.ts';
 import { attach, bullet, choose, expect, expectOutline, outlineOf, part, PASSWORD, PNG, synced, test, TestServer, write } from './fixtures.ts';
@@ -366,9 +367,9 @@ test('a partial copy keeps the last complete date and can be tried again after r
   await expect(app.locator('.part [role=alert]')).toHaveCount(0);
 });
 
-test('a phone with no server keeps asking after a canceled or incomplete copy', async ({ page, server }) => {
+async function phoneOnly(page: Page, server: TestServer, cancelFirst = false) {
   await page.setViewportSize({ width: 360, height: 740 });
-  await page.addInitScript(() => {
+  await page.addInitScript((cancelFirst) => {
     const methods = ['addListener', 'schedule', 'connect', 'answered', 'permission', 'speech', 'setStyle', 'lock', 'ways', 'rmdir', 'writeFile', 'share']
       .map((name) => ({ name, rtype: name === 'addListener' ? 'callback' : 'promise' }));
     Object.assign(window, {
@@ -378,7 +379,7 @@ test('a phone with no server keeps asking after a canceled or incomplete copy', 
         nativeCallback: () => Promise.resolve('id'),
         nativePromise: async (_plugin: string, method: string, options: { data?: string }) => {
           if (method === 'writeFile') sessionStorage.setItem('archive', options.data!);
-          if (method === 'share' && !sessionStorage.getItem('canceled')) {
+          if (method === 'share' && cancelFirst && !sessionStorage.getItem('canceled')) {
             sessionStorage.setItem('canceled', 'yes');
             throw new Error('Canceled');
           }
@@ -386,9 +387,44 @@ test('a phone with no server keeps asking after a canceled or incomplete copy', 
         },
       },
     });
-  });
+  }, cancelFirst);
   await page.goto(`${server.url}/#/`);
   await page.getByRole('button', { name: /this phone only/ }).click();
+}
+
+test('a phone with just a few notes asks after a week and waits a week after a snooze or a copy', async ({ page, server }) => {
+  const start = Date.now();
+  await page.clock.setFixedTime(new Date(start));
+  await phoneOnly(page, server);
+  await write(page, 'Receipt\nTicket\nMap\nHotel\nTrain');
+  await attach(page, 'Receipt', { name: 'photo.png', mimeType: 'image/png', buffer: PNG });
+  const photo = bullet(page, 'Receipt').getByRole('button', { name: 'Enlarge photo.png' });
+  await expect(photo).toBeVisible();
+  const reopen = async (after: number) => {
+    await page.clock.setFixedTime(new Date(start + after * DAY));
+    await page.reload();
+    await expect(photo).toBeVisible();
+  };
+  const later = page.getByRole('button', { name: 'Ask me next week' });
+  await reopen(6);
+  await expect(later).toHaveCount(0);
+  await reopen(7);
+  await expect(later).toBeVisible();
+  await later.click();
+  await reopen(13);
+  await expect(later).toHaveCount(0);
+  await reopen(14);
+  await expect(later).toBeVisible();
+  await page.getByRole('button', { name: 'Save a copy' }).click();
+  await expect(page.locator('.toast')).toContainText('Saved a copy of everything');
+  await reopen(20);
+  await expect(later).toHaveCount(0);
+  await reopen(21);
+  await expect(later).toBeVisible();
+});
+
+test('a phone with no server keeps asking after a canceled or incomplete copy', async ({ page, server }) => {
+  await phoneOnly(page, server, true);
   const hash = createHash('sha256').update('receipt').digest('hex');
   const receipt = { id: 'receipt', name: 'receipt.txt', hash, type: 'text/plain', size: 7 };
   const nodes = ordersBetween(null, null, 20).map((order, i) => blankNode(`item${i}`, ROOT, order, i ? { text: `Item ${i}` } : { text: 'House', files: [receipt] }));

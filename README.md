@@ -191,10 +191,13 @@ To write something down without opening the outline first, there are the *Add so
 the quick settings, holding the app's icon, and sharing a text, link or picture from another app. *Settings → Add from
 anywhere* has a button for the first two.
 
-**Without a server, the phone has the only copy of what you write.** Once a week the app asks you to save one somewhere
-else. *Settings → Copy and export → Save a copy* makes one .zip with everything in it, also the attached files, and
-*Bring things over* adds what is missing from it on any device, without changing what is there. Anyone who has the file
-can read it.
+**Without a server, the phone has the only copy of what you write.** The app asks you to save a copy when your oldest
+bullet is a week old, or sooner if you reach 20 bullets. Saving a copy or choosing *Ask me next week* gives you another week.
+
+You can save one at any time under *Settings → Copy and export → Save a copy*. Keep the .zip somewhere off the phone.
+Anyone with the file can read it. On a new phone, use *Settings → Bring things over → From a copy of Swanflowy*.
+It adds what is missing without changing what is there. Open *Home* to find your lists. Before retiring the old phone,
+open a few notes and their attached files on the new one.
 
 **In the course of 2027, Android begins to refuse apps whose maker is not registered with Google**, and their updates too. To go
 on with this one, turn on *Developer options* and choose *Settings → System → Developer options → Allow apps from unverified

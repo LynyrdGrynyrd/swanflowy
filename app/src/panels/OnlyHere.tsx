@@ -7,7 +7,7 @@ import { createStore, useStore } from '../store.ts';
 import { fail, save, saved, toast, ui } from '../ui.ts';
 
 const WEEK = 7 * DAY;
-/** With less than this there is not much to lose yet. */
+/** Ask right away at this many bullets. Smaller outlines get a week from the oldest saved bullet. */
 const ENOUGH = 20;
 // A download link cannot tell us whether the browser kept the file.
 const SAVED = isNative
@@ -71,10 +71,13 @@ export function SaveCopy({ children }: { children?: React.ReactNode }) {
 /** A phone without a server has the only copy of what is written on it. Once a week, ask for one somewhere else. */
 export function OnlyHere() {
   const alone = useStore(sync, (s) => s.state === 'local');
-  const enough = useSyncExternalStore(outline.subscribe, () => outline.size >= ENOUGH);
+  const first = useSyncExternalStore(outline.subscribe, () => {
+    if (!alone || outline.size >= ENOUGH) return 0;
+    return Math.min(...outline.all().map((n) => n.created));
+  });
   const [later, setLater] = useState(() => Number(saved('copyLater')));
   const { last, missing } = useStore(copies, (s) => s);
-  if (!alone || !enough || Date.now() - Math.max(last, later) < WEEK) return null;
+  if (!alone || Date.now() - Math.max(first, last, later) < WEEK) return null;
   const wait = () => {
     save('copyLater', String(Date.now()));
     setLater(Date.now());
