@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { addTo, blankNode, checkIn, GOALS, IDEAS, INBOX, insertTrees, KINDS, MOMENTS, NOTES, Outline, PRIVATE, ROOT, SYNC_VERSION, VALUES, type Node } from '@swanflowy/core';
 import { makeZip } from '../app/test/make-zip.ts';
-import { attach, bullet, caretIn, choose, exchange, expect, HERE, outlineOf, part, synced, test as base, TestServer, write } from './fixtures.ts';
+import { attach, bullet, caretIn, choose, confirmCopy, exchange, expect, HERE, outlineOf, part, synced, test as base, TestServer, write } from './fixtures.ts';
 
 // Phones keep their app until they are updated, and one that was offline for weeks still has edits from then.
 
@@ -61,7 +61,7 @@ test.describe('ZIP restore with an older server', () => {
     ];
     const buffer = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }) });
     await choose(phone, () => phone.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'trip.zip', mimeType: 'application/zip', buffer });
-    await phone.getByRole('button', { name: 'Restore from ZIP' }).click();
+    await confirmCopy(phone);
     await expect.poll(async () => (await stored(phone, 'ops')).length).toBe(2);
     await phone.reload();
     await update();
