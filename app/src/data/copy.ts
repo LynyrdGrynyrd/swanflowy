@@ -89,7 +89,9 @@ export async function reviewCopy(zip: File) {
   const plan = fromCopy(outline, await (await main.read()).text());
   const packed = new Map(entries.filter((e) => e.name.startsWith('files/')).map((e) => [e.name.split('/')[1], e]));
   const fills = plan.drafts.filter((d) => d.t === 'restore' && d.fill).length;
-  return { ...plan, fills, packed, version: outline.version };
+  // Like a search, the review depends on the tree, words and files. A server
+  // acknowledgement that only changes a row's sequence number leaves it valid.
+  return { ...plan, fills, packed, version: outline.searchVersion };
 }
 
 export type CopyReview = Awaited<ReturnType<typeof reviewCopy>>;
@@ -97,7 +99,7 @@ export type CopyReview = Awaited<ReturnType<typeof reviewCopy>>;
 /** Puts back only what was reviewed. `files` counts repairs to bullets already here. */
 export async function bringBack({ drafts, packed, version }: CopyReview, tell: (text: string) => void) {
   const check = () => {
-    if (version !== outline.version) throw new Error('The outline changed. Choose the ZIP again to review it.');
+    if (version !== outline.searchVersion) throw new Error('The outline changed. Choose the ZIP again to review it.');
   };
   check();
   const refs = new Map(drafts.flatMap((d) => filesIn(d).map((f) => [f.hash, { id: d.id, type: f.type }] as const)));

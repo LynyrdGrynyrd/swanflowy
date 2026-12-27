@@ -1,9 +1,9 @@
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { fromJournalTable, fromTodoist, insertTrees, isDay, link, preparingOutline, remove, ROOT, searchLink, type Draft, type TodoistData, type Tree } from '@swanflowy/core';
 import { go, openBullet } from '../address.ts';
 import { bringBack, reviewCopy, type CopyReview } from '../data/copy.ts';
-import { api, outline, saveImport, useOutlineVersion } from '../data/engine.ts';
+import { api, outline, saveImport } from '../data/engine.ts';
 import { chooseFiles } from '../data/files.ts';
 import { readKeep } from '../data/keep.ts';
 import { undo } from '../outline/actions.ts';
@@ -15,7 +15,7 @@ import { Veil } from '../Veil.tsx';
 const count = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 
 function Review({ plan, cancel, restore }: { plan: CopyReview; cancel: () => void; restore: () => void }) {
-  const stale = useOutlineVersion() !== plan.version;
+  const stale = useSyncExternalStore(outline.subscribe, () => outline.searchVersion) !== plan.version;
   const { bullets, inTrash, fills, damaged, blocked, packed } = plan;
   return (
     <Veil close={cancel}>

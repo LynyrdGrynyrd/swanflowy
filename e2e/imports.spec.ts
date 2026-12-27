@@ -112,6 +112,33 @@ withRoutes('an offline ZIP restore respects a deletion that only the other devic
   expect(reader.get('train')).toMatchObject({ parent: trip.id, text: 'Train times', deleted: null });
 });
 
+withRoutes('a ZIP review stays open when the server confirms what is already on screen', async ({ app, server }) => {
+  await synced(app);
+  let release!: () => void;
+  const gate = new Promise<void>((done) => { release = done; });
+  const sent = app.waitForRequest((r) => r.url().endsWith('/api/sync') && r.postDataJSON().ops.length > 0);
+  await app.route('**/api/sync', async (route) => {
+    const response = await route.fetch();
+    if (route.request().postDataJSON().ops.length) await gate;
+    await route.fulfill({ response });
+  });
+  try {
+    await write(app, 'Mine');
+    await sent;
+    await app.goto(server.url + '/#/settings');
+    await part(app, 'Bring things over');
+    await app.getByText('From a copy of Swanflowy').click();
+    const dialog = await reviewCopy(app, [blankNode('hotel', ROOT, 'a1', { text: 'Hotel' })]);
+    await expect(dialog).toBeVisible();
+  } finally {
+    release();
+  }
+  await synced(app);
+  await confirmCopy(app);
+  await synced(app);
+  await expect.poll(async () => (await outlineOf(app)).sort()).toEqual(['Hotel', 'Mine']);
+});
+
 withFiles('an edit from another device invalidates a ZIP review before it can write files', async ({ app, server, device }) => {
   const other = await device();
   await openCopies(app, server);
