@@ -1,26 +1,43 @@
-# Swanflowy
+# ![Swanflowy](docs/showcase/swanflowy.png)
 
-Notes, to-dos and ideas in one endless outline of bullets that lives on your own server. It works in the browser, as an
-installed app on a laptop, and as an Android app, and your AI agents can work with it too. Every device holds the whole
-outline, so it opens at once and works without a connection; edits are exchanged through the server when there is one.
+**Keep your notes, tasks and journal in one outline.** Plan a trip and give “Pick up train tickets” a time. It shows up
+in *Today*. Check it off on your phone and it’s done in the trip plan too.
 
-- **An outline without an end.** Zoom into any bullet, collapse, drag, undo. With notes, `#tags`, pictures and files, links
-  between bullets, the same bullet in several places, and any list as a board. Search as you type, also with a typo
-- **To-dos.** Type "call Ana every friday 3pm p1" and it understands. *Today* and *Upcoming* show what is due from
-  everywhere in the outline, next to the [appointments of your calendars](docs/guide.md#calendars). In the evening you can
-  [close the day](docs/guide.md#close-the-day)
-- **A place for what comes to mind.** Quick add sorts it: to-dos go to *Inbox*, notes to *Notes*, ideas and
-  [links](docs/guide.md#links) to *Ideas*. [Voice notes](docs/guide.md#voice-notes) become text
-- **A [journal](docs/guide.md#journal).** Check in with a tap: a mood, a habit, a count, an answer to a question of your
-  own. *Trends* shows how it is going
-- **Pages for what matters**: [goals, values, and moments with someone](docs/guide.md#goals-values-and-moments), the
-  [car](docs/guide.md#fill-ups), and a [private page](docs/guide.md#the-private-page-and-pages-to-give-away) that no agent
-  sees
-- **[Agents](#agents)**: an MCP server and a web API, with access per agent and undo for everything they do
-- **It stays yours.** [Bring things over](docs/guide.md#bring-things-over) from Todoist, Google Keep and WorkFlowy, and take
-  them out again as OPML, plain text, a spreadsheet, or one file with everything in it
+[**Install the server**](#install-the-server) · [**Get the Android app**](#android) ·
+[**Take the tour**](docs/tour.md) · [**Download the demo**](docs/showcase/swanflowy.mp4?raw=true) (27 seconds, MP4)
 
-[**How to use it**](docs/guide.md) has all of that, part by part. Press `Ctrl` `/` in the app for all keys and search words.
+Swanflowy is for one person. Each device keeps the whole outline, so you can work offline. Start on Android without
+a server, or run your own server with Docker to sync Android, the web and an [installed laptop app](#laptop).
+If your phone holds the only copy, [save a backup somewhere else](#android).
+
+## What you can do
+
+- **Organize a project.** Open any [bullet as a page](docs/guide.md#the-outline), add pictures and files, or turn
+  a list into a [board](docs/tour.md#see-the-trip-as-a-board). Link two bullets or show the same one in several places.
+- **Plan the day.** Type `Call Ana every Friday at 3pm p1` in [Quick add](docs/guide.md#to-dos). See what’s due in
+  *Today* and *Upcoming* alongside your [calendars](docs/guide.md#calendars). [Close the day](docs/guide.md#close-the-day)
+  when you’re ready.
+- **Keep a [journal](docs/guide.md#journal).** Track a habit or mood, answer a question of your own and see how it
+  changes in *Trends*.
+- **Bring your notes along.** [Import](docs/guide.md#bring-things-over) from WorkFlowy, Todoist or Google Keep.
+  Export OPML, plain text or a spreadsheet. Save a ZIP of your outline and attachments in
+  [Settings → Copy and export](docs/guide.md#bring-things-over).
+
+<details>
+<summary>More ways to capture, find and use your notes</summary>
+
+- From *Home*, Quick add sends to-dos to *Inbox*, notes to *Notes* and ideas and [links](docs/guide.md#links) to *Ideas*.
+  Turn [voice notes](docs/guide.md#voice-notes) into text.
+- Collapse, drag and undo in the outline. Search as you type, even with a typo, or follow a `#tag`.
+- Keep [goals, values and moments](docs/guide.md#goals-values-and-moments), track [fill-ups](docs/guide.md#fill-ups)
+  or write on a [private page](docs/guide.md#the-private-page-and-pages-to-give-away) that agents can’t see.
+- Connect [agents](#agents) through MCP or the web API. Choose what each agent can do and undo its changes.
+
+</details>
+
+[User guide](docs/guide.md) · [Backups](#backups) · [Agents](#agents) · [Development](#development) · [License](#license)
+
+Press `Ctrl` + `/` in the app for shortcuts and search words.
 
 ## Install the server
 
