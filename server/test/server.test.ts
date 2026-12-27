@@ -1308,6 +1308,78 @@ describe('a server that went back in time', () => {
     }
   });
 
+  it.each([false, true])('recovers four devices after two restores, a lost reply and a restart (keep newer first: %s)', async (keepNewer) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const token = await setUp();
+    const [phone, tablet, laptop, desktop] = [new Outline(), new Outline(), new Outline(), new Outline()];
+    const trip = add(phone, 'Trip');
+    const tickets = add(phone, 'Tickets', trip);
+    for (const o of [phone, tablet, laptop, desktop]) await sync(o, token);
+    const first = makeBackup(db, '2026-02-01')!;
+    const restore = async (file: string, keep: boolean) => {
+      await stop();
+      vi.setSystemTime(Date.now() + 2000);
+      restoreBackup(join(dir, 'data'), file, keep);
+      await start();
+    };
+    const reopen = (o: Outline) => {
+      const next = new Outline();
+      next.load(structuredClone(o.snapshot()));
+      next.adopt(() => true);
+      return next;
+    };
+    // Each device works from the same list. Only the phone hears that its changes arrived.
+    const contributions = Object.entries({ Oslo: phone, London: tablet, Berlin: laptop, Madrid: desktop }).map(([city, o]) => {
+      const hash = createHash('sha256').update(city).digest('hex');
+      const file = { id: city, hash, name: `${city}.txt`, type: 'text/plain', size: city.length };
+      o.run([
+        { t: 'text', id: trip, f: 'text', base: 'Trip', v: `Trip to ${city}` },
+        { t: 'text', id: tickets, f: 'note', base: '', v: city },
+        { t: 'file+', id: tickets, file },
+      ]);
+      return { city, file, id: add(o, `Hotel in ${city}`, trip) };
+    });
+    await sync(phone, token);
+    const lost = tablet.nextRequest(2);
+    const reply = await (await call('/api/sync', { json: lost, token })).json() as SyncResponse;
+    expect(reply.acked).toEqual(lost.ops.map((op) => op.op));
+    await restore(first, keepNewer);
+    await sync(laptop, token);
+    const second = makeBackup(db, '2026-02-02')!;
+    // The phone has to offer its copy. Close it before it can do so.
+    const request = phone.nextRequest();
+    const reset = await (await call('/api/sync', { json: request, token })).json() as SyncResponse;
+    expect(reset.reset).toBe(true);
+    phone.receive(request, reset);
+    await restore(second, !keepNewer);
+    const devices = [reopen(tablet), laptop, reopen(phone), reopen(desktop)];
+    for (const device of devices) await sync(device, token);
+    // The files themselves arrive last, as they can when the devices were offline.
+    for (const { city, file } of contributions) {
+      expect((await call(`/api/files/${file.hash}`, { token, method: 'PUT', body: city })).status).toBe(201);
+    }
+    await stop();
+    await start();
+    const fresh = new Outline();
+    await sync(fresh, token);
+    const rows = [...fresh.walk()];
+    // Each contribution must be visible in the right place, either in the original or under Newer versions.
+    const titles = rows.filter((n) => n.text.startsWith('Trip')).flatMap((n) => n.text.split(' '));
+    const copies = rows.filter((n) => n.text === 'Tickets');
+    for (const { city, file, id } of contributions) {
+      expect(titles).toContain(city);
+      expect(copies.flatMap((n) => n.note.split(' '))).toContain(city);
+      expect(copies.flatMap((n) => n.files)).toContainEqual(file);
+      expect(rows.filter((n) => n.text === `Hotel in ${city}`)).toMatchObject([{ id, parent: trip }]);
+      expect(await (await call(`/api/files/${file.hash}`, { token })).text()).toBe(city);
+    }
+    for (const device of devices) {
+      await sync(device, token);
+      expect(device.pendingCount).toBe(0);
+      expect([...reopen(device).walk()]).toEqual(rows);
+    }
+  });
+
   it('can return to an earlier wording after the previous restore has finished', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const token = await setUp();
