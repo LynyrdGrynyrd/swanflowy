@@ -939,6 +939,9 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
 .transfer details[open] { padding-bottom: 18px; }
 .transfer details p { max-width: 62ch; color: var(--soft); }
 .transfer details > button.primary { margin-top: 10px; }
+.transfer button[aria-live]:disabled {
+  opacity: 1; background: none; color: var(--ink); padding-inline: 0; font-variant-numeric: tabular-nums;
+}
 
 /* A finger needs more room than a mouse. */
 @media (pointer: coarse) {

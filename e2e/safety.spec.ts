@@ -2,7 +2,8 @@ import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, rmSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { attach, bullet, caretIn, expect, expectOutline, HERE, menu, outlineOf, part, PASSWORD, synced, test, withFiles, write } from './fixtures.ts';
+import { Outline, ROOT } from '@swanflowy/core';
+import { attach, bullet, caretIn, choose, exchange, expect, expectOutline, HERE, menu, outlineOf, part, PASSWORD, synced, test, withFiles, write } from './fixtures.ts';
 
 const withRoutes = test.extend({ webkitProfile: 'routes' });
 
@@ -155,6 +156,70 @@ test('a full device with no error message warns before losing an offline edit', 
   await expectOutline(app, 'Train tickets');
 });
 
+for (const failure of ['canceled', 'out of space', 'rejected asynchronously']) {
+  withFiles(`a large import leaves nothing behind when ${failure} during saving`, async ({ app, server }) => {
+    await write(app, 'Here already');
+    await synced(app);
+    const other = await app.context().newPage();
+    await other.goto(app.url());
+    await expectOutline(other, 'Here already');
+    await app.goto(`${server.url}/#/settings`);
+    await part(app, 'Bring things over');
+    await app.getByText('From WorkFlowy').click();
+    await app.evaluate((failure) => {
+      const { put } = IDBObjectStore.prototype;
+      let queued = 0;
+      IDBObjectStore.prototype.put = function (...args) {
+        if (this.name !== 'ops') return put.apply(this, args);
+        if (failure !== 'canceled' && sessionStorage.queued) {
+          IDBObjectStore.prototype.put = put;
+          if (failure === 'rejected asynchronously') {
+            put.apply(this, args);
+            return this.add(args[0]); // duplicate key
+          }
+          throw new DOMException('', 'QuotaExceededError');
+        }
+        const request = put.apply(this, args);
+        // Interrupt the write between batches, before a Playwright click could get there.
+        if (++queued === 1) request.addEventListener('success', () => {
+          sessionStorage.queued = String(queued);
+          const check = this.transaction.db.transaction('ops').objectStore('ops').count();
+          check.onsuccess = () => { sessionStorage.saved = String(check.result); };
+          if (failure === 'canceled') document.querySelectorAll('button').forEach((b) => { if (b.textContent === 'Cancel import') b.click(); });
+        });
+        return request;
+      };
+    }, failure);
+    const count = 2500;
+    const file = failure === 'canceled'
+      ? { name: 'maps.txt', mimeType: 'text/plain', buffer: Buffer.from('Map\n'.repeat(count)) }
+      : { name: 'maps.opml', mimeType: 'text/xml', buffer: Buffer.from('<opml><body>' + '<outline text="Map"/>'.repeat(count) + '</body></opml>') };
+    const button = app.getByRole('button', { name: 'Import OPML or text' });
+    await choose(app, () => button.click(), file);
+    await app.waitForFunction(() => sessionStorage.queued);
+    expect(await app.evaluate(() => Number(sessionStorage.queued))).toBeLessThan(count);
+    await expect.poll(() => app.evaluate(() => sessionStorage.saved)).toBe('0');
+    await expect(button).toBeEnabled();
+    await expectOutline(other, 'Here already');
+    if (failure !== 'out of space') {
+      await app.goto(`${server.url}/#/`);
+      await expectOutline(app, 'Here already');
+      await app.reload();
+      await expectOutline(app, 'Here already');
+    } else {
+      await expect(app.locator('.toast')).toContainText('Storage is full');
+      await choose(app, () => button.click(), file);
+      await expect(app.locator('.toast')).toContainText('Imported');
+      await synced(app);
+      const copy = new Outline();
+      await exchange(copy, app, server);
+      const imported = copy.children(ROOT).filter((id) => copy.get(id)?.text === 'Imported from maps.opml');
+      expect(imported).toHaveLength(1);
+      expect(copy.children(imported[0]!)).toHaveLength(count);
+    }
+  });
+}
+
 for (const failure of ['synchronous', 'asynchronous']) {
   test(`a failed quick add leaves no partial list on disk before retrying (${failure} error)`, async ({ app }) => {
     await app.getByRole('link', { name: 'Inbox' }).click();
@@ -263,6 +328,231 @@ test('signing out empties the device, also with another tab open', async ({ app 
     Two and a half
     Three
   `);
+});
+
+withRoutes('a closed tab can have saved more words under the same edit number', async ({ app, server }) => {
+  await write(app, 'Train');
+  await synced(app);
+  const owner = await app.context().newPage();
+  await owner.goto(app.url());
+  await synced(owner);
+  await app.context().route('**/api/sync', (r) => r.abort());
+  await caretIn(owner, 'Train');
+  await owner.evaluate(() => {
+    const send = BroadcastChannel.prototype.postMessage;
+    let edits = 0;
+    BroadcastChannel.prototype.postMessage = function (data) {
+      if (this.name === 'swanflowy' && data.ops?.length && ++edits === 2) return;
+      send.call(this, data);
+    };
+    document.execCommand('insertText', false, ' tickets');
+    document.execCommand('insertText', false, ' for two');
+  });
+  await expectOutline(owner, 'Train tickets for two');
+  await expectOutline(app, 'Train tickets');
+  await expect(owner.locator('.sync')).toHaveClass(/offline/);
+  await owner.close();
+  await app.context().unroute('**/api/sync');
+  await app.locator('.sync').click();
+  await synced(app);
+  const copy = new Outline();
+  await exchange(copy, app, server);
+  expect(copy.all().map((n) => n.text)).toEqual(['Train tickets for two']);
+  await app.reload();
+  await expectOutline(app, 'Train tickets for two');
+});
+
+withRoutes('without locks or messages, more typing survives a second tab sending the earlier words', async ({ app, server }) => {
+  await app.context().addInitScript(() => {
+    Object.defineProperty(navigator, 'locks', { value: undefined });
+    Reflect.deleteProperty(globalThis, 'BroadcastChannel');
+  });
+  await app.reload();
+  await synced(app);
+  await write(app, 'Train');
+  await synced(app);
+  const owner = await app.context().newPage();
+  // The outline takes its clock at startup. Keep the gap between keystrokes short.
+  await owner.clock.setFixedTime(new Date());
+  await owner.goto(app.url());
+  await synced(owner);
+
+  // No request can freeze the owner's next edit. The other tab cannot tell it is still open.
+  let release!: () => void;
+  const waiting = new Promise<void>((done) => { release = done; });
+  await owner.route('**/api/sync', async (route) => {
+    await waiting;
+    await route.continue();
+  });
+  const started = owner.waitForRequest('**/api/sync');
+  await owner.locator('.sync').click();
+  await started;
+  try {
+    await caretIn(owner, 'Train');
+    await owner.keyboard.insertText(' tickets');
+    await expectOutline(owner, 'Train tickets');
+    await app.locator('.sync').click();
+    await expectOutline(app, 'Train tickets');
+    await synced(app);
+    await owner.keyboard.insertText(' for two');
+    await expectOutline(owner, 'Train tickets for two');
+  } finally {
+    release();
+  }
+  await synced(owner);
+  const copy = new Outline();
+  await exchange(copy, app, server);
+  expect(copy.all().map((n) => n.text)).toEqual(['Train tickets for two']);
+});
+
+withRoutes('sync takes over a known edit when the writer closes during the request', async ({ app, server }) => {
+  await write(app, 'Train');
+  await synced(app);
+  const owner = await app.context().newPage();
+  await owner.goto(app.url());
+  await synced(owner);
+  await owner.route('**/api/sync', (route) => route.abort());
+  await caretIn(owner, 'Train');
+  await owner.keyboard.insertText(' tickets');
+  await expectOutline(app, 'Train tickets');
+  await expect(owner.locator('.sync')).toHaveClass(/offline/);
+
+  let release!: () => void;
+  const waiting = new Promise<void>((done) => { release = done; });
+  await app.route('**/api/sync', async (route) => {
+    await waiting;
+    await route.continue();
+  });
+  const started = app.waitForRequest('**/api/sync');
+  await app.locator('.sync').click();
+  await started;
+  await owner.close();
+  release();
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', 'Everything is synced');
+  const copy = new Outline();
+  await exchange(copy, app, server);
+  expect(copy.all().map((n) => n.text)).toEqual(['Train tickets']);
+});
+
+async function importMap(other: Page) {
+  await other.getByRole('link', { name: 'Settings' }).click();
+  await part(other, 'Bring things over');
+  await other.getByText('From WorkFlowy').click();
+  const button = other.getByRole('button', { name: 'Import OPML or text' });
+  await choose(other, () => button.click(), { name: 'maps.txt', mimeType: 'text/plain', buffer: Buffer.from('Hill') });
+}
+
+async function pauseAfterSave(other: Page) {
+  // The journal is committed but the other tab hasn't had a turn to broadcast yet.
+  await other.evaluate(() => {
+    navigator.locks.query = async () => {
+      sessionStorage.saved = 'yes';
+      return new Promise<LockManagerSnapshot>(() => {});
+    };
+  });
+  await importMap(other);
+  await other.waitForFunction(() => sessionStorage.saved);
+}
+
+for (const stillOpen of [false, true]) {
+  withRoutes(`sync finds a saved import before its tab could tell the others (${stillOpen ? 'still open' : 'closed'})`, async ({ app, server }) => {
+    await synced(app);
+    const owner = await app.context().newPage();
+    await owner.goto(app.url());
+    await synced(owner);
+    await pauseAfterSave(owner);
+    if (!stillOpen) await owner.close();
+
+    const badge = app.locator('.sync');
+    const update = async () => {
+      const response = app.waitForResponse('**/api/sync');
+      await badge.click();
+      await response;
+    };
+    await update();
+    if (stillOpen) {
+      // While that tab owns the write, this tab may show it but must not send it.
+      await expect(badge).toHaveAttribute('aria-label', 'Saving…');
+      const before = new Outline();
+      await exchange(before, app, server);
+      expect(before.size).toBe(0);
+      await owner.close();
+      await update();
+    }
+    await synced(app);
+    const copy = new Outline();
+    await exchange(copy, app, server);
+    expect(copy.all().map((node) => node.text).sort()).toEqual(['Hill', 'Imported from maps.txt']);
+    await expectOutline(app, 'Imported from maps.txt\n  Hill');
+  });
+}
+
+withRoutes('sync accounts for a closed tab that finished importing while a reply was in flight', async ({ app, server }) => {
+  await synced(app);
+  const owner = await app.context().newPage();
+  await owner.goto(app.url());
+  await synced(owner);
+  let release!: () => void;
+  const waiting = new Promise<void>((done) => { release = done; });
+  await app.route('**/api/sync', async (route) => {
+    await waiting;
+    await route.continue();
+  });
+  const started = app.waitForRequest('**/api/sync');
+  await app.locator('.sync').click();
+  await started;
+  await pauseAfterSave(owner);
+  await owner.close();
+  release();
+  await expect(app.locator('.toast')).toContainText('Everything is synced');
+  const copy = new Outline();
+  await exchange(copy, app, server);
+  expect(copy.all().map((node) => node.text).sort()).toEqual(['Hill', 'Imported from maps.txt']);
+});
+
+withRoutes('a failed tab notification leaves one undoable import on both tabs', async ({ app }) => {
+  await synced(app);
+  const other = await app.context().newPage();
+  await other.goto(app.url());
+  await synced(other);
+  await app.context().route('**/api/sync', (route) => route.abort());
+  await app.evaluate(() => {
+    const send = BroadcastChannel.prototype.postMessage;
+    BroadcastChannel.prototype.postMessage = function (data) {
+      if (this.name === 'swanflowy' && data.ops?.length) {
+        BroadcastChannel.prototype.postMessage = send;
+        throw new DOMException('Tab delivery failed', 'DataCloneError');
+      }
+      send.call(this, data);
+    };
+  });
+  await importMap(app);
+  await expect(app.locator('.toast')).toContainText('Imported 1');
+  await expectOutline(other, 'Imported from maps.txt\n  Hill');
+  await app.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await expectOutline(other, '');
+  await app.context().unroute('**/api/sync');
+  await app.locator('.sync').click();
+  await synced(app);
+  await other.reload();
+  await expectOutline(other, '');
+});
+
+withRoutes('sign-out keeps a file saved before its tab could announce the import', async ({ app }) => {
+  await synced(app);
+  const other = await app.context().newPage();
+  await other.goto(app.url());
+  await synced(other);
+  await app.getByRole('link', { name: 'Settings' }).click();
+  await part(app, 'Signed-in devices');
+  await app.getByRole('button', { name: 'Sign out here' }).click();
+  await pauseAfterSave(other);
+  await app.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(app.getByRole('alert')).toContainText('kept the copy in this browser');
+  await other.close();
+  await app.reload();
+  await app.getByRole('link', { name: 'Home' }).click();
+  await expectOutline(app, 'Imported from maps.txt\n  Hill');
 });
 
 for (const messages of [true, false]) {

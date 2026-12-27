@@ -1,5 +1,5 @@
 import { makeAgain, offers } from './again.ts';
-import { applyToRow, isLive, isOffer, sameContent, waitsFor } from './apply.ts';
+import { applyToRow, isLive, isOffer, newest, sameContent, waitsFor } from './apply.ts';
 import { isMadeAlike, isShared, newId } from './id.ts';
 import { compareSiblings } from './order.ts';
 import { nodeLink } from './text.ts';
@@ -17,6 +17,8 @@ export interface Pending {
 /** What has to be written to disk after a change. */
 export interface Change {
   putOps: Pending[];
+  /** An import that was written before it was shown. */
+  saved?: 'alone' | 'shared';
   delOps: string[];
   putRows: Node[];
   clearRows: boolean;
@@ -249,6 +251,10 @@ export class Outline {
     return this.pending.size;
   }
 
+  hasPending(opId: string): boolean {
+    return this.pending.has(opId);
+  }
+
   /** Whether this tab still has edits to send. */
   get hasUnsent(): boolean {
     const held = this.heldBack();
@@ -316,6 +322,31 @@ export class Outline {
     const inverse = this.perform(drafts);
     if (options.undo !== false && inverse.length) this.remember(drafts, inverse, options.typing);
     return inverse;
+  }
+
+  /**
+   * A new tree with its own ids can be written in pieces before it becomes visible to undo, other tabs or sync.
+   * Nothing, even the clock, changes if the transaction is canceled.
+   */
+  async runImport(drafts: Draft[], save: (entries: Iterable<Pending>) => Promise<'alone' | 'shared'>): Promise<void> {
+    if (!drafts.length) return;
+    const change = emptyChange();
+    change.saved = await save(this.importEntries(drafts, change.putOps));
+    if (change.putOps.length !== drafts.length) throw new Error('The file was not saved in full.');
+    this.remember(drafts, this.perform(drafts, change));
+  }
+
+  private *importEntries(drafts: Draft[], saved: Pending[]) {
+    let ts = this.lastTs;
+    let n = this.lastN;
+    for (const draft of drafts) {
+      if (draft.t !== 'create' || this.view.has(draft.id) || isShared(draft.id)) throw new Error('Expected a new bullet.');
+      ts = Math.max(this.now(), this.lastTs + 1, ts + 1);
+      n = Math.max(this.lastN + 1, n + 1, ts);
+      const entry = { n, tab: this.tab, op: { ...draft, op: newId(), ts } };
+      saved.push(entry);
+      yield entry;
+    }
   }
 
   /**
@@ -395,26 +426,32 @@ export class Outline {
   }
 
   /** Applies drafts to the view, queues them, and returns the edits that undo them. */
-  private perform(drafts: Draft[]): Draft[] {
+  private perform(drafts: Draft[], saved?: Change): Draft[] {
     if (this.now() - this.lastEdit > this.closesAfter) this.closePending();
     this.lastEdit = this.now();
     // It stays when the edit is undone, like a page that was opened.
-    const first = drafts.flatMap((d) => this.unmade(d));
-    if (first.length) this.perform(first);
+    if (!saved) {
+      const first = drafts.flatMap((d) => this.unmade(d));
+      if (first.length) this.perform(first);
+    }
     const inverse: Draft[] = [];
     const touched = new Set<string>();
-    const change = emptyChange();
-    for (const draft of drafts) {
+    const change = saved ?? emptyChange();
+    for (const [i, draft] of drafts.entries()) {
       const before = this.view.get(draft.id);
       if (draft.t === 'move' && this.isInside(draft.parent, draft.id)) continue;
-      const ts = this.tick();
-      const op = { ...draft, op: newId(), ts } as Op;
+      const entry = saved?.putOps[i];
+      const op = entry?.op ?? { ...draft, op: newId(), ts: this.tick() } as Op;
       const after = applyToRow(before, op);
       if (after === before) continue;
       const undo = invert(op, before, after!);
       if (undo) inverse.push(undo);
       this.setView(op.id, after);
-      this.enqueue(op, change);
+      if (entry) {
+        this.sawOp(entry);
+        this.addPending(entry);
+        this.lastEntry = entry;
+      } else this.enqueue(op, change);
       touched.add(op.id);
     }
     if (touched.size) {
@@ -776,7 +813,16 @@ export class Outline {
       if (entry.tab === this.tab) continue;
       const known = this.pending.get(entry.op.op);
       if (known?.tab === this.tab) this.splitFrom(known, entry.op, change);
-      else if (known) known.op = entry.op;
+      else if (known && known.tab === entry.tab) {
+        // The journal and the tab message may arrive in either order. More typing
+        // can amend an unsent edit without giving it a new operation id.
+        if (known.op.t === 'create' && entry.op.t === 'create') {
+          const node = newest(known.op.node, entry.op.node);
+          if (node === known.op.node) continue;
+          known.op = { ...known.op, node };
+        } else if (entry.op.ts > known.op.ts) known.op = entry.op;
+        else continue;
+      } else if (known) known.op = entry.op;
       else {
         this.addPending(entry);
         isLate ||= entry.n < this.lastN;
@@ -917,7 +963,8 @@ export class Outline {
       if (listedNow) {
         let list = this.kids.get(listedNow.parent);
         if (!list) this.kids.set(listedNow.parent, (list = []));
-        let lo = 0;
+        // An import usually appends siblings in order.
+        let lo = list.length && compareSiblings(this.view.get(list.at(-1)!)!, listedNow) < 0 ? list.length : 0;
         let hi = list.length;
         while (lo < hi) {
           const mid = (lo + hi) >> 1;

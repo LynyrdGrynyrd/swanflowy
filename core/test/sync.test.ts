@@ -122,6 +122,36 @@ function act(d: Device, { what, a, b }: { what: string; a: number; b: number }, 
 let n = 0;
 
 describe('sync', () => {
+  it('publishes only the import that was saved, as one undo even if other edits arrived', async () => {
+    const o = new Outline();
+    const { drafts } = insertTrees(o, [{ text: 'Map', children: [{ text: 'Hill', children: [] }] }], ROOT, null);
+    const changes: Change[] = [];
+    o.onChange = (change) => changes.push(change);
+    await expect(o.runImport(drafts, async (entries) => {
+      expect([...entries]).toHaveLength(2);
+      throw new Error('No space');
+    })).rejects.toThrow('No space');
+    expect(o.undo()).toBeUndefined();
+    expect(changes).toHaveLength(0);
+    let saved: Pending[] = [];
+    await o.runImport(drafts, async (entries) => {
+      saved = structuredClone([...entries]);
+      expect(o.pendingCount).toBe(0);
+      expect(o.children(ROOT)).toEqual([]);
+      o.run([create(ROOT, 'a1', { text: 'Other' }).draft]);
+      return 'shared';
+    });
+    expect(changes).toHaveLength(2);
+    expect(changes[1]).toMatchObject({ saved: 'shared', putOps: saved });
+    const loaded = new Outline();
+    loaded.load({ rows: [], pending: [...changes[0]!.putOps, ...saved], cursor: 0, epoch: null });
+    expect(shape(o)).toEqual(shape(loaded));
+    o.undo();
+    expect([...o.walk()].map((n) => n.text)).toEqual(['Other']);
+    o.redo();
+    expect([...o.walk()].map((n) => n.text)).toEqual(['Map', 'Hill', 'Other']);
+  });
+
   it('leaves everything as it was on screen when no other device made changes', async () => {
     await fc.assert(
       fc.property(fc.array(step, { minLength: 5, maxLength: 80 }), (steps) => {
@@ -805,6 +835,26 @@ describe('sync', () => {
     b.outline.adopt((tab) => tab === a.outline.tab);
     b.sync();
     expect(b.server.rows.get(id)!.text).toBe('one two three');
+  });
+
+  it('keeps the newest version of a shared edit when a delayed copy arrives', () => {
+    const { a, b } = pair();
+    const existing = add(a, 'Train');
+    settle(a, b);
+    type(a, existing, 'Train tickets');
+    const added = add(a, 'Lunch');
+    const first = structuredClone(a.outline.snapshot().pending);
+    type(a, existing, 'Train tickets for two');
+    type(a, added, 'Lunch with Jean');
+    a.outline.run([{ t: 'set', id: added, f: 'priority', v: 1 }]);
+    const latest = structuredClone(a.outline.snapshot().pending);
+    expect(latest.map((e) => e.op.op)).toEqual(first.map((e) => e.op.op));
+    b.outline.importPending(latest);
+    b.outline.importPending(first);
+    b.outline.adopt(() => true);
+    b.sync();
+    expect(b.server.rows.get(existing)?.text).toBe('Train tickets for two');
+    expect(b.server.rows.get(added)).toMatchObject({ text: 'Lunch with Jean', priority: 1 });
   });
 
   it('leaves an edit as it is that another tab has sent by now', () => {

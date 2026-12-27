@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState } from 'react';
+import { Component, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { App as NativeApp } from '@capacitor/app';
 import { formatDate, isDay, isMoments, isPlan, ROOT } from '@swanflowy/core';
@@ -123,7 +123,8 @@ function Main() {
   const quiet = useStore(ui, (s) => s.quiet);
   const state = useStore(sync, (s) => s.state);
   const day = useToday();
-  useEffect(globalKeys, []);
+  // A shortcut can arrive as soon as the first toolbar is visible.
+  useLayoutEffect(globalKeys, []);
   useEffect(onePress, []);
   useEffect(backButton, []);
   useEffect(liftAboveKeyboard, []);

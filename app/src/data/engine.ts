@@ -40,8 +40,43 @@ export const sync = createStore({
   fileProblem: '',
 });
 
-type TabMessage = { ops: Pending[]; confirmed: string[] } | { ask: 'who' } | { tab: string } | { signedOut: true };
+type TabMessage = { ops: Pending[]; confirmed: string[]; readDisk?: boolean } | { ask: 'who' } | { tab: string } | { signedOut: true };
 const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('swanflowy') : null;
+
+// A tab can finish writing and close before its message arrives. Never replace newer
+// typing with the older version of an edit still on disk under the same key.
+async function readMissedEdits() {
+  // Until the disk catches up, even edits that were sent may still be in its queue.
+  if (sync.get().diskProblem) return;
+  // Avoid cloning the whole queue of a busy tab for every check.
+  if (outline.pendingCount && !(await disk.journalKeys()).some((id) => !outline.hasPending(id))) return;
+  const missed = (await disk.journal()).filter((p) => p.tab !== outline.tab && !outline.hasPending(p.op.op));
+  if (missed.length) outline.importPending(missed);
+}
+
+function tellOthers(ops: Pending[], confirmed: string[]) {
+  if (!channel) return;
+  try {
+    channel.postMessage({ ops, confirmed } satisfies TabMessage);
+  } catch {
+    // A large message may not fit. Its failure must not interrupt Undo or retry the import.
+    try {
+      channel.postMessage({ ops: [], confirmed, readDisk: true } satisfies TabMessage);
+    } catch { /* A closed channel leaves the next sync to find the edits. */ }
+  }
+}
+
+export async function saveImport(entries: Iterable<Pending>, signal: AbortSignal, progress: (queued: number) => void) {
+  await disk.saveImport(entries, signal, progress);
+  // Copying a large file into a tab message can itself take seconds. Check only after the transaction
+  // committed, so any tab that starts after this check will already have the edits on disk.
+  if (channel && navigator.locks) {
+    const locks = await navigator.locks.query().catch(() => null);
+    const tabs = locks?.held?.filter((l) => l.name?.startsWith('tab:'));
+    if (tabs?.length === 1 && tabs[0]!.name === `tab:${outline.tab}` && !locks?.pending?.length) return 'alone';
+  }
+  return 'shared';
+}
 
 /** `onEdit` is called for what is edited in this tab, and not for what comes from elsewhere. */
 export async function openEngine(onEdit: () => void): Promise<void> {
@@ -62,15 +97,16 @@ export async function openEngine(onEdit: () => void): Promise<void> {
   void navigator.locks?.request(`tab:${outline.tab}`, () => untilClosed);
   const loaded = disk.load().then((stored) => outline.load(stored));
   outline.onChange = (change) => {
-    if (!adopting) disk.save(change);
-    else {
+    if (adopting) {
       const putOps = change.putOps.filter(adopting);
       if (putOps.length) disk.save({ ...change, putOps });
-    }
-    if (change.putOps.length || change.delOps.length) {
-      channel?.postMessage({ ops: change.putOps, confirmed: change.delOps } satisfies TabMessage);
+    } else if (!change.saved) disk.save(change);
+    if (change.saved !== 'alone' && (change.putOps.length || change.delOps.length)) {
+      tellOthers(change.putOps, change.delOps);
     }
     if (!change.putOps.length) return;
+    // Without either way to tell we are alive, another tab may send this edit at any time.
+    if (!navigator.locks && !channel) outline.closePending();
     onEdit();
     schedule();
   };
@@ -90,6 +126,7 @@ export async function openEngine(onEdit: () => void): Promise<void> {
         return channel.postMessage({ tab: outline.tab } satisfies TabMessage);
       }
       if ('tab' in data) return void answers.add(data.tab);
+      if (data.readDisk) await readMissedEdits().catch(() => {});
       if (data.ops.length) outline.importPending(data.ops);
       outline.noteConfirmedElsewhere(data.confirmed);
       // With nothing in it, it says that another tab waits for this one.
@@ -99,7 +136,7 @@ export async function openEngine(onEdit: () => void): Promise<void> {
 
   await loaded;
   void disk.uploadCount().then((files) => sync.set({ files }), () => {});
-  await adoptClosedTabs(true);
+  await adoptClosedTabs('startup');
 
   if (isNative) {
     const server = await disk.getMeta<{ url: string; token: string }>('server');
@@ -133,50 +170,54 @@ function adopt(isGone: (tab: string) => boolean, needsWrite = (_: Pending) => tr
 let fromDisk = true;
 const held = new Set<string>();
 
-async function hold(owner: string): Promise<boolean> {
+async function hold(owner: string, signal?: AbortSignal): Promise<boolean> {
   // Another edit of that owner can still arrive in a late message.
   if (held.has(owner)) return true;
   return new Promise<boolean>((done, fail) => {
-    void navigator.locks.request(`tab:${owner}`, { ifAvailable: true }, (lock) => {
+    void navigator.locks.request(`tab:${owner}`, signal ? { signal } : { ifAvailable: true }, (lock) => {
       if (!lock) return done(false);
       held.add(owner);
       done(true);
       return untilClosed;
-    }).catch(fail);
+    }).catch((error) => signal?.aborted ? done(false) : fail(error));
   });
 }
 
 /** Sends what a closed tab left behind. The edits of a tab that is still open are its own to send. */
-async function adoptClosedTabs(atStartup = false) {
+async function adoptClosedTabs(when: 'startup' | 'before' | 'after') {
   const others = [...outline.pendingTabs()].filter((t) => t !== outline.tab);
   if (!others.length) return;
-  let alive: Set<string>;
-  if (navigator.locks) {
-    // Keep each previous owner's lock as well as our own. At startup we can wait for a
-    // full handover. Once typing is possible, new words could be lost behind a long write.
-    if (channel && (!atStartup || (others.length === 1 && fromDisk))) {
-      const closed = await Promise.all(others.map(hold));
-      if (!closed.some(Boolean)) return;
-      const gone = (tab: string) => held.has(tab);
-      if (fromDisk) return adopt(gone, () => false);
-      // A broadcast can get here before the write finishes. Even the same edit may have
-      // new text under its old key. Write only what the owner did not leave on disk.
-      const saved = new Map<string, Pending>();
-      for (const p of await disk.journal().catch(() => [])) if (held.has(p.tab)) saved.set(p.op.op, p);
-      return adopt(gone, ({ n, op }) => {
-        const was = saved.get(op.op);
-        return was?.n !== n || JSON.stringify(was.op) !== JSON.stringify(op);
-      });
-    }
-    alive = new Set((await navigator.locks.query()).held?.map((l) => l.name!.replace('tab:', '')));
+  const gone = new Set<string>();
+  if (navigator.locks && channel && (when !== 'startup' || (others.length === 1 && fromDisk))) {
+    // Keep each previous owner's lock as well as our own. Another tab may be taking over too.
+    // WebKit can release the lock a little after the tab closes. At the end of an
+    // exchange, allow that handover without waiting indefinitely for a live writer.
+    const signal = when === 'after' ? AbortSignal.timeout(ANSWER_MS) : undefined;
+    await Promise.all(others.map(async (tab) => { if (await hold(tab, signal)) gone.add(tab); }));
   } else {
-    // Ask around.
-    answers.clear();
-    channel?.postMessage({ ask: 'who' } satisfies TabMessage);
-    await new Promise((done) => setTimeout(done, ANSWER_MS));
-    alive = new Set(answers);
+    let alive: Set<string>;
+    if (navigator.locks) {
+      alive = new Set((await navigator.locks.query()).held?.map((l) => l.name!.replace('tab:', '')));
+    } else {
+      answers.clear();
+      channel?.postMessage({ ask: 'who' } satisfies TabMessage);
+      await new Promise((done) => setTimeout(done, ANSWER_MS));
+      alive = new Set(answers);
+    }
+    for (const tab of others) if (!alive.has(tab)) gone.add(tab);
   }
-  adopt((tab) => !alive.has(tab));
+  if (!gone.size) return;
+
+  // Read after taking ownership. A lost message can leave the disk ahead, while
+  // a write interrupted on close can leave the message ahead. Keep the newer edit.
+  const saved = new Map<string, Pending>();
+  for (const p of await disk.journal()) if (gone.has(p.tab)) saved.set(p.op.op, p);
+  if (saved.size) outline.importPending([...saved.values()]);
+  adopt((tab) => gone.has(tab), ({ n, op }) => {
+    const was = saved.get(op.op);
+    return !was || !held.has(was.tab) || was.n !== n || JSON.stringify(was.op) !== JSON.stringify(op);
+  });
+  return true;
 }
 const answers = new Set<string>();
 
@@ -244,7 +285,7 @@ async function exchange() {
       const { version } = await askServer();
       if (checked !== api) throw new ApiError(426, `Your server still runs version ${version}. Update it; until then your edits stay on this device`);
     }
-    await adoptClosedTabs();
+    await adoptClosedTabs('before');
     for (;;) {
       const confirmed = outline.confirmedSoFar();
       // Other tabs go first with what they typed first, but one that is asleep must not hold this one up for long.
@@ -258,15 +299,21 @@ async function exchange() {
       else if (waiting) {
         if (waitingSince === Infinity) waitingSince = Date.now();
         // The other tab may be taking a break after it failed a few times.
-        if (patient) channel?.postMessage({ ops: [], confirmed: [] } satisfies TabMessage);
+        if (patient) tellOthers([], []);
         // What still waits after that is about a bullet that the server did not have yet.
         again ||= patient || response.rows.length > 0;
       } else continue;
+      // Even the last request may have been in flight when another tab saved and closed.
+      await readMissedEdits();
+      // An owner we already knew about could have closed during that request too.
+      if (outline.pendingCount && await adoptClosedTabs('after') && outline.hasUnsent) continue;
       break;
     }
     failures = 0;
     clearTimeout(notice);
-    sync.set({ state: 'synced', message: '' });
+    // The tab that queued an attachment may already have closed.
+    const files = await disk.uploadCount();
+    sync.set({ state: 'synced', message: '', files, ...(!files && { fileProblem: '' }) });
     for (const fn of afterSync) fn();
     void listen();
   } catch (error) {
@@ -338,8 +385,9 @@ export async function disconnect(): Promise<void> {
   if (!isNative) {
     // The request can take half a minute. The owner never agreed to lose work added in the meantime.
     const files = await disk.uploadCount();
-    // Without tab messages another tab's edits may only be visible in the shared journal.
-    const elsewhere = !channel && (await disk.journal()).some((p) => p.tab !== outline.tab);
+    // A tab can have saved a file without having had time to announce it yet.
+    const elsewhere = channel ? (await disk.journalKeys()).some((id) => !outline.hasPending(id))
+      : (await disk.journal()).some((p) => p.tab !== outline.tab);
     if (elsewhere || files > expected || (outline.pendingCount && outline.version !== before)) {
       sync.set({ files, ...(ended && { state: 'signed-out' as const, message: 'Sign in again to keep syncing' }) });
       if (elsewhere) throw new Error('Another tab has unsynced edits. Swanflowy kept the copy in this browser. Close the other tab, reload here and sync before signing out again.');

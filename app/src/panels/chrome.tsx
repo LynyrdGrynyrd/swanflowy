@@ -25,17 +25,7 @@ const SYNC: Record<SyncState, [typeof CloudCheck, string]> = {
   offline: [CloudOff, 'Offline. Your edits are kept here and will sync later.'], 'signed-out': [CloudAlert, 'Not signed in'], error: [CloudAlert, 'Syncing failed'],
 };
 
-function SyncBadge() {
-  const { state, message, diskProblem, files, fileProblem } = useStore(sync, (s) => s);
-  const waiting = usePendingCount();
-  const refused = useSyncExternalStore(outline.subscribe, () => outline.refusedCount);
-  // Once when the network goes, and once when it is back. In between it is tried again all the time.
-  const last = useRef<SyncState>(null);
-  useEffect(() => {
-    if (state === last.current || (state !== 'synced' && !(state === 'offline' && last.current))) return;
-    if (last.current && !diskProblem) say(SYNC[state][1]);
-    last.current = state;
-  }, [state, diskProblem]);
+function syncDetail({ state, message, diskProblem, files, fileProblem }: ReturnType<typeof sync.get>, waiting: number, refused: number) {
   // The last keystrokes are on their way for a moment.
   const sending = state === 'synced' && waiting > refused;
   const stuck = state === 'synced' && (refused > 0 || fileProblem !== '');
@@ -46,8 +36,44 @@ function SyncBadge() {
     : stuck && refused ? `Your server did not accept ${refused} edit${refused > 1 ? 's' : ''}. They are kept on this device. Update the server, or shorten the text if it is very long.`
     : state === 'synced' && files ? `${files} attachment${files > 1 ? 's are' : ' is'} only on this device so far. ${fileProblem}`.trim()
     : `${text}${message && state !== 'synced' ? ` (${message})` : ''}${waiting && state !== 'local' ? ` ${waiting} edit${waiting > 1 ? 's' : ''} waiting.` : ''}`;
+  return { Icon, detail, kind: bad ? 'error' : state, complete: state === 'synced' && !bad && !waiting && !files };
+}
+
+function SyncBadge() {
+  const status = useStore(sync, (s) => s);
+  const { state, diskProblem } = status;
+  const waiting = usePendingCount();
+  const refused = useSyncExternalStore(outline.subscribe, () => outline.refusedCount);
+  const { Icon, detail, kind, complete } = syncDetail(status, waiting, refused);
+  // Once when the network goes, and once when it is back. In between it is tried again all the time.
+  const last = useRef<SyncState>(null);
+  const problem = useRef(status.fileProblem);
+  const announcedFiles = useRef(false);
+  useEffect(() => {
+    const refusedFile = status.fileProblem && status.fileProblem !== problem.current;
+    problem.current = status.fileProblem;
+    if (state === last.current && !refusedFile && !(announcedFiles.current && complete)) return;
+    if (state !== 'synced' && !(state === 'offline' && last.current && last.current !== state)) return;
+    if (last.current && !diskProblem) {
+      announcedFiles.current = state === 'synced' && status.files > 0;
+      say(state === 'synced' ? detail : SYNC.offline[1]);
+    }
+    last.current = state;
+  }, [state, diskProblem, detail, status.fileProblem, status.files, complete]);
+
+  const check = async () => {
+    if (!complete) {
+      toast(detail);
+      return syncNow();
+    }
+    // Check for other tabs' work before promising that everything is on the server.
+    sync.set({ state: 'syncing' });
+    const before = ui.get().toast;
+    await syncNow();
+    if (ui.get().toast === before) toast(syncDetail(sync.get(), outline.pendingCount, outline.refusedCount).detail);
+  };
   return (
-    <button className={`icon sync ${bad ? 'error' : state}`} title={detail} aria-label={detail} onClick={() => { void syncNow(); toast(detail); }}>
+    <button className={`icon sync ${kind}`} title={detail} aria-label={detail} onClick={() => void check()}>
       <Icon size={18} />
     </button>
   );

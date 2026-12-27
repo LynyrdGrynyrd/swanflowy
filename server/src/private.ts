@@ -31,6 +31,8 @@ export function without(o: Outline, pages: readonly string[]): Outline {
     // What is stored or sent is always the whole outline.
     snapshot: refuse,
     nextRequest: refuse,
+    hasPending: refuse,
+    runImport: refuse,
   } satisfies Partial<Outline>;
   return Object.create(o, Object.getOwnPropertyDescriptors(open)) as Outline;
 }

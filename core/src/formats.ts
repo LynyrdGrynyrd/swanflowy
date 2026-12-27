@@ -1,7 +1,8 @@
-import type { Tree } from './commands.ts';
+import { preparingTrees, type Tree } from './commands.ts';
 import type { Outline } from './outline.ts';
+import { finish, STEP, type Steps } from './steps.ts';
 import { link, oneLine } from './text.ts';
-import { isKind, type Kind, type Node, type Priority } from './types.ts';
+import { isKind, ROOT, type Draft, type Kind, type Node, type Priority } from './types.ts';
 import { readFileRef } from './validate.ts';
 
 /** What export needs; lets the server export straight from its database. */
@@ -55,11 +56,29 @@ export const unescapeXml = (s: string) =>
 /** Others than these are a mistake, or meant to cause one. */
 const character = (code: number) => (code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '\ufffd');
 
+/** A file goes under one new bullet. Count only the bullets in the file, and leave an empty file out altogether. */
+export function* preparingOutline(
+  o: Outline, name: string, text: string, progress?: (prepared: number, total: number) => void,
+): Steps<Draft[]> {
+  const opml = /<opml[\s>]/i.test(text.slice(0, 2000));
+  const trees = yield* (opml ? readingOpml(text) : readingText(text, true));
+  if (!trees.length) return [];
+  const wrapped = [{ text: name, children: trees }];
+  const { drafts } = yield* preparingTrees(o, wrapped, ROOT, null, (n, total) => progress?.(n - 1, total - 1));
+  return drafts;
+}
+
 export function fromOpml(xml: string): Tree[] {
+  return finish(readingOpml(xml));
+}
+
+function* readingOpml(xml: string): Steps<Tree[]> {
   const top: Tree[] = [];
   const stack: Tree[] = [];
   const now = Date.now();
+  let n = 0;
   for (const m of xml.matchAll(/<!--(?:(?!<!--)[\s\S])*?-->|<outline\b((?:(?!<outline\b)[^>"']|"[^"]*"|'[^']*')*)>|<\/outline\s*>/g)) {
+    if (++n % STEP === 0) yield;
     if (m[0].startsWith('<!--')) continue;
     if (m[0].startsWith('</')) {
       stack.pop();
@@ -155,10 +174,17 @@ const DASH = new RegExp(`^[${DASHES}](?:[ \\t\\u00a0]+|$)`);
 
 /** Indented or bulleted text to a tree. Blank lines are dropped. With `titled`, a line without a dash is the title of the ones with a dash below it. */
 export function fromText(text: string, titled = false): Tree[] {
+  return finish(readingText(text, titled));
+}
+
+function* readingText(text: string, titled: boolean): Steps<Tree[]> {
   const top: Tree[] = [];
   const stack: { indent: number; tree: Tree }[] = [];
   const now = Date.now();
-  for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
+  // Read a line at a time instead of splitting the whole file before the first pause.
+  let n = 0;
+  for (const [line] of text.matchAll(/[^\r\n]*(?:\r\n?|\n|$)/g)) {
+    if (++n % STEP === 0) yield;
     if (!line.trim()) continue;
     const lead = line.match(/^[\s\u00a0]*/)![0];
     let rest = line.slice(lead.length).trimEnd();

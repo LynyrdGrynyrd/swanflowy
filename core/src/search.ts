@@ -1,9 +1,12 @@
 import { addDays, DAY, dayOf, formatDate, hasTime, parseWhen, splitDue } from './dates.ts';
 import type { Outline } from './outline.ts';
 import { keysUnder } from './rows.ts';
+import { finish, STEP, type Steps } from './steps.ts';
 import { isOverdue } from './tasks.ts';
 import { datesIn, dueIn, fold, plainText, tagsIn } from './text.ts';
 import type { Node } from './types.ts';
+
+export { finish, type Steps };
 
 interface Indexed {
   text: string;
@@ -192,21 +195,6 @@ export interface SearchResult {
   keep: Set<string>;
   /** How many bullets match, without those that only lead to them. */
   hits: number;
-}
-
-/**
- * Work on every bullet that can be interrupted: it pauses often, so that a very large outline does not hold up typing.
- * `finish` does it in one go.
- */
-export type Steps<T> = Generator<void, T>;
-/** How many bullets are looked at between pauses. */
-const STEP = 100;
-
-export function finish<T>(steps: Steps<T>): T {
-  for (;;) {
-    const { done, value } = steps.next();
-    if (done) return value;
-  }
 }
 
 export const search = (o: Outline, rootCid: string, query: Query, showDone: boolean): SearchResult => finish(searching(o, rootCid, query, showDone));
