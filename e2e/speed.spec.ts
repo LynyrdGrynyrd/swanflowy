@@ -64,8 +64,17 @@ test('30,000 bullets are not much slower than 900', async ({ app, server }) => {
     expect.soft(times, it).toBeLessThan(limit);
   }
 
-  // Press Enter before the latest results have had time to replace the old ones.
   const search = app.getByLabel('Search', { exact: true });
+  // Nearly every bullet matches. The page still draws only the first part until it is scrolled.
+  await search.fill('some words');
+  // Looking through every row while the search is running can starve the search itself.
+  await expect(app.locator('.outline')).toHaveAttribute('aria-busy', 'false');
+  const match = app.locator('.rows .text').nth(2); // after the list and its first part
+  await expect(match).toContainText('Bullet 0 has some words');
+  await expect(match).toBeVisible();
+  expect(await app.locator('.rows > .row').count(), 'rows drawn for a broad search').toBeLessThan(500);
+
+  // Press Enter before the latest results have had time to replace the old ones.
   const first = app.locator('.rows .text').first();
   await search.fill('List 20.');
   await expect(first).toHaveText('List 20.');
