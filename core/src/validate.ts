@@ -1,4 +1,5 @@
 import type { Answered } from './answers.ts';
+import { isMadeAlike, isShared } from './id.ts';
 import { isOrder } from './order.ts';
 import { isId } from './text.ts';
 import { isKind, type FileRef, type Node, type Op, type ScalarField, type ScalarFields } from './types.ts';
@@ -59,6 +60,18 @@ export function readOp(v: unknown): Op | null {
     case 'create': {
       const n = readNode(v.node, v.id);
       return n && { ...base, t: 'create', node: n, ...(v.again === true ? { again: true } : {}) };
+    }
+    case 'restore': {
+      if (!isObject(v.node) || v.node.id !== v.id) return null;
+      const node = readNode(v.node, v.id);
+      if (!node || [v.fill, v.reverse, v.purgedAt].filter((x) => x !== undefined).length > 1) return null;
+      const op = { ...base, t: 'restore' as const, node };
+      if (v.fill !== undefined) return v.fill === true && isShared(v.id) ? { ...op, fill: true } : null;
+      if (v.reverse !== undefined) return isId(v.reverse) && !isShared(v.id) ? { ...op, reverse: v.reverse } : null;
+      if (v.purgedAt !== undefined) {
+        return isTime(v.purgedAt) && isMadeAlike(v.id) && !isShared(v.id) ? { ...op, purgedAt: v.purgedAt } : null;
+      }
+      return op;
     }
     case 'set':
       if (typeof v.f !== 'string' || !Object.hasOwn(SCALARS, v.f) || !SCALARS[v.f as ScalarField](v.v)) return null;

@@ -14,6 +14,18 @@ type Rows = ReadonlyMap<string, Node | undefined>;
  * has seen the `sent` edits, and not the `waiting` ones.
  */
 export function makeAgain(rows: Rows, was: Rows, sent: Op[], waiting: Op[]): Op[] {
+  // A purged parent can prevent the server from accepting a ZIP row. Keep later
+  // writing in that row, at the nearest surviving parent, without reviving its siblings.
+  const keep: CreateOp[] = [];
+  let needed: Set<string> | undefined;
+  for (const op of sent) {
+    if (op.t !== 'restore' || op.reverse || op.fill || rows.has(op.id)) continue;
+    needed ??= new Set(waiting.filter(writes).map((edit) => edit.id));
+    if (needed.delete(op.id)) keep.push({ t: 'create', op: newId(), id: op.id, ts: op.ts, node: { ...op.node, deleted: null } });
+  }
+  // A copy by itself is never evidence of a later edit.
+  sent = sent.filter((op) => op.t !== 'restore');
+  waiting = waiting.filter((op) => op.t !== 'restore');
   if (!sent.length && !waiting.length) return [];
   const [sentTo, waitingFor] = [sent, waiting].map((ops) => groupBy(ops, (op) => op.id)) as [Map<string, Op[]>, Map<string, Op[]>];
   const edited = (row: Node | undefined, ops: Op[] = []) => ops.reduce(applyToRow, row);
@@ -82,7 +94,7 @@ export function makeAgain(rows: Rows, was: Rows, sent: Op[], waiting: Op[]): Op[
     return [{ op: newId(), t: 'move', id, ts: mine.st.move ?? mine.created, parent: mine.parent, order: mine.order }];
   });
   const comeBack = [...found.values()].filter((node) => node !== null && node !== rows.get(node.id)) as Node[];
-  return [...offers(comeBack).map((op) => ({ ...op, ts: op.node.updated })), ...moves];
+  return [...keep, ...offers(comeBack).map((op) => ({ ...op, ts: op.node.updated })), ...moves];
 }
 
 /** Edits that give the server bullets that it does not have, each after the one that it is in. */

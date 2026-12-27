@@ -53,6 +53,10 @@ export class MemoryServer implements Store {
   hasLiveChildren(id: string) {
     return [...this.rows.values()].some((r) => r.parent === id && !r.purged);
   }
+  restoredBy(op: string, row: Node) {
+    return this.applied.has(`restore:${op}:${row.seq}`) &&
+      (row.deleted !== null || ![...this.rows.values()].some((r) => r.parent === row.id && !r.purged && r.deleted === null));
+  }
   mirrorsOf(id: string) {
     return [...this.rows.values()].filter((r) => r.mirrorOf === id && !r.purged);
   }
@@ -90,7 +94,9 @@ export class MemoryServer implements Store {
         continue;
       }
       if (this.applied.has(op.op)) continue;
+      const previous = this.seq;
       receiveOp(this, op, this.now());
+      if (op.t === 'restore' && !op.fill && this.seq !== previous) this.applied.add(`restore:${op.op}:${this.seq}`);
       this.applied.add(op.op);
     }
     const newer = [...this.rows.values()].filter((r) => r.seq > request.cursor).sort((a, b) => a.seq - b.seq);

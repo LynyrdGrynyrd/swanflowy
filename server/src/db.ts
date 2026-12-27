@@ -197,6 +197,15 @@ export class Database implements Store {
     return this.query('SELECT 1 FROM nodes WHERE parent = ? AND purged = 0 LIMIT 1').get(id) !== undefined;
   }
 
+  restoredBy(op: string, row: Node): boolean {
+    // Acknowledging a restore does not prove it inserted this revision. Its receipt expires
+    // along with the operation. Undo must also leave a list with a new child visible.
+    if (!this.query('SELECT 1 FROM applied_ops WHERE op = ?').get(`restore:${op}:${row.seq}`)) return false;
+    return row.deleted !== null || !this.query(
+      "SELECT 1 FROM nodes WHERE parent = ? AND purged = 0 AND json_extract(data, '$.deleted') IS NULL LIMIT 1",
+    ).get(row.id);
+  }
+
   mirrorsOf(id: string): Node[] {
     return this.query(`SELECT data, seq FROM nodes WHERE json_extract(data, '$.mirrorOf') = ? AND purged = 0`).all(id).map(readRow);
   }
@@ -278,7 +287,11 @@ export class Database implements Store {
           if (this.query('SELECT 1 FROM applied_ops WHERE op = ?').get(op.op)) continue;
           const isWhole = op.t === 'create' && op.again === true;
           const before = (op.t === 'text' || isWhole) && this.get(op.id);
+          const previous = this.seq;
           receiveOp(this, op, now);
+          if (op.t === 'restore' && !op.fill && this.seq !== previous) {
+            this.query('INSERT INTO applied_ops VALUES (?, ?)').run(`restore:${op.op}:${this.seq}`, now);
+          }
           if (before) this.keepVersion(before, this.get(op.id)!, op.ts, isWhole);
           this.query('INSERT INTO applied_ops VALUES (?, ?)').run(op.op, now);
         }

@@ -1,6 +1,6 @@
-import { blankNode, isBlank, isMadeAlike } from './id.ts';
+import { blankNode, isBlank, isMadeAlike, isShared } from './id.ts';
 import { compareTexts, merge3 } from './merge.ts';
-import { NEWER, ROOT, type AddFileOp, type CreateOp, type FileRef, type Node, type Op, type ScalarField, type TextOp } from './types.ts';
+import { NEWER, ROOT, type AddFileOp, type CreateOp, type FileRef, type Node, type Op, type RestoreOp, type ScalarField, type TextOp } from './types.ts';
 
 /** These come back when something is put in them, even after they were deleted for good. */
 const returns = (row: Node | undefined) => row?.purged === true && isMadeAlike(row.id);
@@ -39,12 +39,34 @@ export function newest(a: Node, b: Node): Node {
   return Object.keys(parts).length ? { ...a, ...parts } : a;
 }
 
+function restored(row: Node | undefined, op: RestoreOp): Node | undefined {
+  if (op.id === ROOT) return row;
+  if (op.fill) {
+    if (!isLive(row) || row.deleted !== null || !isShared(row.id)) return row;
+    const note = row.note || op.node.note;
+    const ids = new Set(row.files.map((f) => f.id));
+    const added = op.node.files.filter((f) => !ids.has(f.id) && ids.add(f.id));
+    if (!added.length && note === row.note) return row;
+    return { ...row, note, files: [...row.files, ...added], updated: contentChanged(row, op.ts) };
+  }
+  if (op.reverse) {
+    const deleted = op.node.deleted;
+    if (!isLive(row) || isShared(row.id) || (row.deleted === null) === (deleted === null)) return row;
+    return { ...row, deleted, updated: Math.max(row.updated, op.ts), st: stamped(row, 'deleted', op.ts) };
+  }
+  if (op.purgedAt !== undefined) {
+    if (!row?.purged || row.updated !== op.purgedAt || !isMadeAlike(row.id) || isShared(row.id)) return row;
+  } else if (row) return row;
+  return { ...op.node, id: op.id, seq: 0 };
+}
+
 /**
  * Effect of an op on the single row it targets. Pure, and shared by the server
  * (on the real rows) and the devices (to show edits before they are confirmed).
  * Returns the same object when nothing changes.
  */
 export function applyToRow(row: Node | undefined, op: Op): Node | undefined {
+  if (op.t === 'restore') return restored(row, op);
   if (op.t === 'create') {
     if (!row || returns(row) || madeAgain(row, op)) return { ...op.node, id: op.id, seq: 0 };
     return op.again && !row.purged ? newest(row, op.node) : row;
@@ -95,6 +117,8 @@ const SEVERAL = '?';
 export interface Store {
   get(id: string): Node | undefined;
   put(row: Node): void;
+  /** Whether this version of the row came from that restore and can be undone. */
+  restoredBy?(op: string, row: Node): boolean;
   /** Whether any row that is not purged has this parent. */
   hasLiveChildren(id: string): boolean;
   /** Mirrors of this row that are not purged. */
@@ -126,6 +150,23 @@ export function withoutUnseen(store: Store, ops: Op[], cursor: number): Op[] {
 /** How far the clock of a device may be ahead of the server's. */
 const AHEAD = 60_000;
 
+/** Check the current tree, even when the restoring device last saw a different one. */
+function restoreRow(store: Store, row: Node | undefined, op: RestoreOp): Node | undefined {
+  if (op.reverse && (!row || !store.restoredBy?.(op.reverse, row))) return;
+  const next = restored(row, op);
+  if (!next || next === row || (op.fill && isInTrash(store, op.id))) return;
+  if (next.parent !== ROOT && !isLive(store.get(next.parent))) return;
+  if (next.mirrorOf) {
+    if (!isLive(store.get(next.mirrorOf))) return;
+    // A mirror in the same deleted list can still work when the list is restored by hand.
+    if (next.deleted === null && isInTrash(store, next.mirrorOf) && !isInTrash(store, next.parent)) {
+      if (op.reverse || op.fill) return;
+      return { ...next, deleted: op.ts, st: stamped(next, 'deleted', op.ts) };
+    }
+  }
+  return next;
+}
+
 /**
  * Applies an edit that a device sent. One whose clock runs ahead would win from all others until that time has come,
  * so it gets the latest time that is allowed instead: each edit a little later than the one before, which keeps them in
@@ -133,15 +174,29 @@ const AHEAD = 60_000;
  */
 export function receiveOp(store: Store, op: Op, now = Date.now()): void {
   const limit = now + AHEAD;
-  const at = op.ts > limit ? (store.lastAhead = Math.max(limit, (store.lastAhead ?? 0) + 1)) : limit;
+  const at = op.ts > limit ? Math.max(limit, (store.lastAhead ?? 0) + 1) : limit;
   const cap = <T>(v: T) => (typeof v === 'number' && v > at ? at : v) as T;
   const capAll = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, cap(v)])) as T;
-  // Such an edit may be from before the server looked at this. It is no reason to refuse new ones.
+  const capNode = (node: Node) => ({ ...capAll(node), st: capAll(node.st) });
   const row = store.get(op.id);
+  // A restore that finds a collision must not even change the existing row's timestamps.
+  if (op.t === 'restore') {
+    const next = restoreRow(store, row, { ...op, ts: cap(op.ts), node: capNode(op.node) });
+    if (!next) return;
+    if (op.ts > limit) store.lastAhead = at;
+    if (isLive(row)) change(store, row, next);
+    else {
+      remember(store, op.id, row ?? UNKNOWN);
+      store.put(next);
+    }
+    return;
+  }
+  if (op.ts > limit) store.lastAhead = at;
+  // Such an edit may be from before the server looked at this. It is no reason to refuse new ones.
   if (row && Object.values(row.st).some((t) => t > at)) {
     store.put({ ...capAll(row), st: Object.fromEntries(Object.entries(row.st).filter(([, t]) => t <= at)) });
   }
-  applyOp(store, op.t === 'create' ? { ...op, ts: cap(op.ts), node: { ...capAll(op.node), st: capAll(op.node.st) } } : capAll(op));
+  applyOp(store, op.t === 'create' ? { ...op, ts: cap(op.ts), node: capNode(op.node) } : capAll(op));
 }
 
 /**
@@ -150,7 +205,7 @@ export function receiveOp(store: Store, op: Op, now = Date.now()): void {
  *  - an edit beats a deletion it did not know about: work done inside a list
  *    that another device deleted brings the list back instead of vanishing.
  */
-function applyOp(store: Store, op: Op): void {
+function applyOp(store: Store, op: Exclude<Op, RestoreOp>): void {
   const row = store.get(op.id);
 
   if (op.t === 'create') {
@@ -354,9 +409,10 @@ function fits(store: Store, id: string, parent: string): boolean {
  * concerned. Edits that build on those have to wait as well, or they would end up in the wrong place.
  */
 export function waitsFor(op: Op, missing: Set<string>, refused = false): boolean {
+  const supplies = op.t === 'create' || op.t === 'restore';
   const waits = refused || missing.has(op.id) || (op.t === 'text' && missing.has(`${op.id}/${op.f}`)) || (op.t === 'move' && missing.has(op.parent)) ||
-    (op.t === 'create' && (missing.has(op.node?.parent) || missing.has(op.node?.mirrorOf ?? '')));
-  if (waits && op.t === 'create') missing.add(op.id);
+    (supplies && (missing.has(op.node?.parent) || missing.has(op.node?.mirrorOf ?? '')));
+  if (waits && supplies) missing.add(op.id);
   if (waits && op.t === 'text') missing.add(`${op.id}/${op.f}`);
   return waits;
 }

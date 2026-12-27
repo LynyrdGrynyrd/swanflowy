@@ -106,6 +106,17 @@ interface OpBase {
  * it, and then `ts` is when it was last changed.
  */
 export type CreateOp = OpBase & { t: 'create'; node: Node; again?: true };
+/** A ZIP can supply missing bullets without reviving deleted lists. */
+export type RestoreOp = OpBase & {
+  t: 'restore';
+  node: Node;
+  /** Add a missing note or attachments to a shared list already seen on this device. */
+  fill?: true;
+  /** Only replace the particular purged log entry seen when reading the ZIP. */
+  purgedAt?: number;
+  /** Undo or redo only the named restore, while the row is still unchanged. */
+  reverse?: string;
+};
 export type SetOp = { [F in ScalarField]: OpBase & { t: 'set'; f: F; v: ScalarFields[F] } }[ScalarField];
 /** Text edits carry the text they started from, so concurrent edits can be merged. */
 export type TextOp = OpBase & { t: 'text'; f: TextField; base: string; v: string };
@@ -113,7 +124,7 @@ export type MoveOp = OpBase & { t: 'move'; parent: string; order: string };
 export type AddFileOp = OpBase & { t: 'file+'; file: FileRef };
 export type RemoveFileOp = OpBase & { t: 'file-'; file: FileRef };
 export type PurgeOp = OpBase & { t: 'purge' };
-export type Op = CreateOp | SetOp | TextOp | MoveOp | AddFileOp | RemoveFileOp | PurgeOp;
+export type Op = CreateOp | RestoreOp | SetOp | TextOp | MoveOp | AddFileOp | RemoveFileOp | PurgeOp;
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 /** An op before it has been given its id and timestamp. */

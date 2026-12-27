@@ -248,7 +248,12 @@ export class Outline {
 
   /** Whether a bullet with this id was deleted for good. A new one can't have it, except for the lists and days with fixed ids. */
   isPurged(id: string): boolean {
-    return this.latest(id)?.purged === true;
+    return this.purgedAt(id) !== undefined;
+  }
+
+  purgedAt(id: string): number | undefined {
+    const row = this.latest(id);
+    return row?.purged ? row.updated : undefined;
   }
 
   get pendingCount(): number {
@@ -369,13 +374,21 @@ export class Outline {
   }
 
   /** Not when another device or tab has made it meanwhile. */
-  private isPreview(id: string): boolean {
+  isPreview(id: string): boolean {
     const preview = this.previews.get(id);
     return preview !== undefined && this.view.get(id) === preview.node;
   }
 
   /** What has to be made before this edit can be. */
   private unmade(d: Draft): Draft[] {
+    // A day that was only viewed must not become an ordinary write during a ZIP restore.
+    if (d.t === 'restore') {
+      if (this.isPreview(d.id)) {
+        this.previews.delete(d.id);
+        this.setView(d.id, undefined);
+      }
+      return [];
+    }
     const about = d.t === 'create' ? [d.node.parent, d.node.mirrorOf ?? ROOT] : d.t === 'move' ? [d.id, d.parent] : [d.id];
     // An edit of something around it may delete that, with everything in it.
     if (d.t !== 'create') about.push(...[...this.previews.keys()].filter((id) => this.isInside(id, d.id)));
@@ -441,14 +454,22 @@ export class Outline {
     const inverse: Draft[] = [];
     const touched = new Set<string>();
     const change = saved ?? emptyChange();
+    let hidden: Map<string, boolean> | undefined;
     for (const [i, draft] of drafts.entries()) {
-      const before = this.view.get(draft.id);
+      const before = draft.t === 'restore' && draft.purgedAt !== undefined ? this.latest(draft.id) : this.view.get(draft.id);
       if (draft.t === 'move' && this.isInside(draft.parent, draft.id)) continue;
       const entry = saved?.putOps[i];
       const op = entry?.op ?? { ...draft, op: newId(), ts: this.tick() } as Op;
       const after = applyToRow(before, op);
       if (after === before) continue;
-      const undo = invert(op, before, after!);
+      // A child in a deleted list must not acquire a deletion of its own on Undo.
+      let inTrash = false;
+      if (op.t === 'restore' && !op.reverse) {
+        hidden ??= new Map();
+        inTrash = after!.deleted !== null || (hidden.get(after!.parent) ?? this.isDeleted(after!.parent));
+        hidden.set(op.id, inTrash);
+      }
+      const undo = inTrash ? null : invert(op, before, after!);
       if (undo) inverse.push(undo);
       this.setView(op.id, after);
       if (entry) {
@@ -601,14 +622,19 @@ export class Outline {
         if (entry.tab !== this.tab && !this.confirmedElsewhere.has(id)) barrier = Math.min(barrier, entry.n);
       }
     }
-    // This tab may have missed that it was confirmed, but not the bullet itself.
-    const isUnmade = ({ op, tab }: Pending) => op.t === 'create' && tab !== this.tab && !this.confirmedElsewhere.has(op.op) && !isLive(this.base.get(op.id));
+    // An acknowledgement alone doesn't tell us whether a restore inserted the row.
+    // Wait for the last page before sending edits that depend on it.
+    const isUnmade = ({ op, tab }: Pending) => op.t === 'restore'
+      ? (tab !== this.tab || this.acked.has(op.op)) && !isLive(this.base.get(op.id))
+      : op.t === 'create' && tab !== this.tab && !this.confirmedElsewhere.has(op.op) && !isLive(this.base.get(op.id));
     this.refuseTooLarge();
     const held = this.heldBack(isUnmade);
     const ops: Op[] = [];
     let size = 0;
     for (const entry of this.pending.values()) {
       if (entry.tab !== this.tab || this.acked.has(entry.op.op) || entry.n > barrier || held.has(entry.op.op)) continue;
+      // An older server cannot tell which edits depend on an unfamiliar restore.
+      if (ops.length && (entry.op.t === 'restore') !== (ops[0]!.t === 'restore')) break;
       if (entry.op.t === 'purge' && isMadeAlike(entry.op.id) && this.waitsForRow(entry.op)) break;
       size += weight(entry.op);
       if (ops.length === limit || size > MAX_BATCH) break;
@@ -663,7 +689,7 @@ export class Outline {
         sent.push(op);
         if (op.t === 'purge' && entry.tab === this.tab) purges.push(op);
         // A day that was made again since is a new one.
-        if (op.t === 'create') purges = purges.filter(({ id }) => id !== op.id);
+        if (op.t === 'create' || (op.t === 'restore' && op.purgedAt !== undefined)) purges = purges.filter(({ id }) => id !== op.id);
         touched.add(op.id);
         change.delOps.push(opId);
       }
@@ -1010,7 +1036,7 @@ export class Outline {
 const isMarked = (node: Node) => node.starred !== null || node.text.includes('@') || node.note.includes('@');
 const isTagged = (node: Node) => node.text.includes('#') || node.note.includes('#');
 const weight = (op: Op) =>
-  op.t === 'text' ? op.base.length + op.v.length : op.t === 'create' ? op.node.text.length + op.node.note.length + op.node.files.length * 300 : 0;
+  op.t === 'text' ? op.base.length + op.v.length : op.t === 'create' || op.t === 'restore' ? op.node.text.length + op.node.note.length + op.node.files.length * 300 : 0;
 
 function emptyChange(): Change {
   return { putOps: [], delOps: [], putRows: [], clearRows: false };
@@ -1036,6 +1062,12 @@ function editsBetween(earlier: Op, later: Op): Op[] {
 /** The edit that undoes `op`, given the row as it was before and after. */
 function invert(op: Op, before: Node | undefined, after: Node): Draft | null {
   switch (op.t) {
+    case 'restore': {
+      // The server checks the exact operation and revision before reversing it.
+      if (op.fill || isShared(op.id)) return null;
+      const deleted = op.reverse ? before!.deleted : op.ts;
+      return { t: 'restore', id: op.id, node: { ...after, deleted }, reverse: op.op };
+    }
     case 'create':
       // Another device may have put something in the same day or list, so an empty one stays.
       return isShared(op.id) ? null : { t: 'set', id: op.id, f: 'deleted', v: op.ts };
