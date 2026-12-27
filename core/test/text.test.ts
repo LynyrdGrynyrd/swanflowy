@@ -4,6 +4,7 @@ import {
   addressesIn, compareTexts, create, dateInside, datesIn, describeDate, finish, formatDate, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, linksWritten, mirror, nodeLink, oneLine, Outline, ordersBetween, orderBetween, parseInline,
   parseDue, parseQuery, parseWhen, plainText, quoteDates, relink, remindersAround, remindersIn, respelling, ringsOf, ROOT, search, searching, searchLink, searchOf, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, indexing, remove, type Tree,
 } from '../src/index.ts';
+import { MemoryServer, settle } from './memory-server.ts';
 
 const styled = (s: string) => parseInline(s).filter((x) => !x.syntax).map((x) => [x.text, x.styles.join('+')]);
 
@@ -256,6 +257,16 @@ describe('rows and search', () => {
     j.undo();
     expect(lines(j, 'train')).toEqual(['Train']);
   });
+  it('finishes an ongoing search once while the server confirms unchanged rows', () => {
+    const m = build(Array.from({ length: 250 }, (_, i) => ({ text: 'Item ' + i, children: [] })));
+    const q = parseQuery('item')!;
+    const testInside = vi.fn(q.testInside);
+    const underway = searching(m, ROOT, { ...q, testInside }, true);
+    expect(underway.next().done).toBe(false);
+    settle(m, new MemoryServer());
+    expect(finish(underway).hits).toBe(250);
+    expect(testInside).toHaveBeenCalledTimes(250);
+  });
   it('finds words that are spread over a list and what is in it', () => {
     const t = build(fromText(`- Trip to Norway #travel
   - Book the cabin
@@ -279,6 +290,44 @@ describe('rows and search', () => {
     m.run(mirror(m, m.children(todo)[0]!, norway, null).drafts);
     expect(lines(m, 'norway cabin')).toEqual(['Norway', '  Book the cabin']);
     expect(lines(m, 'cabin')).toEqual(['To do', '  Book the cabin']);
+  });
+  it('checks which words each path to a mirror supplies, even when the first supplies as many or more', () => {
+    for (const first of ['Hotel', 'Hotel France']) {
+      const m = build(fromText(`- ${first}\n  - Hotel France booking\n- Paris`));
+      const [list, paris] = m.children(ROOT) as [string, string];
+      m.run(mirror(m, m.children(list)[0]!, paris, null).drafts);
+      const query = `paris ${first}`;
+      expect(lines(m, query)).toEqual(['Paris', '  Hotel France booking']);
+      expect(lines(m, query, paris)).toEqual(['Hotel France booking']);
+      expect(search(m, ROOT, parseQuery('hotel booking')!, true).hits).toBe(1);
+    }
+  });
+  it('can find a child through a different mirror even if the list itself already matched', () => {
+    const m = build(fromText('- Hotel\n  - [ ] Hotel booking\n    - Hotel address\n- Paris'));
+    const [list, paris] = m.children(ROOT) as [string, string];
+    const booking = m.children(list)[0]!;
+    m.run(mirror(m, booking, paris, null).drafts);
+    const query = 'paris OR is:todo hotel';
+    expect(search(m, ROOT, parseQuery(query)!, true).hits).toBe(2);
+    expect(lines(m, query)).toEqual(['Hotel', '  Hotel booking', 'Paris', '  Hotel booking', '    Hotel address']);
+    m.run(mirror(m, booking, m.children(booking)[0]!, null).drafts);
+    expect(search(m, ROOT, parseQuery(query)!, true).hits).toBe(2);
+  });
+  it('checks alternatives with exclusions even when another path already supplied the positive word', () => {
+    const m = build(fromText('- Paris\n  - Tickets\n    - Train\n- Rome'));
+    const [paris, rome] = m.children(ROOT) as [string, string];
+    m.run(mirror(m, m.children(paris)[0]!, rome, null).drafts);
+    // Inside Paris, Train would need to say Paris itself. Inside Rome, it satisfies -hotel.
+    expect(lines(m, 'paris OR -hotel')).toEqual(['Paris', 'Rome', '  Tickets', '    Train']);
+  });
+  it('visits a mirror skipped as a loop when reached from a different list', () => {
+    const m = build(fromText('- Hotel\n  - Booking\n  - Hotel address\n- Hotel Europe'));
+    const [hotel, europe] = m.children(ROOT) as [string, string];
+    const booking = m.children(hotel)[0]!;
+    m.run(mirror(m, hotel, booking, null).drafts);
+    m.run(mirror(m, booking, europe, null).drafts);
+    expect(lines(m, 'hotel booking')).toEqual(['Hotel', '  Booking', 'Hotel Europe', '  Booking', '    Hotel', '      Hotel address']);
+    expect(search(m, ROOT, parseQuery('hotel booking')!, true).hits).toBe(3);
   });
   it('shows a mirrored list in both places and stops at loops', () => {
     const m = build(fromText('- a\n  - x\n- b'));

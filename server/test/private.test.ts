@@ -7,7 +7,7 @@ import { without } from '../src/private.ts';
 const HARMLESS = {
   'says something only about ids that one has already': ['contentId', 'isDeleted', 'isInside', 'isPurged', 'compare'],
   'finds its bullets with what is covered': ['walk', 'linkedFrom'],
-  'is not about any bullet': ['tab', 'epoch', 'cursor', 'version', 'treeVersion', 'pendingCount', 'hasUnsent', 'refusedCount', 'confirmedSoFar', 'pendingTabs'],
+  'is not about any bullet': ['tab', 'epoch', 'cursor', 'version', 'treeVersion', 'searchVersion', 'incomingSearchVersion', 'pendingCount', 'hasUnsent', 'refusedCount', 'confirmedSoFar', 'pendingTabs'],
   'changes something, and only the desk does that, with the whole outline': [
     'run', 'preview', 'undo', 'redo', 'load', 'receive', 'retryRefused', 'importPending', 'noteConfirmedElsewhere', 'adopt', 'closePending',
   ],

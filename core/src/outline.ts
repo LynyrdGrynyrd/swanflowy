@@ -66,6 +66,10 @@ export class Outline {
   cursor = 0;
   /** Bumped when anything that affects which bullets are shown, or where, changes. */
   treeVersion = 0;
+  /** Content, filters and placement, without the server confirming what is already on screen. */
+  searchVersion = 0;
+  /** The last of those changes that came from another tab or device. */
+  incomingSearchVersion = 0;
   /** Bumped on every change. */
   version = 0;
   onChange: (change: Change) => void = () => {};
@@ -578,6 +582,7 @@ export class Outline {
     }
     this.breakLoops(this.pendingById.keys());
     this.treeVersion++;
+    this.searchVersion++;
     this.notify([]);
   }
 
@@ -687,9 +692,7 @@ export class Outline {
     this.cursor = response.cursor;
     this.epoch = response.epoch;
     change.synced = { from, cursor: this.cursor, epoch: this.epoch };
-    const changed: string[] = [];
-    for (const id of touched) if (this.setView(id, this.compute(id))) changed.push(id);
-    this.breakLoops(changed);
+    const changed = this.applyIncoming(touched);
     this.onChange(change);
     if (changed.length) this.notify(changed);
     else for (const fn of [...this.listeners]) fn();
@@ -832,8 +835,7 @@ export class Outline {
     }
     // What another tab had to split off goes to where it was made.
     if (isLate) this.lineUp([...this.pending.values()].sort((a, b) => a.n - b.n));
-    const changed = [...touched].filter((id) => this.setView(id, this.compute(id)));
-    this.breakLoops(changed);
+    const changed = this.applyIncoming(touched);
     if (change.putOps.length) this.onChange(change);
     this.notify(changed);
   }
@@ -937,8 +939,17 @@ export class Outline {
     }
   }
 
-  private setView(id: string, next: Node | undefined): boolean {
-    if (next?.purged) next = undefined;
+  private applyIncoming(touched: Set<string>) {
+    const before = this.searchVersion;
+    const changed: string[] = [];
+    for (const id of touched) if (this.setView(id, this.compute(id))) changed.push(id);
+    this.breakLoops(changed);
+    if (this.searchVersion !== before) this.incomingSearchVersion = this.searchVersion;
+    return changed;
+  }
+
+  private setView(id: string, row: Node | undefined): boolean {
+    const next = row?.purged ? undefined : row;
     const prev = this.view.get(id);
     if (prev === next) return false;
     if (next) this.view.set(id, next);
@@ -949,6 +960,12 @@ export class Outline {
     else this.tagged.delete(id);
 
     const treeChanged = !prev || !next || TREE_FIELDS.some((f) => prev[f] !== next[f]);
+    // A fresh copy of the same row has a new sequence number but answers the same questions.
+    if (treeChanged || prev.text !== next.text || prev.note !== next.note || prev.updated !== next.updated ||
+        prev.created !== next.created || prev.by !== next.by || prev.kind !== next.kind || prev.priority !== next.priority ||
+        prev.starred !== next.starred || (prev.files !== next.files && (prev.files.length || next.files.length) && !sameContent(prev, next))) {
+      this.searchVersion++;
+    }
     if (!treeChanged) return true;
     this.treeVersion++;
 

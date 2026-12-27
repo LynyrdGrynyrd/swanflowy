@@ -214,16 +214,16 @@ function* readChildren(o: Outline, index: TreeIndex, cid: string) {
     list.push(child);
     yield child;
   }
-  if (list.length && o.version === index.version) index.children.set(cid, list);
+  if (list.length && o.searchVersion === index.version) index.children.set(cid, list);
 }
 
 export function* searching(o: Outline, rootCid: string, query: Query, showDone: boolean): Steps<SearchResult> {
   for (;;) {
     let index = trees.get(o);
-    if (index?.version !== o.version) trees.set(o, (index = { version: o.version, children: new Map() }));
+    if (index?.version !== o.searchVersion) trees.set(o, (index = { version: o.searchVersion, children: new Map() }));
     const steps = matching(o, index, rootCid, query, showDone);
     // An edit during a pause can change a word inherited by a whole branch.
-    while (index.version === o.version) {
+    while (index.version === o.searchVersion) {
       const step = steps.next();
       if (step.done) return step.value;
       yield;
@@ -233,33 +233,59 @@ export function* searching(o: Outline, rootCid: string, query: Query, showDone: 
 
 function* matching(o: Outline, index: TreeIndex, rootCid: string, query: Query, showDone: boolean): Steps<SearchResult> {
   const shown = new Set<string>();
-  // Content reached through several mirrors is listed once. If it did not match in one place, it may in another, where less is missing.
-  const seen = new Map<string, number>([[rootCid, 0]]);
+  const matched = new Set<string>();
+  interface Route { missing: Part[]; blocked?: Set<string> }
+  const seen = new Map<string, Route[]>();
+  const path = new Map<string, Route>();
+  // A loop rules out this particular way back to an ancestor. A different path to the
+  // same list might allow it, so remember that limitation on every list below the ancestor.
+  const blockedBy = (ancestor: string) => {
+    let below = false;
+    for (const [id, route] of path) {
+      if (below) (route.blocked ??= new Set()).add(ancestor);
+      if (id === ancestor) below = true;
+    }
+  };
   let n = 0;
-  let hits = 0;
   const visit = function* (cid: string, under: string, missing: Part[]): Steps<boolean> {
+    // An earlier route must have supplied exactly the same terms. With “Paris OR -hotel”,
+    // inheriting Paris can even exclude a child that would match -hotel on its own.
+    const previous = seen.get(cid);
+    const same = previous?.find((r) => r.missing.length === missing.length &&
+      r.missing.every((part, i) => part === missing[i]) && (!r.blocked || [...r.blocked].every((id) => path.has(id))));
+    if (same) {
+      same.blocked?.forEach(blockedBy);
+      return false;
+    }
+    const route = { missing };
+    if (previous) previous.push(route);
+    else seen.set(cid, [route]);
+    path.set(cid, route);
     let any = false;
     for (const { id, node, hasChildren } of index.children.get(cid) ?? readChildren(o, index, cid)) {
       if (++n % STEP === 0) yield;
-      if ((seen.get(node.id) ?? Infinity) <= missing.length) continue;
       const own = node.id;
+      if (path.has(own)) {
+        blockedBy(own);
+        continue;
+      }
       if (node.done !== null && !showDone && !query.wantsDone) continue;
       const key = under + id;
-      const hit = query.testInside(node, missing);
-      if (hit) hits++;
-      seen.set(own, hit ? 0 : missing.length);
+      const hit = !matched.has(own) && query.testInside(node, missing);
+      if (hit) matched.add(own);
       const below = hasChildren && (yield* visit(own, keysUnder({ key, id, cid: own }), query.missingInside(node, missing)));
       if (hit || below) {
         shown.add(key);
         any = true;
       }
     }
+    path.delete(cid);
     return any;
   };
   // The opened bullet and those above it are not in the results, but say what these are about.
   const above = [...o.ancestors(rootCid), o.get(rootCid)].filter((node) => node !== undefined);
   yield* visit(rootCid, '', above.reduce((missing, node) => query.missingInside(node, missing), query.parts));
-  return { shown, expanded: new Set(), keep: new Set(), hits };
+  return { shown, expanded: new Set(), keep: new Set(), hits: matched.size };
 }
 
 // Looking up another letter or checking spelling can use the same order. Each filtered outline has its own list.

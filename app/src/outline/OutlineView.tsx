@@ -28,6 +28,7 @@ const CHUNK = 150;
 const NONE: ReadonlySet<string> = new Set();
 
 interface Found {
+  incoming: number;
   root: string;
   query: string;
   q: Query;
@@ -38,14 +39,27 @@ interface Found {
 
 /** A search that forgives a typo. */
 function* finding(root: string, query: string, q: Query, showDone: boolean): Steps<Found> {
+  const incoming = outline.incomingSearchVersion;
   const result = yield* searching(outline, root, q, showDone);
   const instead = result.shown.size ? null : yield* respelling(outline, query);
   const other = instead ? parseQuery(instead) : null;
   if (instead && other) {
     const second = yield* searching(outline, root, other, showDone);
-    if (second.shown.size) return { root, query, q: other, result: second, instead };
+    if (second.shown.size) return { incoming, root, query, q: other, result: second, instead };
   }
-  return { root, query, q, result };
+  return { incoming, root, query, q, result };
+}
+
+// A nested edit can have stopped matching. Keep the route to it visible as well as the edit.
+function keepWorkingRows(before: SearchResult, next: SearchResult) {
+  next.keep = before.keep;
+  next.expanded = before.expanded;
+  if (!before.keep.size && !before.expanded.size) return;
+  for (const row of live.layout.rows) {
+    if (!before.keep.has(row.id) && !before.expanded.has(row.key)) continue;
+    next.shown.add(row.key);
+    for (let p = row.parent; p; p = p.parent) next.shown.add(p.key);
+  }
 }
 
 export function OutlineView() {
@@ -72,6 +86,37 @@ export function OutlineView() {
     });
   }, [query, root, showDone]);
   const found = query && latest?.root === root ? latest : null;
+
+  // An incoming edit can change a finished search. Leave the rows alone during editing
+  // or selection and catch up as soon as the user returns to the search or its controls.
+  const incoming = useSyncExternalStore(outline.subscribe, () => query ? outline.incomingSearchVersion : 0);
+  useLayoutEffect(() => {
+    if (!found || found.query !== query || searchingNow || found.incoming === incoming || picked || selection) return;
+    const ready = () => !document.body.classList.contains('dragging') &&
+      (document.activeElement === document.body || document.activeElement?.matches('.search input, .chips button'));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stop: (() => void) | undefined;
+    const refresh = () => {
+      clearTimeout(timer);
+      stop?.();
+      if (!ready()) return;
+      timer = setTimeout(() => {
+        if (!ready()) return;
+        stop = inPieces(finding(root, query, parseQuery(query)!, showDone), (next) => {
+          if (!ready()) return;
+          keepWorkingRows(found.result, next.result);
+          setLatest(next);
+        });
+      }, 100);
+    };
+    document.addEventListener('focusin', refresh);
+    refresh();
+    return () => {
+      clearTimeout(timer);
+      stop?.();
+      document.removeEventListener('focusin', refresh);
+    };
+  }, [found, query, root, showDone, searchingNow, incoming, picked, selection]);
 
   // Once the typing is over.
   useEffect(() => {
