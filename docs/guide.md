@@ -303,6 +303,10 @@ the Android app. The lock of the app covers the page, not the music.
 *Settings → Bring things over* imports into one new bullet, and changes nothing in the other app. A copy that Swanflowy
 made goes back to where everything was.
 
+If a copy leaves files missing, the device where you restored it lists them even after you reload.
+Choose a copy with those files to bring them back without duplicating bullets. If you restored the
+files on another device, reconnect and use *Check files again*. Signing out clears the warning on this device.
+
 - **Todoist**: open tasks with projects, sections, subtasks, dates, repeats, priorities, labels and comments. Not
   completed tasks, attachments (they become links) and reminders at another time than the task itself.
 - **Google Keep**: the .zip from Google Takeout, with checklists, labels and pictures. Google leaves out reminders.

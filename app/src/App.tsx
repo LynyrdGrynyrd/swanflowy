@@ -24,7 +24,7 @@ import { ContextMenu, DatePicker, Enlarged, Help, History, Picker, SuggestList, 
 import { NewYear } from './panels/NewYear.tsx';
 import { FillUpBox } from './panels/FillUp.tsx';
 import { NewCardBox } from './panels/NewCard.tsx';
-import { NotSynced } from './panels/NotSynced.tsx';
+import { MissingFiles, NotSynced } from './panels/NotSynced.tsx';
 import { OnlyHere } from './panels/OnlyHere.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
 import { Later } from './panels/Part.tsx';
@@ -155,6 +155,7 @@ function Main() {
           </div>
         )}
         <NotSynced day={day} />
+        <MissingFiles />
         {page !== 'settings' && <OnlyHere />}
         {PAGES[page](day)}
       </main>

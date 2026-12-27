@@ -38,6 +38,9 @@ export const sync = createStore({
   /** Attachments that are only on this device so far, and why, if there is a reason. */
   files: 0,
   fileProblem: '',
+  /** Attachments a restored copy could not provide. They have nothing to upload. */
+  missingAfterRestore: [] as string[],
+  restoreWarningSaved: true,
 });
 
 type TabMessage = { ops: Pending[]; confirmed: string[]; readDisk?: boolean } | { ask: 'who' } | { tab: string } | { signedOut: true };

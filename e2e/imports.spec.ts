@@ -6,6 +6,94 @@ import { readZip } from '../app/src/data/zip.ts';
 import { makeZip } from '../app/test/make-zip.ts';
 import { attach, bullet, choose, expect, expectOutline, outlineOf, part, PASSWORD, PNG, synced, test, TestServer, write } from './fixtures.ts';
 
+test('an incomplete restore keeps the missing files in view until a good copy repairs them', async ({ app, server }) => {
+  const text = 'Trip receipt';
+  const hash = createHash('sha256').update(text).digest('hex');
+  const file = { id: 'receipt', hash, name: 'receipt.txt', type: 'text/plain', size: text.length };
+  const nodes = [blankNode('trip', ROOT, 'a0', { text: 'Trip', files: [file] })];
+  const restore = async (files: Record<string, string>) => {
+    await app.goto(server.url + '/#/settings');
+    await part(app, 'Bring things over');
+    await app.getByText('From a copy of Swanflowy').click();
+    const buffer = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }), ...files });
+    await choose(app, () => app.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'copy.zip', mimeType: 'application/zip', buffer });
+  };
+  const warning = app.locator('.banner[role=alert]');
+  await restore({});
+  await expect(app.locator('.toast')).toContainText('1 file was not in it');
+  await expect(warning).toContainText('receipt.txt');
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 file still missing/);
+  await app.reload();
+  await expect(warning).toContainText('receipt.txt');
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 file still missing/);
+  expect((await app.request.get(server.url + '/api/files/' + hash)).status()).toBe(404);
+  await restore({ [`files/${hash}/receipt.txt`]: text });
+  await expect(app.locator('.toast')).toContainText('Brought back 1 file');
+  await synced(app);
+  await expect(warning).toHaveCount(0);
+  expect(await (await app.request.get(server.url + '/api/files/' + hash)).text()).toBe(text);
+  await app.goto(server.url + '/#/');
+  await app.reload();
+  await synced(app);
+  await expect(warning).toHaveCount(0);
+  await expectOutline(app, 'Trip');
+});
+
+test('a file in another copy can already be on the server or arrive later', async ({ app, server }) => {
+  const files = ['One', 'Two'].map((text) => ({
+    id: text, name: text + '.txt', type: 'text/plain', size: text.length, hash: createHash('sha256').update(text).digest('hex'),
+  }));
+  const upload = async (i: number) => {
+    const file = files[i]!;
+    const answer = await app.request.put(server.url + '/api/files/' + file.hash, { headers: { 'x-swanflowy': '1' }, data: file.id });
+    expect(answer.ok()).toBe(true);
+  };
+  await upload(0);
+  const nodes = [blankNode('trip', ROOT, 'a0', { text: 'Trip', files })];
+  const buffer = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }) });
+  await app.goto(server.url + '/#/settings');
+  await part(app, 'Bring things over');
+  await app.getByText('From a copy of Swanflowy').click();
+  await choose(app, () => app.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'partial.zip', mimeType: 'application/zip', buffer });
+  const warning = app.locator('.banner[role=alert]');
+  await expect(warning).toContainText('Two.txt');
+  await expect(warning).not.toContainText('One.txt');
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 file still missing/);
+  await warning.getByRole('button', { name: 'Check files again' }).click();
+  await expect(app.locator('.toast')).toContainText('still missing');
+  await upload(1);
+  await warning.getByRole('button', { name: 'Check files again' }).click();
+  await expect(warning).toHaveCount(0);
+  await app.reload();
+  await synced(app);
+  await expect(warning).toHaveCount(0);
+  await expectOutline(app, 'Trip');
+});
+
+test('a failed write of the missing-file warning does not turn an import into a retry', async ({ app, server }) => {
+  const hash = createHash('sha256').update('file').digest('hex');
+  const file = { id: 'note', name: 'note.txt', type: 'text/plain', size: 4, hash };
+  const nodes = [blankNode('trip', ROOT, 'a0', { text: 'Trip', files: [file] })];
+  const buffer = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }) });
+  await app.goto(server.url + '/#/settings');
+  await part(app, 'Bring things over');
+  await app.getByText('From a copy of Swanflowy').click();
+  await app.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === 'meta' && key === 'missingAfterRestore') throw new DOMException('Full', 'QuotaExceededError');
+      return put.call(this, value, key);
+    };
+  });
+  await choose(app, () => app.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'partial.zip', mimeType: 'application/zip', buffer });
+  await expect(app.locator('.toast')).toContainText('Brought back 1 bullet');
+  await expect(app.locator('.banner[role=alert]')).toContainText('Keep this page open');
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 file still missing/);
+  await expectOutline(app, 'Trip');
+  await app.reload();
+  await expectOutline(app, 'Trip');
+});
+
 test('a slow outline file shows that it is being read and cannot be chosen twice', async ({ app, server }) => {
   await app.goto(`${server.url}/#/settings`);
   await part(app, 'Bring things over');
@@ -488,7 +576,7 @@ test('a damaged file in a copy is left out, and it says so', async ({ app, serve
   await app.getByText('From a copy of Swanflowy').click();
   await choose(app, () => app.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'copy.zip', mimeType: 'application/zip', buffer: zip });
   await expect(app.locator('.toast')).toContainText('Brought back 3 bullets. 2 damaged files left out');
-  await synced(app);
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /2 files still missing/);
   const statuses = await Promise.all(files.map(async ({ hash }) => (await app.request.get(`${server.url}/api/files/${hash}`)).status()));
   expect(statuses).toEqual([404, 404, 200]);
 
@@ -501,6 +589,7 @@ test('a damaged file in a copy is left out, and it says so', async ({ app, serve
   await again.setFiles({ name: 'copy.zip', mimeType: 'application/zip', buffer: whole });
   await expect(app.locator('.toast')).toHaveText(/^Brought back 1 file of bullets that are here\. 1 damaged file left out/);
   await expect.poll(async () => (await app.request.get(`${server.url}/api/files/${files[0]!.hash}`)).text()).toBe('a contract');
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 file still missing/);
 });
 
 test('what is only loaded when it is opened says so when that fails', async ({ app: page, server }) => {
