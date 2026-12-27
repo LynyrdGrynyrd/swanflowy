@@ -180,7 +180,8 @@ test('tomorrow is planned after that, without a network, and is on Today in the 
   // The day changes: a tap on a block is where to change it.
   await blocks(laptop).getByRole('link', { name: /^Report/ }).click();
   await expect(laptop.locator('.title .text')).toHaveText('Plan');
-  await expect(laptop.getByRole('list', { name: 'What is there already' }).getByRole('listitem')).toHaveText(['Today Call Ana 3:00 PM, Read the contract']);
+  const preview = laptop.getByRole('list', { name: 'What is there already' }).getByRole('listitem');
+  await expect(preview).toHaveText(['Today 9:00 AM to 10:30 AM · Call Ana 3:00 PM, Read the contract']);
   // What is added there is another line, and not a to-do. Each line is one.
   await laptop.keyboard.press('Control+j');
   await laptop.keyboard.type('11-12 Mail');
@@ -188,6 +189,7 @@ test('tomorrow is planned after that, without a network, and is on Today in the 
   await laptop.keyboard.type('2-3 Slides');
   await laptop.keyboard.press('Control+Enter');
   await expect(said(laptop)).toHaveText('Added to Plan');
+  await expect(preview).toHaveText(['Today 9:00 AM to 10:30 AM, 11:00 AM to 12:00 PM, 2:00 PM to 3:00 PM · Call Ana 3:00 PM, Read the contract']);
   await go(laptop, '#/today');
   await expect(blocks(laptop)).toHaveText(['9:00 AMReport until 10:30 AM', '11:00 AMMail until 12:00 PM', '2:00 PMSlides until 3:00 PM']);
   // In the journal it is not something that happened.

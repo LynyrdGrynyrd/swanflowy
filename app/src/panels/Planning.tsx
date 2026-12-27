@@ -11,7 +11,7 @@ import { labelOf, nameOf } from '../outline/names.ts';
 import { PLACES } from '../places.ts';
 import { run } from '../screen.ts';
 import { toast } from '../ui.ts';
-import { few, inShort } from './Appointments.tsx';
+import { clock, few, inShort } from './Appointments.tsx';
 
 const AHEAD = 8;
 
@@ -22,9 +22,10 @@ function useDays() {
   const now = new Date();
   const { overdue, today, later } = agendaOfDates(outline, now);
   const tasks = new Map<string, Task[]>([[formatDate(now), today], ...later.map((d) => [d.day, d.tasks] as const)]);
-  const line = (day: string, most?: number) => {
+  const line = (day: string, most?: number, planned?: string) => {
     const all = [
       inShort(day, appointmentsOn(appointments, day), most),
+      planned,
       few((tasks.get(day) ?? []).map(({ node, due }) => `${labelOf(node.id)} ${describeTime(due!.date)}`.trim()), most),
     ].filter(Boolean);
     return <li key={day}><b>{describeDate(day, now)}</b> <span>{all.join(' · ') || '–'}</span></li>;
@@ -60,14 +61,17 @@ export function AroundPlan({ day }: { day: string }) {
   const { now, line, tasks } = useDays();
   if (day < formatDate(now)) return null;
   const week = planOfWeek(outline).map((n) => labelOf(n.id)).join(', ');
+  const blocks = appointmentsOn(blocksOn(outline, day), day);
+  const ranges = blocks.map(({ begins, ends }) => `${clock(begins)} to ${clock(ends)}${formatDate(ends) === day ? '' : ' the next day'}`).join(', ');
   return (
     <div className="planning">
       <ul aria-label="What is there already">
-        {line(day, Infinity)}
+        {line(day, Infinity, ranges)}
         {week && <li><b>This week</b> <span>{week}</span></li>}
       </ul>
       <Priorities key={day} day={day} tasks={tasks.get(day) ?? []} />
-      {!blocksOn(outline, day).length && <p className="hint">Write a line such as “9-10:30 Report”, and it stands on Today, between the appointments.</p>}
+      {!blocks.length && <p className="hint">Write a line such as “9-10:30 Report”, and it stands on Today, between the appointments.</p>}
+      {!!blocks.length && day === formatDate(now) && <p><a {...linkProps(PLACES.today.to)}>View on Today</a></p>}
     </div>
   );
 }

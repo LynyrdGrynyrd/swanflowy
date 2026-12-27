@@ -3,13 +3,35 @@ import { describeMoment, newId } from '@swanflowy/core';
 import type { Draft, Writing } from '../data/drafts.ts';
 import { localDrafts } from '../data/engine.ts';
 import { useStore } from '../store.ts';
-import { fail, toast } from '../ui.ts';
+import { captureKey, fail, openCapture, toast, ui } from '../ui.ts';
 import { useDraftWarning } from '../Veil.tsx';
 import { Part } from './Part.tsx';
 
 export function DraftRecovery() {
   const on = useStore(localDrafts.state, (s) => !!s.session);
   return <Part title="Draft recovery" now={on ? 'On' : 'Off'}>{() => <Options on={on} />}</Part>;
+}
+
+/** Starting a bullet does not recover a Quick add draft. Show the way back without revealing its words. */
+export function DraftReminder() {
+  const session = useStore(localDrafts.state, (s) => s.session);
+  const open = useStore(ui, (s) => !!s.capture);
+  const [available, setAvailable] = useState('');
+  useEffect(() => {
+    if (!session || open) return;
+    let live = true;
+    const key = captureKey();
+    const check = async () => {
+      const here = [...localDrafts.here.values()].some((item) => item.session === session && item.draft.key === key);
+      const found = here || (await localDrafts.available(key)).length > 0;
+      if (live) setAvailable(found ? session : '');
+    };
+    const refresh = () => void check().catch(() => { if (live) setAvailable(''); });
+    refresh();
+    addEventListener('focus', refresh);
+    return () => { live = false; removeEventListener('focus', refresh); };
+  }, [session, open]);
+  return session && available === session ? <button className="jot" onClick={() => openCapture()}>Open draft in Quick add</button> : null;
 }
 
 function Options({ on }: { on: boolean }) {
@@ -174,8 +196,10 @@ export function useWriting(key: string, initial: Writing, focus: () => void,
         <span id={label}>{describeMoment(available.at, false)}</span>
       </div>
     : hasText ? <div className="draft-recovery">
-        <span id={label}>{missing ? 'Choose the files again.' : committed ? 'Draft saved on this device' :
-          writing === session ? 'Saving draft…' : 'Edit to save this draft on this device.'}</span>
+        <span id={label}>{missing ? 'Choose the files again.' : committed ? 'Draft saved on this device.' :
+          writing === session ? 'Saving draft…' : 'Edit to save this draft on this device.'}
+          {committed && !missing && key === captureKey() && ' Reopen Quick add here to continue.'}
+          {committed && files && ' Choose the files again after reopening.'}</span>
         <button type="button" aria-describedby={label} onClick={discard}>Discard draft</button>
       </div> : null;
 

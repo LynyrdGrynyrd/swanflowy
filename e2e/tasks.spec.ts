@@ -51,6 +51,7 @@ test('quick add shows the destination before saving at double text size on a sma
   await phone.keyboard.press('Control+j');
   await field(phone).fill('Draft the proposal tomorrow 9am');
   await expect(box(phone)).toContainText('Draft saved on this device');
+  await expect(box(phone)).toContainText('Reopen Quick add');
   const place = box(phone).getByRole('button', { name: 'Goes to Inbox' });
   await expect(place).toBeInViewport({ ratio: 1 });
   expect(await place.locator('span').evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
@@ -76,6 +77,10 @@ test('quick add says which date it understood once the typing is over, and at on
   await expect(region).toHaveText('Added to Inbox');
   // Nothing in the middle of a word, and the same message again for the next one.
   expect(await said.jsonValue()).toEqual(['Priority 1, Tomorrow 9:00 AM', 'Added to Inbox, for tomorrow 9:00 AM', '', 'Added to Inbox']);
+  const close = box(phone).getByRole('button', { name: 'Close', exact: true });
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await close.tap();
+  await expect(box(phone)).toBeHidden();
 });
 
 test('notes have a page of their own, from the beginning', async ({ app, device }) => {

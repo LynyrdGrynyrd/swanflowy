@@ -477,7 +477,7 @@ export function Toast() {
   return (
     // It is here all the time, because what comes together with its region is often not read out. Only what is new in it is said.
     <div role="status" aria-atomic="false">
-      {n > 0 && <span className="unseen" key={n}>{text}</span>}
+      {text && <span className="unseen" key={n}>{text}</span>}
       {toast && (
         <div className="toast" key={toast.text}>
           <span>{toast.text}</span>

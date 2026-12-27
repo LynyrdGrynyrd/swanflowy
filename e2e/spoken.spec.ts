@@ -2,6 +2,8 @@ import type { Locator, Page } from '@playwright/test';
 import { choose, expect, part, test } from './fixtures.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const year = new Date().getFullYear() - 1;
+const evening = (page: Page) => page.clock.setFixedTime(new Date(`${year}-06-11T17:30:00`));
 const turnOn = async (page: Page) => {
   await page.getByRole('link', { name: 'Settings' }).click();
   await part(page, 'Draft recovery');
@@ -47,8 +49,7 @@ test('pressing Enter twice on Turn off draft recovery keeps all saved drafts', a
 
 test('Quick add describes the saved date and missing files and focuses the right words', async ({ app }) => {
   await turnOn(app);
-  const year = new Date().getFullYear() - 1;
-  await app.clock.setFixedTime(new Date(`${year}-06-11T17:30:00`));
+  await evening(app);
   const box = app.getByRole('dialog', { name: 'Quick add' });
   const field = box.getByRole('textbox');
   await app.keyboard.press('Control+j');
@@ -56,6 +57,7 @@ test('Quick add describes the saved date and missing files and focuses the right
   await expect(box).toContainText('tickets.txt');
   await field.fill('Print these');
   await expect(box).toContainText('Draft saved on this device');
+  await expect(box).toContainText('Choose the files again after reopening.');
   await app.reload();
   // The button can appear before the page has registered its keyboard shortcuts.
   await button(app, 'Quick add').press('Enter');
@@ -77,6 +79,7 @@ test('Quick add describes the saved date and missing files and focuses the right
 });
 
 test('tomorrow’s draft is in the field when focus returns, and adding keeps the keyboard in place', async ({ app }) => {
+  await evening(app);
   await turnOn(app);
   await app.getByRole('link', { name: 'Today' }).click();
   const close = button(app, 'Close the day…');
@@ -105,6 +108,7 @@ test('tomorrow’s draft is in the field when focus returns, and adding keeps th
 });
 
 test('an evening check-in gives Quick add the question and takes focus back on Escape', async ({ app }) => {
+  await evening(app);
   await app.getByRole('link', { name: 'Journal' }).click();
   await button(app, 'Walk').click();
   await button(app, 'New check-in').click();

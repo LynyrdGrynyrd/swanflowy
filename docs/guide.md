@@ -2,6 +2,10 @@
 
 Each part stands on its own: read what you need. How to install it is in the [README](../README.md).
 
+If you see *This device can’t save your edits*, **keep the page open**. Copy important new words somewhere safe.
+If storage is full, free up space without clearing the app’s data. Reconnect if you use a server.
+Swanflowy tries again on its own. Check the sync button before closing the page.
+
 ## The outline
 
 - `Enter` makes a bullet, `Tab` puts it inside the one above. Click its dot to open it as a page of its own
@@ -49,6 +53,7 @@ To keep unfinished text across restarts, open *Settings → Draft recovery* and 
 This is off by default. Wait for *Draft saved on this device*. After a restart, open Quick add in the same place or
 *Three for tomorrow* for the same day and choose *Continue draft*. Choose attachments again. This saves text you
 start in the app. A share or a voice capture opened from another app still needs *Add*.
+On an empty page, *Open draft in Quick add* takes you back to a draft saved there without showing its words on the page.
 
 Anyone using this app on the device can open *Read saved drafts* in Settings, including text from earlier days.
 Drafts stay out of sync, exports and backups. Adding the text or choosing *Discard draft* removes that draft.
@@ -84,7 +89,8 @@ that you did not close.
 **A plan for the day.** *Plan tomorrow…* on the last page, or *Plan the day…* on *Today* until noon, opens an empty page with
 what is there already on top: the appointments and to-dos of that day, and what stands under *This week* in your
 [*Plans*](#the-private-page-and-pages-to-give-away). Write lines such as "9-10:30 Report" and "1-2 Mail"; without am or pm, 1
-to 6 is in the afternoon. *Today* shows them between the appointments. When the day changes, tap one there and change the
+to 6 is in the afternoon. Check the times at the top of the plan. For today's plan, *View on Today* shows the blocks
+between the appointments. When the day changes, tap one there and change the
 lines. Nothing rings when one begins; a to-do with a time does. The plan is a bullet in that day of the journal, so agents see
 it only when they may see the journal. It does not count as something that you wrote that day.
 

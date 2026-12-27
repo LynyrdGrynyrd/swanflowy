@@ -282,6 +282,13 @@ test('Today says at once that reminders are off, and does not move when the phon
   await phone.reload();
   await expect(hint).toBeVisible();
   expect(await first(phone)).toContain('Reminders are off on this device.');
+  const choices = await Promise.all(['Turn on', 'Leave them off'].map(async (name) => {
+    const button = phone.getByRole('button', { name, exact: true });
+    const rect = (await button.boundingBox())!;
+    expect(rect.height).toBeGreaterThanOrEqual(44);
+    return rect;
+  }));
+  expect(choices[0]!.y).toBe(choices[1]!.y);
   // It was allowed elsewhere in the app. Then it is not there for a moment either.
   await phone.goto(`${server.url}/#/`);
   await phone.reload();
