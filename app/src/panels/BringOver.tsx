@@ -2,14 +2,44 @@ import { useLayoutEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { fromJournalTable, fromTodoist, insertTrees, isDay, link, preparingOutline, remove, ROOT, searchLink, type Draft, type TodoistData, type Tree } from '@swanflowy/core';
 import { go, openBullet } from '../address.ts';
-import { bringBack } from '../data/copy.ts';
-import { api, outline, saveImport } from '../data/engine.ts';
+import { bringBack, reviewCopy, type CopyReview } from '../data/copy.ts';
+import { api, outline, saveImport, useOutlineVersion } from '../data/engine.ts';
 import { chooseFiles } from '../data/files.ts';
 import { readKeep } from '../data/keep.ts';
 import { undo } from '../outline/actions.ts';
 import { inPieces } from '../pieces.ts';
 import { PLACES } from '../places.ts';
 import { fail, toast } from '../ui.ts';
+import { Veil } from '../Veil.tsx';
+
+const count = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+
+function Review({ plan, cancel, restore }: { plan: CopyReview; cancel: () => void; restore: () => void }) {
+  const stale = useOutlineVersion() !== plan.version;
+  const { bullets, inTrash, fills, damaged, blocked, packed } = plan;
+  return (
+    <Veil close={cancel}>
+      <div role="dialog" className="dialog ask stack" aria-labelledby="review-copy">
+        <h2 id="review-copy">Restore this ZIP?</h2>
+        {stale ? <p role="alert">The outline changed. Choose the ZIP again to review it.</p> : (
+          <>
+            <p>{bullets ? `${count(bullets, 'new bullet')}. ` : 'No new bullets. '}
+              {inTrash > 0 && `${inTrash.toLocaleString()} will go to Trash. `}
+              {count(packed.size, 'file')} in the ZIP.</p>
+            {fills > 0 && <p>Missing notes or files will be added to existing days and lists.</p>}
+            {damaged > 0 && <p className="error">{count(damaged, 'damaged bullet')} will be left out.</p>}
+            {blocked > 0 && <p className="error">{count(blocked, 'bullet')} will be left out because the original list is gone.</p>}
+            <p>Existing edits stay as they are. Keep the ZIP until you’ve checked the result.</p>
+          </>
+        )}
+        <div className="buttons">
+          <button onClick={cancel}>{stale ? 'Close' : 'Cancel'}</button>
+          {!stale && <button className="primary" onClick={restore}>Restore from ZIP</button>}
+        </div>
+      </div>
+    </Veil>
+  );
+}
 
 /** Everything that is imported goes into one new bullet, to sort out from there. */
 function put(name: string, trees: Tree[], message: (bullets: number) => string, note?: (id: string) => string) {
@@ -23,6 +53,7 @@ function put(name: string, trees: Tree[], message: (bullets: number) => string, 
 
 export function BringOver({ hasServer }: { hasServer: boolean }) {
   const [busy, setBusy] = useState('');
+  const [plan, setPlan] = useState<CopyReview>();
   const [loading, setLoading] = useState<AbortController>();
   useLayoutEffect(() => () => loading?.abort(), [loading]);
   const during = (text: string, work: () => Promise<void>) => {
@@ -83,17 +114,22 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
     put('Google Keep', trees, () => `Imported ${tasks} ${tasks === 1 ? 'note' : 'notes'}${missing ? '. ' + left : ''}`,
       (id) => missing ? `${left}. ${link('Show affected notes', searchLink('"Missing from Keep"', id))}. ${help}` : '');
   };
-  const copy = async (file: File) => {
-    const { bullets, files, damaged, damagedFiles, missing } = await bringBack(file, setBusy);
-    if (bullets) go(PLACES.outline.to);
+  const copy = async (review: CopyReview) => {
+    setPlan(undefined);
+    const { bullets, inTrash, damaged, blocked, fills } = review;
+    const { files, damagedFiles, missing, canUndo } = await bringBack(review, setBusy);
+    if (bullets) go(inTrash === bullets ? PLACES.trash.to : PLACES.outline.to);
     const left = [
+      inTrash && `${inTrash.toLocaleString()} in Trash`,
+      blocked && `${count(blocked, 'bullet')} left in the ZIP because the original list is gone`,
       damaged && `${damaged} damaged ${damaged === 1 ? 'bullet' : 'bullets'} left out`,
       damagedFiles && `${damagedFiles} damaged ${damagedFiles === 1 ? 'file' : 'files'} left out`,
       missing && `${missing} ${missing === 1 ? 'file was' : 'files were'} not in it`,
     ].filter(Boolean);
     const back = [bullets && `${bullets} ${bullets === 1 ? 'bullet' : 'bullets'}`, files && `${files} ${files === 1 ? 'file' : 'files'} of bullets that are here`].filter(Boolean);
-    const what = back.length ? `Brought back ${back.join(' and ')}` : 'All of that copy is here already, or in the trash';
-    toast([what, ...left].join('. '), bullets ? { label: 'Undo', run: undo } : undefined, 12_000);
+    const what = back.length ? `Brought back ${back.join(' and ')}` : fills ? 'Added missing notes or files'
+      : left.length ? 'No new bullets or files' : 'All of that copy is here already, or in the trash';
+    toast([what, ...left].join('. '), canUndo ? { label: 'Undo', run: undo } : undefined, 12_000);
   };
   const journal = async (file: File) => {
     const { drafts, days, skipped } = fromJournalTable(outline, await file.text());
@@ -116,11 +152,12 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
   };
   return (
     <div className="transfer">
-      <p>What you import goes into one new bullet, or into the days of your journal. You can undo it, and nothing changes in the other app.</p>
+      {plan && <Review plan={plan} cancel={() => setPlan(undefined)} restore={() => during('Restoring…', () => copy(plan))} />}
+      <p>Restore a Swanflowy copy or import from another app. Nothing changes in the other app.</p>
       <details name="import">
         <summary>From a copy of Swanflowy</summary>
-        <p>The .zip from <i>Save a copy</i>. Everything goes back to where it was. What you have here stays as it is.</p>
-        <button className="primary" disabled={busy !== ''} onClick={() => chooseFiles(([file]) => during('Reading…', () => copy(file!)), { accept: '.zip,application/zip', multiple: false })}>{busy || 'Choose the copy'}</button>
+        <p>Choose the ZIP from <i>Save a copy</i> to review what’s missing. Deleted lists stay in Trash.</p>
+        <button className="primary" disabled={busy !== ''} onClick={() => chooseFiles(([file]) => during('Reading…', async () => setPlan(await reviewCopy(file!))), { accept: '.zip,application/zip', multiple: false })}>{busy || 'Choose the copy'}</button>
       </details>
       <details name="import">
         <summary>From Todoist</summary>

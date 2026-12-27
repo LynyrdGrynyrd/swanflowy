@@ -81,13 +81,25 @@ export async function checkMissingFiles() {
   await updateMissing(new Map(), found);
 }
 
-/** Puts what is in a copy and not here back in its place. `files` are those of bullets that are here. */
-export async function bringBack(zip: File, tell: (text: string) => void): Promise<{ bullets: number; files: number; damaged: number; damagedFiles: number; missing: number }> {
+/** Read only the outline and archive directory. Canceling leaves even the file cache untouched. */
+export async function reviewCopy(zip: File) {
   const entries = await readZip(zip);
   const main = entries.find((e) => e.name === OUTLINE);
   if (!main) throw new Error('That is not a copy that Swanflowy made');
-  const { drafts, bullets, damaged } = fromCopy(outline, await (await main.read()).text());
-  const packed = new Map(entries.map((e) => [e.name.split('/')[1], e]));
+  const plan = fromCopy(outline, await (await main.read()).text());
+  const packed = new Map(entries.filter((e) => e.name.startsWith('files/')).map((e) => [e.name.split('/')[1], e]));
+  const fills = plan.drafts.filter((d) => d.t === 'restore' && d.fill).length;
+  return { ...plan, fills, packed, version: outline.version };
+}
+
+export type CopyReview = Awaited<ReturnType<typeof reviewCopy>>;
+
+/** Puts back only what was reviewed. `files` counts repairs to bullets already here. */
+export async function bringBack({ drafts, packed, version }: CopyReview, tell: (text: string) => void) {
+  const check = () => {
+    if (version !== outline.version) throw new Error('The outline changed. Choose the ZIP again to review it.');
+  };
+  check();
   const refs = new Map(drafts.flatMap((d) => filesIn(d).map((f) => [f.hash, { id: d.id, type: f.type }] as const)));
   // A bullet can be here without its file, when the server lost that or it was damaged in the copy before this one.
   const here = new Map<string, { id: string; type: string }>();
@@ -103,6 +115,7 @@ export async function bringBack(zip: File, tell: (text: string) => void): Promis
   }
   let [i, files, damagedFiles, missing] = [0, 0, 0, 0];
   const wanted = [...refs, ...here];
+  const blobs = new Map<string, Blob>();
   for (const [hash, { id, type }] of wanted) {
     if (i++ % 10 === 0) tell(`Reading file ${i} of ${wanted.length}…`);
     // Even a new bullet can refer to a file already here. Never overwrite it with unchecked bytes.
@@ -119,14 +132,17 @@ export async function bringBack(zip: File, tell: (text: string) => void): Promis
       if (here.has(hash) || await isLost(hash)) lost.set(hash, id);
       continue;
     }
-    await disk.putBlob(hash, new Blob([file], { type }), true);
+    blobs.set(hash, new Blob([file], { type }));
     found.add(hash);
     if (here.has(hash)) files++;
   }
-  outline.run(drafts);
+  check();
+  if (blobs.size) await disk.restoreBlobs(blobs, check);
+  const inverse = outline.run(drafts);
+  const after = outline.searchVersion;
   await updateMissing(lost, found);
   if (wanted.length) await uploadNew();
-  return { bullets, files, damaged, damagedFiles, missing };
+  return { files, damagedFiles, missing, canUndo: inverse.length > 0 && after === outline.searchVersion };
 }
 
 /** This device reads its own copy first, even when the server still has a good one. */
@@ -138,4 +154,4 @@ async function isLost(hash: string): Promise<boolean> {
   return there === null ? !local : !there;
 }
 
-const filesIn = (d: Draft): FileRef[] => (d.t === 'create' ? d.node.files : d.t === 'file+' ? [d.file] : []);
+const filesIn = (d: Draft): FileRef[] => d.t === 'restore' ? d.node.files : [];

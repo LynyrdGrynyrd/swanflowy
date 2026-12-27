@@ -320,6 +320,23 @@ export class Disk {
     await tx.done;
   }
 
+  /** A failed restore must not leave the first few files waiting to upload. */
+  async restoreBlobs(files: ReadonlyMap<string, Blob>, check: () => void) {
+    const db = await this.connect();
+    if (this.stopped) throw new Error('Reload the page before restoring the copy.');
+    check();
+    const tx = db.transaction('blobs', 'readwrite');
+    heard(tx);
+    try {
+      for (const [hash, blob] of files) await tx.store.put({ hash, blob, upload: 1, used: Date.now() });
+      check();
+      await tx.done;
+    } catch (error) {
+      try { tx.abort(); } catch { /* already finished */ }
+      throw error;
+    }
+  }
+
   async uploadCount(): Promise<number> {
     return (await this.connect()).countFromIndex('blobs', 'upload', 1);
   }
