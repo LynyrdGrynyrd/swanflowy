@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { create, formatDate, insertTrees, moveTo, orderAfter, Outline, purge, remove, ROOT, type SyncResponse, type Version } from '@swanflowy/core';
+import { blankNode, create, formatDate, insertTrees, moveTo, orderAfter, Outline, purge, remove, ROOT, type Op, type RestoreOp, type SyncResponse, type Version } from '@swanflowy/core';
 import { Agents } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
@@ -202,6 +202,40 @@ describe('syncing over http', () => {
     await call('/api/sync', { json: request, token });
     await sync(a, token);
     expect(texts(a)).toEqual(['one two']);
+  });
+
+  it('only undoes rows the ZIP actually inserted, even after a retry and a server restart', async () => {
+    const token = await setUp();
+    const send = async (ops: Op[]) => {
+      const reply = await call('/api/sync', { token, json: { epoch: null, cursor: 0, ops } });
+      expect(reply.status).toBe(200);
+      const response = await reply.json() as SyncResponse;
+      expect(response.refused).toEqual([]);
+      return response.cursor;
+    };
+    const device = new Outline();
+    const existing = add(device, 'On the server');
+    await sync(device, token);
+    const restore = (id: string): RestoreOp => ({
+      op: 'zip-' + id, t: 'restore', id, ts: 10, node: blankNode(id, ROOT, 'a0', { text: 'From the ZIP' }),
+    });
+    const copy = [existing, 'changed', 'list', 'new'].map(restore);
+    expect(await send(copy)).toBe(4);
+    expect(await send(copy)).toBe(4);
+    await sync(device, token);
+    device.run([{ t: 'text', id: 'changed', f: 'text', base: 'From the ZIP', v: 'New words' }]);
+    add(device, 'Unseen child', 'list');
+    await sync(device, token);
+    await stop();
+    await start();
+    const undo = copy.map((op) => ({ ...op, reverse: op.op, op: 'undo-' + op.id, node: { ...op.node, deleted: 20 } }));
+    expect(await send(undo)).toBe(7);
+    expect(db.get(existing)).toMatchObject({ text: 'On the server', deleted: null });
+    expect(db.get('changed')).toMatchObject({ text: 'New words', deleted: null });
+    expect(db.get('list')?.deleted).toBeNull();
+    expect(db.get('new')?.deleted).toBe(20);
+    expect(await send([{ ...restore('new'), op: 'redo', reverse: 'undo-new' }])).toBe(8);
+    expect(db.get('new')?.deleted).toBeNull();
   });
 
   it('handles an outline larger than one page, and survives a restart', async () => {
