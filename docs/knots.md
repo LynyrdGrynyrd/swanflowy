@@ -287,3 +287,5 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
   Quick add and offer to open it, without showing its words. A draft being edited in another tab stays there.
 - After leaving search, its result count was still in the live region on the next page. Remove the count only
   if nothing else has been announced since.
+- On each keystroke, the list of links back to the open bullet checked the parents of every tagged bullet.
+  Look for the link first. Only a match needs a walk up the tree to see if it is in the trash.

@@ -5,6 +5,25 @@ import { readZip } from '../app/src/data/zip.ts';
 import { makeZip } from '../app/test/make-zip.ts';
 import { attach, bullet, choose, expect, expectOutline, outlineOf, part, PASSWORD, PNG, synced, test, TestServer, write } from './fixtures.ts';
 
+test('a slow outline file shows that it is being read and cannot be chosen twice', async ({ app, server }) => {
+  await app.goto(`${server.url}/#/settings`);
+  await part(app, 'Bring things over');
+  await app.getByText('From WorkFlowy').click();
+  await app.evaluate(() => {
+    const read = File.prototype.text;
+    File.prototype.text = async function () {
+      await new Promise<void>((done) => addEventListener('continue-reading', () => done(), { once: true }));
+      return read.call(this);
+    };
+  });
+  const button = app.getByRole('button', { name: 'Import OPML or text' });
+  await choose(app, () => button.click(), { name: 'empty.txt', mimeType: 'text/plain', buffer: Buffer.from(' ') });
+  await expect(app.getByRole('button', { name: 'Reading…' })).toBeDisabled();
+  await app.evaluate(() => dispatchEvent(new Event('continue-reading')));
+  await expect(app.locator('.toast')).toContainText('There are no bullets in that file');
+  await expect(button).toBeEnabled();
+});
+
 test('import a Google Keep export as it is, pictures included', async ({ app, server }) => {
   const note = (n: object) => JSON.stringify({ isTrashed: false, isArchived: false, isPinned: false, userEditedTimestampUsec: 1.7e15, createdTimestampUsec: 1.6e15, ...n });
   const zip = makeZip({

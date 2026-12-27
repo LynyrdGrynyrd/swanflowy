@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { addTo, finish, fromText, INBOX, insertTrees, linkMention, mentioning, mirror, nodeLink, NOTES, Outline, remove, ROOT } from '../src/index.ts';
 
 const outline = (text: string) => {
@@ -11,6 +11,23 @@ const idOf = (o: Outline, text: string) => [...o.walk()].find((n) => n.text.star
 const found = (o: Outline, id: string) => finish(mentioning(o, id)).map((node) => {
   const [draft] = linkMention(o, node, id);
   return draft?.t === 'text' && draft.v.replace(`](${nodeLink(id)})`, '}').replace(/\[(?=[^[]*\})/, '{');
+});
+
+it('checks the parents of actual links, leaving unrelated tags alone', () => {
+  const o = outline('- Train\n- Timetable\n- Archive\n  - Tickets\n- Packing #trip\n- Platform');
+  const train = idOf(o, 'Train');
+  const packing = idOf(o, 'Packing');
+  const link = `[Train](${nodeLink(train)})`;
+  // Introduce the links out of order. One is in a note, one points to itself and one is in the trash.
+  for (const name of ['Platform', 'Train', 'Tickets', 'Timetable']) {
+    const f = name === 'Timetable' ? 'note' : 'text';
+    const node = o.get(idOf(o, name))!;
+    o.run([{ t: 'text', id: node.id, f, base: node[f], v: `${node[f]} ${link}` }]);
+  }
+  o.run(remove(o, [idOf(o, 'Archive')]));
+  const checked = vi.spyOn(o, 'isDeleted');
+  expect(o.linkedFrom(train).map((n) => n.text)).toEqual(['Timetable', `Platform ${link}`]);
+  expect(checked).not.toHaveBeenCalledWith(packing);
 });
 
 describe('what mentions a bullet without a link', () => {
