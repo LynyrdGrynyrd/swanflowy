@@ -388,7 +388,7 @@ test('a page as one file, for somebody without Swanflowy', async ({ app, browser
   await app.locator('.title .more').click();
   const [saved] = await Promise.all([app.waitForEvent('download'), app.getByRole('menuitem', { name: 'Share as a file' }).click()]);
   expect(saved.suggestedFilename()).toBe('Weekend.html');
-  await expect(app.locator('.toast')).toContainText('Any browser opens it');
+  await expect(app.locator('.toast')).toContainText('File prepared. Check your downloads. Any browser opens it');
 
   const file = info.outputPath(saved.suggestedFilename());
   await saved.saveAs(file);
@@ -450,7 +450,7 @@ test('years with somebody: everything in full size, in a folder with a page that
     return { folder, names };
   };
   const { folder, names } = await save(app);
-  await expect(app.locator('.toast')).toHaveText('Saved to your downloads. Unpack it, then open the page in it.');
+  await expect(app.locator('.toast')).toHaveText('File prepared. Check your downloads. Unpack it, then open the page in it.');
   const today = formatDate(new Date());
   expect(names).toEqual(['Kim.html', `files/${today} 001 100% #1_.png`, `files/${today} 002 100% #1_.png`, `files/${today} 003 laugh.wav`, `files/${today} 004 .._plan.pdf`]);
   // The photo is the one that was taken, not a smaller copy.
@@ -485,7 +485,7 @@ test('years with somebody: everything in full size, in a folder with a page that
   await expect(bullet(laptop, 'First tooth').locator('img')).toHaveCount(2);
   await laptop.context().setOffline(true);
   const second = await save(laptop);
-  await expect(laptop.locator('.toast')).toHaveText('Saved to your downloads. Unpack it, then open the page in it. 2 files are not in it: not on this device. What is completed is not in it, because it is hidden.');
+  await expect(laptop.locator('.toast')).toHaveText('File prepared. Check your downloads. Unpack it, then open the page in it. 2 files are not in it: not on this device. What is completed is not in it, because it is hidden.');
   expect(second.names).toHaveLength(3);
   const html = await readFile(resolve(second.folder, 'Kim.html'), 'utf8');
   expect(html).toContain('laugh.wav is not included');
