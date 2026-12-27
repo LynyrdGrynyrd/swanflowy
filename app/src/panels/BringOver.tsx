@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { fromJournalTable, fromTodoist, insertTrees, isDay, link, preparingOutline, remove, ROOT, searchLink, type Draft, type TodoistData, type Tree } from '@swanflowy/core';
-import { go, openBullet, START } from '../address.ts';
+import { go, openBullet } from '../address.ts';
 import { bringBack } from '../data/copy.ts';
 import { api, outline, saveImport } from '../data/engine.ts';
 import { chooseFiles } from '../data/files.ts';
@@ -85,7 +85,7 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
   };
   const copy = async (file: File) => {
     const { bullets, files, damaged, damagedFiles, missing } = await bringBack(file, setBusy);
-    if (bullets) go(START);
+    if (bullets) go(PLACES.outline.to);
     const left = [
       damaged && `${damaged} damaged ${damaged === 1 ? 'bullet' : 'bullets'} left out`,
       damagedFiles && `${damagedFiles} damaged ${damagedFiles === 1 ? 'file' : 'files'} left out`,

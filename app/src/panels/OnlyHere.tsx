@@ -68,7 +68,7 @@ export function SaveCopy({ children }: { children?: React.ReactNode }) {
   );
 }
 
-/** A phone without a server has the only copy of what is written on it. Once a week, ask for one somewhere else. */
+/** Once a week, remind people without a server to keep a copy off the phone. */
 export function OnlyHere() {
   const alone = useStore(sync, (s) => s.state === 'local');
   const first = useSyncExternalStore(outline.subscribe, () => {
@@ -85,8 +85,13 @@ export function OnlyHere() {
   return (
     <div className="banner" role="status">
       <p>
-        <b>What you write is only on this phone.</b>{' '}
-        {!missing && <>{last ? `Your last copy is from ${describeMoment(last, false)}.` : 'When it is lost, so is everything in here.'} Save a copy somewhere else, such as Google Drive.</>}
+        <b>Your changes stay on this phone.</b>{' '}
+        {!missing && (
+          <>
+            {last ? `Your last copy is from ${describeMoment(last, false)}. ` : ''}
+            Save a copy somewhere private off this phone. To restore it, open Settings → Bring things over.
+          </>
+        )}
       </p>
       <SaveCopy><button onClick={wait}>Ask me next week</button></SaveCopy>
     </div>

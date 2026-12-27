@@ -391,6 +391,7 @@ test('a copy of everything brings back what was lost, photos too', async ({ app,
   try {
     const context = await app.context().browser()!.newContext();
     const other = await context.newPage();
+    await other.setViewportSize({ width: 360, height: 740 });
     await context.request.post(`${empty.url}/api/setup`, { data: { password: PASSWORD, code: empty.code, device: 'New' }, headers: { 'x-swanflowy': '1' } });
     await other.goto(`${empty.url}/#/`);
     await other.waitForSelector('.outline');
@@ -403,7 +404,8 @@ test('a copy of everything brings back what was lost, photos too', async ({ app,
     };
     await bring();
     await expect(other.locator('.toast')).toContainText('Brought back 3 bullets');
-    await other.goto(`${empty.url}/#/`);
+    await expect(bullet(other, 'Trip')).toBeVisible();
+    await other.reload();
     await expect.poll(async () => (await outlineOf(other)).sort()).toEqual(['  Pack', 'House', 'Mine', 'Trip']);
     await expect(bullet(other, 'Pack').locator('img')).toBeVisible();
     await bring();
