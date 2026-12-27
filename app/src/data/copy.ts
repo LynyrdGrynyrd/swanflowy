@@ -10,7 +10,7 @@ const OUTLINE = 'swanflowy.json';
 /** Whether a file is still what it was when it was attached. Its name says that, but browsers can only work it out over https. */
 const isWhole = async (file: Blob, hash: string) => !crypto.subtle || (await hashOf(file).catch(() => null)) === hash;
 
-/** Saves a copy where the owner wants it. `missing` files could not be read, or are damaged. */
+/** Prepares a copy. `missing` files could not be read, or are damaged. */
 export async function saveCopy(tell: (text: string) => void): Promise<{ saved: boolean; missing: string[] }> {
   const files = [
     { name: OUTLINE, blob: new Blob([toCopy(outline)]) },
@@ -24,7 +24,7 @@ export async function saveCopy(tell: (text: string) => void): Promise<{ saved: b
     if (blob && (await isWhole(blob, ref.hash))) files.push({ name: `files/${ref.hash}/${fileName(ref.name)}`, blob });
     else missing.push(ref.name);
   }
-  tell('Saving…');
+  tell('Preparing…');
   return { saved: await saveFile(`swanflowy-${formatDate(new Date())}.zip`, await writeZip(files)), missing };
 }
 

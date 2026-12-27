@@ -9,20 +9,18 @@ import { fail, save, saved, toast, ui } from '../ui.ts';
 const WEEK = 7 * DAY;
 /** Ask right away at this many bullets. Smaller outlines get a week from the oldest saved bullet. */
 const ENOUGH = 20;
-// A download link cannot tell us whether the browser kept the file.
-const SAVED = isNative
-  ? crypto.subtle ? 'Saved a copy of everything' : 'Saved a copy. Use https to check the files.'
-  : 'Copy prepared. Check your downloads.' + (crypto.subtle ? '' : ' Use https to check the files.');
+// Neither a download link nor the Android share sheet confirms that the destination kept the file.
+const CHECK = isNative ? 'Check the other app for the .zip.' : 'Check your downloads.';
+const PREPARED = `Copy prepared. ${CHECK}` + (crypto.subtle ? '' : ' Use https to check the files.');
 
-/** Older versions recorded the date even when files were missing. Keep the count but not the names between visits. */
-const copied = Number(saved('copied'));
+/** Older versions recorded dates even for incomplete copies. Only use them to time the reminder. */
 export const copies = createStore({
-  last: copied, complete: copied === Number(saved('lastComplete')), missing: Number(saved('copyMissing')), busy: '', names: [] as string[],
+  last: Number(saved('copied')), missing: Number(saved('copyMissing')), busy: '', names: [] as string[],
 });
 
 async function copy() {
   if (copies.get().busy) return;
-  if (ui.get().toast?.text === SAVED) ui.set({ toast: null });
+  if (ui.get().toast?.text === PREPARED) ui.set({ toast: null });
   copies.set({ busy: 'Reading…' });
   try {
     const { saved: done, missing } = await saveCopy((busy) => copies.set({ busy }));
@@ -31,10 +29,8 @@ async function copy() {
     if (!missing.length) {
       const last = Date.now();
       save('copied', String(last));
-      const complete = isNative && !!crypto.subtle;
-      if (complete) save('lastComplete', String(last));
-      copies.set({ last, complete });
-      toast(SAVED);
+      copies.set({ last });
+      toast(PREPARED);
     }
     copies.set({ missing: missing.length, names: missing });
   } catch (error) {
@@ -45,18 +41,15 @@ async function copy() {
 }
 
 export function SaveCopy({ children }: { children?: React.ReactNode }) {
-  const { busy, missing, names, last, complete } = useStore(copies, (s) => s);
+  const { busy, missing, names, last } = useStore(copies, (s) => s);
   const local = useStore(sync, (s) => s.state === 'local');
   return (
     <>
       {missing > 0 && (
         <p className="error" role="alert" style={{ overflowWrap: 'anywhere' }}>
-          <b>{isNative ? 'Saved' : 'Copy prepared'} with {missing} {missing === 1 ? 'file' : 'files'} missing.</b>{' '}
+          <b>Copy prepared with {missing} {missing === 1 ? 'file' : 'files'} missing.</b>{' '}
           {names.length > 0 && `${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''}. `}
-          {!last ? 'No complete copy yet.'
-            : !isNative ? `Earlier copy prepared ${describeMoment(last, false)}. Check your downloads.`
-            : complete ? `Last complete copy: ${describeMoment(last, false)}.`
-            : `Earlier copy: ${describeMoment(last, false)}. It may be incomplete.`}{' '}
+          {last ? `Earlier copy prepared ${describeMoment(last, false)}. It may be incomplete. ${CHECK} ` : 'No earlier copy recorded. '}
           {local ? 'Bring the files back from another copy, then try again.' : 'Reconnect or bring the files back from another copy, then try again.'}
         </p>
       )}
@@ -88,7 +81,7 @@ export function OnlyHere() {
         <b>Your changes stay on this phone.</b>{' '}
         {!missing && (
           <>
-            {last ? `Your last copy is from ${describeMoment(last, false)}. ` : ''}
+            {last ? `Last prepared ${describeMoment(last, false)}. ` : ''}
             Save a copy somewhere private off this phone. To restore it, open Settings → Bring things over.
           </>
         )}

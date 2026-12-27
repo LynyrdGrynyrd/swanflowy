@@ -26,7 +26,7 @@ export function SettingsPage() {
   const state = useStore(sync, (s) => s.state);
   const hasServer = state !== 'local';
   const { last, missing } = useStore(copies, (s) => s);
-  const lastCopy = last ? `Last copy ${describeMoment(last, false)}` : 'No copy yet';
+  const lastCopy = last ? `Last prepared ${describeMoment(last, false)}` : 'No copy prepared yet';
   useEffect(() => () => ui.set({ part: '' }), []);
   const themes: Record<Theme, string> = { auto: 'Like the device', light: 'Light', dark: 'Dark' };
   return (

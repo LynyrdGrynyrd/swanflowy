@@ -181,7 +181,7 @@ export function useFileUrl(ref: FileRef): { url?: string; error?: string } {
 /** A large file goes to Android in pieces. Each is a multiple of three bytes, so that they fit together in base64. */
 const PIECE = 3 * 1024 * 1024;
 
-/** Hands a file to the user: a download in the browser, the share sheet on Android. False when that was dismissed. */
+/** Starts a download or opens Android’s share sheet. Even a canceled share can resolve after the app stops. */
 export async function saveFile(name: string, blob: Blob): Promise<boolean> {
   if (isNative) {
     const directory = Directory.Cache;

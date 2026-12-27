@@ -445,7 +445,7 @@ test('a copy of everything brings back what was lost, photos too', async ({ app,
   }
 });
 
-test('a partial copy keeps the last complete date and can be tried again after reconnecting', async ({ app, server, device }) => {
+test('a partial copy keeps the previous preparation date and can be tried again after reconnecting', async ({ app, server, device }) => {
   const save = async (name: string) => {
     const [download] = await Promise.all([app.waitForEvent('download'), app.getByRole('button', { name, exact: true }).click()]);
     return readZip(new Blob([new Uint8Array(readFileSync(await download.path()))]));
@@ -502,6 +502,7 @@ async function phoneOnly(page: Page, server: TestServer, cancelFirst = false) {
             sessionStorage.setItem('canceled', 'yes');
             throw new Error('Canceled');
           }
+          if (method === 'share') return { activityType: 'test.files' };
           return { done: [], uri: 'file:///copy.zip', state: 'granted' };
         },
       },
@@ -535,11 +536,16 @@ test('a phone with just a few notes asks after a week and waits a week after a s
   await reopen(14);
   await expect(later).toBeVisible();
   await page.getByRole('button', { name: 'Save a copy' }).click();
-  await expect(page.locator('.toast')).toContainText('Saved a copy of everything');
+  await expect(page.locator('.toast')).toHaveText('Copy prepared. Check the other app for the .zip.');
+  expect(await page.evaluate(() => localStorage.getItem('swanflowy.lastComplete'))).toBeNull();
+  await page.goto(`${server.url}/#/settings`);
+  await expect(page.getByText(/^Last prepared /)).toBeVisible();
+  await page.goto(`${server.url}/#/`);
   await reopen(20);
   await expect(later).toHaveCount(0);
   await reopen(21);
   await expect(later).toBeVisible();
+  await expect(page.locator('.banner')).toContainText('Last prepared');
 });
 
 test('a phone with no server keeps asking after a canceled or incomplete copy', async ({ page, server }) => {
@@ -565,11 +571,16 @@ test('a phone with no server keeps asking after a canceled or incomplete copy', 
   await save.click();
   await expect(page.locator('.banner [role=alert]')).toContainText('receipt.txt');
   await page.reload();
-  await expect(page.locator('.banner [role=alert]')).toContainText('No complete copy yet');
-  // An earlier version saved the date even when it could not include every file.
-  await page.evaluate(() => localStorage.setItem('swanflowy.copied', String(Date.now() - 14 * 86_400_000)));
+  await expect(page.locator('.banner [role=alert]')).toContainText('Copy prepared with 1 file missing');
+  // Older versions marked a copy complete without knowing whether the other app kept it.
+  const previous = String(Date.now() - 14 * DAY);
+  await page.evaluate((date) => {
+    localStorage.setItem('swanflowy.copied', date);
+    localStorage.setItem('swanflowy.lastComplete', date);
+  }, previous);
   await page.reload();
-  await expect(page.locator('.banner [role=alert]')).toContainText('Earlier copy');
+  await expect(page.locator('.banner [role=alert]')).toContainText('Earlier copy prepared');
+  await expect(page.locator('.banner [role=alert]')).toContainText('Check the other app for the .zip.');
   await expect(page.locator('.banner [role=alert]')).not.toContainText('Last complete copy');
   // The phone still has bytes under the right name, of the right length, but they are damaged.
   await page.evaluate((hash) => new Promise<void>((done, fail) => {
@@ -584,10 +595,12 @@ test('a phone with no server keeps asking after a canceled or incomplete copy', 
   }), hash);
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('.banner [role=alert]')).toContainText('receipt.txt');
+  expect(await page.evaluate(() => localStorage.getItem('swanflowy.copied'))).toBe(previous);
   await bring({ [`files/${hash}/receipt.txt`]: 'receipt' });
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.locator('.toast')).toContainText('Saved a copy of everything');
-  expect(await page.evaluate(() => localStorage.getItem('swanflowy.lastComplete'))).toBeTruthy();
+  await expect(page.locator('.toast')).toHaveText('Copy prepared. Check the other app for the .zip.');
+  expect(await page.evaluate(() => localStorage.getItem('swanflowy.lastComplete'))).toBe(previous);
+  expect(await page.evaluate(() => Number(localStorage.getItem('swanflowy.copied')))).toBeGreaterThan(Number(previous));
   await expect(page.locator('.banner')).toHaveCount(0);
   const data = await page.evaluate(() => sessionStorage.getItem('archive')!);
   const files = await readZip(new Blob([new Uint8Array(Buffer.from(data, 'base64'))]));
