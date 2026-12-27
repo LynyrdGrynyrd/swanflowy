@@ -1,4 +1,4 @@
-import { fileName, formatDate, fromCopy, ROOT, toCopy, toOpml, type Draft, type FileRef } from '@swanflowy/core';
+import { fileName, formatDate, fromCopy, PRIVATE, ROOT, toCopy, toOpml, type Draft, type FileRef } from '@swanflowy/core';
 import { ApiError } from './api.ts';
 import { api, connected, disk, outline, sync } from './engine.ts';
 import { hashOf, loadFile, saveFile, uploadNew } from './files.ts';
@@ -40,7 +40,8 @@ function showMissing(refs: Missing, saved = true) {
     const file = outline.get(id)?.files.find((f) => f.hash === hash);
     if (file) {
       tracked.set(hash, id);
-      names.push(file.name);
+      // The warning follows the reader onto every page, even outside Private.
+      names.push(outline.isDeleted(id) ? 'File in the trash' : outline.isInside(id, PRIVATE) ? 'File in Private' : file.name);
     }
   }
   sync.set({ missingAfterRestore: names, restoreWarningSaved: saved });

@@ -70,6 +70,22 @@ test('a file in another copy can already be on the server or arrive later', asyn
   await expectOutline(app, 'Trip');
 });
 
+test('missing filenames in Private stay out of the global restore warning', async ({ app, server }) => {
+  const hash = createHash('sha256').update('file').digest('hex');
+  const file = { id: 'note', name: 'private-note.txt', type: 'text/plain', size: 4, hash };
+  const nodes = [blankNode('private', ROOT, 'a0', { text: 'Private' }), blankNode('note', 'private', 'a0', { text: 'Note', files: [file] })];
+  const buffer = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }) });
+  await app.goto(server.url + '/#/settings');
+  await part(app, 'Bring things over');
+  await app.getByText('From a copy of Swanflowy').click();
+  await choose(app, () => app.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'partial.zip', mimeType: 'application/zip', buffer });
+  const warning = app.locator('.banner[role=alert]');
+  await expect(warning).toContainText('File in Private');
+  await app.reload();
+  await expect(warning).toContainText('File in Private');
+  await expect(warning).not.toContainText('private-note.txt');
+});
+
 test('a failed write of the missing-file warning does not turn an import into a retry', async ({ app, server }) => {
   const hash = createHash('sha256').update('file').digest('hex');
   const file = { id: 'note', name: 'note.txt', type: 'text/plain', size: 4, hash };
