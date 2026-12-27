@@ -199,9 +199,12 @@ You can save one at any time under *Settings → Copy and export → Save a copy
 without saving the file. Check the other app for the .zip and open it before relying on it. Keep it somewhere private
 off the phone. Anyone with the file can read it.
 
-On a new phone, use *Settings → Bring things over → From a copy of Swanflowy*. It adds what is missing without changing
-what is there. After restoring bullets, the app opens *Home*. Before retiring the old phone, open a few notes and their
-attached files on the new one.
+On a new phone, use *Settings → Bring things over → From a copy of Swanflowy*. Choose the ZIP, review the counts
+and select *Restore from ZIP*. Deleted lists go to *Trash* with their contents. You can restore a list there
+when you want it back on *Home*. [How a restore works](docs/guide.md#bring-things-over).
+
+If you sync, update the server first. Until it understands the new restore, the updated app keeps edits on the
+device. Keep the ZIP and the old phone until you have checked the lists and opened a few attachments on the new one.
 
 **In the course of 2027, Android begins to refuse apps whose maker is not registered with Google**, and their updates too. To go
 on with this one, turn on *Developer options* and choose *Settings → System → Developer options → Allow apps from unverified

@@ -289,3 +289,16 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
   if nothing else has been announced since.
 - On each keystroke, the list of links back to the open bullet checked the parents of every tagged bullet.
   Look for the link first. Only a match needs a walk up the tree to see if it is in the trash.
+
+## Restoring a ZIP when another device has newer work
+
+- Normal typing in a deleted list can bring it back. Restoring a ZIP used to do the same thing, even if the
+  deletion was still on its way to the device. Sync version 6 gives restores their own edit. The server checks
+  each row against the current tree. Old edits and old ZIP files still read as before.
+- Send parents before children and originals before mirrors. A deleted list needs just one deletion at the top.
+  An empty day shown in the journal can be a preview. Treat it as missing until someone writes in it.
+- Acknowledging a restore may mean the bullet was already there. Only an insertion gets an Undo receipt in
+  `applied_ops`. The operation ID and server revision have to match, and a list with a new child stays visible.
+  Redo gets the same check. Receipts expire along with the other operation IDs.
+- Keep later edits waiting until the last sync page. If a purged parent prevented a child from being added,
+  save new words and files in that child under the nearest surviving parent. Leave the rest in the ZIP.
