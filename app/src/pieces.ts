@@ -7,7 +7,7 @@ const PIECE = 5;
  * Does long work in pieces, so that typing stays smooth meanwhile. What fits in the first piece is done before this
  * returns. The function it returns stops the work.
  */
-export function inPieces<T>(steps: Steps<T>, done: (result: T) => void): () => void {
+export function inPieces<T>(steps: Steps<T>, done: (result: T) => void, failed?: (error: unknown) => void): () => void {
   let channel: MessageChannel | undefined;
   const stop = () => {
     if (!channel) return;
@@ -18,7 +18,14 @@ export function inPieces<T>(steps: Steps<T>, done: (result: T) => void): () => v
   const work = () => {
     const end = performance.now() + PIECE;
     do {
-      const step = steps.next();
+      let step;
+      try {
+        step = steps.next();
+      } catch (error) {
+        stop();
+        if (!failed) throw error;
+        return failed(error);
+      }
       if (step.done) {
         stop();
         return done(step.value);

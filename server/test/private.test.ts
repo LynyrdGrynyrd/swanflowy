@@ -19,7 +19,7 @@ const covered = Object.keys(without(new Outline(), []));
 it('decides about everything that an outline can do whether it could show agents what is private', () => {
   // Only TypeScript knows what is private to the class, and so what a tool can't call anyway.
   const source = readFileSync(new URL('../../core/src/outline.ts', import.meta.url), 'utf8');
-  const own = new Set(['constructor', ...[...source.matchAll(/^ {2}private (?:readonly |get )?(\w+)/gm)].map((m) => m[1]!)]);
+  const own = new Set(['constructor', ...[...source.matchAll(/^ {2}private (?:readonly |get |\*)?(\w+)/gm)].map((m) => m[1]!)]);
   const all = [...Object.getOwnPropertyNames(Outline.prototype), ...Object.getOwnPropertyNames(new Outline())].filter((name) => !own.has(name));
   // Something new is missing here: cover it in `without`, or say above why it is harmless.
   expect([...covered, ...Object.values(HARMLESS).flat()].sort()).toEqual(all.sort());
@@ -53,7 +53,7 @@ it('shows nothing of a hidden page, whatever is asked', () => {
       const answer = (typeof it === 'function' ? it.call(seen, id) : it) as Iterable<unknown> | undefined;
       return JSON.stringify(typeof answer === 'object' && 'next' in answer ? [...answer] : answer) ?? '';
     };
-    if (name === 'snapshot' || name === 'nextRequest') expect(() => ask(open)).toThrow(/whole outline/);
+    if (['snapshot', 'nextRequest', 'hasPending', 'runImport'].includes(name)) expect(() => ask(open)).toThrow(/whole outline/);
     else for (const id of [ROOT, ...ids]) for (const word of ['secret', ...hidden]) expect(ask(id), `${name} of ${id}`).not.toContain(word);
   }
   expect(seen.size).toBe(ids.length - hidden.length);

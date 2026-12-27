@@ -43,6 +43,18 @@ export const sync = createStore({
 type TabMessage = { ops: Pending[]; confirmed: string[] } | { ask: 'who' } | { tab: string } | { signedOut: true };
 const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('swanflowy') : null;
 
+export async function saveImport(entries: Iterable<Pending>, signal: AbortSignal, progress: (queued: number) => void) {
+  await disk.saveImport(entries, signal, progress);
+  // Copying a large file into a tab message can itself take seconds. Check only after the transaction
+  // committed, so any tab that starts after this check will already have the edits on disk.
+  if (channel && navigator.locks) {
+    const locks = await navigator.locks.query().catch(() => null);
+    const tabs = locks?.held?.filter((l) => l.name?.startsWith('tab:'));
+    if (tabs?.length === 1 && tabs[0]!.name === `tab:${outline.tab}` && !locks?.pending?.length) return 'alone';
+  }
+  return 'shared';
+}
+
 /** `onEdit` is called for what is edited in this tab, and not for what comes from elsewhere. */
 export async function openEngine(onEdit: () => void): Promise<void> {
   disk = await Disk.open();
@@ -62,12 +74,11 @@ export async function openEngine(onEdit: () => void): Promise<void> {
   void navigator.locks?.request(`tab:${outline.tab}`, () => untilClosed);
   const loaded = disk.load().then((stored) => outline.load(stored));
   outline.onChange = (change) => {
-    if (!adopting) disk.save(change);
-    else {
+    if (adopting) {
       const putOps = change.putOps.filter(adopting);
       if (putOps.length) disk.save({ ...change, putOps });
-    }
-    if (change.putOps.length || change.delOps.length) {
+    } else if (!change.saved) disk.save(change);
+    if (change.saved !== 'alone' && (change.putOps.length || change.delOps.length)) {
       channel?.postMessage({ ops: change.putOps, confirmed: change.delOps } satisfies TabMessage);
     }
     if (!change.putOps.length) return;
@@ -338,8 +349,9 @@ export async function disconnect(): Promise<void> {
   if (!isNative) {
     // The request can take half a minute. The owner never agreed to lose work added in the meantime.
     const files = await disk.uploadCount();
-    // Without tab messages another tab's edits may only be visible in the shared journal.
-    const elsewhere = !channel && (await disk.journal()).some((p) => p.tab !== outline.tab);
+    // A tab can have saved a file without having had time to announce it yet.
+    const elsewhere = channel ? (await disk.journalKeys()).some((id) => !outline.hasPending(id))
+      : (await disk.journal()).some((p) => p.tab !== outline.tab);
     if (elsewhere || files > expected || (outline.pendingCount && outline.version !== before)) {
       sync.set({ files, ...(ended && { state: 'signed-out' as const, message: 'Sign in again to keep syncing' }) });
       if (elsewhere) throw new Error('Another tab has unsynced edits. Swanflowy kept the copy in this browser. Close the other tab, reload here and sync before signing out again.');

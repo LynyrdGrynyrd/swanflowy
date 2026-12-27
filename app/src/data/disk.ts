@@ -1,4 +1,4 @@
-import { openDB, unwrap, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
+import { openDB, unwrap, wrap, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import { DAY, type Change, type Node, type Pending, type Snapshot } from '@swanflowy/core';
 
 export interface StoredBlob {
@@ -73,7 +73,11 @@ export class Disk {
 
   private async openDatabase(): Promise<IDBPDatabase<Schema>> {
     const lost = () => {
-      if (this.db === db) this.db = null;
+      if (this.db === db) {
+        this.db = null;
+        // A read can reconnect before the next edit. The new database may be empty.
+        this.behind = true;
+      }
     };
     const db = await openDB<Schema>('swanflowy', 1, {
       upgrade(db) {
@@ -96,6 +100,10 @@ export class Disk {
     return (await this.connect()).getAll('ops');
   }
 
+  async journalKeys(): Promise<string[]> {
+    return (await this.connect()).getAllKeys('ops');
+  }
+
   async load(): Promise<Snapshot> {
     const tx = (await this.connect()).transaction(['nodes', 'ops', 'meta']);
     const meta = tx.objectStore('meta');
@@ -108,6 +116,46 @@ export class Disk {
       rows, pending: ops.map(({ n, op, tab }) => ({ n, op, tab })),
       cursor: (cursor as number | undefined) ?? 0, epoch: (epoch as string | undefined) ?? null,
     };
+  }
+
+  /** The outline has not changed yet. An error or cancellation leaves the whole file out, with nothing to retry. */
+  async saveImport(entries: Iterable<Pending>, signal: AbortSignal, progress: (queued: number) => void): Promise<void> {
+    if (!this.db || this.behind) {
+      this.catchUp();
+      await this.last;
+    }
+    signal.throwIfAborted();
+    if (this.stopped) throw new Error('Signed out while importing.');
+    if (!this.db || this.behind) throw new Error('Earlier edits are still waiting to be saved. Try importing again later.');
+    await writeBatch(this.db, async (tx) => {
+      const ops = unwrap(tx.objectStore('ops'));
+      const stop = () => {
+        try { tx.abort(); } catch { /* already aborted */ }
+      };
+      signal.addEventListener('abort', stop);
+      window.addEventListener('pagehide', stop);
+      try {
+        let queued = 0;
+        let first: IDBRequest<IDBValidKey> | undefined;
+        for (const p of entries) {
+          const request = ops.put({ ...p, key: p.op.op });
+          first ??= request;
+          // Start the next batch while this one is still being written. Yield only to a request in this
+          // transaction. A timer would let the browser commit part of the file.
+          if (++queued % 250 === 0) {
+            await wrap(first);
+            first = undefined;
+            signal.throwIfAborted();
+            if (this.stopped) throw new Error('Signed out while importing.');
+            progress(queued);
+          }
+        }
+        if (first) progress(queued);
+      } finally {
+        signal.removeEventListener('abort', stop);
+        window.removeEventListener('pagehide', stop);
+      }
+    });
   }
 
   /**

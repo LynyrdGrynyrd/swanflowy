@@ -1,11 +1,13 @@
-import { useState } from 'react';
-import { fromJournalTable, fromOpml, fromText, fromTodoist, insertTrees, isDay, link, remove, ROOT, searchLink, type TodoistData, type Tree } from '@swanflowy/core';
+import { useLayoutEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { fromJournalTable, fromTodoist, insertTrees, isDay, link, preparingOutline, remove, ROOT, searchLink, type Draft, type TodoistData, type Tree } from '@swanflowy/core';
 import { go, openBullet, START } from '../address.ts';
 import { bringBack } from '../data/copy.ts';
-import { api, outline } from '../data/engine.ts';
+import { api, outline, saveImport } from '../data/engine.ts';
 import { chooseFiles } from '../data/files.ts';
 import { readKeep } from '../data/keep.ts';
 import { undo } from '../outline/actions.ts';
+import { inPieces } from '../pieces.ts';
 import { PLACES } from '../places.ts';
 import { fail, toast } from '../ui.ts';
 
@@ -21,17 +23,57 @@ function put(name: string, trees: Tree[], message: (bullets: number) => string, 
 
 export function BringOver({ hasServer }: { hasServer: boolean }) {
   const [busy, setBusy] = useState('');
+  const [loading, setLoading] = useState<AbortController>();
+  useLayoutEffect(() => () => loading?.abort(), [loading]);
   const during = (text: string, work: () => Promise<void>) => {
     setBusy(text);
     void work().catch(fail).finally(() => setBusy(''));
   };
+  const cancel = () => {
+    loading?.abort();
+    setLoading(undefined);
+    setBusy('');
+  };
   const load = async (file: File) => {
-    const text = await file.text();
-    // Give the browser a chance to show the busy button before building a large outline.
-    await new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done, 0)));
-    const trees = /<opml[\s>]/i.test(text.slice(0, 2000)) ? fromOpml(text) : fromText(text, true);
-    if (!trees.length) return toast('There are no bullets in that file');
-    put(`Imported from ${file.name}`, trees, (n) => `Imported ${n} bullets`);
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoading(controller);
+    setBusy('Reading…');
+    let next = 0;
+    const progress = (step: string, n: number, total: number) => {
+      if (performance.now() < next) return;
+      setBusy(`${step} ${n.toLocaleString()} of ${total.toLocaleString()}…`);
+      next = performance.now() + 150;
+    };
+    try {
+      const text = await file.text();
+      if (signal.aborted) return;
+      const steps = preparingOutline(outline, `Imported from ${file.name}`, text, (n, total) => progress('Preparing', n, total));
+      const drafts = await new Promise<Draft[]>((resolve, reject) => {
+        const stop = inPieces(steps, resolve, reject);
+        signal.addEventListener('abort', () => { stop(); reject(signal.reason); }, { once: true });
+      });
+      if (!drafts.length) return toast('There are no bullets in that file');
+      next = 0;
+      await outline.runImport(drafts, (entries) => saveImport(entries, signal, (n) => {
+        // Remove Cancel before the transaction is allowed to commit.
+        if (n === drafts.length) flushSync(() => setBusy('Finishing…'));
+        else progress('Saving', n - 1, drafts.length - 1);
+      }));
+      if (signal.aborted) return;
+      openBullet(drafts[0]!.id);
+      toast(`Imported ${drafts.length - 1} bullets`, { label: 'Undo', run: undo }, 12_000);
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error instanceof Error && error.name === 'QuotaExceededError') toast('Storage is full. Free up space and import the file again.');
+      else if (error instanceof Error && !error.message.trim()) toast('Could not import the file. Please try again.');
+      else fail(error);
+    } finally {
+      if (!signal.aborted) {
+        setLoading(undefined);
+        setBusy('');
+      }
+    }
   };
   const keep = async (files: File[]) => {
     const { trees, tasks, missing } = await readKeep(files, (n, all) => n % 20 === 0 && setBusy(`Reading ${n} of ${all}…`));
@@ -100,15 +142,20 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
         <p>At takeout.google.com, deselect everything, select only Keep and create an export. Choose all the .zip files Google sends you together. Labels become tags, and pinned notes get a star. Reminders are not part of what Google exports.</p>
         <button className="primary" disabled={busy !== ''} onClick={() => chooseFiles((files) => during('Reading…', () => keep(files)), { accept: '.zip,.json,image/*' })}>{busy || 'Choose the export'}</button>
       </details>
-      <details name="import">
+      <details name="import" onToggle={(e) => {
+        if (!e.currentTarget.open && loading && busy !== 'Finishing…') cancel();
+      }}>
         <summary>From WorkFlowy, or a file</summary>
         <p>In WorkFlowy, export as OPML, then import that file here. Text with one bullet per line works too.</p>
-        <button className="primary" disabled={busy !== ''} onClick={() => chooseFiles(([file]) => during('Reading…', () => load(file!)), { accept: '.opml,.xml,.txt,.md,text/plain,text/xml', multiple: false })}>{busy || 'Import OPML or text'}</button>
+        <div className="buttons">
+          {loading && busy !== 'Finishing…' && <button onClick={cancel}>Cancel import</button>}
+          <button className="primary" aria-live="polite" disabled={busy !== ''} onClick={() => chooseFiles(([file]) => void load(file!), { accept: '.opml,.xml,.txt,.md,text/plain,text/xml', multiple: false })}>{busy || 'Import OPML or text'}</button>
+        </div>
       </details>
       <details name="import">
         <summary>A journal, from a spreadsheet</summary>
         <p>A .csv file with a line for each day. The first line names the columns: “date”, “text” for what you wrote, and one for each check-in, such as “Walk” or “Coffee (count, at most 3 a day)”. Dates look like 2026-12-31. Days you already have only get what they miss.</p>
-        <button className="primary" onClick={() => chooseFiles(([file]) => void journal(file!).catch(fail), { accept: '.csv,text/csv,text/plain', multiple: false })}>Import a journal</button>
+        <button className="primary" disabled={busy !== ''} onClick={() => chooseFiles(([file]) => void journal(file!).catch(fail), { accept: '.csv,text/csv,text/plain', multiple: false })}>Import a journal</button>
       </details>
     </div>
   );

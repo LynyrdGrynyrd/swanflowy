@@ -165,11 +165,21 @@ export function removeRows(selected: Row[], focus?: Row) {
   if (count > 1 || rows.some(({ cid }) => !isBlank(outline.get(cid)!))) toast(count > 1 ? `Deleted ${count} bullets` : 'Deleted', { label: 'Undo', run: undo });
 }
 
+function tryInsert(trees: Tree[], parent: string, after: string | null) {
+  try {
+    return insertTrees(outline, trees, parent, after);
+  } catch (error) {
+    fail(error);
+  }
+}
+
 export function duplicateRows(selected: Row[]) {
   if (selected.some(isTitle)) return;
   const rows = outermost(selected);
   const last = rows.at(-1)!;
-  const { drafts, ids: made } = insertTrees(outline, rows.map((r) => toTree(outline, r.id)), parentId(last), last.id);
+  const inserted = tryInsert(rows.map((r) => toTree(outline, r.id)), parentId(last), last.id);
+  if (!inserted) return;
+  const { drafts, ids: made } = inserted;
   run(drafts, newRowFocus(made[0]!, last.parent));
   ui.set(UNSELECTED);
 }
@@ -225,7 +235,9 @@ export function pasteTrees(row: Row, trees: Tree[]) {
   const node = nodeOf(row);
   const replace = !isTitle(row) && isBlank(node) && !row.hasChildren && row.id === row.cid;
   const inside = isTitle(row) || (row.open && !row.board);
-  const { drafts, ids: made } = insertTrees(outline, trees, inside ? row.cid : parentId(row), inside ? null : row.id);
+  const inserted = tryInsert(trees, inside ? row.cid : parentId(row), inside ? null : row.id);
+  if (!inserted) return;
+  const { drafts, ids: made } = inserted;
   if (replace) drafts.push(...remove(outline, [row.id]));
   run(drafts, { ...newRowFocus(made.at(-1)!, inside ? (isTitle(row) ? null : row) : row.parent), at: 'end' });
 }

@@ -24,6 +24,107 @@ test('a slow outline file shows that it is being read and cannot be chosen twice
   await expect(button).toBeEnabled();
 });
 
+test('cancel a slow file, then import another and undo just that file', async ({ app, server }) => {
+  await write(app, 'Here already');
+  await app.goto(`${server.url}/#/settings`);
+  await part(app, 'Bring things over');
+  await app.getByText('From WorkFlowy').click();
+  await app.evaluate(() => {
+    const read = File.prototype.text;
+    File.prototype.text = async function () {
+      File.prototype.text = read;
+      const text = await read.call(this);
+      await new Promise<void>((done) => addEventListener('continue-reading', () => done(), { once: true }));
+      return text;
+    };
+  });
+  const button = app.getByRole('button', { name: 'Import OPML or text' });
+  await choose(app, () => button.click(), { name: 'first.txt', mimeType: 'text/plain', buffer: Buffer.from('Unwanted') });
+  await app.getByRole('button', { name: 'Cancel import' }).click();
+  await choose(app, () => button.click(), { name: 'second.txt', mimeType: 'text/plain', buffer: Buffer.from('Tea\nCoffee') });
+  await expectOutline(app, 'Tea\nCoffee');
+  await app.evaluate(() => dispatchEvent(new Event('continue-reading')));
+  await app.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await app.goto(`${server.url}/#/`);
+  await expectOutline(app, 'Here already');
+  await synced(app);
+  await app.reload();
+  await expectOutline(app, 'Here already');
+});
+
+test('a large OPML import can be stopped while preparing the bullets', async ({ app, server }) => {
+  await app.goto(`${server.url}/#/settings`);
+  await part(app, 'Bring things over');
+  await app.getByText('From WorkFlowy').click();
+  await app.evaluate(() => {
+    // Act on the first progress update, even if preparation finishes before a Playwright click.
+    const watch = new MutationObserver(() => {
+      const box = document.querySelector('.transfer');
+      if (!box || !/Preparing [\d,]+ of /.test(box.textContent!)) return;
+      watch.disconnect();
+      box.querySelectorAll('button').forEach((b) => { if (b.textContent === 'Cancel import') b.click(); });
+      sessionStorage.stopped = 'yes';
+    });
+    watch.observe(document.querySelector('.transfer')!, { childList: true, characterData: true, subtree: true });
+  });
+  const button = app.getByRole('button', { name: 'Import OPML or text' });
+  const buffer = Buffer.from('<opml><body>' + '<outline text="Map"/>'.repeat(20_000) + '</body></opml>');
+  await choose(app, () => button.click(), { name: 'maps.opml', mimeType: 'text/xml', buffer });
+  await expect.poll(() => app.evaluate(() => sessionStorage.stopped)).toBe('yes');
+  await expect(button).toBeEnabled();
+  await app.goto(`${server.url}/#/`);
+  await expectOutline(app, '');
+});
+
+test('an offline import restores earlier edits if the browser dropped storage', async ({ app, server }) => {
+  await synced(app);
+  await app.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await app.context().setOffline(true);
+  await write(app, 'Unsynced');
+  await app.goto(`${server.url}/#/settings`);
+  await part(app, 'Bring things over');
+  await app.getByText('From WorkFlowy').click();
+  const cdp = await app.context().newCDPSession(app);
+  await cdp.send('Storage.clearDataForOrigin', { origin: server.url, storageTypes: 'indexeddb' });
+  const button = app.getByRole('button', { name: 'Import OPML or text' });
+  await choose(app, () => button.click(), { name: 'maps.txt', mimeType: 'text/plain', buffer: Buffer.from('Hill') });
+  await expectOutline(app, 'Hill');
+  await app.goto(`${server.url}/#/`);
+  await app.reload();
+  await expectOutline(app, 'Imported from maps.txt\n  Hill\nUnsynced');
+});
+
+test('a saved import reaches a second tab offline, and skips copying the file when alone', async ({ app, server }) => {
+  await app.evaluate(() => {
+    const post = BroadcastChannel.prototype.postMessage;
+    BroadcastChannel.prototype.postMessage = function (message) {
+      if (message.ops?.length > 1000) sessionStorage.broadcast = 'yes';
+      post.call(this, message);
+    };
+  });
+  await synced(app);
+  const load = async (name: string) => {
+    await app.goto(`${server.url}/#/settings`);
+    await part(app, 'Bring things over');
+    await app.getByText('From WorkFlowy').click();
+    const button = app.getByRole('button', { name: 'Import OPML or text' });
+    const file = '<opml><body><outline text="Letters" _collapsed="true">' + '<outline text="Map"/>'.repeat(1200) + '</outline></body></opml>';
+    await choose(app, () => button.click(), { name, mimeType: 'text/xml', buffer: Buffer.from(file) });
+    await expect(app.locator('.title .text')).toHaveText(`Imported from ${name}`);
+  };
+  await load('first.opml');
+  expect(await app.evaluate(() => sessionStorage.broadcast)).toBeUndefined();
+  await synced(app);
+  const other = await app.context().newPage();
+  await other.goto(`${server.url}/#/`);
+  await expect(other.getByRole('link', { name: 'Open Imported from first.opml' })).toBeVisible();
+  await app.context().setOffline(true);
+  await load('second.opml');
+  await expect(other.getByRole('link', { name: 'Open Imported from second.opml' })).toBeVisible();
+  await app.reload();
+  await expect(app.locator('.title .text')).toHaveText('Imported from second.opml');
+});
+
 test('import a Google Keep export as it is, pictures included', async ({ app, server }) => {
   const note = (n: object) => JSON.stringify({ isTrashed: false, isArchived: false, isPinned: false, userEditedTimestampUsec: 1.7e15, createdTimestampUsec: 1.6e15, ...n });
   const zip = makeZip({

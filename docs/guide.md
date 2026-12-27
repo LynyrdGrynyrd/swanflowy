@@ -310,6 +310,11 @@ made goes back to where everything was.
   Each keeps the name of its missing file. Before importing the complete set again, undo the first import to avoid duplicates.
 - **WorkFlowy**: its OPML export, with notes and completed items. Files, mirrors and sharing are not in it.
 
+For OPML and text files, *Cancel import* stops reading, preparing or saving the bullets. Leaving this part of
+Settings while you can still cancel has the same effect. Nothing from the file appears until the whole import is
+saved on this device. Then *Undo* takes it all back in one step. If the file goes more than 200 levels deep,
+split it into less deeply nested files first.
+
 Under *Settings → Copy and export*, a copy with files missing still contains the words. Keep the last complete copy
 until the missing files are back. Reconnect, or recover the files from another copy, then use *Try again*. An incomplete
 copy does not reset the reminder on a phone that keeps everything locally.

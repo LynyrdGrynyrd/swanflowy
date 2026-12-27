@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { agenda, datesWritten, formatDate, fromKeep, fromTodoist, insertTrees, isKeepNote, Outline, ROOT, tagsIn, toText, type KeepNote, type TodoistData, type Tree } from '../src/index.ts';
+import {
+  agenda, create, datesWritten, finish, formatDate, fromKeep, fromTodoist, insertTrees, isKeepNote, Outline, preparingOutline,
+  ROOT, tagsIn, toText, type KeepNote, type TodoistData, type Tree,
+} from '../src/index.ts';
 
 const NOW = new Date(2026, 11, 23, 10, 0);
 const show = (trees: Tree[]) => {
@@ -9,6 +12,109 @@ const show = (trees: Tree[]) => {
 };
 const item = (id: string, content: string, more: Partial<TodoistData['items'][number]> = {}) => ({ id, content, project_id: 'p', ...more });
 const todoist = (more: Partial<TodoistData>): TodoistData => ({ inbox: 'in', projects: [{ id: 'p', name: 'Work', child_order: 1 }], sections: [], items: [], notes: [], ...more });
+
+describe('importing an outline in pieces', () => {
+  it.each([
+    ['OPML', `<opml>${'<!-- empty -->'.repeat(1000)}</opml>`],
+    ['text', '\n'.repeat(1000)],
+  ])('can stop while reading %s, even without any bullets', (_, file) => {
+    const o = new Outline();
+    const steps = preparingOutline(o, 'Import', file);
+    expect(steps.next().done).toBe(false);
+    steps.return([]);
+    expect(finish(preparingOutline(o, 'Import', file))).toEqual([]);
+    expect(o.pendingCount).toBe(0);
+    expect(o.size).toBe(0);
+  });
+
+  it.each([
+    ['OPML', (n: number) => '<opml>' + '<outline text="For later">'.repeat(n) + '</outline>'.repeat(n) + '</opml>'],
+    ['text', (n: number) => Array.from({ length: n }, (_, i) => ' '.repeat(i) + 'For later').join('\n')],
+  ] as const)('stops an excessively nested %s file before it can break Home', (_, file) => {
+    const o = new Outline();
+    expect(finish(preparingOutline(o, 'Imported', file(200)))).toHaveLength(201);
+    expect(() => finish(preparingOutline(o, 'Imported', file(201)))).toThrow('200 levels');
+    expect(o.pendingCount).toBe(0);
+  });
+
+  it('keeps both bullets when the file repeats an id, with links to the first', async () => {
+    const o = new Outline();
+    const file = `<opml><body>
+      <outline text="First" _id="same"><outline text="Second" _id="same"/></outline>
+      <outline text="[See](#/same)" _id="third"/>
+    </body></opml>`;
+    const drafts = finish(preparingOutline(o, 'Imported', file));
+    await o.runImport(drafts, async (entries) => {
+      expect([...entries]).toHaveLength(4);
+      return 'alone';
+    });
+    expect(o.pendingCount).toBe(4);
+    expect([...o.walk()].map((node) => node.text)).toEqual(['Imported', 'First', 'Second', `[See](#/${drafts[1]!.id})`]);
+    o.undo();
+    expect(o.children(ROOT)).toEqual([]);
+  });
+
+  it('keeps titles, notes and mixed line endings and can stop after making drafts', () => {
+    const o = new Outline();
+    const text = 'Trip\r- Camp\r\n  > Bring tent\n- Home';
+    const small = preparingOutline(o, 'Import', text).next();
+    expect(small.done).toBe(true);
+    if (small.done) o.run(small.value);
+    expect(toText(o, o.children(ROOT))).toBe('- Import\n  - Trip\n    - Camp\n      > Bring tent\n    - Home');
+
+    const before = o.pendingCount;
+    let prepared = 0;
+    const steps = preparingOutline(o, 'Another', '- row\n'.repeat(1000), (n) => { prepared = n; });
+    while (!prepared && !steps.next().done) { /* wait for some drafts */ }
+    expect(prepared).toBeGreaterThan(0);
+    expect(prepared).toBeLessThan(1000);
+    steps.return([]);
+    expect(o.pendingCount).toBe(before);
+    o.undo();
+    expect(o.children(ROOT)).toEqual([]);
+  });
+
+  it('keeps forward links and mirrors across pauses, places the file first and undoes it all at once', () => {
+    const o = new Outline();
+    const file = `<opml version="2.0"><body>
+      <outline text="[see](#/target)" _note="[note](#/target)" _id="first">
+        <outline text="copy" _mirrorOf="target" />
+      </outline>
+      ${'<outline text="middle" />'.repeat(1000)}
+      <outline text="last" _id="target" />
+    </body></opml>`;
+    const counts: number[] = [];
+    const steps = preparingOutline(o, 'Imported', file, (n, total) => {
+      expect(total).toBe(1003);
+      counts.push(n);
+    });
+    while (!counts.length && !steps.next().done) { /* wait for some drafts */ }
+    expect(o.size).toBe(0);
+    // A new neighbour arrives during a pause, ahead of the default first key.
+    const concurrent = create(ROOT, 'Zz', { text: 'Other tab' });
+    o.run([concurrent.draft]);
+    const drafts = finish(steps);
+    expect(counts.length).toBeGreaterThan(2);
+    expect(counts.length).toBeLessThan(100);
+    expect(counts).toEqual([...new Set(counts)].sort((a, b) => a - b));
+    expect(counts.at(-1)).toBe(1003);
+    expect(o.pendingCount).toBe(1);
+    o.run(drafts);
+    const wrapper = drafts[0]!.id;
+    expect(o.children(ROOT)).toEqual([wrapper, concurrent.id]);
+    const kids = o.children(wrapper);
+    expect(kids).toHaveLength(1002);
+    const target = kids.at(-1)!;
+    expect(target).not.toBe('target');
+    expect(o.get(target)?.text).toBe('last');
+    expect(o.get(kids[0]!)).toMatchObject({ text: `[see](#/${target})`, note: `[note](#/${target})` });
+    expect(o.get(o.children(kids[0]!)[0]!)?.mirrorOf).toBe(target);
+    o.undo();
+    expect(o.children(ROOT)).toEqual([concurrent.id]);
+    o.redo();
+    expect(o.children(wrapper)).toHaveLength(1002);
+  });
+});
 
 describe('from Todoist', () => {
   it('keeps projects, sections, subtasks, order and comments', () => {

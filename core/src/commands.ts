@@ -2,6 +2,7 @@ import { addDays, dayInWords, formatDate, joinDue, moveDue, nextDue, parseDate, 
 import { blankNode, isBlank, lineId, newId } from './id.ts';
 import { orderBetween, ordersBetween } from './order.ts';
 import type { Outline } from './outline.ts';
+import { finish, STEP, type Steps } from './steps.ts';
 import { dueIn, fold, relink, remindersIn, titleOf, withDue, type Due, type Reminder } from './text.ts';
 import { ROOT, type Draft, type Node } from './types.ts';
 
@@ -278,33 +279,72 @@ export interface Tree extends Partial<Omit<Node, 'id' | 'parent' | 'order' | 'se
 export function insertTrees(
   o: Outline, trees: Tree[], parent: string, after: string | null,
 ): { drafts: Draft[]; ids: string[] } {
+  return finish(preparingTrees(o, trees, parent, after));
+}
+
+/** Build one edit in pieces, without changing the outline between pauses. */
+export function* preparingTrees(
+  o: Outline, trees: Tree[], parent: string, after: string | null, progress?: (prepared: number, total: number) => void,
+): Steps<{ drafts: Draft[]; ids: string[] }> {
   const drafts: Draft[] = [];
   // One time for all, or lists by time would show them in another order.
   const now = Date.now();
+  // A link or mirror can point ahead to a bullet anywhere else in the file.
   const renamed = new Map<string, string>();
-  const assign = (list: Tree[]) => {
+  const lists = [trees];
+  let total = 0;
+  for (const list of lists) {
     for (const t of list) {
-      if (t.ref) renamed.set(t.ref, newId());
-      assign(t.children);
+      if (t.ref && !renamed.has(t.ref)) renamed.set(t.ref, newId());
+      if (t.children.length) lists.push(t.children);
+      if (++total % STEP === 0) yield;
     }
-  };
-  assign(trees);
-  const add = (list: Tree[], under: string, orders: string[]): string[] =>
-    list.map(({ children, ref, mirrorRef, ...init }, i) => {
-      const id = (ref && renamed.get(ref)) || newId();
-      const source = mirrorRef && renamed.get(mirrorRef);
-      const node = blankNode(id, under, orders[i]!, { created: now, updated: now, ...init });
-      if (renamed.size) {
-        node.text = relink(node.text, renamed);
-        node.note = relink(node.note, renamed);
-      }
-      if (source) Object.assign(node, { mirrorOf: source, text: '', note: '' });
-      drafts.push({ t: 'create', id, node });
-      if (children.length) add(children, id, ordersBetween(null, null, children.length));
-      return id;
-    });
-  const ids = add(trees, parent, ordersAt(o, parent, after, trees.length));
-  return { drafts, ids };
+  }
+
+  // Walk in file order. Make one key at a time even when all the bullets are siblings.
+  const roots: Node[] = [];
+  const used = new Set<string>();
+  const siblings = (list: Tree[], under: string) => ({ items: list.values(), under, previous: null as string | null });
+  const stack = [siblings(trees, parent)];
+  while (stack.length) {
+    const group = stack.at(-1)!;
+    const next = group.items.next();
+    if (next.done) {
+      stack.pop();
+      continue;
+    }
+    // A tree too deep to display or export could leave Home unusable even after a restart.
+    // Allow the top bullet (the file name for an import) and 200 levels below it.
+    if (stack.length > 201) throw new Error('This outline is nested too deeply. Split it into parts with at most 200 levels each.');
+    const { children, ref, mirrorRef, ...init } = next.value;
+    // A repeated reference still names the first bullet. Keep every occurrence as its own bullet.
+    const id = ref && !used.has(ref) ? renamed.get(ref)! : newId();
+    if (ref) used.add(ref);
+    const source = mirrorRef && renamed.get(mirrorRef);
+    const order = stack.length === 1 ? '' : orderBetween(group.previous, null);
+    group.previous = order;
+    const node = blankNode(id, group.under, order, { created: now, updated: now, ...init });
+    if (stack.length === 1) roots.push(node);
+    if (renamed.size) {
+      node.text = relink(node.text, renamed);
+      node.note = relink(node.note, renamed);
+    }
+    if (source) Object.assign(node, { mirrorOf: source, text: '', note: '' });
+    drafts.push({ t: 'create', id, node });
+    if (children.length) stack.push(siblings(children, id));
+    if (drafts.length % STEP === 0 && drafts.length < total) {
+      progress?.(drafts.length, total);
+      yield;
+    }
+  }
+  progress?.(total, total);
+  // A sync may have changed the neighbours while we were preparing the import.
+  if (roots.length === 1) roots[0]!.order = orderAfter(o, parent, after);
+  else {
+    const orders = ordersAt(o, parent, after, roots.length);
+    roots.forEach((node, i) => { node.order = orders[i]!; });
+  }
+  return { drafts, ids: roots.map((node) => node.id) };
 }
 
 /** Copy of a bullet with everything under it, ready for insertTrees. */

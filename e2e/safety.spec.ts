@@ -2,7 +2,8 @@ import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, rmSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { attach, bullet, caretIn, expect, expectOutline, HERE, menu, outlineOf, part, PASSWORD, synced, test, withFiles, write } from './fixtures.ts';
+import { Outline, ROOT } from '@swanflowy/core';
+import { attach, bullet, caretIn, choose, exchange, expect, expectOutline, HERE, menu, outlineOf, part, PASSWORD, synced, test, withFiles, write } from './fixtures.ts';
 
 const withRoutes = test.extend({ webkitProfile: 'routes' });
 
@@ -155,6 +156,70 @@ test('a full device with no error message warns before losing an offline edit', 
   await expectOutline(app, 'Train tickets');
 });
 
+for (const failure of ['canceled', 'out of space', 'rejected asynchronously']) {
+  withFiles(`a large import leaves nothing behind when ${failure} during saving`, async ({ app, server }) => {
+    await write(app, 'Here already');
+    await synced(app);
+    const other = await app.context().newPage();
+    await other.goto(app.url());
+    await expectOutline(other, 'Here already');
+    await app.goto(`${server.url}/#/settings`);
+    await part(app, 'Bring things over');
+    await app.getByText('From WorkFlowy').click();
+    await app.evaluate((failure) => {
+      const { put } = IDBObjectStore.prototype;
+      let queued = 0;
+      IDBObjectStore.prototype.put = function (...args) {
+        if (this.name !== 'ops') return put.apply(this, args);
+        if (failure !== 'canceled' && sessionStorage.queued) {
+          IDBObjectStore.prototype.put = put;
+          if (failure === 'rejected asynchronously') {
+            put.apply(this, args);
+            return this.add(args[0]); // duplicate key
+          }
+          throw new DOMException('', 'QuotaExceededError');
+        }
+        const request = put.apply(this, args);
+        // Interrupt the write between batches, before a Playwright click could get there.
+        if (++queued === 1) request.addEventListener('success', () => {
+          sessionStorage.queued = String(queued);
+          const check = this.transaction.db.transaction('ops').objectStore('ops').count();
+          check.onsuccess = () => { sessionStorage.saved = String(check.result); };
+          if (failure === 'canceled') document.querySelectorAll('button').forEach((b) => { if (b.textContent === 'Cancel import') b.click(); });
+        });
+        return request;
+      };
+    }, failure);
+    const count = 2500;
+    const file = failure === 'canceled'
+      ? { name: 'maps.txt', mimeType: 'text/plain', buffer: Buffer.from('Map\n'.repeat(count)) }
+      : { name: 'maps.opml', mimeType: 'text/xml', buffer: Buffer.from('<opml><body>' + '<outline text="Map"/>'.repeat(count) + '</body></opml>') };
+    const button = app.getByRole('button', { name: 'Import OPML or text' });
+    await choose(app, () => button.click(), file);
+    await app.waitForFunction(() => sessionStorage.queued);
+    expect(await app.evaluate(() => Number(sessionStorage.queued))).toBeLessThan(count);
+    await expect.poll(() => app.evaluate(() => sessionStorage.saved)).toBe('0');
+    await expect(button).toBeEnabled();
+    await expectOutline(other, 'Here already');
+    if (failure !== 'out of space') {
+      await app.goto(`${server.url}/#/`);
+      await expectOutline(app, 'Here already');
+      await app.reload();
+      await expectOutline(app, 'Here already');
+    } else {
+      await expect(app.locator('.toast')).toContainText('Storage is full');
+      await choose(app, () => button.click(), file);
+      await expect(app.locator('.toast')).toContainText('Imported');
+      await synced(app);
+      const copy = new Outline();
+      await exchange(copy, app, server);
+      const imported = copy.children(ROOT).filter((id) => copy.get(id)?.text === 'Imported from maps.opml');
+      expect(imported).toHaveLength(1);
+      expect(copy.children(imported[0]!)).toHaveLength(count);
+    }
+  });
+}
+
 for (const failure of ['synchronous', 'asynchronous']) {
   test(`a failed quick add leaves no partial list on disk before retrying (${failure} error)`, async ({ app }) => {
     await app.getByRole('link', { name: 'Inbox' }).click();
@@ -263,6 +328,35 @@ test('signing out empties the device, also with another tab open', async ({ app 
     Two and a half
     Three
   `);
+});
+
+withRoutes('sign-out keeps a file saved before its tab could announce the import', async ({ app }) => {
+  await synced(app);
+  const other = await app.context().newPage();
+  await other.goto(app.url());
+  await synced(other);
+  await app.getByRole('link', { name: 'Settings' }).click();
+  await part(app, 'Signed-in devices');
+  await app.getByRole('button', { name: 'Sign out here' }).click();
+  await other.getByRole('link', { name: 'Settings' }).click();
+  await part(other, 'Bring things over');
+  await other.getByText('From WorkFlowy').click();
+  // The journal is committed but the other tab hasn't had a turn to broadcast yet.
+  await other.evaluate(() => {
+    navigator.locks.query = async () => {
+      sessionStorage.saved = 'yes';
+      return new Promise<LockManagerSnapshot>(() => {});
+    };
+  });
+  const button = other.getByRole('button', { name: 'Import OPML or text' });
+  await choose(other, () => button.click(), { name: 'maps.txt', mimeType: 'text/plain', buffer: Buffer.from('Hill') });
+  await other.waitForFunction(() => sessionStorage.saved);
+  await app.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(app.getByRole('alert')).toContainText('kept the copy in this browser');
+  await other.close();
+  await app.reload();
+  await app.getByRole('link', { name: 'Home' }).click();
+  await expectOutline(app, 'Imported from maps.txt\n  Hill');
 });
 
 for (const messages of [true, false]) {
