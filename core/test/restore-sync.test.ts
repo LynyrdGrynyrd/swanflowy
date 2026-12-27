@@ -83,6 +83,27 @@ describe('bringing a ZIP to a server', () => {
     expect(server.get('trip')?.deleted).toBe(10);
   });
 
+  it('puts an ordinary list deleted for good back under a new ID, still in Trash, only once', () => {
+    const server = new MemoryServer();
+    server.put(trip);
+    server.put(train);
+    const o = read(server);
+    removeForever(o, 'trip', server);
+    const copy = zip(train, hidden);
+    const plan = fromCopy(o, copy);
+    expect(plan).toMatchObject({ bullets: 2, inTrash: 2, blocked: 0 });
+    o.run(plan.drafts);
+    settle(o, server);
+    const reader = read(server);
+    expect(reader.isPurged('trip')).toBe(true);
+    expect(reader.isPurged('train')).toBe(true);
+    expect(reader.children(ROOT)).toEqual([]);
+    expect(reader.trash()).toMatchObject([{ text: 'trip', deleted: 10 }]);
+    const restored = reader.trash()[0]!.id;
+    expect([...reader.walk(restored)]).toMatchObject([{ text: 'train', files: [file] }]);
+    expect(fromCopy(reader, copy).drafts).toEqual([]);
+  });
+
   it('respects a deletion on a second device that the restoring device has not seen', () => {
     const server = new MemoryServer();
     server.put(trip);

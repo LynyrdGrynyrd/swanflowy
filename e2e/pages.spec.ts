@@ -168,6 +168,7 @@ test('trends and goals: by the week and the month, in a row, and how it is going
   await press(app, 'Mood: good');
   for (const n of [0, 1, 2]) {
     await go(app, '#/journal');
+    await expect(app.locator('[data-day]').first()).toBeVisible();
     const cell = app.locator(`[data-day="${formatDate(addDays(new Date(), -n))}"]`);
     if (!(await cell.count())) await press(app, 'Previous month');
     await cell.click();
