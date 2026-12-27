@@ -23,8 +23,8 @@ function Review({ plan, cancel, restore }: { plan: CopyReview; cancel: () => voi
         <h2 id="review-copy">Restore this ZIP?</h2>
         {stale ? <p role="alert">The outline changed. Choose the ZIP again to review it.</p> : (
           <>
-            <p>{bullets ? `${count(bullets, 'new bullet')}. ` : 'No new bullets. '}
-              {inTrash > 0 && `${inTrash.toLocaleString()} will go to Trash. `}
+            <p>{bullets ? `${count(bullets, 'new bullet')}${inTrash === bullets ? ' will go to Trash' : ''}. ` : 'No new bullets. '}
+              {inTrash > 0 && inTrash < bullets && `${inTrash.toLocaleString()} will go to Trash. `}
               {count(packed.size, 'file')} in the ZIP.</p>
             {fills > 0 && <p>Missing notes or files will be added to existing days and lists.</p>}
             {damaged > 0 && <p className="error">{count(damaged, 'damaged bullet')} will be left out.</p>}

@@ -248,7 +248,7 @@ export function Trash() {
         onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setSure(null); } }}>Really delete</button>
     : <button aria-label={`${label}${name}`} onClick={() => setSure(key)}>{label}</button>;
   return (
-    <div className="page">
+    <div className="page trash">
       <h1>Trash</h1>
       {items.length === 0 ? <Empty title="The trash is empty">Deleted bullets wait here until you restore them or delete them forever.</Empty>
         : <div className="page-actions">{ask('all', 'Empty trash', () => forever(outline.trash(true).map((n) => n.id)))}</div>}

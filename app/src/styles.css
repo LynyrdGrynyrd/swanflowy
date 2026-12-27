@@ -651,6 +651,13 @@ kbd { font: inherit; }
 .entry .what label input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .entry .what small { display: block; color: var(--soft); font-size: 13px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .part .entry .what small { white-space: pre-wrap; }
+@media (max-width: 540px) {
+  .trash .entry { row-gap: 8px; padding-block: 12px; }
+  .trash .entry .what { flex-basis: 100%; }
+  .trash .entry .what small { white-space: normal; }
+  .trash .entry button { min-height: 44px; }
+  .trash .entry button:last-child { margin-left: auto; }
+}
 /* The line about a saved page is there to be read. */
 .entry .idea + .what small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: pre-wrap; }
 .entry .when > svg:only-child { color: var(--faint); }

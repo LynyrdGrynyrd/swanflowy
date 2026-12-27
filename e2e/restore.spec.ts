@@ -59,13 +59,19 @@ withFiles('cancel a copy or restore it and undo just the new visible bullets', a
   expect(other.isDeleted('train')).toBe(true);
 });
 
-withFiles('a ZIP with only deleted lists opens Trash and another device can restore the list and its file', async ({ app, server, device }) => {
+withFiles('a ZIP with only deleted lists opens Trash and another device can restore the list and its file', async ({ server, device }) => {
+  const app = await device({ viewport: { width: 320, height: 640 } });
   await openCopies(app, server);
-  await reviewCopy(app, oldTrip(), ticketZip);
+  const dialog = await reviewCopy(app, oldTrip(), ticketZip);
+  await expect(dialog).toContainText('2 new bullets will go to Trash');
   await confirmCopy(app);
   await expect(app.locator('.toast')).toContainText('2 in Trash');
   await expect(app.locator('.toast').getByRole('button', { name: 'Undo' })).toHaveCount(0);
   await expect(app.getByRole('heading', { name: 'Trash' })).toBeVisible();
+  const details = app.locator('.entry .what small');
+  await expect(details).toContainText('1 inside');
+  expect(await details.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await app.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await synced(app);
   const other = await device();
   await synced(other);
