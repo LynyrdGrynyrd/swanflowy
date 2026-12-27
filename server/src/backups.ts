@@ -153,15 +153,20 @@ export class Backups {
           if (attachments) this.damaged.delete(name);
         } catch (error) {
           await rm(partial, { force: true }).catch(() => {});
-          if (isFull(error)) throw failed instanceof DamagedCopy ? failed : error;
+          if (isFull(error)) throw error;
           if (!failed || error instanceof DamagedCopy) failed = error;
         }
       }
     };
-    // The words come first.
-    await copyMissing('backups', false);
-    for (const folder of new Files(this.db.dir).folders()) {
-      await copyMissing(join('files', folder), true);
+    try {
+      // The words come first.
+      await copyMissing('backups', false);
+      for (const folder of new Files(this.db.dir).folders()) {
+        await copyMissing(join('files', folder), true);
+      }
+    } catch (error) {
+      // An inaccessible folder or a full disk must not hide known damage until tomorrow.
+      throw failed instanceof DamagedCopy ? failed : error;
     }
     // Never discard a possible recovery copy during a failed run.
     if (failed) throw failed;

@@ -574,6 +574,25 @@ describe('a second backup folder', () => {
     expect(existsSync(join(second, 'my own file.txt'))).toBe(true);
   });
 
+  it('keeps a snapshot warning when an attachment folder then fails to open', async () => {
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    makeBackup(db, 'manual');
+    const backups = new Backups(db, second);
+    await backups.run();
+    expect(backups.status()).toMatchObject({ second: { copied: expect.any(Number) }, problem: null });
+    truncateSync(join(second, 'backups', 'swanflowy-manual.db'), 1);
+    mkdirSync(join(db.dir, 'files', 'ab'), { recursive: true });
+    writeFileSync(join(second, 'files'), 'This is not a folder');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await backups.run();
+      expect(backups.status()).toMatchObject({ second: { copied: null }, problem: expect.stringMatching(/manual.db differ in size/) });
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it.each(['first', 'second'])('warns about a shorter backup on the %s disk without replacing either one', async (shorter) => {
     const second = join(dir, 'second');
     mkdirSync(second);
