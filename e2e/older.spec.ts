@@ -44,6 +44,7 @@ const app = (page: Page) => page.locator('script[src]').getAttribute('src');
 
 test('an update keeps an offline edit, its file and a draft that belongs only to this device', async ({ server, device }) => {
   const phone = await device();
+  const previous = await app(phone);
   await phone.getByRole('link', { name: 'Settings' }).click();
   await phone.getByRole('heading', { name: 'Draft recovery' }).click();
   await phone.getByRole('button', { name: 'Keep drafts on this device' }).click();
@@ -51,6 +52,7 @@ test('an update keeps an offline edit, its file and a draft that belongs only to
   await phone.getByRole('link', { name: 'Home' }).click();
   await synced(phone);
   await phone.context().setOffline(true);
+  await server.stop();
   await write(phone, 'Ferry');
   await attach(phone, 'Ferry', { name: 'ticket.txt', mimeType: 'text/plain', buffer: Buffer.from('Seat 17') });
   await expect(phone.locator('.attachment')).toContainText('ticket.txt');
@@ -63,14 +65,16 @@ test('an update keeps an offline edit, its file and a draft that belongs only to
   // Replace the app and server. Let the new app load, with no access to the data on the server.
   await phone.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.unregister());
   await phone.goto('about:blank');
-  await server.stop();
-  server.builtIn = { server: HERE, app: HERE };
-  await server.start();
+  // Install the new bundle directly, as on Android. A service worker can make requests outside page.route.
+  await phone.addInitScript(() => Reflect.deleteProperty(Navigator.prototype, 'serviceWorker'));
   let disconnected = true;
   await phone.route('**/api/**', (route) => disconnected ? route.abort() : route.continue());
+  server.builtIn = { server: HERE, app: HERE };
+  await server.start();
   await phone.context().setOffline(false);
   await phone.goto(`${server.url}/#/`);
   await expect(bullet(phone, 'Ferry').locator('.attachment')).toContainText('ticket.txt');
+  console.log('Updated', previous, 'to', await app(phone));
   await phone.keyboard.press('Control+j');
   await dialog.getByRole('button', { name: 'Continue draft' }).click();
   await expect(dialog.getByRole('textbox')).toHaveValue('Just on this phone');

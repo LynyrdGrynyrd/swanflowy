@@ -319,21 +319,23 @@ withRoutes('edits wait for a server that is too old, and those it does not accep
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /server still runs version 0\.1\.0/);
   await caretIn(app, 'Known');
   await app.keyboard.press('Enter');
-  await app.keyboard.type('Waiting');
+  await app.keyboard.insertText('Waiting');
+  await expectOutline(app, 'Known\nWaiting');
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /edits? waiting/);
   expect(await outlineOf(other)).toEqual(['Known']);
-  await app.unroute('**/api/status');
-  // Now one that does not know this kind of edit.
+  // Install the refusal before allowing the status check to pass. A retry can start between the two calls.
   let knows = false;
   await app.route('**/api/sync', async (route) => {
-    const body = route.request().postDataJSON() as { ops: { op: string; node?: { text: string } }[] };
-    const refused = knows ? [] : body.ops.filter((o) => JSON.stringify(o).includes('Waiting')).map((o) => o.op);
-    const response = await route.fetch({ postData: { ...body, ops: body.ops.filter((o) => !refused.includes(o.op)) } });
+    const body = route.request().postDataJSON() as { ops: { op: string }[] };
+    const refused = knows ? [] : body.ops.map((o) => o.op);
+    const response = await route.fetch({ postData: { ...body, ops: knows ? body.ops : [] } });
     const answer = (await response.json()) as { acked: string[] };
     await route.fulfill({ json: { ...answer, refused, acked: [...answer.acked, ...refused] } });
   });
+  await app.unroute('**/api/status');
   await app.reload();
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /did not accept \d edit.*kept on this device/);
+  expect(await outlineOf(other)).toEqual(['Known']);
   await expectOutline(app, `
     Known
     Waiting
