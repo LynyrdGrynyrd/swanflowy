@@ -200,7 +200,13 @@ export class Outline {
 
   /** Every bullet with a link to this one, in the order of the outline. */
   linkedFrom(id: string): Node[] {
-    return [...this.walkTagged()].filter((n) => n.id !== id && linksTo(n, id)).sort((a, b) => this.compare(a.id, b.id));
+    const rows: Node[] = [];
+    // While typing, walk up to the root only for actual links. Most #tags have nothing to do with this bullet.
+    for (const key of this.tagged) {
+      const row = this.get(key); // A filtered outline may hide the row or its original.
+      if (row && key !== id && linksTo(row, id) && !this.isDeleted(key)) rows.push(row);
+    }
+    return rows.sort((a, b) => this.compare(a.id, b.id));
   }
 
   /** Negative when `a` comes before `b` in the outline. */

@@ -42,11 +42,16 @@ try {
 
 /** What cannot be written to this device is gone when the page closes before the server has it. */
 function watchDisk() {
-  let told = false;
+  let warning = '';
   sync.subscribe(() => {
     const { diskProblem } = sync.get();
-    if (diskProblem && !told) toast(`This device can’t save your edits: ${diskProblem}`, undefined, 0);
-    told = diskProblem !== '';
+    if (diskProblem && !warning) {
+      warning = `This device can’t save your edits: ${diskProblem}`;
+      toast(warning, undefined, 0);
+    } else if (!diskProblem && warning) {
+      if (ui.get().toast?.text === warning) ui.set({ toast: null });
+      warning = '';
+    }
   });
   addEventListener('beforeunload', (e) => {
     if (sync.get().diskProblem && outline.pendingCount) e.preventDefault();

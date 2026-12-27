@@ -140,6 +140,8 @@ test('what changes where the caret stays is said once, and nothing while one typ
   await expect(bullet(app, 'plants')).toBeVisible();
   expect(await said()).toEqual([]);
   await expect.poll(said).toEqual(['1 found']);
+  await app.getByRole('button', { name: 'Clear search' }).click();
+  await expect(app.getByRole('status').filter({ hasText: '1 found' })).toHaveCount(0);
 
   await synced(app);
   await app.context().setOffline(true);

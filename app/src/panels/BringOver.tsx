@@ -27,6 +27,8 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
   };
   const load = async (file: File) => {
     const text = await file.text();
+    // Give the browser a chance to show the busy button before building a large outline.
+    await new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done, 0)));
     const trees = /<opml[\s>]/i.test(text.slice(0, 2000)) ? fromOpml(text) : fromText(text, true);
     if (!trees.length) return toast('There are no bullets in that file');
     put(`Imported from ${file.name}`, trees, (n) => `Imported ${n} bullets`);
@@ -101,7 +103,7 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
       <details name="import">
         <summary>From WorkFlowy, or a file</summary>
         <p>In WorkFlowy, export as OPML, then import that file here. Text with one bullet per line works too.</p>
-        <button className="primary" onClick={() => chooseFiles(([file]) => void load(file!).catch(fail), { accept: '.opml,.xml,.txt,.md,text/plain,text/xml', multiple: false })}>Import OPML or text</button>
+        <button className="primary" disabled={busy !== ''} onClick={() => chooseFiles(([file]) => during('Reading…', () => load(file!)), { accept: '.opml,.xml,.txt,.md,text/plain,text/xml', multiple: false })}>{busy || 'Import OPML or text'}</button>
       </details>
       <details name="import">
         <summary>A journal, from a spreadsheet</summary>

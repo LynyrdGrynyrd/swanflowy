@@ -9,9 +9,10 @@ import { FIXED } from '../places.ts';
 import { isApart, linger, live, peekFocus, run, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
 import { AboutHeadings } from '../panels/AddPage.tsx';
 import { AboutPage } from '../panels/AboutPage.tsx';
+import { DraftReminder } from '../panels/DraftRecovery.tsx';
 import { KeepSearch } from '../panels/KeepSearch.tsx';
 import { useStore } from '../store.ts';
-import { say, setPreference, ui, UNSELECTED } from '../ui.ts';
+import { said, say, setPreference, ui, UNSELECTED } from '../ui.ts';
 import { addChild } from './actions.ts';
 import { Board } from './Board.tsx';
 import { endIn, setCaret } from './caret.ts';
@@ -75,8 +76,16 @@ export function OutlineView() {
   // Once the typing is over.
   useEffect(() => {
     if (!found || searchingNow) return;
-    const timer = setTimeout(() => say(`${found.result.hits || 'Nothing'} found${found.instead ? ` for “${found.instead.trim()}”` : ''}`), 1000);
-    return () => clearTimeout(timer);
+    let count: number | undefined;
+    const timer = setTimeout(() => {
+      say(`${found.result.hits || 'Nothing'} found${found.instead ? ` for “${found.instead.trim()}”` : ''}`);
+      count = said.get().n;
+    }, 1000);
+    return () => {
+      clearTimeout(timer);
+      // The live region stays on the next page. Only remove our own message.
+      if (count === said.get().n) said.set({ text: '' });
+    };
   }, [found, searchingNow]);
 
   const view = useMemo(() => {
@@ -161,6 +170,7 @@ export function OutlineView() {
       )}
       {!searchingNow && nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && <> Completed bullets are hidden. <button onClick={() => setPreference({ showDone: true })}>Show them</button></>}</p>}
       {!query && nothing && root in FIXED && <p className="empty">{FIXED[root]!.about}</p>}
+      {!query && nothing && <DraftReminder key={root} />}
       {!query && !boardRoot && !isMoments(outline, root) && (
         <button className={nothing ? 'start' : 'add-row'} aria-label={nothing ? undefined : 'Add bullet'} onClick={() => addChild(null, root, 'last')}>
           <Plus size={16} />{nothing && 'Start writing'}

@@ -4,7 +4,7 @@ import { addressesIn, appointmentsOn, dateInside, DAY, describeTime, formatDate,
 import { linkProps, openSettings } from '../address.ts';
 import { useAppointments } from '../appointments.ts';
 
-const clock = (d: Date) => describeTime(formatDate(d, true));
+export const clock = (d: Date) => describeTime(formatDate(d, true));
 
 /** When it begins on this day, or ends when it began before. */
 const timeOn = (day: string, { isAllDay, begins, ends }: Shown) => (isAllDay ? '' : formatDate(begins) === day ? clock(begins) : `until ${clock(ends)}`);

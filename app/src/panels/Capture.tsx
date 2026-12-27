@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, FileText, Fuel, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, cars, dateInside, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, isPlan, LIST_FOR, merge3, readTask, ROOT, spoken, withoutSaved, type Capture, type Tree, type Found } from '@swanflowy/core';
+import { addTo, captured, cars, dateInside, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, isPlan, LIST_FOR, merge3, readTask, spoken, withoutSaved, type Capture, type Tree, type Found } from '@swanflowy/core';
 import { go, openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { outline } from '../data/engine.ts';
@@ -10,7 +10,7 @@ import { attachFiles } from '../outline/actions.ts';
 import { nameOf } from '../outline/names.ts';
 import { PLACES } from '../places.ts';
 import { useStore } from '../store.ts';
-import { saved, toast, ui, type CaptureRequest } from '../ui.ts';
+import { captureKey, saved, toast, ui, type CaptureRequest } from '../ui.ts';
 import { Veil } from '../Veil.tsx';
 import { canListen, canRecord, listen, transcribe, VoiceError, type Listening } from '../voice.ts';
 import { useAfterTyping, useWriting } from './DraftRecovery.tsx';
@@ -34,9 +34,7 @@ export function CaptureBox() {
 }
 
 function Box({ request }: { request: CaptureRequest }) {
-  // A draft moved from Today belongs to the chosen list. Keep the date and the explicit destination with its words.
-  const placeKey = request.to === ROOT ? LIST_FOR.todo : request.to ?? LIST_FOR[request.as];
-  const key = JSON.stringify([placeKey, request.to ? undefined : request.today, request.answers?.key]);
+  const key = captureKey(request);
   const external = request.text !== undefined || !!request.files || !!request.voice;
   const [files, setFiles] = useState<File[]>(request.files ?? []);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -73,7 +71,10 @@ function Box({ request }: { request: CaptureRequest }) {
   // Later, the voice says more than the words.
   const isMoment = isMoments(outline, to);
   const canSpeak = canWrite || (isMoment && canRecord());
-  const attach = (more: File[]) => setFiles((f) => [...f, ...more]);
+  const attach = (more: File[]) => {
+    if (more.length) setAdded('');
+    setFiles((f) => [...f, ...more]);
+  };
   const voice = useVoice(text, as, change, () => latest.current(), isMoment ? (recording) => attach([recording]) : undefined);
 
   /** The chips below the text, for who can't see them. Once the typing is over, and not while the voice has something of its own to say. */
@@ -128,14 +129,18 @@ function Box({ request }: { request: CaptureRequest }) {
   return (
     <Veil close={() => voice.state === 'off' && close()} escape={() => voice.cancel() || close()}>
       <div className="dialog capture" role="dialog" aria-label="Quick add"><form onSubmit={(e) => { e.preventDefault(); save(); }}>
-        {request.answers ? <p className="question" id="capture-question">{request.answers.question}</p> : (
-          <div className="kinds" role="radiogroup" aria-label="Kind">
-            {KINDS.map(([kind, label, Icon]) => (
-              <button key={kind} type="button" role="radio" aria-checked={as === kind} onClick={() => { update({ as: kind }); field.current?.focus(); }}><Icon size={16} />{label}</button>
-            ))}
-            {garage.length > 0 && <button type="button" role="radio" aria-checked={false} onClick={() => ui.set({ capture: null, fillUp: { car: garage.find((c) => c.id === request.to)?.id } })}><Fuel size={16} />Fill-up</button>}
-          </div>
-        )}
+        <div className="capture-head">
+          {request.answers ? <p className="question" id="capture-question">{request.answers.question}</p> : (
+            <div className="kinds" role="radiogroup" aria-label="Kind">
+              {KINDS.map(([kind, label, Icon]) => (
+                <button key={kind} type="button" role="radio" aria-checked={as === kind} onClick={() => { update({ as: kind }); field.current?.focus(); }}><Icon size={16} />{label}</button>
+              ))}
+              {garage.length > 0 && <button type="button" role="radio" aria-checked={false} onClick={() => ui.set({ capture: null, fillUp: { car: garage.find((c) => c.id === request.to)?.id } })}><Fuel size={16} />Fill-up</button>}
+            </div>
+          )}
+          {!external && !files.length && voice.state === 'off' && !voice.problem?.recording &&
+            <button className="icon" type="button" aria-label="Close" title="Close quick add" onClick={close}><X size={19} /></button>}
+        </div>
         <textarea
           ref={field} rows={as === 'note' ? 4 : 2} value={text} aria-label="What is on your mind?" aria-describedby={describedBy} placeholder={hint}
           enterKeyHint={as === 'note' ? 'enter' : 'done'} autoCapitalize="sentences"
@@ -152,15 +157,15 @@ function Box({ request }: { request: CaptureRequest }) {
             e.preventDefault();
           }}
         />
-        {(found.length > 0 || usesToday || files.length > 0) && (
+        {(found.length > 0 || (usesToday && !added) || files.length > 0) && (
           <div className="chips" onClick={() => field.current?.focus()}>
             {found.map((f) => (
               <button key={f.phrase} type="button" className={f.priority ? `p${f.priority}` : ''} title={`Keep “${f.phrase}” as text`} onClick={() => update({ keep: [...keep, f.phrase] })}>
                 {inWords(f)}<X size={13} />
               </button>
             ))}
-            {usesToday && <button type="button" title="No date" onClick={() => update({ today: false })}>Today<X size={13} /></button>}
-            {files.map((f, i) => <button key={i} type="button" title="Remove" onClick={() => setFiles(files.filter((x) => x !== f))}><Paperclip size={13} />{f.name}<X size={13} /></button>)}
+            {usesToday && <button type="button" title="No date" aria-label="Today, remove date" onClick={() => update({ today: false })}>Today<X size={13} /></button>}
+            {files.map((f, i) => <button key={i} type="button" title="Remove" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((x) => x !== f))}><Paperclip size={13} />{f.name}<X size={13} /></button>)}
           </div>
         )}
         {!text && recovery}

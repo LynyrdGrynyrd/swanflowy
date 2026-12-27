@@ -154,6 +154,11 @@ test('the day is planned in the morning, around what the week is for, when nobod
   await app.keyboard.type('11-12 Mail');
   await app.keyboard.press('Enter');
   await app.keyboard.type('9-10:30 Report');
+  const preview = app.getByRole('list', { name: 'What is there already' });
+  await expect(preview).toContainText('9:00 AM to 10:30 AM');
+  const show = app.getByRole('link', { name: 'View on Today' });
+  await show.click();
+  await expect(blocks).toHaveText(['9:00 AMReport until 10:30 AM', '11:00 AMMail until 12:00 PM']);
   await at('08:20');
   await expect(blocks).toHaveText(['9:00 AMReport until 10:30 AM', '11:00 AMMail until 12:00 PM']);
   await expect(plan).toHaveCount(0);

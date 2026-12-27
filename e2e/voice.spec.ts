@@ -8,14 +8,16 @@ import { expect, expectOutline, part, synced, test as base } from './fixtures.ts
 const oneSecond = (status: Locator) => expect.poll(() => status.allTextContents(), { intervals: [100] }).toEqual(['0:01']);
 
 /** Stands in for the service that turns speech into text. */
-const test = base.extend<{ service: { url: string; text: string | null; heard: number[] } }>({
+type Service = { url: string; text: string | null | Promise<string>; heard: number[] };
+const test = base.extend<{ service: Service }>({
   service: async ({}, use) => {
-    const service = { url: '', text: '' as string | null, heard: [] as number[] };
+    const service: Service = { url: '', text: '', heard: [] };
     const http = createServer((req, res) => {
       let size = 0;
-      req.on('data', (c: Buffer) => { size += c.length; }).on('end', () => {
+      req.on('data', (c: Buffer) => { size += c.length; }).on('end', async () => {
         service.heard.push(size);
-        res.writeHead(service.text === null ? 500 : 200, { 'content-type': 'application/json' }).end(JSON.stringify(service.text === null ? {} : { text: service.text }));
+        const text = await service.text;
+        res.writeHead(text === null ? 500 : 200, { 'content-type': 'application/json' }).end(JSON.stringify(text === null ? {} : { text }));
       });
     });
     await new Promise<void>((r) => http.listen(0, '127.0.0.1', r));
@@ -102,14 +104,12 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   problems.splice(0, problems.length, ...problems.filter((p) => !/status of 424/.test(p)));
 });
 
-test('typing while speaking survives both a late transcript and Escape', async ({ app }) => {
-  await app.route('**/api/voice', (route) => route.fulfill({ json: { ready: true } }));
-  let release!: () => void;
-  const wait = new Promise<void>((done) => { release = done; });
-  await app.route('**/api/transcribe', async (route) => {
-    await wait;
-    await route.fulfill({ json: { text: 'Bring tickets.' } });
-  });
+test('typing while speaking survives both a late transcript and Escape', async ({ app, server, service }) => {
+  // Configure the service before opening Quick add. Hold only the transcript, not the readiness check.
+  const ready = await app.request.post(`${server.url}/api/voice`, { data: { url: service.url, key: 'k' }, headers: { 'x-swanflowy': '1' } });
+  expect(await ready.json()).toMatchObject({ ready: true });
+  let release!: (text: string) => void;
+  service.text = new Promise<string>((done) => { release = done; });
   await app.keyboard.press('Control+j');
   const box = app.getByRole('dialog', { name: 'Quick add' });
   const field = box.getByRole('textbox');
@@ -121,7 +121,7 @@ test('typing while speaking survives both a late transcript and Escape', async (
   await box.getByRole('button', { name: 'Stop' }).click();
   await expect(box.getByRole('status')).toHaveText('Writing it down…');
   await field.fill('Pack lunch for two');
-  release();
+  release('Bring tickets.');
   await expect(field).toHaveValue('Pack lunch for two\nBring tickets');
   await speak.click();
   await expect(box.getByRole('button', { name: 'Stop' })).toBeVisible();

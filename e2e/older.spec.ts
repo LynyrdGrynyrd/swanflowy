@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { addTo, checkIn, GOALS, IDEAS, INBOX, insertTrees, KINDS, MOMENTS, NOTES, Outline, PRIVATE, ROOT, SYNC_VERSION, VALUES, type Node } from '@swanflowy/core';
-import { bullet, caretIn, exchange, expect, HERE, outlineOf, synced, test as base, TestServer, write } from './fixtures.ts';
+import { attach, bullet, caretIn, exchange, expect, HERE, outlineOf, synced, test as base, TestServer, write } from './fixtures.ts';
 
 // Phones keep their app until they are updated, and one that was offline for weeks still has edits from then.
 
@@ -41,6 +41,69 @@ const stored = (page: Page, what: 'nodes' | 'ops') => page.evaluate((what) => ne
 
 /** Which build of the app a page runs. */
 const app = (page: Page) => page.locator('script[src]').getAttribute('src');
+
+test('an update keeps an offline edit, its file and a draft that belongs only to this device', async ({ server, device }) => {
+  const phone = await device();
+  const previous = await app(phone);
+  await phone.getByRole('link', { name: 'Settings' }).click();
+  await phone.getByRole('heading', { name: 'Draft recovery' }).click();
+  await phone.getByRole('button', { name: 'Keep drafts on this device' }).click();
+  await expect(phone.getByRole('button', { name: 'Turn off draft recovery' })).toBeVisible();
+  await phone.getByRole('link', { name: 'Home' }).click();
+  await synced(phone);
+  await phone.context().setOffline(true);
+  await server.stop();
+  await write(phone, 'Ferry');
+  await attach(phone, 'Ferry', { name: 'ticket.txt', mimeType: 'text/plain', buffer: Buffer.from('Seat 17') });
+  await expect(phone.locator('.attachment')).toContainText('ticket.txt');
+  await phone.keyboard.press('Control+j');
+  const dialog = phone.getByRole('dialog', { name: 'Quick add' });
+  await dialog.getByRole('textbox').fill('Just on this phone');
+  await expect(dialog).toContainText('Draft saved on this device');
+  await expect.poll(async () => (await stored(phone, 'ops')).length).toBeGreaterThan(0);
+
+  // Replace the app and server. Let the new app load, with no access to the data on the server.
+  await phone.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.unregister());
+  await phone.goto('about:blank');
+  // Install the new bundle directly, as on Android. A service worker can make requests outside page.route.
+  await phone.addInitScript(() => Reflect.deleteProperty(Navigator.prototype, 'serviceWorker'));
+  let disconnected = true;
+  await phone.route('**/api/**', (route) => disconnected ? route.abort() : route.continue());
+  server.builtIn = { server: HERE, app: HERE };
+  await server.start();
+  await phone.context().setOffline(false);
+  await phone.goto(`${server.url}/#/`);
+  await expect(bullet(phone, 'Ferry').locator('.attachment')).toContainText('ticket.txt');
+  console.log('Updated', previous, 'to', await app(phone));
+  await phone.keyboard.press('Control+j');
+  await dialog.getByRole('button', { name: 'Continue draft' }).click();
+  await expect(dialog.getByRole('textbox')).toHaveValue('Just on this phone');
+  const laptop = await device();
+  expect(await app(phone)).toBe(await app(laptop));
+  await synced(laptop);
+  expect(await outlineOf(laptop)).toEqual([]);
+
+  disconnected = false;
+  await phone.reload();
+  await synced(phone);
+  await expect.poll(async () => (await stored(phone, 'ops')).length).toBe(0);
+  await expect.poll(() => outlineOf(laptop)).toEqual(['Ferry']);
+  await expect(laptop.locator('.attachment')).toContainText('ticket.txt');
+  const copy = new Outline();
+  await exchange(copy, laptop, server);
+  expect(JSON.stringify(copy.all())).not.toContain('Just on this phone');
+  const rows = [...copy.walk()];
+  expect(rows.map((row) => row.text)).toEqual(['Ferry']);
+  expect(rows[0]!.files).toHaveLength(1);
+  const url = `${server.url}/api/files/${rows[0]!.files[0]!.hash}`;
+  await expect.poll(async () => (await laptop.request.get(url)).text()).toBe('Seat 17');
+  await laptop.keyboard.press('Control+j');
+  await expect(laptop.getByRole('dialog', { name: 'Quick add' }).getByRole('textbox')).toHaveValue('');
+  await expect(laptop.getByRole('button', { name: 'Continue draft' })).toHaveCount(0);
+  await phone.keyboard.press('Control+j');
+  await dialog.getByRole('button', { name: 'Continue draft' }).click();
+  await expect(dialog.getByRole('textbox')).toHaveValue('Just on this phone');
+});
 
 for (const [age, name] of ['the last version that is out', 'a much older version'].entries()) {
   test.describe(name, () => {

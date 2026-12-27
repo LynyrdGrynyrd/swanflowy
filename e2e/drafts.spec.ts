@@ -60,13 +60,17 @@ test('drafts stay off by default and a device can recover an unsent note offline
   }
   await app.close();
   await next.goto(url);
+  const draft = next.getByRole('button', { name: 'Open draft in Quick add', exact: true });
+  await expect(draft).toBeVisible();
   await next.getByRole('link', { name: 'Ideas' }).click();
+  await expect(draft).toHaveCount(0);
   await quick(next);
   await expect(words(next)).toHaveValue('');
   await expect(resume(next)).toHaveCount(0);
   await words(next).press('Escape');
   await next.getByRole('link', { name: 'Home' }).click();
-  await quick(next);
+  await expect(next.getByText('Take the ferry', { exact: false })).toHaveCount(0);
+  await draft.click();
   await resume(next).click();
   await expect(words(next)).toHaveValue('Take the ferry\nBring tickets');
   await expect(words(next)).toBeFocused();
@@ -76,6 +80,7 @@ test('drafts stay off by default and a device can recover an unsent note offline
   expect(await saved(other)).toBeNull();
   await box(next).getByRole('button', { name: 'Add', exact: true }).click();
   await expect.poll(() => saved(next)).toEqual([]);
+  await expect(draft).toHaveCount(0);
   await next.context().setOffline(false);
   await synced(next);
   await next.reload();
@@ -98,7 +103,11 @@ test('two tabs keep separate drafts and clearing one leaves the other alone', as
   await words(other).fill('');
   await expect.poll(() => saved(app)).toEqual(['First']);
   await app.close();
+  // WebKit can still report the closed tab's draft lock when the next page checks for a previous draft.
+  await expect.poll(() => other.evaluate(async () =>
+    (await navigator.locks.query()).held?.filter((lock) => lock.name?.startsWith('draft:')).length)).toBe(1);
   await other.reload();
+  await expect(other.getByRole('button', { name: 'Open draft in Quick add', exact: true })).toBeVisible();
   await quick(other);
   await resume(other).click();
   await expect(words(other)).toHaveValue('First');

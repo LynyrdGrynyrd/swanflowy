@@ -87,7 +87,14 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: It starts on an emulator, also without a network
+      - name: Fetch the published 0.19.1 for a signed upgrade check
+        # The candidate is tested on every push. Also replay the published pair on manual and monthly runs.
+        if: github.event_name != 'push'
+        run: |
+          curl -fsSL --retry 2 --max-time 90 -o "$RUNNER_TEMP/published.apk" https://github.com/LynyrdGrynyrd/swanflowy/releases/download/v0.19.1/swanflowy-0.19.1.apk
+          echo "427b34136fcf5b941302dcfa562992724c9d6110fba01ec8675a4c69b952c5d9  $RUNNER_TEMP/published.apk" | sha256sum --check
+          echo "TEST_SIGNED_UPDATE=$RUNNER_TEMP/published.apk" >> "$GITHUB_ENV"
+      - name: It starts on an emulator and keeps an offline to-do through an update
         run: scripts/try-apk.sh
 
   install:

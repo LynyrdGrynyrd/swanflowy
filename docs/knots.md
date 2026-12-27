@@ -277,3 +277,15 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
   outline can change what matches below it. The words and filters are still checked for each new query.
 - A combining accent can leave no letters after folding. A highlight of length zero would never advance.
   Ignore it when marking the results, and clear earlier marks even if no letters remain.
+
+## Offline work and updates (starting from `6c506f0`, which is 0.19.1)
+
+- Chromium can abort a write with `QuotaExceededError` and no message. An empty message used to mean that the
+  device had saved everything. Give every failure a message so the warning before closing works. Remove the
+  warning when the device catches up, without dismissing a newer message.
+- An empty page after a restart only offered to start writing. Look for a draft with the same destination as
+  Quick add and offer to open it, without showing its words. A draft being edited in another tab stays there.
+- After leaving search, its result count was still in the live region on the next page. Remove the count only
+  if nothing else has been announced since.
+- On each keystroke, the list of links back to the open bullet checked the parents of every tagged bullet.
+  Look for the link first. Only a match needs a walk up the tree to see if it is in the trash.

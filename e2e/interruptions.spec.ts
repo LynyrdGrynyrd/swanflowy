@@ -155,6 +155,8 @@ test('reload gives the writer a chance to keep unsubmitted words', async ({ app 
   await expect(words).toHaveValue('Buy lemons');
   await words.press('Enter');
   await synced(app);
+  // Today offers Close the day only after noon.
+  await app.clock.setFixedTime(new Date(`${new Date().getFullYear() - 1}-06-11T19:00:00`));
   await app.getByRole('link', { name: 'Today' }).click();
   await app.getByRole('button', { name: 'Close the day…' }).click();
   const box = app.getByRole('dialog', { name: 'Close the day' });

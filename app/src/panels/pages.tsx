@@ -95,8 +95,10 @@ function RemindersOff() {
   if (!problem) return null;
   return (
     <p className="hint">Reminders are off on this device.{' '}
-      <button onClick={() => (problem === 'ask' ? void askPermission().then(look) : openSettings('Reminders'))}>Turn on</button>{' · '}
-      <button onClick={() => { declineReminders(); look(); }}>Leave them off</button>
+      <span className="reminder-choices">
+        <button onClick={() => (problem === 'ask' ? void askPermission().then(look) : openSettings('Reminders'))}>Turn on</button>
+        <button onClick={() => { declineReminders(); look(); }}>Leave them off</button>
+      </span>
     </p>
   );
 }

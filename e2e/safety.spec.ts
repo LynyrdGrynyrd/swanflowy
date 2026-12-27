@@ -124,6 +124,37 @@ test('nothing is missing on the device after writing to it failed for a while', 
   expect(problems).toEqual([]);
 });
 
+test('a full device with no error message warns before losing an offline edit', async ({ app, device }) => {
+  const other = await device();
+  await write(app, 'Train');
+  await synced(app);
+  await app.context().setOffline(true);
+  await app.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    (window as unknown as { mend: () => void }).mend = () => { IDBObjectStore.prototype.put = put; };
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'ops') throw new DOMException('', 'QuotaExceededError');
+      return put.apply(this, args);
+    };
+  });
+  await caretIn(app, 'Train');
+  await app.keyboard.insertText(' tickets');
+  const status = app.locator('.sync');
+  await expect(status).toHaveAttribute('aria-label', /can’t save your edits: Storage is full/);
+  await expect(app.locator('.toast')).toContainText('Keep this page open');
+  const protectedEdit = () => app.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  expect(await protectedEdit()).toBe(true);
+  await app.evaluate(() => (window as unknown as { mend: () => void }).mend());
+  await expect(status).toHaveAttribute('aria-label', /edits are kept here/, { timeout: 15_000 });
+  expect(await protectedEdit()).toBe(false);
+  await expect(app.locator('.toast', { hasText: 'Storage is full' })).toHaveCount(0);
+  await app.context().setOffline(false);
+  await expectOutline(other, 'Train tickets');
+  await synced(app);
+  await app.reload();
+  await expectOutline(app, 'Train tickets');
+});
+
 for (const failure of ['synchronous', 'asynchronous']) {
   test(`a failed quick add leaves no partial list on disk before retrying (${failure} error)`, async ({ app }) => {
     await app.getByRole('link', { name: 'Inbox' }).click();
@@ -175,9 +206,10 @@ test('a failed row write cannot mark an edit as saved and then forget it on relo
   await synced(other);
   await app.evaluate(() => {
     const put = IDBObjectStore.prototype.put;
+    // Keep the fault in place until the warning is read. A successful retry clears it.
+    (window as unknown as { mend: () => void }).mend = () => { IDBObjectStore.prototype.put = put; };
     IDBObjectStore.prototype.put = function (...args) {
       if (this.name === 'nodes' && args[0].text === 'Lunch at noon') {
-        IDBObjectStore.prototype.put = put;
         throw new DOMException('No room for lunch', 'QuotaExceededError');
       }
       return put.apply(this, args);
@@ -187,6 +219,7 @@ test('a failed row write cannot mark an edit as saved and then forget it on relo
   const all = 'Train tickets for two\nLunch at noon';
   await expectOutline(app, all);
   await expect(app.locator('.toast')).toContainText('No room for lunch');
+  await app.evaluate(() => (window as unknown as { mend: () => void }).mend());
   await synced(app);
   await app.reload();
   await synced(app);
@@ -286,21 +319,23 @@ withRoutes('edits wait for a server that is too old, and those it does not accep
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /server still runs version 0\.1\.0/);
   await caretIn(app, 'Known');
   await app.keyboard.press('Enter');
-  await app.keyboard.type('Waiting');
+  await app.keyboard.insertText('Waiting');
+  await expectOutline(app, 'Known\nWaiting');
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /edits? waiting/);
   expect(await outlineOf(other)).toEqual(['Known']);
-  await app.unroute('**/api/status');
-  // Now one that does not know this kind of edit.
+  // Install the refusal before allowing the status check to pass. A retry can start between the two calls.
   let knows = false;
   await app.route('**/api/sync', async (route) => {
-    const body = route.request().postDataJSON() as { ops: { op: string; node?: { text: string } }[] };
-    const refused = knows ? [] : body.ops.filter((o) => JSON.stringify(o).includes('Waiting')).map((o) => o.op);
-    const response = await route.fetch({ postData: { ...body, ops: body.ops.filter((o) => !refused.includes(o.op)) } });
+    const body = route.request().postDataJSON() as { ops: { op: string }[] };
+    const refused = knows ? [] : body.ops.map((o) => o.op);
+    const response = await route.fetch({ postData: { ...body, ops: knows ? body.ops : [] } });
     const answer = (await response.json()) as { acked: string[] };
     await route.fulfill({ json: { ...answer, refused, acked: [...answer.acked, ...refused] } });
   });
+  await app.unroute('**/api/status');
   await app.reload();
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /did not accept \d edit.*kept on this device/);
+  expect(await outlineOf(other)).toEqual(['Known']);
   await expectOutline(app, `
     Known
     Waiting

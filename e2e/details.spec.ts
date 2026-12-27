@@ -267,7 +267,10 @@ test('on a narrow phone every button is large enough for a finger', async ({ dev
 
   await phone.evaluate(() => { location.hash = '#/journal'; });
   await phone.getByRole('button', { name: 'Drinks' }).tap();
-  await phone.evaluate(() => { location.hash = '#/today'; });
+  // The two Drinks buttons are almost on top of each other. Go through the menu as a finger would,
+  // so that a quick switch of the hash cannot turn this into a double tap.
+  await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
+  await phone.getByRole('link', { name: 'Today', exact: true }).tap();
   await phone.getByRole('button', { name: 'One more: Drinks' }).tap();
   await large(phone.getByRole('button', { name: 'One less: Drinks' }));
   await phone.evaluate(() => { location.hash = '#/inbox'; });

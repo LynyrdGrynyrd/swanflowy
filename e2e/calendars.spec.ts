@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { devices, type Page } from '@playwright/test';
-import { DAY, formatDate } from '@swanflowy/core';
+import { addDays, formatDate } from '@swanflowy/core';
 import { expect, part, synced, test } from './fixtures.ts';
 
 const open = (page: Page, name: string) => page.evaluate((name) => { location.hash = `#/${name}`; }, name);
@@ -11,7 +11,7 @@ const NOON = `${formatDate(new Date())} 13:00`;
 
 let feed: Server;
 test.beforeAll(async () => {
-  const day = (n: number) => formatDate(new Date(Date.now() + n * DAY)).replaceAll('-', '');
+  const day = (n: number) => formatDate(addDays(new Date(NOON), n)).replaceAll('-', '');
   const event = (title: string, start: string, end: string, more = '') => `BEGIN:VEVENT\r\nUID:${title}\r\nSUMMARY:${title}\r\n${more}DTSTART:${start}\r\nDTEND:${end}\r\nEND:VEVENT\r\n`;
   const calendar = `BEGIN:VCALENDAR\r\n${[
     event('Lunch', `${day(0)}T150000`, `${day(0)}T160000`, 'LOCATION:Harbor Café\\, Pier 5\r\n'), event('Standup', `${day(-7)}T093000`, `${day(-7)}T094500`, 'RRULE:FREQ=WEEKLY;COUNT=3\r\nLOCATION:https://example.com/room\r\n'),

@@ -33,9 +33,9 @@ function SyncBadge() {
   const last = useRef<SyncState>(null);
   useEffect(() => {
     if (state === last.current || (state !== 'synced' && !(state === 'offline' && last.current))) return;
-    if (last.current) say(SYNC[state][1]);
+    if (last.current && !diskProblem) say(SYNC[state][1]);
     last.current = state;
-  }, [state]);
+  }, [state, diskProblem]);
   // The last keystrokes are on their way for a moment.
   const sending = state === 'synced' && waiting > refused;
   const stuck = state === 'synced' && (refused > 0 || fileProblem !== '');
