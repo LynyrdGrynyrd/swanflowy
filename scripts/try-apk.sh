@@ -89,6 +89,10 @@ PY
 version() {
   adb shell dumpsys package app.swanflowy | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -n 1
 }
+# The WebView can leave the dialog out of the accessibility dump even when its text field has focus.
+keyboard_open() {
+  adb shell dumpsys input_method | grep -E 'mInputShown=true|mIsInputViewShown=true|packageName=app\.swanflowy' > /dev/null
+}
 upgrade() {
   # Start this trial from scratch. Only the in-place update below may follow the edit.
   adb uninstall app.swanflowy
@@ -98,10 +102,12 @@ upgrade() {
   tap "$welcome"
   wait_for 60 'Today' shows_words 'Add to-do'
   tap 'Add to-do'
-  wait_for 60 'Quick add' shows_words 'What is on your mind'
+  wait_for 60 'the keyboard for Quick add' keyboard_open
   adb shell input text "$3"
   adb shell input keyevent KEYCODE_ENTER
-  wait_for 60 'the saved to-do' shows_words 'Added to Inbox'
+  # Quick add stays open for a second task. Check the first one on Today, then after a cold start.
+  adb shell input keyevent KEYCODE_ESCAPE
+  wait_for 60 'the saved to-do' shows_words "$3"
   start 'the to-do after restarting 0.19.0' "$3"
 
   adb install -r "$2"

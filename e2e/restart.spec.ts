@@ -104,7 +104,10 @@ for (const failure of ['synchronous', 'asynchronous']) {
       const { put } = IDBObjectStore.prototype;
       let seen = 0;
       IDBObjectStore.prototype.put = function (...args) {
-        if (this.name !== 'ops' || ++seen !== 2 || sessionStorage.failure) return put.apply(this, args);
+        if (this.name !== 'ops' || sessionStorage.release) return put.apply(this, args);
+        // Keep the device unavailable until the test has read the warning. The retry clears it on success.
+        if (sessionStorage.failure) throw new DOMException(sessionStorage.failure, 'QuotaExceededError');
+        if (++seen !== 2) return put.apply(this, args);
         // This read waits for the failed transaction, but comes before the retry.
         const next = this.transaction.db.transaction('ops').objectStore('ops').getAll();
         next.onsuccess = () => { sessionStorage.beforeRetry = JSON.stringify(next.result); };
@@ -125,7 +128,10 @@ for (const failure of ['synchronous', 'asynchronous']) {
     const original = await app.evaluate(() => sessionStorage.failure);
     expect(original).toBeTruthy();
     await expect(app.locator('.toast')).toContainText(original);
-    await expect(app.locator('.sync')).not.toHaveAttribute('aria-label', /can’t save/);
+    await expect(app.locator('.sync')).toHaveAttribute('aria-label', /can’t save/);
+    await app.evaluate(() => { sessionStorage.release = 'yes'; });
+    await expect(app.locator('.sync')).not.toHaveAttribute('aria-label', /can’t save/, { timeout: 15_000 });
+    await expect(app.locator('.toast', { hasText: original })).toHaveCount(0);
     const after = await journal(app);
     const tab = after[0]!.tab;
     expect(tab).not.toBe(before[0]!.tab);

@@ -103,7 +103,11 @@ test('two tabs keep separate drafts and clearing one leaves the other alone', as
   await words(other).fill('');
   await expect.poll(() => saved(app)).toEqual(['First']);
   await app.close();
+  // WebKit can still report the closed tab's draft lock when the next page checks for a previous draft.
+  await expect.poll(() => other.evaluate(async () =>
+    (await navigator.locks.query()).held?.filter((lock) => lock.name?.startsWith('draft:')).length)).toBe(1);
   await other.reload();
+  await expect(other.getByRole('button', { name: 'Open draft in Quick add', exact: true })).toBeVisible();
   await quick(other);
   await resume(other).click();
   await expect(words(other)).toHaveValue('First');
