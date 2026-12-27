@@ -1,5 +1,5 @@
 import { makeAgain, offers } from './again.ts';
-import { applyToRow, isLive, isOffer, sameContent, waitsFor } from './apply.ts';
+import { applyToRow, isLive, isOffer, newest, sameContent, waitsFor } from './apply.ts';
 import { isMadeAlike, isShared, newId } from './id.ts';
 import { compareSiblings } from './order.ts';
 import { nodeLink } from './text.ts';
@@ -813,7 +813,16 @@ export class Outline {
       if (entry.tab === this.tab) continue;
       const known = this.pending.get(entry.op.op);
       if (known?.tab === this.tab) this.splitFrom(known, entry.op, change);
-      else if (known) known.op = entry.op;
+      else if (known && known.tab === entry.tab) {
+        // The journal and the tab message may arrive in either order. More typing
+        // can amend an unsent edit without giving it a new operation id.
+        if (known.op.t === 'create' && entry.op.t === 'create') {
+          const node = newest(known.op.node, entry.op.node);
+          if (node === known.op.node) continue;
+          known.op = { ...known.op, node };
+        } else if (entry.op.ts > known.op.ts) known.op = entry.op;
+        else continue;
+      } else if (known) known.op = entry.op;
       else {
         this.addPending(entry);
         isLate ||= entry.n < this.lastN;

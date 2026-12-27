@@ -837,6 +837,26 @@ describe('sync', () => {
     expect(b.server.rows.get(id)!.text).toBe('one two three');
   });
 
+  it('keeps the newest version of a shared edit when a delayed copy arrives', () => {
+    const { a, b } = pair();
+    const existing = add(a, 'Train');
+    settle(a, b);
+    type(a, existing, 'Train tickets');
+    const added = add(a, 'Lunch');
+    const first = structuredClone(a.outline.snapshot().pending);
+    type(a, existing, 'Train tickets for two');
+    type(a, added, 'Lunch with Jean');
+    a.outline.run([{ t: 'set', id: added, f: 'priority', v: 1 }]);
+    const latest = structuredClone(a.outline.snapshot().pending);
+    expect(latest.map((e) => e.op.op)).toEqual(first.map((e) => e.op.op));
+    b.outline.importPending(latest);
+    b.outline.importPending(first);
+    b.outline.adopt(() => true);
+    b.sync();
+    expect(b.server.rows.get(existing)?.text).toBe('Train tickets for two');
+    expect(b.server.rows.get(added)).toMatchObject({ text: 'Lunch with Jean', priority: 1 });
+  });
+
   it('leaves an edit as it is that another tab has sent by now', () => {
     const { server, a } = pair();
     const id = add(a, 'one');

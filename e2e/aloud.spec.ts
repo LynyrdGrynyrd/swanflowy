@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { bullet, caretIn, expect, expectOutline, focusedText, menu, pasteFiles, synced, test, write } from './fixtures.ts';
+import { attach, bullet, caretIn, expect, expectOutline, focusedText, menu, pasteFiles, synced, test, write } from './fixtures.ts';
 
 /** What Chromium hands to a screen reader: its own accessibility tree, and not what the attributes on the page would mean. */
 async function treeOf(page: Page) {
@@ -154,6 +154,65 @@ test('what changes where the caret stays is said once, and nothing while one typ
   await app.context().setOffline(false);
   await expect.poll(said, { timeout: 15_000 }).toEqual(['Everything is synced']);
 });
+
+test('reconnecting announces an attachment that is still only on this device', async ({ app }) => {
+  await write(app, 'Photos');
+  await synced(app);
+  await app.route('**/api/files/*', (r) => r.fulfill({ status: 413, json: { error: 'Files can be up to 1 MB' } }));
+  await attach(app, 'Photos', { name: 'map.txt', mimeType: 'text/plain', buffer: Buffer.from('Hill') });
+  const badge = app.locator('.sync');
+  await expect(badge).toHaveAttribute('aria-label', /1 attachment is only.*too large/);
+  const warning = await badge.getAttribute('aria-label');
+  const said = await listen(app);
+  await app.context().setOffline(true);
+  await expect.poll(said).toEqual(['Offline. Your edits are kept here and will sync later.']);
+  await app.context().setOffline(false);
+  await expect(badge).toHaveAttribute('aria-label', warning!);
+  await expect(app.getByRole('status')).toHaveText(warning!);
+  expect(await said()).toEqual([warning]);
+});
+
+for (const accepted of [true, false]) {
+  test(`reconnecting counts a closed tab’s attachment before saying it is synced (${accepted ? 'accepted' : 'refused'})`, async ({ app }) => {
+    await write(app, 'Photos');
+    await synced(app);
+    const owner = await app.context().newPage();
+    await owner.goto(app.url());
+    await synced(owner);
+    let release!: () => void;
+    const held = new Promise<void>((done) => { release = done; });
+    await app.context().route('**/api/files/*', async (r) => {
+      await held;
+      if (accepted) return r.continue();
+      await r.fulfill({ status: 413, json: { error: 'Files can be up to 1 MB' } });
+    });
+    await app.context().route('**/api/sync', (r) => r.abort());
+    await attach(owner, 'Photos', { name: 'map.txt', mimeType: 'text/plain', buffer: Buffer.from('Hill') });
+    await expect(app.locator('.attachment')).toContainText('map.txt');
+    const badge = app.locator('.sync');
+    await badge.click();
+    await expect(badge).toHaveClass(/offline/);
+    await owner.close();
+    const said = await listen(app);
+    await app.context().unroute('**/api/sync');
+    const upload = app.waitForRequest('**/api/files/*');
+    await app.evaluate(() => dispatchEvent(new Event('online')));
+    await upload;
+    try {
+      await expect(badge).toHaveAttribute('aria-label', /1 attachment is only/);
+      await expect.poll(said).toEqual([expect.stringContaining('1 attachment is only')]);
+    } finally {
+      release();
+    }
+    if (accepted) {
+      await synced(app);
+      await expect.poll(said).toEqual(['Everything is synced']);
+    } else {
+      await expect(badge).toHaveAttribute('aria-label', /too large/);
+      await expect.poll(said).toEqual([expect.stringContaining('too large')]);
+    }
+  });
+}
 
 test('swiping over them, one hears what a bullet is, and which one a button is for', async ({ app }) => {
   await write(app, `
