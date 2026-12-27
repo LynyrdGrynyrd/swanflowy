@@ -66,32 +66,39 @@ function watchDisk() {
 /** The service worker makes the web app start without a connection. */
 async function startWorker() {
   if (!('serviceWorker' in navigator)) return;
-  const hadWorker = navigator.serviceWorker.controller !== null;
   const registration = await navigator.serviceWorker.register('/sw.js');
-  /** What Reload does, once there is a new version. */
-  let reload: (() => void) | undefined;
+  let original = navigator.serviceWorker.controller;
   let pressed = false;
-  const offer = () => { if (reload) toast('A new version is ready', { label: 'Reload', run: reload }, 0); };
-  const isReady = (worker: ServiceWorker | null) => {
-    if (!worker || !hadWorker) return;
-    reload = () => {
-      pressed = true;
-      worker.postMessage('activate');
-    };
-    offer();
+  const reload = () => {
+    // Another tab may have activated this version while the offer was on screen.
+    const waiting = registration.waiting;
+    if (navigator.serviceWorker.controller !== original || !waiting) return location.reload();
+    pressed = true;
+    waiting.postMessage('activate');
+  };
+  const available = () => original && (registration.waiting || navigator.serviceWorker.controller !== original);
+  const offer = () => {
+    if (available()) toast('A new version is ready', { label: 'Reload', run: reload }, 0);
   };
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadWorker) return;
-    if (pressed) return location.reload();
-    // It was pressed in another tab. In this one something may be half written, and it goes on with what it has loaded.
-    reload = () => location.reload();
-    offer();
+    // The first install also claims the page.
+    if (!original) {
+      original = navigator.serviceWorker.controller;
+      return;
+    }
+    // Something may be half written in the other tabs.
+    if (pressed) location.reload();
+    else offer();
   });
-  isReady(registration.waiting);
+  offer();
   registration.addEventListener('updatefound', () => {
     const worker = registration.installing;
-    worker?.addEventListener('statechange', () => worker.state === 'installed' && isReady(worker));
+    worker?.addEventListener('statechange', () => worker.state === 'installed' && offer());
   });
-  // Another message takes the place of the offer.
-  setInterval(() => void registration.update().catch(() => {}).then(() => ui.get().toast ?? offer()), 3_600_000);
+  // Another message can replace the offer. Show it again without starting another update.
+  setInterval(() => {
+    if (available()) {
+      if (!ui.get().toast) offer();
+    } else if (!registration.installing) void registration.update().catch(() => {});
+  }, 3_600_000);
 }

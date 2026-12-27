@@ -858,6 +858,16 @@ test('a new version: Reload is only for the tab in which it is pressed, and it i
     await expect(offer(app)).toBeVisible();
     await expect(offer(other)).toBeVisible();
 
+    // While the update is waiting, another hour should offer the same worker.
+    await app.evaluate(async () => {
+      const registration = await navigator.serviceWorker.ready;
+      const update = registration.update.bind(registration);
+      registration.update = () => {
+        document.body.dataset.checkedAgain = 'yes';
+        return update();
+      };
+    });
+
     // Another message takes its place, for as long as that is there.
     await app.keyboard.press('Control+j');
     await box(app).getByRole('textbox').fill('Buy milk');
@@ -869,6 +879,7 @@ test('a new version: Reload is only for the tab in which it is pressed, and it i
     await app.clock.fastForward('01:00:00');
     await expect(offer(app)).toBeVisible();
 
+    expect(await app.evaluate(() => document.body.dataset.checkedAgain)).toBeUndefined();
     for (const page of [app, other]) await page.evaluate(() => { document.body.dataset.old = 'yes'; });
     const isOld = (page: Page) => page.locator('body[data-old]');
     await offer(app).getByRole('button', { name: 'Reload' }).click();
