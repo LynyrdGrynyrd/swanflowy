@@ -500,3 +500,30 @@ test('years with somebody: everything in full size, in a folder with a page that
   await press(laptop, everything);
   await expect(laptop.locator('.toast')).toHaveText('That is more than 4 GB, too much for one file. Share a part of it.');
 });
+
+test('Journal, Trends and Settings still open offline on their first visit', async ({ app }) => {
+  await synced(app);
+  await app.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await app.context().setOffline(true);
+  const heading = (name: string) => app.getByRole('heading', { level: 1, name, exact: true });
+  await go(app, '#/journal');
+  await expect(heading('Journal')).toBeFocused();
+  await press(app, 'Mood');
+  await press(app, 'New check-in');
+  const editor = app.getByRole('dialog', { name: 'New check-in' });
+  await expect(editor).toBeVisible();
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await expect(app.getByRole('button', { name: 'New check-in' })).toBeFocused();
+  await press(app, 'Mood: good');
+  await press(app, 'Trends');
+  await expect(heading('Trends')).toBeFocused();
+  await expect(app.locator('.trend h2')).toHaveText('Mood');
+  await go(app, '#/settings');
+  await expect(heading('Settings')).toBeFocused();
+  await app.getByRole('heading', { name: 'Appearance' }).click();
+  await expect(app.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+  await go(app, '#/journal');
+  await expect(app.getByRole('button', { name: 'Mood: good' })).toHaveAttribute('aria-pressed', 'true');
+  await app.context().setOffline(false);
+  await synced(app);
+});
