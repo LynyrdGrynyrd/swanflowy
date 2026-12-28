@@ -1372,6 +1372,8 @@ describe('tools', () => {
     expect(await me.text()).toBe(start);
     // Only what came in later is not from this list.
     const second = await there();
+    // By the clock: in the same millisecond it counts as part of the list.
+    await new Promise((done) => setTimeout(done, 5));
     me.o.run(addTo(me.o, me.id('Shop'), fromText('eggs')).drafts);
     await me.sync();
     await asOwner('POST', `/api/agents/log/${second + 1}/undo`);

@@ -30,7 +30,7 @@ const test = base.extend<{ service: Service }>({
 test('speak: set up, record, add, and nothing gets lost when the service fails', async ({ app, server, service, problems }) => {
   const box = app.getByRole('dialog', { name: 'Quick add' });
   // Without anything that writes it down there is no microphone, unless someone came to speak.
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await expect(box.getByRole('button', { name: 'Attach file' })).toBeVisible();
   await expect(box.getByRole('button', { name: 'Speak' })).toHaveCount(0);
   await app.keyboard.press('Escape');
@@ -49,7 +49,7 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   await app.goto(`${server.url}/#/`);
 
   service.text = 'Remind me to call Ana tomorrow at nine.';
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await box.getByRole('button', { name: 'Speak' }).click();
   await oneSecond(box.getByRole('status'));
   await expect(box.getByRole('status')).toHaveAttribute('aria-live', 'off');
@@ -73,7 +73,7 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
     Buy milk`);
 
   service.text = null;
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await box.getByRole('radio', { name: 'Note' }).click();
   await box.getByRole('button', { name: 'Speak' }).click();
   await oneSecond(box.getByRole('status'));
@@ -93,7 +93,7 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   await expect(app.locator('.files').first()).toContainText('Voice note');
 
   // Escape first ends the listening, and then closes the box.
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await box.getByRole('button', { name: 'Speak' }).click();
   await oneSecond(box.getByRole('status'));
   await box.getByRole('textbox').press('Escape');
@@ -110,7 +110,7 @@ test('typing while speaking survives both a late transcript and Escape', async (
   expect(await ready.json()).toMatchObject({ ready: true });
   let release!: (text: string) => void;
   service.text = new Promise<string>((done) => { release = done; });
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   const box = app.getByRole('dialog', { name: 'Quick add' });
   const field = box.getByRole('textbox');
   const speak = box.getByRole('button', { name: 'Speak' });
@@ -141,7 +141,7 @@ test('canceling a retry leaves the original recording available to attach', asyn
     await wait;
     await route.fulfill({ json: { text: 'Too late' } });
   });
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   const box = app.getByRole('dialog', { name: 'Quick add' });
   await box.getByRole('button', { name: 'Speak' }).click();
   await oneSecond(box.getByRole('status'));
@@ -225,7 +225,7 @@ test('several keys: the next one is tried when one does not work', async ({ app,
 
   service.text = 'Buy milk.';
   const box = app.getByRole('dialog', { name: 'Quick add' });
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await box.getByRole('button', { name: 'Speak' }).click();
   await oneSecond(box.getByRole('status'));
   await box.getByRole('button', { name: 'Stop' }).click();

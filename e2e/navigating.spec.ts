@@ -1,5 +1,5 @@
 import { devices, type Locator, type Page } from '@playwright/test';
-import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, lines, menu, outlineOf, paste, pasteFiles, processorTime, synced, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, lines, menu, OPEN, outlineOf, paste, pasteFiles, processorTime, synced, test, UP, write } from './fixtures.ts';
 
 const HOUSE = `
   House
@@ -34,7 +34,7 @@ test('open a bullet, go back, and follow the trail', async ({ app }) => {
     Paint the walls
     New tap
   `);
-  await app.keyboard.press('Alt+ArrowLeft');
+  await app.keyboard.press(UP);
   await expect(app.locator('.title .text')).toHaveText('House');
 });
 
@@ -85,9 +85,9 @@ test('closing the menu in a narrow window does not hide it in a wide one', async
 test('the title can be edited, but not moved, copied, selected or deleted from its own page', async ({ app }) => {
   await write(app, HOUSE);
   await caretIn(app, 'Kitchen');
-  await app.keyboard.press('Alt+ArrowRight');
+  await app.keyboard.press(OPEN);
   await expect.poll(() => focusedText(app)).toBe('Kitchen #room|');
-  for (const key of ['Tab', 'Shift+Tab', 'Alt+Shift+ArrowUp', 'Alt+Shift+ArrowDown', 'Control+d', 'Control+ArrowUp', 'Control+Shift+Backspace', 'Control+Shift+m']) {
+  for (const key of ['Tab', 'Shift+Tab', 'Alt+Shift+ArrowUp', 'Alt+Shift+ArrowDown', 'ControlOrMeta+d', 'ControlOrMeta+ArrowUp', 'ControlOrMeta+Shift+Backspace', 'ControlOrMeta+Shift+m']) {
     await app.keyboard.press(key);
   }
   await app.keyboard.type('!');
@@ -101,9 +101,9 @@ test('the title can be edited, but not moved, copied, selected or deleted from i
 test('open with the keyboard', async ({ app }) => {
   await write(app, HOUSE);
   await caretIn(app, 'Garden');
-  await app.keyboard.press('Alt+ArrowRight');
+  await app.keyboard.press(OPEN);
   await expect(app.locator('.title .text')).toHaveText('Garden #room');
-  await app.keyboard.press('Control+k');
+  await app.keyboard.press('ControlOrMeta+k');
   await app.keyboard.type('repo');
   await app.keyboard.press('Enter');
   await expect.poll(() => focusedText(app)).toBe('Report|');
@@ -122,7 +122,7 @@ test('collapse and expand', async ({ app }) => {
       Report
   `);
   await caretIn(app, 'House');
-  await app.keyboard.press('Control+ArrowUp');
+  await app.keyboard.press('ControlOrMeta+ArrowUp');
   await expectOutline(app, `
     + House
     Work
@@ -213,7 +213,7 @@ test('drag bullets with the mouse', async ({ app }) => {
       Kitchen #room
         Paint the walls
   `);
-  await app.keyboard.press('Control+z');
+  await app.keyboard.press('ControlOrMeta+z');
   await expect.poll(async () => (await outlineOf(app)).at(-1)).toBe('    Plant tomatoes @sam');
 });
 
@@ -302,7 +302,7 @@ test('a mirror whose original is in the trash only shows it, until that is resto
   await box.click();
   await expect(app.locator('.toast')).toContainText('The original is in the trash');
   for (const act of [
-    () => app.keyboard.press('Control+Enter'), () => app.keyboard.press('Control+b'), () => app.keyboard.press('Enter'), () => app.keyboard.press('Shift+Enter'),
+    () => app.keyboard.press('ControlOrMeta+Enter'), () => app.keyboard.press('ControlOrMeta+b'), () => app.keyboard.press('Enter'), () => app.keyboard.press('Shift+Enter'),
     () => paste(app, 'Bo'), () => pasteFiles(app, 'list.txt'),
   ]) {
     await caretIn(app, 'Call Ana', 4);
@@ -393,10 +393,10 @@ test('[[ makes a page when there is none, and a page shows what mentions it with
   await expect(bullet(app, 'Trip')).toContainText(/Trip with \[Zoe Lund\]\(#\/\w+\) and Bo/);
   // It is one step back, for the page too, and one forward.
   await app.keyboard.press('Escape');
-  await app.keyboard.press('Control+z');
-  await app.keyboard.press('Control+z');
+  await app.keyboard.press('ControlOrMeta+z');
+  await app.keyboard.press('ControlOrMeta+z');
   await expectOutline(app, '    Ask Zoé about the deck\n    Buy zoéland cheese\n    Trip with [[Zoe Lund');
-  await app.keyboard.press('Control+Shift+z');
+  await app.keyboard.press('ControlOrMeta+Shift+z');
   await caretIn(app, 'Buy zoéland');
   await app.keyboard.type(', [[zoe');
   // There is one with this name in it, but none that is called so.
@@ -431,7 +431,7 @@ test('[[ makes a page when there is none, and a page shows what mentions it with
 
 test('a link to the list of ideas opens it', async ({ app }) => {
   await write(app, 'Someday');
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await app.getByRole('radio', { name: 'Idea' }).click();
   await app.keyboard.type('A boat');
   await app.keyboard.press('Enter');
@@ -481,8 +481,8 @@ test('going back returns to the same place in the page', async ({ app }) => {
 test('one box at a time, and back to where the caret was', async ({ app }) => {
   await write(app, HOUSE);
   await caretIn(app, 'Report', 3);
-  await app.keyboard.press('Control+k');
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+k');
+  await app.keyboard.press('ControlOrMeta+j');
   await expect(app.getByRole('dialog')).toHaveCount(1);
   await expect(app.getByRole('dialog', { name: 'Quick add' })).toBeVisible();
   // Tab goes round inside the box.
@@ -493,7 +493,7 @@ test('one box at a time, and back to where the caret was', async ({ app }) => {
   await expect(app.getByRole('dialog')).toHaveCount(0);
   await expect.poll(() => focusedText(app)).toBe('Rep|ort');
 
-  await app.keyboard.press('Control+k');
+  await app.keyboard.press('ControlOrMeta+k');
   await app.keyboard.type('upco');
   await app.keyboard.press('Enter');
   await expect(app.getByRole('heading', { name: 'Upcoming' })).toBeVisible();
@@ -502,9 +502,9 @@ test('one box at a time, and back to where the caret was', async ({ app }) => {
 
 test('the box to jump takes words with any sign in them', async ({ app }) => {
   await write(app, "Why we don't #walk");
-  await app.keyboard.press('Control+k');
+  await app.keyboard.press('ControlOrMeta+k');
   for (const word of ["don't", '#walk']) {
-    await app.keyboard.press('Control+a');
+    await app.keyboard.press('ControlOrMeta+a');
     await app.keyboard.type(word);
     await expect(app.getByRole('dialog').getByRole('option', { name: 'Why we' })).toBeVisible();
   }

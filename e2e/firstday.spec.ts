@@ -198,7 +198,7 @@ test('the journal page has a place to write', async ({ app }) => {
   await expect(app.locator('.day')).toContainText('Today');
   await app.getByRole('button', { name: 'Write about today…' }).click();
   await app.keyboard.type('First snow');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   await expect(app.locator('.day')).toContainText('First snow');
   await expect(app.getByRole('button', { name: 'Write more about today…' })).toBeVisible();
 });
@@ -219,7 +219,7 @@ test('reminders that are off are asked about until there is an answer', async ({
   await app.reload();
   await write(app, `Medicine @${day(1)} 09:00`);
   await expect(app.locator('.toast')).toContainText('Get a notification');
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await app.keyboard.type('Milk');
   await app.keyboard.press('Enter');
   await app.reload();

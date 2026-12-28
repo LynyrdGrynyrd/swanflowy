@@ -84,7 +84,7 @@ test('a card says what comes next, with its date', async ({ app }) => {
   await app.goBack();
   await expect(card('Kitchen').locator('.next')).toHaveText('Next: Order tiles');
   await app.evaluate(() => (document.activeElement as HTMLElement).blur());
-  await app.keyboard.press('Control+z');
+  await app.keyboard.press('ControlOrMeta+z');
   await expect(card('Kitchen').locator('.next')).toHaveText('Next: Call the plumber · Today');
   // The number stays free.
   const [line, count] = [(await card('Kitchen').locator('.next').boundingBox())!, (await card('Kitchen').locator('.count').boundingBox())!];

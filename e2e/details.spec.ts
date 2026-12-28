@@ -1,6 +1,6 @@
 import { devices, type Locator, type Page } from '@playwright/test';
 import { formatDate } from '@swanflowy/core';
-import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, outlineOf, part, pasteFiles, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, outlineOf, part, pasteFiles, synced, test, write } from './fixtures.ts';
 
 const PHONE = devices['Pixel 7'];
 
@@ -70,10 +70,10 @@ test('[x] makes a to-do that is done, and brackets work in a to-do too', async (
   await expect(bullet(app, 'Paint').getByRole('checkbox')).toBeChecked();
   await expect.poll(() => focusedText(app)).toBe('|Paint');
   // One Undo gives back what was typed, and it stays that way.
-  await app.keyboard.press('Control+z');
+  await app.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => outlineOf(app)).toEqual(['[x] Paint']);
   await expect(bullet(app, 'Paint').getByRole('checkbox')).toHaveCount(0);
-  await app.keyboard.press('Control+Shift+z');
+  await app.keyboard.press('ControlOrMeta+Shift+z');
   await expect(bullet(app, 'Paint').getByRole('checkbox')).toBeChecked();
   // Backspace takes the box away.
   await caretIn(app, 'Paint', 0);
@@ -100,7 +100,7 @@ test('5/1 is a date in the order that is usual where somebody lives', async ({ d
   await app.getByRole('option').first().click();
   await expect.poll(() => app.evaluate(() => document.querySelector('.rows .text')!.textContent)).toContain(`@${year}-01-05`);
   await app.keyboard.press('Escape');
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   const chips = app.locator('.chips button');
   await app.getByLabel('What is on your mind?').fill('Pay the rent by 5/1');
   await expect(chips).toHaveText(/5 Jan/);
@@ -133,7 +133,7 @@ test('the date box fits with text at 200%, and a finished to-do has no line thro
   await box.getByLabel('Repeat').selectOption('');
   await box.getByRole('button', { name: 'Save' }).tap();
   await caretIn(phone, 'Paint');
-  await phone.keyboard.press('Control+Enter');
+  await phone.keyboard.press('ControlOrMeta+Enter');
   await expect(phone.locator('.line.done')).toBeVisible();
   // Lines through a text do not go on in a box inside it.
   await expect(bullet(phone, 'Paint').locator('.date')).toHaveCSS('display', 'inline-block');
@@ -146,6 +146,7 @@ test('with a keyboard it is two keys to the outline, and a screen reader hears h
         Paint
     Work
   `);
+  await synced(app);
   await app.reload();
   await app.locator('.rows').waitFor();
   await app.keyboard.press('Tab');

@@ -244,7 +244,7 @@ for (const failure of ['synchronous', 'asynchronous']) {
       };
     }, failure);
     const field = app.getByRole('dialog', { name: 'Quick add' }).getByRole('textbox');
-    await app.keyboard.press('Control+j');
+    await app.keyboard.press('ControlOrMeta+j');
     const list = 'Train tickets\nPack lunch\nPassports';
     await field.fill(list);
     await field.press('Enter');
@@ -772,10 +772,10 @@ withFiles('cutting and pasting a bullet moves its attachments too', async ({ app
   await expect(app.locator('.attachment')).toContainText('notes.txt');
   await caretIn(app, 'Invoice');
   await app.keyboard.press('Escape');
-  await app.keyboard.press('Control+x');
+  await app.keyboard.press('ControlOrMeta+x');
   await expectOutline(app, 'Archive');
   await caretIn(app, 'Archive');
-  await app.keyboard.press('Control+v');
+  await app.keyboard.press('ControlOrMeta+v');
   await expectOutline(app, `
     Archive
     Invoice
@@ -818,7 +818,7 @@ test('an earlier version of a bullet can be put back', async ({ app }) => {
   await write(app, 'Call Ana about the trip to Rome');
   await synced(app);
   await caretIn(app, 'Call Ana');
-  await app.keyboard.press('Control+a');
+  await app.keyboard.press('ControlOrMeta+a');
   await app.keyboard.type('Call Ben');
   await menu(app, 'Call Ben', 'History…');
   const history = app.getByRole('dialog', { name: 'History' });
@@ -853,7 +853,7 @@ test('a new version: Reload is only for the tab in which it is pressed, and it i
   const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
   // A page that has just appeared may not listen to keys yet.
   await expect(async () => {
-    await other.keyboard.press('Control+j');
+    await other.keyboard.press('ControlOrMeta+j');
     await expect(box(other)).toBeVisible({ timeout: 500 });
   }).toPass();
   await box(other).getByRole('textbox').fill('A longer thought');
@@ -880,7 +880,7 @@ test('a new version: Reload is only for the tab in which it is pressed, and it i
     });
 
     // Another message takes its place, for as long as that is there.
-    await app.keyboard.press('Control+j');
+    await app.keyboard.press('ControlOrMeta+j');
     await box(app).getByRole('textbox').fill('Buy milk');
     await app.keyboard.press('Enter');
     await expect(app.locator('.toast')).toContainText('Added to Inbox');

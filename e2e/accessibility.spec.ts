@@ -103,7 +103,7 @@ for (const [size, options] of Object.entries({ phone: devices['Pixel 7'], wide: 
     await page.keyboard.press('Escape');
     await see('Cards');
     await go(page, '#/today');
-    await page.keyboard.press('Control+j');
+    await page.keyboard.press('ControlOrMeta+j');
     await expect(page.getByRole('dialog', { name: 'Quick add' })).toBeVisible();
     await see('Quick add');
     await page.keyboard.press('Escape');
@@ -169,7 +169,7 @@ test('the main things without a mouse: a page, a to-do, a check-in, quick add, a
   await press(app.getByRole('button', { name: 'Walk', exact: true }));
   await expect(app.getByRole('button', { name: 'Walk', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await app.keyboard.type('Buy milk');
   await app.keyboard.press('Enter');
   await press(app.getByRole('link', { name: 'Inbox' }));

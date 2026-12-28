@@ -82,7 +82,7 @@ test('a moment with someone who was quiet for a month: written in one tap, not t
   await press(app, 'Write one down');
   await expect(app.getByRole('dialog', { name: 'Quick add' })).toContainText('Goes to Kim');
   await app.keyboard.type('First tooth');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   await expect(app.locator('.toast')).toContainText('Added to Kim');
   // One a day. The next day it is about who comes next.
   await expect(ask(app)).toHaveCount(0);
@@ -105,7 +105,7 @@ test('on this day: what was written in earlier years, below the to-dos of today'
     await on(app, day);
     await press(app, /^Write (more )?about today…$/);
     await app.keyboard.type(text);
-    await app.keyboard.press('Control+Enter');
+    await app.keyboard.press('ControlOrMeta+Enter');
     await expect(app.locator('.about .written')).toContainText(text.split('\n')[0]!);
   };
   await wrote(`${LAST - 3}-09-10`, 'The first apples');

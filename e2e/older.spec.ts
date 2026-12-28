@@ -96,7 +96,7 @@ test('an update keeps an offline edit, its file and a draft that belongs only to
   await write(phone, 'Ferry');
   await attach(phone, 'Ferry', { name: 'ticket.txt', mimeType: 'text/plain', buffer: Buffer.from('Seat 17') });
   await expect(phone.locator('.attachment')).toContainText('ticket.txt');
-  await phone.keyboard.press('Control+j');
+  await phone.keyboard.press('ControlOrMeta+j');
   const dialog = phone.getByRole('dialog', { name: 'Quick add' });
   await dialog.getByRole('textbox').fill('Just on this phone');
   await expect(dialog).toContainText('Draft saved on this device');
@@ -115,7 +115,7 @@ test('an update keeps an offline edit, its file and a draft that belongs only to
   await phone.goto(`${server.url}/#/`);
   await expect(bullet(phone, 'Ferry').locator('.attachment')).toContainText('ticket.txt');
   console.log('Updated', previous, 'to', await app(phone));
-  await phone.keyboard.press('Control+j');
+  await phone.keyboard.press('ControlOrMeta+j');
   await dialog.getByRole('button', { name: 'Continue draft' }).click();
   await expect(dialog.getByRole('textbox')).toHaveValue('Just on this phone');
   const laptop = await device();
@@ -137,10 +137,10 @@ test('an update keeps an offline edit, its file and a draft that belongs only to
   expect(rows[0]!.files).toHaveLength(1);
   const url = `${server.url}/api/files/${rows[0]!.files[0]!.hash}`;
   await expect.poll(async () => (await laptop.request.get(url)).text()).toBe('Seat 17');
-  await laptop.keyboard.press('Control+j');
+  await laptop.keyboard.press('ControlOrMeta+j');
   await expect(laptop.getByRole('dialog', { name: 'Quick add' }).getByRole('textbox')).toHaveValue('');
   await expect(laptop.getByRole('button', { name: 'Continue draft' })).toHaveCount(0);
-  await phone.keyboard.press('Control+j');
+  await phone.keyboard.press('ControlOrMeta+j');
   await dialog.getByRole('button', { name: 'Continue draft' }).click();
   await expect(dialog.getByRole('textbox')).toHaveValue('Just on this phone');
 });

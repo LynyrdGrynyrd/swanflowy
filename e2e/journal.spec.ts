@@ -1,6 +1,6 @@
 import { devices, type Page } from '@playwright/test';
 import { addDays, formatDate } from '@swanflowy/core';
-import { bullet, expect, expectOutline, inMenu, menu, outlineOf, part, synced, test, write } from './fixtures.ts';
+import { bullet, expect, expectOutline, inMenu, menu, outlineOf, part, synced, test, UP, write } from './fixtures.ts';
 
 const ago = (n: number) => formatDate(addDays(new Date(), -n));
 const go = (page: Page, where: string) => page.evaluate((to) => { location.hash = to; }, where);
@@ -62,7 +62,7 @@ test('check in on Today, write about it, and read it back in the journal', async
 
   await press(app, 'Write about today…');
   await app.keyboard.type('The boiler works.\nCalled Sam.');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   await expect(app.locator('.written p')).toHaveText(['The boiler works.', 'Called Sam.']);
   await app.locator('.written').click();
   await expect(app.locator('.title .check-line')).toHaveText('awfulbadokaygoodgreatWalk1 of 3 coffee7.5 h sleep');
@@ -83,7 +83,7 @@ test('check in on Today, write about it, and read it back in the journal', async
   await go(app, '#/today');
   await press(app, 'Walk');
   await expect(app.getByRole('button', { name: 'Walk', exact: true })).toHaveAttribute('aria-pressed', 'false');
-  await app.keyboard.press('Control+z');
+  await app.keyboard.press('ControlOrMeta+z');
   await expect(app.getByRole('button', { name: 'Walk', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -91,7 +91,7 @@ test('who wrote first can still choose what to check in, and a deleted bullet ca
   await go(app, '#/journal');
   await press(app, 'Write about today…');
   await app.keyboard.type('It rained.');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   await press(app, 'Choose what to check in…');
   const box = app.getByRole('dialog', { name: 'New check-in' });
   await box.getByRole('button', { name: 'Mood' }).click();
@@ -121,7 +121,7 @@ test('look back: fill in a day, colors, a goal, and changing a check-in', async 
   await press(app, /^One more: .*drinks$/i);
   await press(app, /^(Add bullet|Start writing)$/);
   await app.keyboard.type('Rain all day');
-  await app.keyboard.press('Alt+ArrowLeft');
+  await app.keyboard.press(UP);
   await expect(app.locator('.page h1')).toHaveText('Journal');
   expect((await entries(app)).map(([, ...rest]) => rest)).toEqual([['1 drinks'], ['2 drinks', 'Rain all day']]);
   await expect(await cell(app, ago(3))).toHaveAttribute('data-level', '5');
@@ -173,7 +173,7 @@ test('the calendar: months, a year in colors, and how often each mood was', asyn
   await expect(app.locator('.days button').nth(8)).toBeFocused();
   await app.keyboard.press('Enter');
   await press(app, 'Mood: awful');
-  await app.keyboard.press('Alt+ArrowLeft');
+  await app.keyboard.press(UP);
   await expect(app.locator('.calendar h2')).toHaveText(new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }));
 
   await app.getByRole('radio', { name: 'Year' }).click();
@@ -192,7 +192,7 @@ test('what can be checked in is no place to move things to', async ({ app }) => 
   await press(app, 'Walk');
   await go(app, '#/');
   await bullet(app, 'An old thought').locator('.text').click();
-  await app.keyboard.press('Control+Shift+m');
+  await app.keyboard.press('ControlOrMeta+Shift+m');
   for (const name of ['check', 'walk']) {
     await app.getByLabel('Move to…').last().fill(name);
     await expect(app.locator('.results')).toContainText('No bullet has that name');
@@ -202,7 +202,7 @@ test('what can be checked in is no place to move things to', async ({ app }) => 
 test('writing on the journal page, moving something there, and going to it', async ({ app }) => {
   await write(app, 'An old thought');
   await bullet(app, 'An old thought').locator('.text').click();
-  await app.keyboard.press('Control+Shift+m');
+  await app.keyboard.press('ControlOrMeta+Shift+m');
   await app.getByLabel('Move to…').last().fill('jour');
   await expect(app.locator('.results')).toContainText('No bullet has that name');
   await app.keyboard.press('Escape');
@@ -210,12 +210,12 @@ test('writing on the journal page, moving something there, and going to it', asy
   await press(app, 'Write about today…');
   await expect(app.getByRole('dialog').getByRole('radio', { name: 'Note' })).toBeChecked();
   await app.keyboard.type('first line');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   await expect(app.locator('.day p')).toHaveText(['first line']);
 
   await go(app, '#/');
   await bullet(app, 'An old thought').locator('.text').click();
-  await app.keyboard.press('Control+Shift+m');
+  await app.keyboard.press('ControlOrMeta+Shift+m');
   await app.getByLabel('Move to…').last().fill('jour');
   await app.keyboard.press('Enter');
   await app.locator('.toast').getByRole('button', { name: 'Show' }).click();
@@ -224,7 +224,7 @@ test('writing on the journal page, moving something there, and going to it', asy
     An old thought
     first line`);
   // Going to it by name leads to the page, once.
-  await app.keyboard.press('Control+k');
+  await app.keyboard.press('ControlOrMeta+k');
   await app.getByLabel('Go to…').last().fill('journal');
   await expect(app.locator('.results button')).toHaveCount(1);
   await app.keyboard.press('Enter');
@@ -259,7 +259,7 @@ test('an agent sees the journal only after it was allowed', async ({ app, server
   await go(app, '#/today');
   await press(app, 'Write about today…');
   await app.keyboard.type('Nobody has to know this');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   await synced(app);
   await go(app, '#/settings');
   await part(app, 'Agents');
