@@ -99,6 +99,7 @@ test('a search catches up when a box is closed, and not while it is given a name
   await caretIn(other, 'Shared');
   await other.keyboard.type('!');
   await expect(bullet(app, 'Shared 2048!')).toBeVisible();
+  await expect(bullet(app, 'Flights')).toHaveCount(0);
   await app.keyboard.press('Escape');
   await expectOutline(app, 'Shared 2048!\nFlights 2048');
 
