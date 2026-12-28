@@ -323,8 +323,10 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
   now ⌘. and ⌘, as in other outliners.
 - After a search, results only follow other devices while nobody is busy in them. That used to be a list of places where
   the focus may be, and it could also be on a hidden heading or a link in the menu. Now it is anywhere but in the outline,
-  while no box is open and the search is not being given a name. The focus says nothing when it goes back to no place in
-  particular, so a box tells that it closed. Looking again at every key kept a long search from ending.
+  while no box is open and the search is not being given a name; the press on Keep ends that. The focus says nothing when
+  it goes back to no place in particular, so a box tells that it closed. Looking again at every key kept a long search
+  from ending. Enter in the field for the name says nothing either, nor does any press on Keep in Safari on a Mac: there
+  the results wait for the next click, as before.
 - A line in a chart has the class `line`, like a row of the outline, and got its padding. So a goal stood higher than the
   columns that reached it.
 - The browser tests press `ControlOrMeta`, and `OPEN` and `UP` from `e2e/fixtures.ts`. In WebKit on a Mac, five of

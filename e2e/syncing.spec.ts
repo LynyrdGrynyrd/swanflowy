@@ -117,6 +117,28 @@ test('a search catches up when a box is closed, and not while it is given a name
   await expect(name).toHaveValue('The year');
 });
 
+test('a search catches up when it is kept', async ({ app, device }) => {
+  await write(app, 'Shared 2048\nFlights 2049');
+  await synced(app);
+  const other = await device();
+  await expectOutline(other, 'Shared 2048\nFlights 2049');
+  await app.getByLabel('Search', { exact: true }).fill('2048');
+  await expectOutline(app, 'Shared 2048');
+  await app.getByRole('button', { name: 'Keep this search' }).click();
+  await caretIn(other, 'Flights');
+  await other.keyboard.press('Backspace');
+  await other.keyboard.type('8');
+  await caretIn(other, 'Shared');
+  await other.keyboard.type('!');
+  await expect(bullet(app, 'Shared 2048!')).toBeVisible();
+  await expect(bullet(app, 'Flights')).toHaveCount(0);
+  // Safari on a Mac does not give a button the focus with a click.
+  await app.getByRole('button', { name: 'Keep', exact: true }).focus();
+  await app.keyboard.press('Enter');
+  await expect(app.getByRole('button', { name: /^Kept as/ })).toBeVisible();
+  await expect(bullet(app, 'Flights 2048')).toBeVisible();
+});
+
 test('another device cannot refresh a search out from under the caret', async ({ app, device }) => {
   await write(app, 'Paris\n  Trip 2048\nFlights 2049\nShared 2048');
   await synced(app);
