@@ -139,7 +139,7 @@ function enterBelow({ rows, at, column }: Place) {
 /** To the cell before or after this one, from the end of a row to the next. */
 function stepCell({ rows, at, column }: Place, dir: -1 | 1) {
   const width = widthOf(rows);
-  const next = at * width + column + dir;
+  const next = rows[at]!.row.loop && dir > 0 ? (at + 1) * width : at * width + column + dir;
   if (next < 0) return;
   const to = Math.floor(next / width);
   // Going back, there is no need for the cells that a row does not have.
@@ -177,7 +177,7 @@ export function deleteColumn(row: Row) {
   const line = rows[at]!;
   const drafts = removeColumn(outline, parentId(line.row), column);
   // Also in the completed rows that are not shown now.
-  const isEmpty = drafts.every((d) => !(d.t === 'set' && d.f === 'deleted') || (isBlank(outline.get(d.id)!) && !outline.children(d.id).length));
+  const isEmpty = drafts.every((d) => !(d.t === 'set' && d.f === 'deleted') || (isBlank(outline.content(d.id)!) && !outline.children(outline.contentId(d.id)).length));
   const before = [line.row, ...line.cells][column - 1]!;
   if (run(drafts, { id: before.id, key: before.key, at: 'end' }) && !isEmpty) toast('Deleted a column', { label: 'Undo', run: undo });
 }

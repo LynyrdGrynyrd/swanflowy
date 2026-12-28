@@ -168,4 +168,16 @@ describe('tables', () => {
     expect(o.children(shops)).toEqual([id('Bread')]);
     expect(o.children(id('Bread')).map((c) => o.get(c)!.text)).toEqual(['3', 'Bakery']);
   });
+
+  it('get a blank cell also when a cell is moved together with its table, or out of a row that is a list elsewhere', () => {
+    const { o, id } = food();
+    run(o, moveTo(o, [id('Food'), id('3')], id('Later'), null));
+    expect(o.children(id('Bread')).map((c) => o.get(c)!.text)).toEqual(['', 'Bakery']);
+    const other = food();
+    const [bread, table] = [other.id('Bread'), other.id('Food')];
+    run(other.o, moveTo(other.o, [bread], ROOT, null));
+    run(other.o, mirror(other.o, bread, table, null).drafts);
+    run(other.o, outdent(other.o, [other.id('3')], bread));
+    expect(other.o.children(bread).map((c) => other.o.get(c)!.text)).toEqual(['', 'Bakery']);
+  });
 });

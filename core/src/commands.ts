@@ -115,7 +115,7 @@ export function outdent(o: Outline, ids: readonly string[], parentRow: string, v
   const drafts = moveTo(o, ids, parent.parent, parentRow);
   // Out of a mirror or into one, that would also happen at its original, far from here. In a board or a table they would become
   // columns or rows, and what is in one already stays there.
-  const isApart = [last, parent, o.get(parent.parent)].some((n) => n && n.view !== 'list');
+  const isApart = isLine(o, parentRow) || [last, parent, o.get(parent.parent)].some((n) => n && n.view !== 'list');
   if (!drafts.length || last.parent !== parentRow || last.mirrorOf || isApart) return drafts;
   const siblings = o.children(last.parent);
   const below = siblings.slice(siblings.indexOf(last.id) + 1).filter((k) => visible(k) && canMove(o, [k], last.id));
@@ -151,7 +151,7 @@ export function shift(
  * the other place keeps its content. With `isSwap`, something else takes the place of a cell.
  */
 export function remove(o: Outline, ids: readonly string[], isSwap = false): Draft[] {
-  return isSwap ? removeAll(o, ids) : [...removeAll(o, ids), ...blanksFor(o, ids)];
+  return isSwap ? removeAll(o, ids) : [...removeAll(o, ids), ...blanksFor(o, ids, ids)];
 }
 
 function removeAll(o: Outline, ids: readonly string[]): Draft[] {
@@ -181,12 +181,12 @@ export const blankCell = (): Tree => ({ text: '', children: [] });
 /** Whether what is in this bullet are the cells of a row, here or where it is mirrored. */
 const isLine = (o: Outline, id: string) => [id, ...o.mirrorsOf(id)].some((m) => o.get(o.get(m)?.parent ?? ROOT)?.view === 'table');
 
-/** A blank cell in the place of each one that leaves its row, or those behind it would move into another column. */
-function blanksFor(o: Outline, ids: readonly string[]): Draft[] {
+/** A blank cell in the place of each one that leaves its row, or those behind it would move into another column. Not in a row that is `going` itself. */
+function blanksFor(o: Outline, ids: readonly string[], going: readonly string[] = []): Draft[] {
   return ids.flatMap((id) => {
     // One that is only just being made was in no row.
     const parent = o.get(id)?.parent;
-    if (parent === undefined || !isLine(o, parent) || ids.some((top) => o.isInside(parent, top))) return [];
+    if (parent === undefined || !isLine(o, parent) || going.some((top) => o.isInside(parent, top))) return [];
     const cells = o.children(parent);
     const isLast = cells.slice(cells.indexOf(id) + 1).every((c) => ids.includes(c));
     return isLast ? [] : insertTrees(o, [blankCell()], parent, id).drafts;
