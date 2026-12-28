@@ -18,7 +18,7 @@ export function create(parent: string, order: string, init: Partial<Node> = {}):
 
 const orderOf = (o: Outline, id: string | undefined) => (id === undefined ? null : o.get(id)!.order);
 
-/** Sort key for the place after `after` (or first, when null) among the children of `parent`. */
+/** Sort key after `after` (first when null). Pass the edits for the action so a full gap can be opened. */
 export function orderAfter(o: Outline, parent: string, after: string | null, repairs?: Draft[]): string {
   return ordersAt(o, parent, after, 1, undefined, repairs)[0]!;
 }
@@ -30,13 +30,16 @@ export function ordersAt(o: Outline, parent: string, after: string | null, n: nu
   const i = after === null ? -1 : kids.indexOf(after);
   const left = orderOf(o, kids[i]);
   const right = orderOf(o, kids[i + 1]);
-  if (!n || !repairs) return ordersBetween(left, right, n);
+  if (!n) return [];
   const fits = (key: string) => key.length <= MAX_ORDER;
   const tied = left !== null && left === right;
   if (!tied) {
     const orders = ordersBetween(left, right, n);
     if (orders.every(fits)) return orders;
   }
+  // A caller asking only for a key cannot separate the neighbors. Keep the
+  // tie and let ids decide rather than supplying an unsyncable position.
+  if (!repairs) return Array<string>(n).fill((left ?? right)!);
 
   // Include rows about to move so Undo has a distinct place to put them back.
   const before = i < 0 ? -1 : all.indexOf(kids[i]!);
@@ -48,8 +51,9 @@ export function ordersAt(o: Outline, parent: string, after: string | null, n: nu
 
   // The id positions are close to the original key, leaving a concurrent
   // insertion after the group on its own side of the gap.
-  let keys = tied ? all.slice(start, end).map((id) => tiedOrder(left, id)) : [];
   const next = orderOf(o, all[end]);
+  const zeros = left && next?.startsWith(left) ? next.slice(left.length).match(/^0*/)![0] : '';
+  let keys = tied ? all.slice(start, end).map((id) => tiedOrder(left + zeros, id)) : [];
   const between = () => ordersBetween(keys[before - start] ?? null, keys[afterGap - start] ?? null, n);
   let orders = keys.length && keys.every(fits) && (!next || keys.at(-1)! < next) ? between() : [];
   if (!orders.length || !orders.every(fits)) {
@@ -168,10 +172,12 @@ export function restore(o: Outline, id: string): Draft[] {
   const node = o.get(id);
   if (!node) return [];
   const back: Draft = { t: 'set', id, f: 'deleted', v: null };
-  if (node.parent === ROOT || (o.get(node.parent) && !o.isDeleted(node.parent))) return [back];
+  if (node.parent === ROOT || (o.get(node.parent) && !o.isDeleted(node.parent))) return o.returning(back);
   // It moves while it is deleted itself, also when only the list around it was. Undoing this would otherwise put a
   // bullet that is not deleted into a list that is, which looks like new work there and revives the list.
-  const drafts: Draft[] = [{ t: 'move', id, parent: ROOT, order: orderAfter(o, ROOT, null) }, back];
+  const drafts: Draft[] = [];
+  const order = orderAfter(o, ROOT, null, drafts);
+  drafts.push({ t: 'move', id, parent: ROOT, order }, back);
   return node.deleted === null ? [{ t: 'set', id, f: 'deleted', v: Date.now() }, ...drafts] : drafts;
 }
 
@@ -248,7 +254,11 @@ function writeLog(o: Outline, log: string, day: string, done: boolean): Draft[] 
   const id = lineId(log, day);
   const line = o.get(id);
   const text = dayInWords(day);
-  if (!line) return done ? [{ t: 'create', id, node: blankNode(id, log, orderAfter(o, log, null), { text }) }] : [];
+  if (!line) {
+    const drafts: Draft[] = [];
+    if (done) drafts.push({ t: 'create', id, node: blankNode(id, log, orderAfter(o, log, null, drafts), { text }) });
+    return drafts;
+  }
   if (done) return line.deleted === null ? [] : [{ t: 'set', id, f: 'deleted', v: null }];
   return isBlank({ ...line, text: line.text.replace(text, '') }) && !o.children(id).length ? remove(o, [id]) : [];
 }

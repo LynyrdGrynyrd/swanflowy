@@ -166,8 +166,9 @@ function checkInAll(o: Outline, days: Map<string, Conditions>, made: Record<stri
   }
   const fresh = [...known.values()].filter((c) => c.id && !there.includes(c));
   if (!fresh.length) return drafts;
-  const orders = ordersAt(o, CHECK_INS, o.children(CHECK_INS).at(-1) ?? null, fresh.length);
-  return [...openList(o, CHECK_INS), ...fresh.map((c, i): Draft => ({ t: 'create', id: c.id, node: blankNode(c.id, CHECK_INS, orders[i]!, { text: c.name, note: noteOf(c) }) })), ...drafts];
+  const first = openList(o, CHECK_INS);
+  const orders = ordersAt(o, CHECK_INS, o.children(CHECK_INS).at(-1) ?? null, fresh.length, undefined, first);
+  return [...first, ...fresh.map((c, i): Draft => ({ t: 'create', id: c.id, node: blankNode(c.id, CHECK_INS, orders[i]!, { text: c.name, note: noteOf(c) }) })), ...drafts];
 }
 
 // ---- what the service says -----------------------------------------------------------

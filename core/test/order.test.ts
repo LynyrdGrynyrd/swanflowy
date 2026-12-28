@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blankNode, insertTrees, isOrder, mirror, moveTo, Outline, readOp, remove, ROOT, shift, toCopy } from '../src/index.ts';
+import { blankNode, insertTrees, isOrder, mirror, moveTo, orderAfter, Outline, readOp, remove, restore, ROOT, shift, toCopy } from '../src/index.ts';
 import { MemoryServer, settle } from './memory-server.ts';
 
 function example(letters = 'AB') {
@@ -98,9 +98,38 @@ describe('siblings with identical positions', () => {
     expect(names(o)).toBe('LAXCR');
   });
 
-  it('leaves a concurrent append at the end', () => {
+  it('returns a trashed row to its place after a tie has been separated', () => {
     const a = example('ABC');
-    a.run(remove(a, ['R']));
+    const server = new MemoryServer();
+    a.run(remove(a, ['C']));
+    a.run(insert(a, 'A', 'X').drafts);
+    settle(a, server);
+    const b = new Outline();
+    settle(b, server);
+    b.run(restore(b, 'C'));
+    settle(b, server);
+    settle(a, server);
+    expect(names(a)).toBe('LAXBCR');
+    b.undo();
+    expect(names(b)).toBe('LAXBR');
+    b.redo();
+    expect(names(b)).toBe(names(a));
+  });
+
+  it('can insert before the smallest valid position without queuing an invalid key', () => {
+    const o = new Outline();
+    const node = blankNode('A', ROOT, 'A' + '0'.repeat(1998) + '1', { text: 'A' });
+    expect(isOrder(node.order)).toBe(true);
+    o.run([{ t: 'create', id: 'A', node }]);
+    expect(isOrder(orderAfter(o, ROOT, null))).toBe(true);
+    o.run(insertTrees(o, [{ text: 'First', children: [] }], ROOT, null).drafts);
+    for (const op of o.nextRequest().ops) expect(readOp(op)).not.toBeNull();
+    expect(names(o)).toBe('FirstA');
+  });
+
+  it.each([null, 'a0005'])('leaves a concurrent append at the end of the tie before %s', (next) => {
+    const a = example('ABC');
+    a.run(next ? [{ t: 'move', id: 'R', parent: ROOT, order: next }] : remove(a, ['R']));
     const server = new MemoryServer();
     settle(a, server);
     const b = new Outline();
@@ -110,7 +139,7 @@ describe('siblings with identical positions', () => {
     settle(b, server);
     settle(a, server);
     settle(b, server);
-    expect(names(a)).toBe('LAXBCY');
+    expect(names(a)).toBe(next ? 'LAXBCYR' : 'LAXBCY');
     expect(names(b)).toBe(names(a));
   });
 

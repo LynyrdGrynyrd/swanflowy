@@ -21,8 +21,9 @@ const lastVisible = (cid: string) => outline.children(cid).filter(visible()).at(
 
 export function addChild(row: Row | null, cid: string, where: 'first' | 'last', before: Draft[] = []) {
   const after = where === 'first' ? null : (outline.children(cid).at(-1) ?? null);
-  const made = create(cid, orderAfter(outline, cid, after));
-  const drafts: Draft[] = [...before, made.draft];
+  const drafts = [...before];
+  const made = create(cid, orderAfter(outline, cid, after, drafts));
+  drafts.push(made.draft);
   if (row && !isTitle(row)) drafts.push(...unfold(outline, row.id));
   run(drafts, newRowFocus(made.id, row && isTitle(row) ? null : row));
 }
@@ -58,7 +59,7 @@ export function enter(row: Row, offset: number, text: string) {
   const rest = isCode ? '' : text.slice(offset);
   const inside = row.open && !row.board && !isCard(row);
   const made = inside
-    ? create(row.cid, orderAfter(outline, row.cid, null), { text: rest, kind })
+    ? create(row.cid, orderAfter(outline, row.cid, null, repairs), { text: rest, kind })
     : create(parent, orderAfter(outline, parent, row.id, repairs), { text: rest, kind });
   run([...becomes(isCode ? text.slice(0, offset).replace(/\n$/, '') : text.slice(0, offset)), ...repairs, made.draft], newRowFocus(made.id, inside ? row : row.parent));
 }

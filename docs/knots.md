@@ -302,3 +302,14 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
   Redo gets the same check. Receipts expire along with the other operation IDs.
 - Keep later edits waiting until the last sync page. If a purged parent prevented a child from being added,
   save new words and files in that child under the nearest surviving parent. Leave the rest in the ZIP.
+
+## When siblings have the same position
+
+- Ids decide which sibling comes first when their sort keys match. Inserting between them used to put the
+  new line after the entire group. Give the neighbors distinct positions in id order. Use the original
+  move stamp so a later move on another device wins. Keep room after the group for a concurrent append.
+- Undo and Restore from Trash may bring a bullet back to a group whose keys changed while it was away.
+  Look for a sibling with the matching id-based position before placing the returning bullet.
+- Separate ties in a ZIP before sending new rows when there is room between existing siblings. Sending
+  a move afterward changes the server revision and would prevent Undo from taking the restored row back.
+  Existing rows stay where they are, including those in Trash.

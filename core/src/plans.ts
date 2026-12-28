@@ -49,10 +49,10 @@ export function nextWeek(o: Outline, page: string, now = new Date()): Draft[] {
     drafts.push(...made.drafts);
     earlier = made.ids[0]!;
   } else if (!canMove(o, [week, ...o.children(week)], earlier)) return [];
-  const until = create(earlier, orderAfter(o, earlier, null), { text: `Until ${dayInWords(formatDate(now))}`, collapsed: true });
+  const until = create(earlier, orderAfter(o, earlier, null, drafts), { text: `Until ${dayInWords(formatDate(now))}`, collapsed: true });
   drafts.push(until.draft, ...putAway(o, week, until.id));
   // There is always a place to write.
-  if (o.children(week).every((id) => isOver(o, id) && hasOver(o, id))) drafts.push(create(week, orderAfter(o, week, null)).draft);
+  if (o.children(week).every((id) => isOver(o, id) && hasOver(o, id))) drafts.push(create(week, orderAfter(o, week, null, drafts)).draft);
   return drafts;
 }
 
@@ -70,7 +70,7 @@ export function makePlan(o: Outline, day: string): Draft[] {
   const id = planOf(day);
   const drafts = openList(o, day);
   const old = o.get(id);
-  const order = orderAfter(o, day, null);
+  const order = orderAfter(o, day, null, drafts);
   if (!old) drafts.push({ t: 'create', id, node: blankNode(id, day, order, { text: 'Plan' }) });
   else if (o.isDeleted(id)) drafts.push({ t: 'move', id, parent: day, order }, { t: 'set', id, f: 'deleted', v: null });
   if (!o.children(id).length) drafts.push(create(id, orderAfter(o, id, null)).draft);

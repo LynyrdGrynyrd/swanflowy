@@ -443,7 +443,7 @@ export class Outline {
   }
 
   /** A move or deletion may have left a tie before an insertion separated the remaining siblings. */
-  private returning(draft: Draft): Draft[] {
+  returning(draft: Draft): Draft[] {
     const row = draft.t === 'move' ? draft
       : draft.t === 'set' && draft.f === 'deleted' && draft.v === null ? this.get(draft.id) : undefined;
     if (!row) return [draft];
@@ -453,8 +453,9 @@ export class Outline {
     for (let i = start; i < list.length; i++) {
       const other = this.get(list[i]!)!;
       if (!other.order.startsWith(prefix)) break;
-      if (other.order !== tiedOrder(row.order, other.id)) continue;
-      const order = tiedOrder(row.order, row.id);
+      const base = row.order + other.order.slice(prefix.length).match(/^0*/)![0];
+      if (other.order !== tiedOrder(base, other.id)) continue;
+      const order = tiedOrder(base, row.id);
       if (!isOrder(order)) break;
       if (draft.t === 'move') return [{ ...draft, order }];
       return [draft, { t: 'move', id: row.id, parent: row.parent, order, repair: { order: row.order, at: this.get(row.id)!.st.move ?? 0 } }];
