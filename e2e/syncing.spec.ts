@@ -1,5 +1,5 @@
 import { devices, type Browser } from '@playwright/test';
-import { bullet, caretIn, day, expect, expectOutline, focusedText, menu, outlineOf, part, PASSWORD, synced, test, write, type TestServer } from './fixtures.ts';
+import { bullet, caretIn, day, expect, expectOutline, focusedText, menu, OPEN, outlineOf, part, PASSWORD, synced, test, write, type TestServer } from './fixtures.ts';
 
 test('first visit: setup code, password, and signing in again', async ({ page, server }) => {
   await page.goto(server.url);
@@ -65,6 +65,78 @@ test('a search limited to a list stays current after the scope button takes focu
   await expect(only).toHaveAttribute('aria-pressed', 'true');
   await only.click();
   await expectOutline(app, 'Trip\n  Flights 2048\nBills 2048');
+});
+
+test('a search stays current after going to another page and back', async ({ app, device }) => {
+  await write(app, 'Flights 2048\nBills 2049');
+  await synced(app);
+  const other = await device();
+  await expectOutline(other, 'Flights 2048\nBills 2049');
+  await app.getByLabel('Search', { exact: true }).fill('2048');
+  await expectOutline(app, 'Flights 2048');
+  await app.getByRole('link', { name: 'Today' }).click();
+  await app.goBack();
+  await expectOutline(app, 'Flights 2048');
+  await caretIn(other, 'Bills');
+  await other.keyboard.press('Backspace');
+  await other.keyboard.type('8');
+  await expectOutline(app, 'Flights 2048\nBills 2048');
+});
+
+test('a search catches up when a box is closed, and not while it is given a name', async ({ app, device }) => {
+  await write(app, 'Shared 2048\nFlights 2049');
+  await synced(app);
+  const other = await device();
+  await expectOutline(other, 'Shared 2048\nFlights 2049');
+  await app.getByLabel('Search', { exact: true }).fill('2048');
+  await expectOutline(app, 'Shared 2048');
+  await app.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await app.keyboard.press('ControlOrMeta+/');
+  await expect(app.getByRole('dialog')).toBeVisible();
+  await caretIn(other, 'Flights');
+  await other.keyboard.press('Backspace');
+  await other.keyboard.type('8');
+  await caretIn(other, 'Shared');
+  await other.keyboard.type('!');
+  await expect(bullet(app, 'Shared 2048!')).toBeVisible();
+  await expect(bullet(app, 'Flights')).toHaveCount(0);
+  await app.keyboard.press('Escape');
+  await expectOutline(app, 'Shared 2048!\nFlights 2048');
+
+  await app.getByRole('button', { name: 'Keep this search' }).click();
+  const name = app.getByRole('textbox', { name: 'Name of this search' });
+  await name.fill('The year');
+  await app.locator('.rows').evaluate(() => (document.activeElement as HTMLElement).blur());
+  for (const text of ['Flights', 'Shared']) {
+    await caretIn(other, text);
+    await other.keyboard.press('ControlOrMeta+Shift+Backspace');
+  }
+  await synced(other);
+  // Long enough for the results to be looked up again.
+  await app.waitForTimeout(1000);
+  await expect(name).toHaveValue('The year');
+});
+
+test('a search catches up when it is kept', async ({ app, device }) => {
+  await write(app, 'Shared 2048\nFlights 2049');
+  await synced(app);
+  const other = await device();
+  await expectOutline(other, 'Shared 2048\nFlights 2049');
+  await app.getByLabel('Search', { exact: true }).fill('2048');
+  await expectOutline(app, 'Shared 2048');
+  await app.getByRole('button', { name: 'Keep this search' }).click();
+  await caretIn(other, 'Flights');
+  await other.keyboard.press('Backspace');
+  await other.keyboard.type('8');
+  await caretIn(other, 'Shared');
+  await other.keyboard.type('!');
+  await expect(bullet(app, 'Shared 2048!')).toBeVisible();
+  await expect(bullet(app, 'Flights')).toHaveCount(0);
+  // Safari on a Mac does not give a button the focus with a click.
+  await app.getByRole('button', { name: 'Keep', exact: true }).focus();
+  await app.keyboard.press('Enter');
+  await expect(app.getByRole('button', { name: /^Kept as/ })).toBeVisible();
+  await expect(bullet(app, 'Flights 2048')).toBeVisible();
 });
 
 test('another device cannot refresh a search out from under the caret', async ({ app, device }) => {
@@ -226,7 +298,7 @@ test('a link to a bullet that this device does not have yet opens it when it arr
       Hotel
   `);
   await caretIn(app, 'Trip');
-  await app.keyboard.press('Alt+ArrowRight');
+  await app.keyboard.press(OPEN);
   await synced(app);
   const link = new URL(app.url()).hash;
   await other.evaluate((to) => { location.hash = to; }, link);

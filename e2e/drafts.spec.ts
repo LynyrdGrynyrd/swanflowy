@@ -8,7 +8,7 @@ const words = (page: Page) => box(page).getByRole('textbox');
 const resume = (page: Page) => page.getByRole('button', { name: 'Continue draft', exact: true });
 const quick = async (page: Page) => {
   await expect(page.locator('.sync')).toBeVisible();
-  await page.keyboard.press('Control+j');
+  await page.keyboard.press('ControlOrMeta+j');
   await expect(words(page)).toBeFocused();
 };
 const enable = async (page: Page) => {

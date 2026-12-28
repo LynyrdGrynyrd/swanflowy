@@ -11,6 +11,10 @@ export { expect };
 export const PASSWORD = 'correct horse battery';
 export const HERE = fileURLToPath(new URL('..', import.meta.url));
 
+export const isMac = process.platform === 'darwin';
+/** Open a bullet, and go up. */
+export const [OPEN, UP] = isMac ? ['Meta+.', 'Meta+,'] : ['Alt+ArrowRight', 'Alt+ArrowLeft'];
+
 /** So many days from today. */
 export const day = (days = 0) => formatDate(addDays(new Date(), days));
 

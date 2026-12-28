@@ -1,5 +1,5 @@
 import { formatDate } from '@swanflowy/core';
-import { bullet, caretIn, expect, expectOutline, focusedText, menu, outlineOf, paste, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, isMac, menu, outlineOf, paste, test, write } from './fixtures.ts';
 
 test('type an outline with the keyboard only', async ({ app }) => {
   await app.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
@@ -77,7 +77,7 @@ test('Enter splits, Backspace joins', async ({ app }) => {
 test('Enter puts a new bullet in the place of what is selected, in one step', async ({ app }) => {
   await write(app, 'One two three');
   const undone = async () => {
-    await app.keyboard.press('Control+z');
+    await app.keyboard.press('ControlOrMeta+z');
     await expectOutline(app, 'One two three');
   };
   await caretIn(app, 'One', 4);
@@ -93,7 +93,7 @@ test('Enter puts a new bullet in the place of what is selected, in one step', as
   await expect.poll(() => outlineOf(app)).toEqual(['', 'two three']);
   await undone();
   await caretIn(app, 'One');
-  await app.keyboard.press('Control+a');
+  await app.keyboard.press('ControlOrMeta+a');
   await app.keyboard.press('Enter');
   await expect.poll(() => outlineOf(app)).toEqual(['', '']);
   await undone();
@@ -161,24 +161,24 @@ test('undo and redo', async ({ app }) => {
   `);
   await caretIn(app, 'A');
   await app.keyboard.type(' more words');
-  await app.keyboard.press('Control+Shift+Backspace');
+  await app.keyboard.press('ControlOrMeta+Shift+Backspace');
   await expectOutline(app, `
     B
       B1
   `);
-  await app.keyboard.press('Control+z');
+  await app.keyboard.press('ControlOrMeta+z');
   await expectOutline(app, `
     A more words
     B
       B1
   `);
-  await app.keyboard.press('Control+z');
+  await app.keyboard.press('ControlOrMeta+z');
   await expectOutline(app, `
     A
     B
       B1
   `);
-  await app.keyboard.press('Control+Shift+z');
+  await app.keyboard.press('ControlOrMeta+Shift+z');
   await expectOutline(app, `
     A more words
     B
@@ -235,7 +235,7 @@ test('select whole bullets and act on them together', async ({ app }) => {
     D
   `);
   await app.keyboard.press('Shift+Tab');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   await expectOutline(app, `
     A
     >x B
@@ -259,7 +259,7 @@ test('select whole bullets and act on them together', async ({ app }) => {
   // Caps Lock makes no difference.
   await caretIn(app, 'D');
   await app.keyboard.press('Escape');
-  await app.keyboard.press('Control+D');
+  await app.keyboard.press('ControlOrMeta+D');
   await expect.poll(async () => (await outlineOf(app)).slice(-2).map((l) => l.trim().at(-1))).toEqual(['D', 'D']);
 });
 
@@ -275,10 +275,10 @@ test('with a box open, keys are for the box and not for the bullets selected beh
     await app.keyboard.press('Escape');
   };
   await select();
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   const box = app.getByRole('dialog');
   await app.keyboard.type('call');
-  await app.keyboard.press('Control+z');
+  await app.keyboard.press('ControlOrMeta+z');
   await expect(box.getByRole('textbox')).not.toHaveValue('call');
   for (let i = 0; i < 3; i++) await app.keyboard.press('Tab');
   await app.keyboard.press('Delete');
@@ -288,7 +288,8 @@ test('with a box open, keys are for the box and not for the bullets selected beh
   await bullet(app, 'B').locator('.bullet').first().click({ button: 'right' });
   await app.locator('[data-command=date]').click();
   await box.locator('select').focus();
-  await app.keyboard.press('ArrowDown');
+  // On a Mac the arrow opens the list. The first letter chooses there too.
+  await app.keyboard.press(isMac ? 'e' : 'ArrowDown');
   await expect(box.locator('select')).not.toHaveValue('');
   await app.keyboard.press('Escape');
   await expect.poll(async () => (await outlineOf(app)).map((l) => l.replace('> ', ''))).toEqual(['A', 'B', 'C']);
@@ -303,12 +304,12 @@ test('copy bullets and paste them elsewhere', async ({ app }) => {
   `);
   await caretIn(app, 'A');
   await app.keyboard.press('Escape');
-  await app.keyboard.press('Control+c');
+  await app.keyboard.press('ControlOrMeta+c');
   await expect(app.locator('.toast')).toContainText('Copied');
   await app.keyboard.press('Escape');
   await caretIn(app, 'B');
   await app.keyboard.press('Enter');
-  await app.keyboard.press('Control+v');
+  await app.keyboard.press('ControlOrMeta+v');
   await expectOutline(app, `
     A
       A1
@@ -343,12 +344,13 @@ test('a real copy from a web page keeps its lists and links', async ({ app }) =>
     <ul><li>Green<ul><li><i>Sencha</i></li><li>Matcha, <code>5 g</code></li></ul></li><li><p>Black</p><p>with milk</p></li></ul>
     <script>window.x = 1</script>
     <h2>Sources</h2><a href="https://example.org/">example.org</a><br>next line`);
-  await page.keyboard.press('Control+a');
-  await page.keyboard.press('Control+c');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+c');
   await page.close();
   await caretIn(app, 'Reading');
   await app.keyboard.press('Enter');
-  await app.keyboard.press('Control+v');
+  await app.evaluate(() => addEventListener('paste', (e) => { (globalThis as { copied?: string }).copied = e.clipboardData!.getData('text/plain'); }, { capture: true, once: true }));
+  await app.keyboard.press('ControlOrMeta+v');
   const pasted = `
     Reading
     Tea
@@ -366,8 +368,10 @@ test('a real copy from a web page keeps its lists and links', async ({ app }) =>
   await expect(bullet(app, 'Kinds').locator('> .line')).toHaveClass(/kind-h2/);
   await expect(bullet(app, 'Sencha').locator('.m-i:not(.syn)')).toHaveText('Sencha');
   // As plain text, with Shift.
-  await app.keyboard.press('Control+z');
-  await app.keyboard.press('Control+Shift+v');
+  await app.keyboard.press('ControlOrMeta+z');
+  // Playwright does not know that key on a Mac.
+  if (isMac) await paste(app, await app.evaluate(() => (globalThis as { copied?: string }).copied!));
+  else await app.keyboard.press('ControlOrMeta+Shift+v');
   await expect(bullet(app, 'Dried')).toContainText('see the plant');
   await expect(app.locator('.outline a.link')).toHaveCount(0);
 });
@@ -403,7 +407,7 @@ test('formatting keys', async ({ app }) => {
   await write(app, 'make this bold');
   await caretIn(app, 'make', 10);
   for (let i = 0; i < 4; i++) await app.keyboard.press('Shift+ArrowRight');
-  await app.keyboard.press('Control+b');
+  await app.keyboard.press('ControlOrMeta+b');
   expect(await outlineOf(app)).toEqual(['make this **bold**']);
   await app.keyboard.press('Escape');
   await expect(bullet(app, 'make').locator('.m-b:not(.syn)')).toHaveText('bold');
@@ -418,7 +422,7 @@ test('complete, and hide what is completed', async ({ app }) => {
     C
   `);
   await caretIn(app, 'B');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   await expectOutline(app, `
     A
     x B
@@ -439,7 +443,7 @@ test('complete, and hide what is completed', async ({ app }) => {
   `);
   // A checkbox has no undo of its own.
   await app.getByLabel('Show completed').check();
-  await app.keyboard.press('Control+z');
+  await app.keyboard.press('ControlOrMeta+z');
   await expectOutline(app, `
     A
     x B
@@ -499,6 +503,36 @@ test('on a Mac: its own keys, and its own names for them', async ({ device }) =>
   await expect(mac.locator('[data-command=delete] kbd')).toHaveText('⌘⇧⌫');
 });
 
+test('on a Mac: Option and an arrow stay in the text, and other keys go in and out of a bullet', async ({ device }) => {
+  const mac = await device();
+  await mac.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }));
+  await mac.reload();
+  await write(mac, `
+    House paint
+      Kitchen
+  `);
+  await caretIn(mac, 'House');
+  await mac.keyboard.press('Alt+ArrowLeft');
+  if (isMac) await expect.poll(() => focusedText(mac)).toBe('House |paint');
+  await mac.keyboard.press('Alt+ArrowRight');
+  await expect.poll(() => focusedText(mac)).toBe('House paint|');
+  await expect(mac.locator('.title')).toHaveCount(0);
+  await mac.keyboard.press('Meta+.');
+  await expect(mac.locator('.title .text')).toHaveText('House paint');
+  // Not away from what is open on top.
+  await mac.keyboard.press('Meta+/');
+  await expect(mac.getByRole('dialog')).toBeVisible();
+  await mac.keyboard.press('Meta+,');
+  await expect(mac.getByRole('dialog')).toBeVisible();
+  await mac.keyboard.press('Escape');
+  await mac.keyboard.press('Meta+,');
+  await expect(mac.locator('.title')).toHaveCount(0);
+  // A French keyboard has the period above another key.
+  await caretIn(mac, 'House');
+  await mac.evaluate(() => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: '.', metaKey: true, shiftKey: true, bubbles: true, cancelable: true })));
+  await expect(mac.locator('.title .text')).toHaveText('House paint');
+});
+
 test('a date is a word, also while its bullet is edited', async ({ app, browserName }) => {
   await write(app, `
     Dentist @2030-01-03
@@ -536,10 +570,10 @@ test('a date is a word, also while its bullet is edited', async ({ app, browserN
   await expect.poll(() => outlineOf(app)).toEqual([expect.stringMatching(/^Dentist at 5 ?$/), 'new', 'Call x @2030-01-04 Bna', 'Plain']);
   await app.keyboard.press('Delete');
   await expect.poll(async () => (await outlineOf(app))[2]).toBe('Call x Bna');
-  await app.keyboard.press('Control+z');
+  await app.keyboard.press('ControlOrMeta+z');
   await expect.poll(async () => (await outlineOf(app))[2]).toBe('Call x @2030-01-04 Bna');
   // All of the text is with its date.
-  await app.keyboard.press('Control+a');
+  await app.keyboard.press('ControlOrMeta+a');
   await app.keyboard.type('Call Jo');
   await expect.poll(async () => (await outlineOf(app))[2]).toBe('Call Jo');
   // Typed by hand, it is shown as it is written until the caret leaves it.
@@ -560,7 +594,7 @@ test('a bullet with a date is called by it in words, and a link to it leaves the
     Dentist @2031-01-03
     See
   `);
-  await app.keyboard.press('Control+k');
+  await app.keyboard.press('ControlOrMeta+k');
   await app.keyboard.type('dentist');
   await expect(app.locator('.results')).toContainText('Dentist Fri, Jan 3, 2031');
   await app.keyboard.press('Escape');

@@ -56,7 +56,7 @@ test('Focus leaves only the page, and writing goes on as always', async ({ app }
       Early to bed`);
 
   // What opens over it by keyboard closes first.
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await expect(app.getByRole('dialog', { name: 'Quick add' })).toBeVisible();
   await app.keyboard.press('Escape');
   await expect(app.getByRole('dialog')).toHaveCount(0);
@@ -65,7 +65,7 @@ test('Focus leaves only the page, and writing goes on as always', async ({ app }
   await app.keyboard.press('Escape');
   await expect(app.getByRole('menu')).toHaveCount(0);
   // So does a search, which has its field for as long as it is there.
-  await app.keyboard.press('Control+f');
+  await app.keyboard.press('ControlOrMeta+f');
   await app.keyboard.type('soup');
   await expect.poll(() => outlineOf(app)).toEqual(['Monday', '  Rain all day, and soup']);
   await expect(app.getByLabel('Search', { exact: true })).toBeInViewport();

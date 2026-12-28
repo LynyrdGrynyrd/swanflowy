@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { attach, bullet, caretIn, expect, expectOutline, focusedText, menu, pasteFiles, synced, test, write } from './fixtures.ts';
+import { attach, bullet, caretIn, expect, expectOutline, focusedText, menu, OPEN, pasteFiles, synced, test, UP, write } from './fixtures.ts';
 
 /** What Chromium hands to a screen reader: its own accessibility tree, and not what the attributes on the page would mean. */
 async function treeOf(page: Page) {
@@ -53,11 +53,11 @@ test('with the arrows one hears what each bullet is, and in which column a card 
   await app.keyboard.press('Enter');
   await app.keyboard.type(' /priority 1');
   await app.keyboard.press('Enter');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   await caretIn(app, 'Water');
   await app.keyboard.type(' @2030-05-01 /star');
   await app.keyboard.press('Enter');
-  await app.keyboard.press('Control+ArrowUp');
+  await app.keyboard.press('ControlOrMeta+ArrowUp');
   await caretIn(app, 'House', 0);
   // A plain one at the top has nothing to say.
   expect(await heard(app)).toEqual({ is: 'textbox Bullet', about: '', groups: [], option: undefined });
@@ -83,7 +83,7 @@ test('with the arrows one hears what each bullet is, and in which column a card 
   await app.keyboard.type(' now');
   await expect.poll(async () => (await heard(app)).groups).toEqual(['Doing now']);
 
-  await app.keyboard.press('Alt+ArrowRight');
+  await app.keyboard.press(OPEN);
   await expect(app.locator('.title .text')).toBeFocused();
   expect(await about(app)).toBe('title of this page');
 });
@@ -107,8 +107,8 @@ test('what changes where the caret stays is said once, and nothing while one typ
   expect(await about(app)).toBe('level 2');
   expect(await said()).toEqual([]);
   for (const [key, what] of [
-    ['Control+Enter', 'Completed'], ['Control+Enter', 'Reopened'], ['Control+ArrowUp', 'Collapsed'], ['Control+ArrowDown', 'Expanded'], ['Shift+Tab', 'Moved out'], ['Tab', 'Moved into House'],
-    ['Control+z', 'Undone'], ['Alt+Shift+ArrowDown', 'Moved down'],
+    ['ControlOrMeta+Enter', 'Completed'], ['ControlOrMeta+Enter', 'Reopened'], ['ControlOrMeta+ArrowUp', 'Collapsed'], ['ControlOrMeta+ArrowDown', 'Expanded'], ['Shift+Tab', 'Moved out'], ['Tab', 'Moved into House'],
+    ['ControlOrMeta+z', 'Undone'], ['Alt+Shift+ArrowDown', 'Moved down'],
   ] as const) expect(await after(key), key).toEqual([what]);
   // It cannot go further, so nothing is said, and what was said about it before is not true any more.
   expect(await after('Alt+Shift+ArrowDown')).toEqual([]);
@@ -133,7 +133,7 @@ test('what changes where the caret stays is said once, and nothing while one typ
   expect(await heard(app)).toMatchObject(heading);
 
   // A message on the screen is in the same region, and nowhere a second time.
-  expect(await after('Control+Shift+Backspace')).toEqual(['Deleted, Undo']);
+  expect(await after('ControlOrMeta+Shift+Backspace')).toEqual(['Deleted, Undo']);
   await expect(app.getByText('Deleted')).toBeVisible();
 
   await app.getByLabel('Search', { exact: true }).pressSequentially('plant', { delay: 40 });
@@ -311,12 +311,12 @@ test('links and photos open without a mouse, and Tab gets out of the list', asyn
   await expect(app.locator('.toast')).toContainText('Link copied');
   await caretIn(app, 'To Trip');
   await app.keyboard.type(': ');
-  await app.keyboard.press('Control+v');
+  await app.keyboard.press('ControlOrMeta+v');
   await expect(bullet(app, 'To Trip').getByRole('link', { name: 'Trip', exact: true })).toBeVisible();
   await app.keyboard.press('Alt+Enter');
   await expect(app.locator('.title .text')).toBeFocused();
   await expect(app.locator('.title .text')).toHaveText('Trip');
-  await app.keyboard.press('Alt+ArrowLeft');
+  await app.keyboard.press(UP);
 
   await caretIn(app, 'Trip');
   await pasteFiles(app, 'lake.png', 'list.txt');

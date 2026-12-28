@@ -83,7 +83,7 @@ test('30,000 bullets are not much slower than 900', async ({ app, server }) => {
   await expect(first).toHaveText('List 67.');
   await expect(first).toBeFocused();
 
-  await app.keyboard.press('Control+k');
+  await app.keyboard.press('ControlOrMeta+k');
   const jump = app.getByRole('combobox', { name: 'Go to…' });
   await jump.fill('List 20.');
   await expect(app.getByRole('option').first()).toContainText('List 20.');
@@ -93,7 +93,7 @@ test('30,000 bullets are not much slower than 900', async ({ app, server }) => {
   await expect(app.locator('.title .text')).toHaveText('List 67.');
 
   // The arrow may arrive before a choice has been drawn. Enter during composition is for the keyboard itself.
-  await app.keyboard.press('Control+k');
+  await app.keyboard.press('ControlOrMeta+k');
   await jump.fill('List 3');
   await expect(app.getByRole('option').first().locator('span')).toHaveText('List 3.');
   const wanted = await app.getByRole('option').nth(1).locator('span').innerText();

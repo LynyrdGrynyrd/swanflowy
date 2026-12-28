@@ -81,6 +81,8 @@ export function useFocusIn(box: RefObject<HTMLElement | null>, escape: () => voi
     return () => {
       boxes.splice(boxes.indexOf(me), 1);
       goBack();
+      // The focus says nothing when it goes back to no place in particular.
+      if (!isCovered()) document.dispatchEvent(new Event('uncovered'));
       document.removeEventListener('keydown', onKey);
     };
   }, []);

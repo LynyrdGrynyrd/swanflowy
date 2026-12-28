@@ -12,7 +12,8 @@ const share = async (page: Page, text: string, as = 'note') => {
   await page.evaluate(([as, text]) => { location.hash = `#/add?as=${as}&text=${encodeURIComponent(text!)}`; }, [as, text]);
   await expect(box(page)).toHaveValue(text);
 };
-const add = (page: Page) => page.getByRole('button', { name: 'Add', exact: true }).click();
+// With a key: a second click in the same place within half a second is taken for a double one.
+const add = (page: Page) => page.getByRole('button', { name: 'Add', exact: true }).press('Enter');
 
 test('many links at once are each an idea, and none is there twice', async ({ app }) => {
   await share(app, '1. https://www.example.com/pumps\n2. https://example.org/boats');
@@ -160,9 +161,9 @@ test('a document in Paperless is found while typing, and linked', async ({ app, 
     await app.keyboard.press('Enter');
     await expect(suggestions(app)).toHaveCount(0);
     await expect.poll(() => focusedText(app)).toBe(`Pay the [Car insurance 2026](${there.url}/documents/12) |`);
-    await app.keyboard.press('Control+z');
+    await app.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => (await outlineOf(app))[1]).toBe('Pay the [[insurance');
-    await app.keyboard.press('Control+Shift+z');
+    await app.keyboard.press('ControlOrMeta+Shift+z');
     await caretIn(app, 'Sell the car');
     await expect(bullet(app, 'Pay the').getByRole('link', { name: 'Car insurance 2026', exact: true })).toHaveAttribute('data-href', `${there.url}/documents/12`);
 

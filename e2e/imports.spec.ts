@@ -33,10 +33,10 @@ test('an incomplete restore keeps the missing files in view until a good copy re
   await expect(warning).toContainText('receipt.txt');
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 file still missing/);
   await caretIn(app, 'Trip');
-  await app.keyboard.press('Control+Shift+Backspace');
+  await app.keyboard.press('ControlOrMeta+Shift+Backspace');
   await expect(warning).toContainText('File in the trash');
   await expect(warning).not.toContainText('receipt.txt');
-  await app.keyboard.press('Control+z');
+  await app.keyboard.press('ControlOrMeta+z');
   await expect(warning).toContainText('receipt.txt');
   expect((await app.request.get(server.url + '/api/files/' + hash)).status()).toBe(404);
   await restore({ [`files/${hash}/receipt.txt`]: text });
@@ -352,7 +352,7 @@ test('import a journal from a spreadsheet, into the days that are there', async 
   await app.goto(`${server.url}/#/today`);
   await app.getByRole('button', { name: 'Write about today…' }).click();
   await app.keyboard.type('Already here');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   const load = async (csv: string) => {
     await app.goto(`${server.url}/#/settings`);
     const over = app.locator('.part', { hasText: 'Import and restore' });

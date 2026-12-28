@@ -137,7 +137,7 @@ test('a typo is forgiven when nothing matches', async ({ app }) => {
   await expect(app.locator('.instead')).toHaveCount(0);
   await app.locator('.search input').fill('dentist');
   await expect(app.locator('.empty')).toContainText('Nothing matches');
-  await app.keyboard.press('Control+k');
+  await app.keyboard.press('ControlOrMeta+k');
   await app.keyboard.type('gardne');
   await expect(app.getByRole('option')).toHaveText(['Garden']);
 });
@@ -172,10 +172,10 @@ test('an opened list can be moved and deleted', async ({ app }) => {
 
 test('a note says how it goes on, and what needs no words has none', async ({ app }) => {
   const add = async (kind: string, text: string) => {
-    await app.keyboard.press('Control+j');
+    await app.keyboard.press('ControlOrMeta+j');
     await app.getByRole('radio', { name: kind }).click();
     await app.keyboard.type(text);
-    await app.keyboard.press('Control+Enter');
+    await app.keyboard.press('ControlOrMeta+Enter');
   };
   await add('Note', 'The roofer\nHe can start in **March**\nTiles are included');
   await add('To-do', 'Call Ana today');

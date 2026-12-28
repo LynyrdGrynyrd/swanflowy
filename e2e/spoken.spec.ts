@@ -22,7 +22,7 @@ const valuesOnFocus = (field: Locator) => field.evaluateHandle((el) => {
 
 test('pressing Enter twice on Turn off draft recovery keeps all saved drafts', async ({ app }) => {
   await turnOn(app);
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   const box = app.getByRole('dialog', { name: 'Quick add' });
   await box.getByRole('textbox').fill('Keep the receipts');
   await expect(box).toContainText('Draft saved on this device');
@@ -52,7 +52,7 @@ test('Quick add describes the saved date and missing files and focuses the right
   await evening(app);
   const box = app.getByRole('dialog', { name: 'Quick add' });
   const field = box.getByRole('textbox');
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await choose(app, () => button(app, 'Attach file').press('Enter'), { name: 'tickets.txt', mimeType: 'text/plain', buffer: Buffer.from('two seats') });
   await expect(box).toContainText('tickets.txt');
   await field.fill('Print these');

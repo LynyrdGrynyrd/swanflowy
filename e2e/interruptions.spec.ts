@@ -15,13 +15,13 @@ test('a quick add survives going offline and reopening, and undo leaves the othe
     await expect(page).toHaveURL(/#\/inbox$/);
   }
   const field = app.getByRole('dialog', { name: 'Quick add' }).getByRole('textbox');
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await expect(field).toBeFocused();
   await app.keyboard.type('Get tickets');
   await app.keyboard.press('Enter');
   await expectOutline(laptop, 'Get tickets');
   await offline(app);
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await expect(field).toBeFocused();
   await app.keyboard.type('Pack lunch');
   // Chromium suspends this tab as it would a page in the background.
@@ -42,7 +42,7 @@ test('a quick add survives going offline and reopening, and undo leaves the othe
   await synced(laptop);
   await app.context().setOffline(false);
   for (const page of [app, laptop]) await expectOutline(page, 'Pack lunch\nLondon: Get tickets for two');
-  await app.keyboard.press('Control+z');
+  await app.keyboard.press('ControlOrMeta+z');
   for (const page of [app, laptop]) {
     await expectOutline(page, 'Pack lunch\nGet tickets for two');
     await synced(page);
@@ -68,7 +68,7 @@ test('closing the day survives an offline restart at each step with double-size 
   await app.getByRole('button', { name: 'Walk', exact: true }).click();
   await app.getByRole('link', { name: 'Home' }).click();
   for (const text of ['Call Ana today', 'Buy stamps']) {
-    await app.keyboard.press('Control+j');
+    await app.keyboard.press('ControlOrMeta+j');
     await app.getByRole('dialog', { name: 'Quick add' }).getByRole('textbox').fill(text);
     await app.keyboard.press('Enter');
   }
@@ -145,28 +145,28 @@ test('closing the day survives an offline restart at each step with double-size 
 test('a dismissed draft stays with its own destination, even after a different quick add', async ({ app }) => {
   const box = app.getByRole('dialog', { name: 'Quick add' });
   const field = box.getByRole('textbox');
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await box.getByRole('radio', { name: 'Note' }).click();
   await field.fill('Unfinished note');
   await field.press('Escape');
   await app.getByRole('link', { name: 'Ideas' }).click();
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await expect(field).toHaveValue('');
   await field.fill('Learn welding');
   await field.press('Enter');
   await expect(box).toHaveCount(0);
   await app.getByRole('link', { name: 'Home' }).click();
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await expect(field).toHaveValue('Unfinished note');
   await expect(box.getByRole('radio', { name: 'Note' })).toBeChecked();
   await field.fill('');
   await field.press('Escape');
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await expect(field).toHaveValue('');
 });
 
 test('reload gives the writer a chance to keep unsubmitted words', async ({ app }) => {
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   const words = app.getByRole('dialog', { name: 'Quick add' }).getByRole('textbox');
   await words.pressSequentially('Buy lemons');
   await stay(app);

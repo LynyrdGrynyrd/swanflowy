@@ -6,7 +6,7 @@ import { closeTop, endSearch, go, linkTo, openBullet, reveal, setQuery, START } 
 import { isNative } from './data/api.ts';
 import { askServer, disk, outline, sync, syncNow, useOutlineVersion } from './data/engine.ts';
 import { isLost, keepGoing } from './focus.ts';
-import { hasMod, isTyping } from './keys.ts';
+import { goesUp, hasMod, isTyping, opens } from './keys.ts';
 import { redo, undo } from './outline/actions.ts';
 import { setQuiet } from './outline/motion.ts';
 import { nameOf } from './outline/names.ts';
@@ -269,11 +269,11 @@ function globalKeys() {
         };
         if (key === '/') return () => ui.set({ ...CLOSED, help: !ui.get().help });
       }
-      if (e.altKey && !mod && !e.shiftKey && !typing) {
-        if (key === 'arrowright' && spot && !isTitle(spot.row)) return () => openBullet(spot.row.cid, 'end');
-        if (key === 'arrowleft') {
+      if (!typing) {
+        if (opens(e) && spot && !isTitle(spot.row)) return () => openBullet(spot.row.cid, 'end');
+        if (goesUp(e)) {
           const { root } = ui.get();
-          return root === ROOT ? () => {} : isDay(root) || isApart(root) || isMoments(outline, root) ? goUp : () => reveal(root);
+          return root === ROOT || isCovered() ? () => {} : isDay(root) || isApart(root) || isMoments(outline, root) ? goUp : () => reveal(root);
         }
       }
       // It ends one thing at a time: a box has had it by now.

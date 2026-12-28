@@ -183,11 +183,11 @@ test('tomorrow is planned after that, without a network, and is on Today in the 
   const preview = laptop.getByRole('list', { name: 'What is there already' }).getByRole('listitem');
   await expect(preview).toHaveText(['Today 9:00 AM to 10:30 AM · Call Ana 3:00 PM, Read the contract']);
   // What is added there is another line, and not a to-do. Each line is one.
-  await laptop.keyboard.press('Control+j');
+  await laptop.keyboard.press('ControlOrMeta+j');
   await laptop.keyboard.type('11-12 Mail');
   await laptop.keyboard.press('Shift+Enter');
   await laptop.keyboard.type('2-3 Slides');
-  await laptop.keyboard.press('Control+Enter');
+  await laptop.keyboard.press('ControlOrMeta+Enter');
   await expect(said(laptop)).toHaveText('Added to Plan');
   await expect(preview).toHaveText(['Today 9:00 AM to 10:30 AM, 11:00 AM to 12:00 PM, 2:00 PM to 3:00 PM · Call Ana 3:00 PM, Read the contract']);
   await go(laptop, '#/today');
@@ -202,7 +202,7 @@ test('stopped in the middle, with the keyboard and before the evening: what was 
   await app.clock.setFixedTime(new Date(`${TODAY}T10:00:00`));
   await todos(app, `Call Ana @${TODAY}`, `Return the books @${TODAY}`);
   for (const text of ['A new lamp', 'A present for Sam']) {
-    await app.keyboard.press('Control+j');
+    await app.keyboard.press('ControlOrMeta+j');
     await app.keyboard.type(text);
     await app.keyboard.press('Enter');
   }
@@ -279,8 +279,8 @@ test('what is still in the field when the third is chosen is kept for tomorrow, 
   await box(app).getByRole('textbox').fill('Write to Kim');
   await press(app, /^Soup/);
   // It can still be changed, and it is not one of the three.
-  await box(app).getByRole('textbox').press('End');
-  await app.keyboard.type(' and Sam');
+  await expect(box(app).getByRole('textbox')).toHaveValue('Write to Kim');
+  await box(app).getByRole('textbox').fill('Write to Kim and Sam');
   await press(app, 'Next');
   await expect(box(app)).toContainText('Tomorrow begins with Bread, Cake and Soup.');
   await go(app, '#/inbox');

@@ -11,7 +11,7 @@ const entries = (page: Page) => page.locator('.entry .what span').allTextContent
 const openSide = async (page: Page) => { if (!(await page.locator('aside.open').count())) await page.getByRole('button', { name: 'Menu', exact: true }).click(); };
 
 test('quick add reads dates and priorities, and files in the inbox', async ({ app }) => {
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await expect(field(app)).toBeFocused();
   await app.keyboard.type('call Ana tomorrow at 9 p1');
   await expect(box(app).locator('.chips button')).toHaveText(['Priority 1', /^Tomorrow 9:00/]);
@@ -19,7 +19,7 @@ test('quick add reads dates and priorities, and files in the inbox', async ({ ap
   await app.keyboard.type('watch Friday Night Lights');
   await expect(box(app).locator('.chips button')).toHaveCount(3);
   await box(app).locator('.chips button').last().click();
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   await expect(box(app)).toHaveCount(0);
   // Home is for the owner's own lists.
   await expectOutline(app, '');
@@ -31,7 +31,7 @@ test('quick add reads dates and priorities, and files in the inbox', async ({ ap
     watch Friday Night Lights`);
   await expect(bullet(app, 'call Ana').locator('> .line')).toHaveClass(/kind-todo.* p1/);
   // Each kind has its own list, wherever the box is opened.
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await expect(box(app).locator('.place')).toHaveText('Goes to Inbox');
   await box(app).getByRole('radio', { name: 'Note' }).click();
   await expect(box(app).locator('.place')).toHaveText('Goes to Notes');
@@ -48,7 +48,7 @@ test('quick add shows the destination before saving at double text size on a sma
   await phone.evaluate(() => { location.hash = '#/'; });
   await expect(phone.locator('.outline')).toBeVisible();
   await phone.evaluate(() => document.documentElement.style.setProperty('--size', '32px'));
-  await phone.keyboard.press('Control+j');
+  await phone.keyboard.press('ControlOrMeta+j');
   await field(phone).fill('Draft the proposal tomorrow 9am');
   await expect(box(phone)).toContainText('Draft saved on this device');
   await expect(box(phone)).toContainText('Reopen Quick add');
@@ -107,12 +107,12 @@ test('notes have a page of their own, from the beginning', async ({ app, device 
   await expect(app).toHaveURL(/#\/notes$/);
   await expect(app.locator('.outline .empty')).toContainText('comes here');
   // Here a note is what is most likely added.
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await expect(box(app).getByRole('radio', { name: 'Note' })).toBeChecked();
   await app.keyboard.type('Paint');
   await app.keyboard.press('Enter');
   await app.keyboard.type('green in the kitchen');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   await expectOutline(app, '    + Paint');
   // It can be sorted into a list that has nothing in it yet, and back.
   await menu(app, 'Paint', 'Move to');
@@ -143,7 +143,7 @@ test('notes, ideas, choosing a place, and a box closed by accident', async ({ ap
   await box(app).getByRole('radio', { name: 'Note' }).click();
   await field(app).fill('Paint\ngreen\nblue');
   await app.keyboard.press('Escape');
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await app.keyboard.type(' tomorrow');
   await expect(field(app)).toHaveValue('Paint\ngreen\nblue tomorrow');
   await box(app).getByRole('radio', { name: 'Note' }).click();
@@ -163,7 +163,7 @@ test('notes, ideas, choosing a place, and a box closed by accident', async ({ ap
   await app.getByRole('button', { name: 'Add idea' }).click();
   await app.keyboard.type('a small boat #outdoors');
   await app.keyboard.press('Enter');
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await app.keyboard.type('learn welding');
   await app.keyboard.press('Enter');
   await expect.poll(() => entries(app)).toEqual(['learn welding', 'a small boat #outdoors']);
@@ -245,7 +245,7 @@ test('a to-do is changed without leaving Today', async ({ app }) => {
     House
       Buy milk
   `);
-  await app.keyboard.press('Control+ArrowDown');
+  await app.keyboard.press('ControlOrMeta+ArrowDown');
   await bullet(app, 'Buy milk').click();
   await app.keyboard.press('End');
   await app.keyboard.type(` @${day(0)} 17:00`);
@@ -306,12 +306,12 @@ test('a to-do that is deleted on another device takes its box along, and Undo is
   await expect(left).toHaveText(['Pay the rent']);
   await app.locator('.entry .check').click();
   await expect(left).toHaveCount(0);
-  await app.keyboard.press('Control+z');
+  await app.keyboard.press('ControlOrMeta+z');
   await expect(left).toHaveText(['Pay the rent']);
 });
 
 test('an idea opens as its own page, and leads back to all of them', async ({ app }) => {
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await app.getByRole('radio', { name: 'Idea' }).click();
   await app.keyboard.type('Learn to sail');
   await app.keyboard.press('Enter');
@@ -330,7 +330,7 @@ test('repeating: typed, chosen, completed and undone', async ({ app }) => {
   await expect(app.locator('.suggest button').first()).toContainText('Today, every 3 days');
   await app.keyboard.press('Enter');
   await expect.poll(async () => (await outlineOf(app))[0]?.trim()).toBe(`Water plants @${day(0)} every 3 days`);
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   await expect(app.locator('.toast')).toContainText('Done. Next:');
   await expect.poll(async () => (await outlineOf(app))[0]?.trim()).toBe(`Water plants @${day(3)} every 3 days`);
   await app.locator('.toast button').click();

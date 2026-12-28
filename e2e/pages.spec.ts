@@ -29,11 +29,11 @@ test('questions of the journal: asked on Today, answered in a line, and read tog
   await expect(box(app)).toContainText('What was good today?');
   await expect(box(app).getByRole('radio')).toHaveCount(0);
   await app.keyboard.type('Soup\nThe walk home');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   await expect(app.getByRole('button', { name: 'What was good today?' })).toHaveCount(0);
   await press(app, 'Write more about today…');
   await app.keyboard.type('It rained.');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   await expect(app.locator('.written p')).toHaveText(['Grateful forSoup', 'The walk home', 'It rained.']);
 
   await go(app, '#/journal');
@@ -124,14 +124,14 @@ test('moments with someone: a page each, dated, and hidden from agents', async (
   await press(app, 'Write one down');
   await expect(box(app)).toContainText('Goes to Kim');
   await app.keyboard.type('Asked why the moon follows our car.');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   await expect(app.locator('.outline .written-on')).toHaveText('Today');
   await expectOutline(app, '    Asked why the moon follows our car.');
   // The + of the app adds here too, and the newest is on top.
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await expect(box(app)).toContainText('Goes to Kim');
   await app.keyboard.type('First tooth');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   await expectOutline(app, `
     First tooth
     Asked why the moon follows our car.`);
@@ -139,7 +139,7 @@ test('moments with someone: a page each, dated, and hidden from agents', async (
   // Something from elsewhere can go to a person, not next to them.
   await go(app, '#/');
   await bullet(app, 'An old thought').locator('.text').click();
-  await app.keyboard.press('Control+Shift+m');
+  await app.keyboard.press('ControlOrMeta+Shift+m');
   await app.getByLabel('Move to…').last().fill('moments');
   await expect(app.locator('.results')).toContainText('No bullet has that name');
   await app.getByLabel('Move to…').last().fill('sam');
@@ -200,6 +200,11 @@ test('trends and goals: by the week and the month, in a row, and how it is going
   const phone = await device(devices['Pixel 7']);
   await go(phone, '#/trends');
   await expect(phone.locator('.trend')).toHaveCount(2);
+  // Room around a line would put it above what it stands for.
+  for (const page of [app, phone]) {
+    await expect(page.locator('.plot .line.aim')).not.toHaveCount(0);
+    expect(Math.max(...await page.locator('.plot .line').evaluateAll((lines) => lines.map((l) => l.getBoundingClientRect().height)))).toBeLessThan(2);
+  }
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -219,10 +224,10 @@ test('a notebook: a bullet in the notes that is in the menu, and takes notes', a
   await expectOutline(app, 'From Ana');
   await expect(app.locator('.trail')).toContainText('Notes');
   await expect(inMenu(app, 'Recipes')).toBeVisible();
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await expect(box(app)).toContainText('Goes to Recipes');
   await app.keyboard.type('Pancakes\n3 eggs, *milk*');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   // As in the notes, there is a title and how it goes on.
   await expectOutline(app, `
     From Ana
@@ -242,10 +247,10 @@ test('the private page: hidden from agents that see everything else, with pages 
   await expect(app.locator('.title .text')).toHaveText('Private');
   await expect(app.locator('.outline .kind-todo .text')).toContainText('Read “For a sitter” again');
   // What is written down here goes here.
-  await app.keyboard.press('Control+j');
+  await app.keyboard.press('ControlOrMeta+j');
   await expect(box(app)).toContainText('Goes to Private');
   await app.keyboard.type('Where the spare key is');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   await expect(bullet(app, 'Where the spare key is')).toBeVisible();
   // A page that gets its name in here does not go to the notes, where agents read.
   await bullet(app, 'Where the spare key is').locator('.text').click();
@@ -357,7 +362,7 @@ test('a page for cards and bonuses: a name is enough, also without a network, an
   const card = (name: string) => phone.locator('.row').filter({ has: phone.getByText(name, { exact: true }) }).last();
   await expect(card('Green account')).toContainText(`Meet the spending: $4,000 by ${words(7, 10)}`);
   await expect(phone.locator('.board')).not.toContainText('Untitled');
-  await phone.keyboard.press('Control+z');
+  await phone.keyboard.press('ControlOrMeta+z');
   await expect(phone.getByText('Green account')).toHaveCount(0);
   await expect(phone.getByText('Blue card', { exact: true })).toHaveCount(1);
 
@@ -425,7 +430,7 @@ test('years with somebody: everything in full size, in a folder with a page that
   await expect(app.locator('.title .text')).toHaveText('Kim');
   await press(app, 'Write one down');
   await app.keyboard.type('First tooth');
-  await app.keyboard.press('Control+Enter');
+  await app.keyboard.press('ControlOrMeta+Enter');
   const photo = { name: '100% #1?.png', mimeType: 'image/png', buffer: PNG };
   await attach(app, 'First tooth', [
     photo, { ...photo, buffer: Buffer.concat([PNG, Buffer.from('not the same')]) },

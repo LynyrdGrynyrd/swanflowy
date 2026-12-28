@@ -54,7 +54,7 @@ test('at the pump, without a connection: the car of last time, and a question wh
   await add(phone, 'Add anyway');
   await expect.poll(() => outlineOf(phone)).toEqual([`100 mi · 1 gal · $3.00 · ${inWords(new Date())}`, last, first]);
   await phone.evaluate(() => (document.activeElement as HTMLElement).blur());
-  await phone.keyboard.press('Control+z');
+  await phone.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => outlineOf(phone)).toEqual([last, first]);
   await phone.context().setOffline(false);
   await synced(phone);
@@ -114,7 +114,7 @@ test('LubeLogger gets the fill-ups of a car that is connected, and the app never
     await settings.getByLabel('2019 Example Wagon').selectOption('A new list…');
     await expect(settings.getByLabel('2019 Example Wagon').locator('option:checked')).toHaveText('2019 Example Wagon');
 
-    await app.keyboard.press('Control+j');
+    await app.keyboard.press('ControlOrMeta+j');
     await app.getByRole('radio', { name: 'Fill-up' }).click();
     await fill(app, '41200', '11.3', '38');
     await add(app);

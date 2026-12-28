@@ -23,12 +23,12 @@ test('something that repeats keeps a log of when it was done', async ({ app }) =
         ${today()}
     Once @${day(0)}`;
   await expectOutline(app, done);
-  await app.keyboard.press('Control+z');
+  await app.keyboard.press('ControlOrMeta+z');
   await expectOutline(app, `
     Change the filter @${day(0)} every 3 days
       Log
     Once @${day(0)}`);
-  await app.keyboard.press('Control+Shift+z');
+  await app.keyboard.press('ControlOrMeta+Shift+z');
   await expectOutline(app, done);
   // One is enough, and what does not repeat has none.
   for (const text of ['Change the filter', 'Once']) {
@@ -65,7 +65,7 @@ test('a search is kept in the menu under a name of its own', async ({ app }) => 
   await expect(app.locator('aside [aria-current]')).toHaveText('For a dry day');
   // And so does *Go to…*.
   await side(app, /^Today/).click();
-  await app.keyboard.press('Control+k');
+  await app.keyboard.press('ControlOrMeta+k');
   await app.keyboard.type('dry day');
   await app.keyboard.press('Enter');
   await expect(search).toHaveValue('#outside -shed');
@@ -134,7 +134,7 @@ test('the week is planned on one page, and the next one begins there', async ({ 
   // It keeps up with what is written below it.
   await app.getByRole('checkbox', { name: 'Call Ana' }).click();
   await expect(days.nth(1)).toHaveText('Tomorrow –');
-  await app.keyboard.press('Control+z');
+  await app.keyboard.press('ControlOrMeta+z');
   await expect(days.nth(1)).toHaveText('Tomorrow Call Ana 3:00 PM');
 
   const begin = app.getByRole('button', { name: 'Begin a new week' });
