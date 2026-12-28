@@ -12,18 +12,18 @@ function Column({ row, children }: { row: Row; children: React.ReactNode }) {
 }
 
 /** A bullet's children as columns, and theirs as cards. */
-export function Board({ row, cid, selected }: { row: Row | null; cid: string; selected: ReadonlySet<string> }) {
+export function Board({ row, cid, lookOf }: { row: Row | null; cid: string; lookOf: (row: Row) => string }) {
   const columns = live.layout.boards.get(row?.key ?? '') ?? [];
   return (
     <div className="board" {...(row && { role: 'listitem', 'aria-level': row.depth + 2 })} style={{ '--depth': row?.depth ?? -1 } as React.CSSProperties}>
       {columns.map(({ row: column, cards }) => (
         <Column key={column.key} row={column}>
-          <div className={`row column-title${selected.has(column.key) ? ' selected' : ''}`} data-key={column.key}>
+          <div className={`row column-title${lookOf(column)}`} data-key={column.key}>
             <RowParts row={{ ...column, hasChildren: false }} />
           </div>
           <div className="cards">
             {cards.map((card) => (
-              <div className={`row card${selected.has(card.key) ? ' selected' : ''}`} key={card.key} data-key={card.key}>
+              <div className={`row card${lookOf(card)}`} key={card.key} data-key={card.key}>
                 <RowParts row={card} count />
               </div>
             ))}

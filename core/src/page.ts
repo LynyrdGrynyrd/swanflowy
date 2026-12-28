@@ -1,5 +1,5 @@
 import { dayInWords, formatDate, joinDue } from './dates.ts';
-import { escapeXml, unescapeXml } from './formats.ts';
+import { escapeXml, toText, unescapeXml } from './formats.ts';
 import { isMoments } from './lists.ts';
 import type { Outline } from './outline.ts';
 import { describeDue, linkedId, parseInline, plainText } from './text.ts';
@@ -48,6 +48,39 @@ export function filesOnPage(o: Outline, id: string, showDone: boolean): Map<stri
 const kidsOf = (o: Outline, node: Node, showDone: boolean, above: readonly string[]) =>
   (above.includes(node.id) ? [] : o.children(node.id).filter((k) => showDone || o.content(k)?.done === null));
 
+/** The words of a bullet with their marks, dates and links. `here` are the bullets on the same page, which a link can lead to. */
+const inWeb = (text: string, here?: ReadonlySet<string>): string => parseInline(text).map((s) => {
+  if (s.syntax) return '';
+  // The page is read on another day: no "tomorrow".
+  let html = s.date ? `<time>${escapeXml(describeDue(joinDue(s.date, s.repeat), new Date(0), 'en-US'))}</time>` : s.href === undefined ? withContacts(s.text) : escapeXml(s.text);
+  for (const style of s.styles) html = `<${TAGS[style]}>${html}</${TAGS[style]}>`;
+  if (s.href === undefined) return html;
+  const bullet = linkedId(s.href);
+  const href = bullet ? (here?.has(bullet) ? `#${bullet}` : '') : /^(https?:\/\/|mailto:|tel:)/i.test(s.href) ? s.href : '';
+  return href ? `<a href="${escapeXml(href)}">${html}</a>` : html;
+}).join('').replaceAll('&#10;', '<br>');
+
+/**
+ * What says that a list on the clipboard belongs to the plain text next to it. Pasted here, that text is better: it has
+ * to-dos, dates and notes. Another editor may keep the mark, but it writes a text of its own.
+ */
+export const markOf = (text: string) => `data-swanflowy="${text.length}"`;
+
+/** Bullets with everything inside them as a nested list, to paste into a document or a mail. */
+export function toList(o: Outline, ids: readonly string[]): string {
+  const item = (id: string, above: readonly string[]): string => {
+    const node = o.content(id);
+    if (!node) return '';
+    const box = node.done !== null ? '☑ ' : node.kind === 'todo' ? '☐ ' : '';
+    const text = node.kind === 'code' ? `<code>${escapeXml(node.text).replaceAll('&#10;', '<br>')}</code>`
+      : /^h\d$/.test(node.kind) ? `<b>${inWeb(node.text)}</b>`
+      : inWeb(node.text);
+    const kids = kidsOf(o, node, true, above).map((k) => item(k, [...above, node.id])).join('');
+    return `<li>${box}${text}${node.note && `<br>${inWeb(node.note)}`}${kids && `<ul>${kids}</ul>`}</li>`;
+  };
+  return `<ul ${markOf(toText(o, ids))}>${ids.map((id) => item(id, [])).join('')}</ul>`;
+}
+
 /**
  * A bullet with all that is in it as one web page, for somebody without this app. It needs no connection, and no other file
  * than those next to it, runs nothing, and says nothing about where it comes from.
@@ -56,16 +89,7 @@ export function toPage(o: Outline, id: string, { showDone, contents, now = new D
   const here = new Set([...nodesOnPage(o, id, showDone)].map((n) => n.id));
   const written = new Set<string>();
 
-  const inline = (text: string): string => parseInline(text).map((s) => {
-    if (s.syntax) return '';
-    // The page is read on another day: no "tomorrow".
-    let html = s.date ? `<time>${escapeXml(describeDue(joinDue(s.date, s.repeat), new Date(0), 'en-US'))}</time>` : s.href === undefined ? withContacts(s.text) : escapeXml(s.text);
-    for (const style of s.styles) html = `<${TAGS[style]}>${html}</${TAGS[style]}>`;
-    if (s.href === undefined) return html;
-    const bullet = linkedId(s.href);
-    const href = bullet ? (here.has(bullet) ? `#${bullet}` : '') : /^(https?:\/\/|mailto:|tel:)/i.test(s.href) ? s.href : '';
-    return href ? `<a href="${escapeXml(href)}">${html}</a>` : html;
-  }).join('').replaceAll('&#10;', '<br>');
+  const inline = (text: string) => inWeb(text, here);
 
   let beside = false;
   const file = (f: FileRef): string => {

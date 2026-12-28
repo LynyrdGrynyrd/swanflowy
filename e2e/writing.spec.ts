@@ -1,5 +1,5 @@
 import { formatDate } from '@swanflowy/core';
-import { bullet, caretIn, expect, expectOutline, focusedText, isMac, menu, outlineOf, paste, test, write } from './fixtures.ts';
+import { bullet, caretIn, expect, expectOutline, focusedText, isMac, menu, outlineOf, paste, synced, test, write } from './fixtures.ts';
 
 test('type an outline with the keyboard only', async ({ app }) => {
   await app.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
@@ -262,6 +262,113 @@ test('select whole bullets and act on them together', async ({ app }) => {
   await app.keyboard.press('Escape');
   await app.keyboard.press('ControlOrMeta+D');
   await expect.poll(async () => (await outlineOf(app)).slice(-2).map((l) => l.trim().at(-1))).toEqual(['D', 'D']);
+});
+
+test('a list is selected with all its levels, from anywhere in it, and copied as a list', async ({ app }) => {
+  const LIST = `
+    Trip
+      Pack
+        Coat
+      Book
+    Home
+  `;
+  await write(app, LIST);
+  await menu(app, 'Coat', 'To-do');
+  const middle = async (text: string) => {
+    const { x, y, height } = (await bullet(app, text).boundingBox())!;
+    return { x, y: y + height / 2 };
+  };
+  const drag = async (from: { x: number; y: number }, to: { x: number; y: number }, steps = 8) => {
+    await app.mouse.move(from.x, from.y);
+    await app.mouse.down();
+    await app.mouse.move(to.x, to.y, { steps });
+    await app.mouse.up();
+  };
+  const [pack, book] = [await middle('Pack'), await middle('Book')];
+  const words = (await bullet(app, 'Pack').locator('.text').boundingBox())!.x;
+  // Beside the words, and beside the whole list.
+  for (const x of [words - 3, pack.x - 40]) {
+    await drag({ x, y: pack.y }, { x: words + 60, y: book.y });
+    await expectOutline(app, `
+      Trip
+        > Pack
+          Coat
+        > Book
+      Home
+    `);
+    await expect(app.locator('.along')).toHaveText(['Coat']);
+    await app.keyboard.press('Escape');
+    await expect(app.locator('.selected, .along')).toHaveCount(0);
+  }
+  // From below the list, and again while that is still selected.
+  const home = await middle('Home');
+  const below = { x: words + 200, y: home.y + 150 };
+  await drag(below, { x: words, y: home.y });
+  await expect(app.locator('.selected')).toHaveText(['Home']);
+  // So fast that the mouse was never seen on the last one.
+  await drag(below, { x: words, y: pack.y }, 1);
+  await expect(app.locator('.selected')).toHaveText(['Trip', 'Home']);
+  // Sideways, it is about that one.
+  await drag({ x: pack.x - 40, y: book.y }, { x: words + 60, y: book.y });
+  await expect(app.locator('.selected')).toHaveText(['Book']);
+  await app.mouse.click(below.x, below.y);
+  await expect(app.locator('.selected')).toHaveCount(0);
+
+  await caretIn(app, 'Coat');
+  for (let i = 0; i < 3; i++) await app.keyboard.press('ControlOrMeta+a');
+  await expectOutline(app, `
+    > Trip
+      Pack
+        Coat
+      Book
+    > Home
+  `);
+  await expect(app.locator('.along')).toHaveText(['Pack', 'Coat', 'Book']);
+  await app.evaluate(() => addEventListener('copy', (e) => { (globalThis as { copied?: string[] }).copied = ['text/plain', 'text/html'].map((type) => e.clipboardData!.getData(type)); }, { once: true }));
+  await app.keyboard.press('ControlOrMeta+c');
+  const [text, html] = (await app.evaluate(() => (globalThis as { copied?: string[] }).copied))! as [string, string];
+  expect(text).toBe('- Trip\n  - Pack\n    - [ ] Coat\n  - Book\n- Home');
+  expect(html).toContain('<li>Trip<ul><li>Pack<ul><li>☐ Coat</li></ul></li><li>Book</li></ul></li><li>Home</li>');
+
+  // In another browser it is a to-do again.
+  await app.keyboard.press('Delete');
+  await app.getByRole('button', { name: 'Start writing' }).click();
+  await paste(app, text, html);
+  await expectOutline(app, LIST);
+  await expect(bullet(app, 'Coat').getByRole('checkbox')).toBeVisible();
+
+  // By way of another editor, the levels are only in the list.
+  for (let i = 0; i < 3; i++) await app.keyboard.press('ControlOrMeta+a');
+  await app.keyboard.press('Delete');
+  await app.getByRole('button', { name: 'Start writing' }).click();
+  await paste(app, 'Trip\nPack\n☐ Coat\nBook\nHome', html);
+  await expectOutline(app, LIST.replace('Coat', '☐ Coat'));
+
+  // A single one is a bullet as well, not words for the line.
+  await bullet(app, 'Home').locator('.text').click();
+  await app.keyboard.press('Enter');
+  await paste(app, '- [ ] Call', '<ul data-swanflowy="10"><li>☐ Call</li></ul>');
+  await expect(bullet(app, 'Call').locator('.text')).toHaveText('Call');
+  await expect(bullet(app, 'Call').getByRole('checkbox')).toBeVisible();
+});
+
+test('all of a long page is selected, also what is not drawn yet', async ({ app }) => {
+  await app.getByRole('button', { name: 'Start writing' }).click();
+  await paste(app, Array.from({ length: 400 }, (_, i) => `- Line ${i}.`).join('\n'));
+  await expect(bullet(app, 'Line 399.')).toBeVisible();
+  await synced(app);
+  // A browser goes back to where it was, and draws the lines there.
+  await app.evaluate(() => scrollTo(0, 0));
+  await app.reload();
+  await caretIn(app, 'Line 0.');
+  for (let i = 0; i < 3; i++) await app.keyboard.press('ControlOrMeta+a');
+  await expect(bullet(app, 'Line 0.')).toHaveClass(/selected/);
+  await expect(bullet(app, 'Line 399.')).toHaveCount(0);
+  // It can be made smaller right away.
+  await app.keyboard.press('Shift+ArrowDown');
+  await expect(bullet(app, 'Line 0.')).not.toHaveClass(/selected/);
+  await app.keyboard.press('Delete');
+  await expectOutline(app, 'Line 0.');
 });
 
 test('with a box open, keys are for the box and not for the bullets selected behind it', async ({ app }) => {

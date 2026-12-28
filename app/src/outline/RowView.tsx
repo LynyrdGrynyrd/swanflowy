@@ -18,14 +18,14 @@ export function useNode(id: string): Node | undefined {
   return useSyncExternalStore(subscribe, () => outline.get(id));
 }
 
-const same = (a: { row: Row; selected?: boolean }, b: { row: Row; selected?: boolean }) =>
-  a.selected === b.selected && a.row.key === b.row.key && a.row.cid === b.row.cid && a.row.depth === b.row.depth &&
+const same = (a: { row: Row; look: string }, b: { row: Row; look: string }) =>
+  a.look === b.look && a.row.key === b.row.key && a.row.cid === b.row.cid && a.row.depth === b.row.depth &&
   a.row.hasChildren === b.row.hasChildren && a.row.open === b.row.open && a.row.loop === b.row.loop && a.row.board === b.row.board;
 
 /** Bullet dot, toggle, text, note and files of one row. Events are handled by the outline as a whole. */
-export const RowView = memo(function RowView({ row, selected }: { row: Row; selected?: boolean }) {
+export const RowView = memo(function RowView({ row, look }: { row: Row; look: string }) {
   return (
-    <div className={`row${selected ? ' selected' : ''}`} role="listitem" aria-level={row.depth + 1} data-key={row.key} style={{ '--depth': row.depth } as React.CSSProperties}>
+    <div className={`row${look}`} role="listitem" aria-level={row.depth + 1} data-key={row.key} style={{ '--depth': row.depth } as React.CSSProperties}>
       <RowParts row={row} />
     </div>
   );

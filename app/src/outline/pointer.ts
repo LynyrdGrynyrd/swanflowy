@@ -9,7 +9,7 @@ import { openLink } from './links.ts';
 import { activeSpot, pick, rowAt, selectBetween, spotOf, type Area } from './spot.ts';
 
 /** Clicks, the menu, dragging bullets, and dragging across them to select. */
-export function attachPointer({ root, on }: Area) {
+export function attachPointer({ root, on, signal }: Area) {
   let dragged = false;
   on('pointerdown', (e) => {
     dragged = false;
@@ -35,20 +35,53 @@ export function attachPointer({ root, on }: Area) {
       return;
     }
     if (ui.get().selection && !target.closest('button')) ui.set({ selection: null });
-    if (e.pointerType !== 'mouse' || isTitle(row) || !spot) return;
-
-    // Dragging the mouse across bullets selects them.
-    const over = new AbortController();
-    root.addEventListener('pointermove', (m) => {
-      const key = document.elementFromPoint(m.clientX, m.clientY)?.closest<HTMLElement>('[data-key]')?.dataset.key;
-      const { selection } = ui.get();
-      if (!key || key === TITLE || (key === row.key && !selection)) return;
-      if (selection?.head !== key) selectBetween(root, row.key, key);
-      getSelection()?.removeAllRanges();
-      dragged = true;
-    }, { signal: over.signal });
-    for (const type of ['pointerup', 'pointercancel'] as const) addEventListener(type, () => over.abort(), { signal: over.signal });
+    if (e.pointerType === 'mouse' && !isTitle(row) && (spot || !target.closest('button, a, audio')) && !ui.get().picked) selectFrom(row.key);
   });
+
+  /** Dragging the mouse across bullets selects them. Beside the list, it is about the one at the same height. */
+  const keyAt = ({ clientX, clientY }: PointerEvent) => {
+    const { left, right } = (root.querySelector('.rows') ?? root).getBoundingClientRect();
+    const key = document.elementFromPoint(Math.min(Math.max(clientX, left + 1), right - 1), clientY)?.closest<HTMLElement>('[data-key]')?.dataset.key;
+    return key === TITLE ? undefined : key;
+  };
+  const selectFrom = (anchor?: string, beside?: PointerEvent) => {
+    const over = new AbortController();
+    document.addEventListener('pointermove', (m) => {
+      // On a scrollbar, letting go is not always told.
+      if (!(m.buttons & 1)) return over.abort();
+      const key = keyAt(m);
+      const { selection } = ui.get();
+      // In its words, a drag within one bullet is for those. Beside them, a click may shake a little.
+      const isStill = beside ? Math.hypot(m.clientX - beside.clientX, m.clientY - beside.clientY) < 4 : key === anchor;
+      if (!key || (isStill && !selection)) return;
+      if (selection?.head !== key) selectBetween(root, anchor ??= key, key);
+      getSelection()?.removeAllRanges();
+      // The click at the end of it is not one on a bullet. One beside them is not anyway.
+      dragged = !beside;
+    }, { signal: over.signal });
+    // Safari goes on selecting words meanwhile, and puts the caret in one of them. That would end the selection.
+    root.addEventListener('focusin', (f) => {
+      if (!ui.get().selection) return;
+      f.stopImmediatePropagation();
+      (f.target as HTMLElement).blur();
+    }, { signal: over.signal, capture: true });
+    for (const type of ['pointerup', 'pointercancel'] as const) addEventListener(type, () => over.abort(), { signal: over.signal });
+  };
+  // Beside the list there are no words to select, and what a browser copies from a list has no levels.
+  const shell = root.closest<HTMLElement>('.shell')!;
+  shell.addEventListener('pointerdown', (e) => {
+    const target = e.target as Element;
+    // The menu and the boxes are in there too, and what is selected is what they are about.
+    if (target !== shell && (!target.closest('main') || target.closest('.row, header, button, a, input, textarea'))) return;
+    if (e.button !== 0 || e.pointerType !== 'mouse' || e.shiftKey || ui.get().picked) return;
+    ui.set({ selection: null });
+    // From above or below the list it begins at that end, however fast the mouse goes past it.
+    const list = root.querySelector('.rows');
+    const rows = [...list?.querySelectorAll<HTMLElement>('.row') ?? []];
+    const { top, bottom } = (list ?? root).getBoundingClientRect();
+    const end = e.clientY < top ? rows[0] : e.clientY > bottom ? rows.at(-1) : undefined;
+    selectFrom(end?.dataset.key ?? keyAt(e), e);
+  }, { signal });
 
   const menuAt = (row: Row, x: number, y: number) => ui.set({ menu: { key: row.key, x, y } });
   on('contextmenu', (e) => {
