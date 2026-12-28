@@ -32,9 +32,10 @@ export function addChild(row: Row | null, cid: string, where: 'first' | 'last', 
 export function enter(row: Row, offset: number, text: string) {
   const node = nodeOf(row);
   const becomes = (v: string): Draft[] => (v === node.text ? [] : [{ t: 'text', id: row.cid, f: 'text', base: node.text, v }]);
-  const first = isTitle(row) && live.layout.tables.get('');
-  if (first && first.length) return goToCell(first, 0, 0);
-  if (isTitle(row)) return addChild(row, row.cid, 'first', becomes(text));
+  if (isTitle(row)) {
+    const rows = live.layout.tables.get('');
+    return rows?.length ? goToCell(rows, 0, 0) : addChild(row, row.cid, 'first', becomes(text));
+  }
 
   if (node.kind === 'code' && !(offset === text.length && text.endsWith('\n'))) {
     // Code can have several lines; an empty last line ends it.
@@ -48,7 +49,7 @@ export function enter(row: Row, offset: number, text: string) {
     run([{ t: 'set', id: row.cid, f: 'kind', v: 'bullet' }]);
     return;
   }
-  if (isEmpty && row.parent && row.parent.view === 'list' && !isCard(row) && lastVisible(parentId(row)) === row.id) return void outdentRows([row]);
+  if (isEmpty && row.parent?.view === 'list' && !isCard(row) && lastVisible(parentId(row)) === row.id) return void outdentRows([row]);
 
   const kind: Kind = node.kind === 'todo' ? 'todo' : 'bullet';
   const parent = parentId(row);
@@ -114,6 +115,8 @@ const isBlankRow = ({ row, cells }: TableRow) => [row, ...cells].every((r) => r.
 /** Puts the caret in a cell, which is made when there is none yet. Below the last row, that makes a row. */
 export function goToCell(rows: TableRow[], at: number, column: number) {
   const line = rows[at]?.row;
+  // A mirror inside of its own original has no cells here.
+  if (line?.loop) column = 0;
   if (line) {
     const { drafts, id } = cellAt(outline, line.id, column);
     const focus: FocusTarget = { id, key: column ? childKey(line, id) : line.key, at: 'end' };
@@ -162,9 +165,9 @@ function tabInTable(rows: Row[], dir: -1 | 1): boolean {
 const wholeRows = (rows: Row[]) => [...new Set(rows.map((r) => (placeOf(r)?.column ? r.parent! : r)))];
 
 /** A column to the right of this one, or at the end. */
-export function insertColumn(table: string, rows: TableRow[], column = widthOf(rows)) {
-  const drafts = addColumn(outline, table, column);
+export function insertColumn(rows: TableRow[], column = widthOf(rows)) {
   const header = rows[0]!.row;
+  const drafts = addColumn(outline, parentId(header), column);
   const made = drafts.findLast((d) => d.t === 'create' && d.node.parent === header.cid);
   run(drafts, made && { id: made.id, key: childKey(header, made.id), at: 0 });
 }
@@ -172,13 +175,12 @@ export function insertColumn(table: string, rows: TableRow[], column = widthOf(r
 export function deleteColumn(row: Row) {
   const { rows, at, column } = placeOf(row)!;
   const line = rows[at]!;
-  const isEmpty = rows.every(({ cells }) => !cells[column - 1] || (isBlank(nodeOf(cells[column - 1]!)) && !cells[column - 1]!.hasChildren));
-  const before = column > 1 ? line.cells[column - 2]! : line.row;
-  if (run(removeColumn(outline, tableOf(row), column), { id: before.id, key: before.key, at: 'end' }) && !isEmpty) toast('Deleted a column', { label: 'Undo', run: undo });
+  const drafts = removeColumn(outline, parentId(line.row), column);
+  // Also in the completed rows that are not shown now.
+  const isEmpty = drafts.every((d) => !(d.t === 'set' && d.f === 'deleted') || (isBlank(outline.get(d.id)!) && !outline.children(d.id).length));
+  const before = [line.row, ...line.cells][column - 1]!;
+  if (run(drafts, { id: before.id, key: before.key, at: 'end' }) && !isEmpty) toast('Deleted a column', { label: 'Undo', run: undo });
 }
-
-/** The table that a row or a cell is in. */
-export const tableOf = (row: Row) => parentId(wholeRows([row])[0]!);
 
 // ---- actions on one or more rows --------------------------------------------------------
 // Indenting, moving up and down, and duplicating are for siblings. The others also get rows from all over the page.
@@ -202,8 +204,7 @@ export function outdentRows(rows: Row[]) {
   if (tabInTable(rows, -1)) return;
   const parent = rows[0]!.parent;
   if (!parent) return;
-  // On a board, the cards or columns below stay where they are.
-  if (!run(outdent(outline, ids(rows), parent.id, isCard(rows[0]!) || parent.view === 'board' ? () => false : visible()))) return;
+  if (!run(outdent(outline, ids(rows), parent.id, visible()))) return;
   keepFocus(rows);
   say('Moved out');
 }
@@ -338,14 +339,14 @@ export function pasteTrees(row: Row, trees: Tree[]) {
   const inserted = tryInsert(trees, inside ? row.cid : parentId(row), inside ? null : row.id);
   if (!inserted) return;
   const { drafts, ids: made } = inserted;
-  if (replace) drafts.push(...remove(outline, [row.id]));
+  if (replace) drafts.push(...remove(outline, [row.id], true));
   run(drafts, { ...newRowFocus(made.at(-1)!, inside ? (isTitle(row) ? null : row) : row.parent), at: 'end' });
 }
 
-/** In a table, each line becomes a row, and another table gives the rows it has. */
+/** In a table, each line becomes a row, and another table gives the rows it has, below its title. */
 function pasteRows({ rows, at }: Place, trees: Tree[]) {
   const line = rows[at]!;
-  const inserted = tryInsert(trees.flatMap((t) => (t.view === 'table' ? t.children : [t])), parentId(line.row), line.row.id);
+  const inserted = tryInsert(trees.flatMap((t) => (t.view === 'table' ? [...(t.text || t.note ? [{ ...t, children: [] }] : []), ...t.children] : [t])), parentId(line.row), line.row.id);
   if (!inserted) return;
   const { drafts, ids: made } = inserted;
   if (isBlankRow(line)) drafts.push(...remove(outline, [line.row.id]));

@@ -42,9 +42,8 @@ export function textBeside(root: ParentNode, key: string, dir: -1 | 1): Spot | n
 
 /** The bullet above or below. In a table, that is the row above or below. */
 export function rowBeside(root: ParentNode, key: string, dir: -1 | 1): Spot | null {
-  const line = editableOf(root, key, 'text')?.closest('tr');
-  let to = textBeside(root, key, dir);
-  while (to && line?.contains(to.el)) to = textBeside(root, to.row.key, dir);
+  const line = [...editableOf(root, key, 'text')?.closest('tr')?.children ?? []].filter((cell) => cell.matches('.cell'));
+  const to = textBeside(root, rowAt(line.at(dir < 0 ? 0 : -1) ?? null)?.key ?? key, dir);
   return to && spotOf(to.el.closest('tr')?.querySelector('[data-field=text]') ?? to.el);
 }
 

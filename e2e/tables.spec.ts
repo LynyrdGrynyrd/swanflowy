@@ -168,6 +168,7 @@ test('columns come and go, and a cell that is deleted leaves its place', async (
   await remove(app, '3');
   await expectCells(app, 'What, Size, Price, Where', 'Bread, , , Bakery', 'Milk, , 2, ·');
   // A completed one stays, also where those are hidden.
+  await app.getByLabel('Show completed').uncheck();
   await menu(app, '2', 'Complete');
   await expect(app.locator('.cell .done .text')).toHaveText('2');
   await app.waitForTimeout(1600);
@@ -316,4 +317,40 @@ test('what is heard in a table', async ({ app }) => {
     await caretIn(app, text);
     expect(await about()).toBe(heard);
   }
+});
+
+test('nothing is lost where a table ends, and in what is hidden', async ({ app }) => {
+  await food(app);
+  // Delete at the end of the last row does not reach what is below the table.
+  await menu(app, 'Later', 'To-do');
+  await caretIn(app, 'Milk');
+  await app.keyboard.press('Delete');
+  await caretIn(app, '2');
+  await app.keyboard.press('Delete');
+  await expect(bullet(app, 'Later').locator('> .line')).toHaveClass(/kind-todo/);
+  // After the last cell of a row is deleted, the caret is in the one before.
+  await caretIn(app, 'Bakery');
+  await app.keyboard.press('ControlOrMeta+Shift+Backspace');
+  expect(await focusedText(app)).toBe('3|');
+  await app.keyboard.press('ControlOrMeta+z');
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', 'Milk, 2, ·');
+
+  // A column can have something in a row that is hidden, and *Undo* is offered for that.
+  await app.getByLabel('Show completed').uncheck();
+  await menu(app, 'Bread', 'Complete');
+  await expectCells(app, 'What, Price, Where', 'Milk, 2, ·');
+  await caretIn(app, 'Where', 0);
+  await press(app, 'Shift+End', 'Backspace');
+  await expectCells(app, 'What, Price, ', 'Milk, 2, ·');
+  await app.locator('.cells th').nth(2).hover();
+  await app.locator('.cells th').nth(2).locator('.more').click();
+  await app.getByRole('menuitem', { name: 'Delete column' }).click();
+  await expectCells(app, 'What, Price', 'Milk, 2');
+  await app.getByRole('button', { name: 'Undo' }).click();
+  await expectCells(app, 'What, Price, ', 'Milk, 2, ·');
+
+  // The title of a table that goes into another one.
+  await caretIn(app, 'Milk');
+  await paste(app, 'x', '<table><caption>For ten</caption><tr><td>Eggs</td><td>4</td></tr><tr><script>no()</script><td>Salt</td><td>1</td></tr></table>');
+  await expectCells(app, 'What, Price, ', 'Milk, 2, ·', 'For ten, ·, ·', 'Eggs, 4, ·', 'Salt, 1, ·');
 });

@@ -324,8 +324,7 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .cell:first-child > .line { padding-left: 4px; }
 /* From 0, as elsewhere, long words would not make their column wider. */
 .cell > .line > .body { flex-basis: auto; }
-.cells tr:has(> .selected:first-child) > *, .cell.selected { background: var(--select); }
-.cell.selected > .line { background: var(--here); }
+.cells tr:has(> :is(.selected, .along):first-child) > *, .cell.selected { background: var(--select); }
 .cell.along > .line { background: none; }
 /* Only a cell with more to it than its words has a dot. */
 .cell:not(:first-child) > .line:not(:has(> .count), .starred, .mirror, .p1, .p2, .p3) > .bullet { display: none; }
@@ -611,7 +610,6 @@ kbd { font: inherit; }
   :is(.rows, .board) .line { padding-right: 0; }
   .cell > .line { padding-right: 9px; }
   .cells :is(th, td) { height: calc(1.5rem + 15px); }
-  .more-cells .add { min-height: 44px; }
   .next { margin-right: 38px; }
   .line { padding-block: 7px; }
   .rows > .row { contain-intrinsic-size: auto 38px; }

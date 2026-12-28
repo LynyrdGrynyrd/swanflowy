@@ -8,13 +8,13 @@ import { readNode } from './validate.ts';
 
 /** Larger when an older app could not read a copy any more. */
 const COPY = 2;
-/** Before there were tables, their bullets were taken for damaged. A copy without one can still be read there. */
-const versionOf = (nodes: readonly Node[]) => (nodes.some((n) => n.view === 'table') ? COPY : 1);
 
 /** All there is, the trash included, for a device that has to start again. Other apps read OPML. */
 export function toCopy(o: Outline): string {
   const nodes = o.all();
-  return JSON.stringify({ app: 'swanflowy', copy: versionOf(nodes), nodes });
+  // Before there were tables, their bullets were taken for damaged. A copy without one can still be read there.
+  const copy = nodes.some((n) => n.view === 'table') ? COPY : 1;
+  return JSON.stringify({ app: 'swanflowy', copy, nodes });
 }
 
 /** The id for a bullet that comes back after it was deleted for good. The same each time, or a second try would add it twice. */

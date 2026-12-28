@@ -13,7 +13,7 @@ import { ADDED } from '../places.ts';
 import { focusLater, isTitle, outermost, placeOf, run } from '../screen.ts';
 import { fail, toast, ui } from '../ui.ts';
 import {
-  deleteColumn, duplicateRows, insertColumn, isBroken, pickFiles, removeRows, setKind, setPriority, showAs, tableOf, textOf, toggleDoneRows, toggleStar, undo,
+  deleteColumn, duplicateRows, insertColumn, isBroken, pickFiles, removeRows, setKind, setPriority, showAs, textOf, toggleDoneRows, toggleStar, undo,
 } from './actions.ts';
 import { setQuiet } from './motion.ts';
 import { labelOf } from './names.ts';
@@ -92,7 +92,7 @@ export function commandsFor(rows: Row[]): Command[] {
     })),
     one && { id: 'board', icon: node.view === 'board' ? List : Columns3, group: 1, label: node.view === 'board' ? 'Show as list' : 'Show as board', words: 'kanban columns cards', run: () => showAs(row, node.view === 'board' ? 'list' : 'board') },
     one && { id: 'table', icon: node.view === 'table' ? List : Table2, group: 1, label: node.view === 'table' ? 'Show as list' : 'Show as table', words: 'grid rows columns cells spreadsheet', run: () => showAs(row, node.view === 'table' ? 'list' : 'table') },
-    place && { id: 'column', icon: Grid2x2Plus, group: 1, label: 'Add column', words: 'table insert right', run: () => insertColumn(tableOf(row), place.rows, place.column + 1) },
+    place && { id: 'column', icon: Grid2x2Plus, group: 1, label: 'Add column', words: 'table insert right', run: () => insertColumn(place.rows, place.column + 1) },
     place && place.column > 0 && { id: 'no-column', icon: Grid2x2X, group: 1, label: 'Delete column', words: 'table remove', run: () => deleteColumn(row) },
 
     one && { id: 'quiet', icon: Focus, group: 2, label: 'Focus', words: 'music only write quiet', run: () => { setQuiet(true); play(); } },

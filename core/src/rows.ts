@@ -83,7 +83,7 @@ export interface Layout {
 
 export function layout(o: Outline, rootCid: string, options: RowOptions): Layout {
   const out: Layout = { rows: [], boards: new Map(), tables: new Map(), byKey: new Map() };
-  const all = { ...options, showDone: true };
+  const all = { ...options, showDone: true, apart: undefined };
   /** `fixed` is how many of the first stay when they are completed. */
   const list = (cid: string, parent: Row | null, fixed = 0): Row[] => {
     const rows: Row[] = [];
@@ -102,18 +102,15 @@ export function layout(o: Outline, rootCid: string, options: RowOptions): Layout
   const table = (cid: string, parent: Row | null) => {
     out.tables.set(parent?.key ?? '', list(cid, parent, 1).map((row) => ({ row, cells: row.loop ? [] : list(row.cid, row, Infinity) })));
   };
-  const add = (cid: string, parent: Row | null) => {
+  const add = (cid: string, parent: Row | null, view?: ViewMode): void => {
+    if (view === 'board') return board(cid, parent);
+    if (view === 'table') return table(cid, parent);
     for (const row of list(cid, parent)) {
       out.rows.push(row);
-      if (row.view === 'board') board(row.cid, row);
-      else if (row.view === 'table') table(row.cid, row);
-      else if (row.open) add(row.cid, row);
+      if (row.open) add(row.cid, row, row.view);
     }
   };
-  const view = rootCid !== ROOT && !options.search && o.get(rootCid)?.view;
-  if (view === 'board') board(rootCid, null);
-  else if (view === 'table') table(rootCid, null);
-  else add(rootCid, null);
+  add(rootCid, null, rootCid === ROOT || options.search ? 'list' : o.get(rootCid)?.view);
   return out;
 }
 

@@ -44,9 +44,8 @@ export function filesOnPage(o: Outline, id: string, showDone: boolean): Map<stri
   return files;
 }
 
-/** A mirror can be inside of its own original, where it would never end. */
 const isTable = (o: Outline, id: string | undefined) => id !== undefined && o.get(id)?.view === 'table';
-/** As on the page: of a table, the header and the cells are there also when they are completed. */
+/** A mirror can be inside of its own original, where it would never end. Of a table, the header and the cells always stay. */
 const kidsOf = (o: Outline, node: Node, showDone: boolean, above: readonly string[]) =>
   (above.includes(node.id) ? [] : o.children(node.id).filter((k, i) => showDone || o.content(k)?.done === null || (!i && isTable(o, node.id)) || isTable(o, above.at(-1))));
 
@@ -98,8 +97,8 @@ export function toList(o: Outline, ids: readonly string[]): string {
   const mark = markOf(toText(o, ids));
   if (ids.length && ids.every((id) => isTable(o, o.get(id)?.parent))) return toTable(o, ids, [], write, mark);
   // On its own it is not in a list: spreadsheets would not find it there.
-  const only = ids.length === 1 && isTable(o, o.contentId(ids[0]!)) ? o.content(ids[0]!)! : null;
-  if (only && o.children(only.id).length) return `${only.text && `<p>${write(only, [], false)}</p>`}${inside(only, [], mark)}`;
+  const only = ids.length === 1 ? o.content(ids[0]!) : undefined;
+  if (only?.view === 'table' && o.children(only.id).length) return `${(only.text || only.note) && `<p>${write(only, [], false)}</p>`}${inside(only, [], mark)}`;
   return list(ids, [], mark);
 }
 
@@ -128,8 +127,9 @@ export function toPage(o: Outline, id: string, { showDone, contents, now = new D
     const note = node.note && `<p class="note">${inline(node.note)}</p>`;
     const ids = all ? kidsOf(o, node, showDone, above) : [];
     const under = [...above, node.id];
-    const kids = !ids.length ? '' : isTable(o, node.id) ? toTable(o, ids, under, (cell, at, whole) => item(cell, at, 'div', whole)) : ids.map((k) => item(o.content(k), under)).join('');
-    return note + node.files.map(file).join('') + (kids && !isTable(o, node.id) ? `<ul>${kids}</ul>` : kids);
+    const asTable = ids.length > 0 && isTable(o, node.id);
+    const kids = asTable ? toTable(o, ids, under, (cell, at, whole) => item(cell, at, 'div', whole)) : ids.map((k) => item(o.content(k), under)).join('');
+    return note + node.files.map(file).join('') + (kids && !asTable ? `<ul>${kids}</ul>` : kids);
   };
 
   const item = (node: Node | undefined, above: readonly string[], tag = 'li', all = true): string => {

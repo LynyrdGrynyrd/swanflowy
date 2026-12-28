@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addColumn, cellAt, fromCopy, fromOpml, fromText, insertTrees, layout, mirror, moveTo, Outline, remove, removeColumn, ROOT, setDone, toCopy, toList, toOpml, toPage, toText, type Draft,
+  addColumn, cellAt, fromCopy, fromOpml, fromText, insertTrees, layout, mirror, moveTo, outdent, Outline, remove, removeColumn, ROOT, setDone, toCopy, toList, toOpml, toPage, toText, type Draft,
 } from '../src/index.ts';
 
 /** A table called Food, with a row that is one cell short. */
@@ -137,5 +137,25 @@ describe('tables', () => {
     expect(page).toContain('<table><tr><th><div');
     expect(page).toMatch(/<td><div id="[^"]+" class="bullet done">3<\/div><\/td><td><div id="[^"]+" class="bullet">Bakery<ul><li[^>]*>open &lt;late&gt;<\/li><\/ul><\/div><\/td>/);
     expect(page).toMatch(/2<\/div><\/td><td><\/td><\/tr><\/table>/);
+  });
+
+  it('need no blank cell in a row that goes away itself, also as part of its table', () => {
+    const { o, id } = food();
+    expect(remove(o, [id('Food'), id('3')]).filter((d) => d.t === 'create')).toEqual([]);
+  });
+
+  it('keep the other cells and rows in their places when one is moved out, as in a search', () => {
+    const { o, id, cells } = food();
+    run(o, outdent(o, [id('3')], id('Bread')));
+    expect(cells()).toEqual([['What', 'Price', 'Where'], ['Bread', '', 'Bakery'], ['3'], ['Milk', '2']]);
+    run(o, outdent(o, [id('Bread')], id('Food')));
+    expect(cells()).toEqual([['What', 'Price', 'Where'], ['3'], ['Milk', '2']]);
+    expect(o.children(id('Bread'))).toHaveLength(2);
+  });
+
+  it('are copied with their note, also without a title', () => {
+    const { o, id } = food();
+    run(o, [{ t: 'text', id: id('Food'), f: 'note', base: '', v: 'Without tax' }, { t: 'text', id: id('Food'), f: 'text', base: 'Food', v: '' }]);
+    expect(toList(o, [o.children(ROOT)[0]!])).toContain('Without tax');
   });
 });

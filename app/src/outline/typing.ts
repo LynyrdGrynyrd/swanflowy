@@ -91,7 +91,7 @@ export function join(root: HTMLElement, spot: Spot, forward: boolean): boolean {
     return true;
   }
   const other = rowBeside(root, spot.row.key, forward ? 1 : -1);
-  if (forward) return other !== null && !placeOf(other.row) && !isTitle(spot.row) && !outline.get(spot.row.cid)!.note && joinUp(other.row, spot.row);
+  if (forward) return other !== null && !placeOf(other.row) && !placeOf(spot.row) && !isTitle(spot.row) && !outline.get(spot.row.cid)!.note && joinUp(other.row, spot.row);
   return joinUp(spot.row, other?.row);
 }
 

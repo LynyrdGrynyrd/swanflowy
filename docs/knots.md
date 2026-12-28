@@ -353,6 +353,13 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
   `moveTo` put a blank bullet in its place, for the app and for agents. Only `removeColumn` does not.
 - A completed cell is shown where completed bullets are hidden, and so is the header. The others would move up.
 - A cell that comes back from the trash is one more: its blank stays. *Undo* takes that away as well.
-- Older apps show a table as a list, and keep it one. An older server refuses it, so `SYNC_VERSION` went up. In a copy,
+- Going by order has its price. When two devices change the same row while one of them is offline, or an older app deletes a cell,
+  what is behind it can end up a column further. No words are lost. A row that is mirrored in a second table has the same cells
+  there, so a column that is added or deleted in one of them moves those in the other.
+- Before a column is deleted, what is in it is looked for in all rows, also in completed ones that are hidden. Only then is
+  *Undo* offered.
+- Older apps show a table as a list, and it stays a table. An older server refuses it, so `SYNC_VERSION` went up. In a copy,
   older apps would leave its bullets out as damaged. A copy with a table in it has a higher number, and they refuse all of it.
+- All of a table is drawn, as of a board. With 12,000 cells, a letter took 61 ms, and 54 on a board with as many cards.
+- *Close the day* is loaded when it is opened, to make room.
 - The date picker has the class `grid`. A table that had it too was as narrow as it could be.

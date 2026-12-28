@@ -53,14 +53,14 @@ export function fromWebPage(html: string): Tree[] | null {
   };
 
   /** The cells of a row as lines of their own, also the ones that a wide cell goes across. */
-  const cellsOf = (row: Element): Tree[] => {
-    const cells = [...row.children].flatMap((cell) => {
+  const cellsOf = (row: HTMLTableRowElement): Tree[] => {
+    const cells = [...row.cells].flatMap((cell) => {
       inRow = true;
       all(cell, []);
       inRow = false;
       const text = written(line);
       line = [];
-      return [text, ...Array<string>(Math.min((cell as HTMLTableCellElement).colSpan || 1, 100) - 1).fill('')];
+      return [text, ...Array<string>(Math.min(cell.colSpan, 100) - 1).fill('')];
     });
     return cells.map((text) => ({ text, children: [] }));
   };

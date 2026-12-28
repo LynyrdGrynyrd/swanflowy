@@ -1,6 +1,6 @@
 import type { TextField } from '@swanflowy/core';
 import { hasMod, hasMove } from '../keys.ts';
-import { focusLater, isTitle, live, rowOf, selectedRows, TITLE } from '../screen.ts';
+import { focusLater, isTitle, live, placeOf, rowOf, selectedRows, TITLE } from '../screen.ts';
 import { openBox, say, ui } from '../ui.ts';
 import { duplicateRows, indentRows, outdentRows, removeRows, shiftRows, toggleCollapsed, toggleDoneRows, toggleMark } from './actions.ts';
 import { atEdgeLine, caretIn, caretRect, endIn, offsetNear, selectAll, setCaret } from './caret.ts';
@@ -69,7 +69,7 @@ export function attachTextKeys({ root, on }: Area) {
         return true;
       }
       if (e.key === 'Backspace' && mod && e.shiftKey) {
-        removeRows([row], rowBeside(root, row.key, -1)?.row ?? rowOf(TITLE));
+        removeRows([row], (placeOf(row)?.column ? textBeside : rowBeside)(root, row.key, -1)?.row ?? rowOf(TITLE));
         return true;
       }
       if (e.key === 'Backspace' && caret && !mod && !e.altKey && caret.start === 0 && caret.end === 0) return join(root, spot, false);

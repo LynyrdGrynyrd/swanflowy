@@ -517,12 +517,14 @@ test('what other programs put on the clipboard', async ({ app }) => {
   // Google Docs.
   await add('x\ny', `<b style="font-weight:normal;" id="docs-internal-guid-1"><p><span style="font-weight:700">To</span><span> do</span></p>
     <ul><li role="checkbox" aria-checked="true"><p><span>one</span></p></li><ul><li><p><span style="text-decoration:line-through">deeper</span></p></li></ul><li><p><span>two</span></p></li></ul></b>`);
-  // A table, and an address that a link should not lead to.
+  // A table stays one. An address that a link should not lead to is left out.
   await add('a\tb\nc\td', '<table><tr><td>a</td><td><a href="javascript:alert(1)">b</a></td></tr><tr><td>c</td><td><div>d</div></td></tr></table>');
+  await expect(app.locator('.cell .text')).toHaveText(['a', 'b', 'c', 'd']);
+  await expect(app.locator('.cell a.link')).toHaveCount(0);
   await add('one\n  two', '<pre>one\n  two\n</pre>');
   await expect(bullet(app, 'one\n  two').locator('> .line')).toHaveClass(/kind-code/);
   expect(await outlineOf(app)).toEqual([
-    'Start [the plan](https://example.org/plan) now', 'https://example.org/x', 'if (a)', '  b()', '**To** do', 'x one', '  ~~deeper~~', 'two', 'a | b', 'c | d', 'one\n  two',
+    'Start [the plan](https://example.org/plan) now', 'https://example.org/x', 'if (a)', '  b()', '**To** do', 'x one', '  ~~deeper~~', 'two', '', 'one\n  two',
   ]);
 });
 

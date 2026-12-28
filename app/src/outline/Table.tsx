@@ -36,7 +36,7 @@ export function Table({ row, cid, lookOf }: { row: Row | null; cid: string; look
       )}
       <div className="more-cells">
         <button className="add" onClick={() => addChild(row, cid, 'last')}><Plus size={15} />Row</button>
-        {rows.length > 0 && <button className="add" onClick={() => insertColumn(cid, rows)}><Plus size={15} />Column</button>}
+        {rows.length > 0 && <button className="add" onClick={() => insertColumn(rows)}><Plus size={15} />Column</button>}
       </div>
     </div>
   );

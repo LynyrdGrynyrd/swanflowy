@@ -113,8 +113,10 @@ export function outdent(o: Outline, ids: readonly string[], parentRow: string, v
   const last = o.get(ids.at(-1)!);
   if (!parent || !last) return [];
   const drafts = moveTo(o, ids, parent.parent, parentRow);
-  // Out of a mirror or into one, that would also happen at its original, far from here. In a board they would become columns, and in a table rows.
-  if (!drafts.length || last.parent !== parentRow || last.mirrorOf || last.view !== 'list') return drafts;
+  // Out of a mirror or into one, that would also happen at its original, far from here. In a board or a table they would become
+  // columns or rows, and what is in one already stays there.
+  const isApart = [last, parent, o.get(parent.parent)].some((n) => n && n.view !== 'list');
+  if (!drafts.length || last.parent !== parentRow || last.mirrorOf || isApart) return drafts;
   const siblings = o.children(last.parent);
   const below = siblings.slice(siblings.indexOf(last.id) + 1).filter((k) => visible(k) && canMove(o, [k], last.id));
   return below.length ? [...drafts, ...moveUnder(o, below, last.id, 'last')] : drafts;
@@ -183,7 +185,7 @@ function blanksFor(o: Outline, ids: readonly string[]): Draft[] {
   return ids.flatMap((id) => {
     // One that is only just being made was in no row.
     const parent = o.get(id)?.parent;
-    if (parent === undefined || ids.includes(parent) || !isLine(o, parent)) return [];
+    if (parent === undefined || !isLine(o, parent) || ids.some((top) => o.isInside(parent, top))) return [];
     const cells = o.children(parent);
     const isLast = cells.slice(cells.indexOf(id) + 1).every((c) => ids.includes(c));
     return isLast ? [] : insertTrees(o, [blankCell()], parent, id).drafts;

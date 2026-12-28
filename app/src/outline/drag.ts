@@ -109,10 +109,10 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
 
 function findDrop(root: HTMLElement, x: number, y: number, dragged: Row[]): Drop | null {
   const isMoving = (row: Row | null): boolean => row !== null && (dragged.some((r) => r.key === row.key) || isMoving(row.parent));
-  const under = document.elementsFromPoint(x, y).find((el) => root.contains(el) && el.closest('.board'));
+  const under = document.elementsFromPoint(x, y).find((el) => root.contains(el) && el.closest('.board, .cells'));
   const column = under?.closest<HTMLElement>('.column');
   if (column) return dropOnBoard(column, x, y, dragged[0]!, isMoving);
-  const table = document.elementsFromPoint(x, y).find((el) => root.contains(el) && el.closest('.cells'))?.closest<HTMLElement>('.cells');
+  const table = under?.closest<HTMLElement>('.cells');
   if (table) return dropInTable(table, y, isMoving);
 
   // Lines of the list, top to bottom, leaving out what is being dragged.

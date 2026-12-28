@@ -65,9 +65,10 @@ export interface Place {
 /** Where a bullet is in the table that it is drawn in, as a row or as a cell; null for all others. */
 export function placeOf(row: Row): Place | null {
   for (const line of [row, row.parent]) {
-    const rows = line && live.layout.tables.get(line.parent?.key ?? '');
-    const at = rows ? rows.findIndex((r) => r.row.key === line!.key) : -1;
-    if (at >= 0) return { rows: rows!, at, column: line === row ? 0 : 1 + rows![at]!.cells.findIndex((c) => c.key === row.key) };
+    const rows = (line && live.layout.tables.get(line.parent?.key ?? '')) ?? [];
+    const at = rows.findIndex((r) => r.row.key === line?.key);
+    // A row is not one of its own cells, which gives 0.
+    if (at >= 0) return { rows, at, column: 1 + rows[at]!.cells.findIndex((c) => c.key === row.key) };
   }
   return null;
 }
