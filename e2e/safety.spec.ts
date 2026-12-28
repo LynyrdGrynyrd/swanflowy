@@ -164,7 +164,7 @@ for (const failure of ['canceled', 'out of space', 'rejected asynchronously']) {
     await other.goto(app.url());
     await expectOutline(other, 'Here already');
     await app.goto(`${server.url}/#/settings`);
-    await part(app, 'Bring things over');
+    await part(app, 'Import and restore');
     await app.getByText('From WorkFlowy').click();
     await app.evaluate((failure) => {
       const { put } = IDBObjectStore.prototype;
@@ -436,7 +436,7 @@ withRoutes('sync takes over a known edit when the writer closes during the reque
 
 async function importMap(other: Page) {
   await other.getByRole('link', { name: 'Settings' }).click();
-  await part(other, 'Bring things over');
+  await part(other, 'Import and restore');
   await other.getByText('From WorkFlowy').click();
   const button = other.getByRole('button', { name: 'Import OPML or text' });
   await choose(other, () => button.click(), { name: 'maps.txt', mimeType: 'text/plain', buffer: Buffer.from('Hill') });

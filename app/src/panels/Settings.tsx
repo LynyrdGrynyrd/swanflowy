@@ -37,7 +37,7 @@ export function SettingsPage() {
           <Part title="Your server" now="Not connected">
             {() => (
               <>
-                <p>Your outline is only on this phone. Connect it to your server to reach it from other devices; what you have here is added to it.</p>
+                <p>Your outline is only on this phone. Connecting adds it to your server so you can use it on your other devices.</p>
                 <ConnectForm />
               </>
             )}
@@ -61,7 +61,7 @@ export function SettingsPage() {
       <Group title="Your data">
         {hasServer && <Backups />}
         <Part title="Copy and export" now={missing ? <Attention /> : hasServer ? undefined : lastCopy}>{() => <Export />}</Part>
-        <Part title="Bring things over">{() => <Later load={() => import('./BringOver.tsx')}>{({ BringOver }) => <BringOver hasServer={hasServer} />}</Later>}</Part>
+        <Part title="Import and restore">{() => <Later load={() => import('./BringOver.tsx')}>{({ BringOver }) => <BringOver hasServer={hasServer} />}</Later>}</Part>
         {hasServer && <Part title="Other services" now="Calendars, weather, voice…" holds={['Calendars', 'Weather', 'Links', 'Voice notes', 'LubeLogger', 'Paperless']}>{() => <OtherServices />}</Part>}
       </Group>
       {hasServer && (
@@ -232,15 +232,14 @@ function Devices() {
 
 function Backups() {
   const { now } = useServer<BackupStatus>('/api/backups');
-  const when = (at: number | null) => (at === null ? 'not yet' : describeMoment(at));
   return (
     <ServerPart title="Backups" value={now} now={({ second }) => (second ? 'Second folder set' : 'On one disk')}>
       {({ problem, made, second }) => (
         <>
           {problem && <p className="error" role="alert">{problem}</p>}
-          <p>Your server makes one every night. Last checked: {when(made)}.</p>
-          {second ? <p>Last copied to the second folder: {when(second.copied)}. Make sure that folder is on another disk.</p> : (
-            <p>They are on the same disk as the outline, so when that disk breaks, both are gone. <a href="https://github.com/LynyrdGrynyrd/swanflowy#backups" target="_blank" rel="noreferrer">How to add a second disk</a></p>
+          <p>Your server backs up the outline every night. {made === null ? 'No backup checked yet.' : `Last checked ${describeMoment(made)}.`}</p>
+          {second ? <p>{second.copied === null ? 'Nothing copied to the second folder yet.' : `Last copied to the second folder ${describeMoment(second.copied)}.`} Make sure that folder is on another disk.</p> : (
+            <p>These backups are on the same disk as your outline. A disk failure would erase both. <a href="https://github.com/LynyrdGrynyrd/swanflowy#backups" target="_blank" rel="noreferrer">How to add a second disk</a></p>
           )}
         </>
       )}

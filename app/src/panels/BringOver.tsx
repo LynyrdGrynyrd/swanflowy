@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { fromJournalTable, fromTodoist, insertTrees, isDay, link, preparingOutline, remove, ROOT, searchLink, type Draft, type TodoistData, type Tree } from '@swanflowy/core';
 import { go, openBullet } from '../address.ts';
@@ -9,7 +9,8 @@ import { readKeep } from '../data/keep.ts';
 import { undo } from '../outline/actions.ts';
 import { inPieces } from '../pieces.ts';
 import { PLACES } from '../places.ts';
-import { fail, toast } from '../ui.ts';
+import { useStore } from '../store.ts';
+import { fail, toast, ui } from '../ui.ts';
 import { Veil } from '../Veil.tsx';
 
 const count = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
@@ -54,6 +55,15 @@ function put(name: string, trees: Tree[], message: (bullets: number) => string, 
 export function BringOver({ hasServer }: { hasServer: boolean }) {
   const [busy, setBusy] = useState('');
   const [plan, setPlan] = useState<CopyReview>();
+  const restoreSection = useRef<HTMLDetailsElement>(null);
+  const openRestore = useStore(ui, (s) => s.part === 'Import and restore');
+  // A missing-file warning can lead here even when Settings is already open.
+  useLayoutEffect(() => {
+    if (!openRestore || !restoreSection.current) return;
+    restoreSection.current.open = true;
+    restoreSection.current.querySelector('button')?.focus();
+    ui.set({ part: '' });
+  }, [openRestore]);
   const [loading, setLoading] = useState<AbortController>();
   useLayoutEffect(() => () => loading?.abort(), [loading]);
   const during = (text: string, work: () => Promise<void>) => {
@@ -93,7 +103,7 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
       }));
       if (signal.aborted) return;
       openBullet(drafts[0]!.id);
-      toast(`Imported ${drafts.length - 1} bullets`, { label: 'Undo', run: undo }, 12_000);
+      toast(`Imported ${count(drafts.length - 1, 'bullet')}`, { label: 'Undo', run: undo }, 12_000);
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof Error && error.name === 'QuotaExceededError') toast('Storage is full. Free up space and import the file again.');
@@ -153,10 +163,10 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
   return (
     <div className="transfer">
       {plan && <Review plan={plan} cancel={() => setPlan(undefined)} restore={() => during('Restoring…', () => copy(plan))} />}
-      <p>Restore a Swanflowy copy or import from another app. Nothing changes in the other app.</p>
-      <details name="import">
-        <summary>From a copy of Swanflowy</summary>
-        <p>Choose the ZIP from <i>Save a copy</i> to review what’s missing. Deleted lists stay in Trash.</p>
+      <p>Choose a source. Importing leaves the original data in place.</p>
+      <details name="import" ref={restoreSection}>
+        <summary>Restore from a Swanflowy ZIP</summary>
+        <p>Choose the ZIP from <i>Save a copy</i>. You can review the counts before restoring. Deleted lists stay in Trash.</p>
         <button className="primary" disabled={busy !== ''} onClick={() => chooseFiles(([file]) => during('Reading…', async () => setPlan(await reviewCopy(file!))), { accept: '.zip,application/zip', multiple: false })}>{busy || 'Choose the copy'}</button>
       </details>
       <details name="import">
@@ -167,9 +177,9 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
             const token = new FormData(e.currentTarget).get('token');
             during('Asking Todoist…', () => todoist(token));
           }}>
-            <p>Brings all open tasks with their projects, sections, subtasks, dates, repeats, priorities, labels and comments. Completed tasks and extra reminders stay behind.</p>
+            <p>Import open tasks with their projects, sections, subtasks, dates, repeats, priorities, labels and comments. Completed tasks and extra reminders stay in Todoist.</p>
             <label>API token<input name="token" type="password" autoComplete="off" required /></label>
-            <p>In Todoist: Settings, Integrations, Developer, “Copy API token”. It is used once and not kept.</p>
+            <p>In Todoist, open Settings → Integrations → Developer and choose “Copy API token”. Swanflowy uses it once and discards it.</p>
             <button className="primary" disabled={busy !== ''}>{busy || 'Import from Todoist'}</button>
           </form>
         )}
@@ -183,7 +193,7 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
         if (!e.currentTarget.open && loading && busy !== 'Finishing…') cancel();
       }}>
         <summary>From WorkFlowy, or a file</summary>
-        <p>In WorkFlowy, export as OPML, then import that file here. Text with one bullet per line works too.</p>
+        <p>Export as OPML in WorkFlowy, or use a text file with one bullet per line.</p>
         <div className="buttons">
           {loading && busy !== 'Finishing…' && <button onClick={cancel}>Cancel import</button>}
           <button className="primary" aria-live="polite" disabled={busy !== ''} onClick={() => chooseFiles(([file]) => void load(file!), { accept: '.opml,.xml,.txt,.md,text/plain,text/xml', multiple: false })}>{busy || 'Import OPML or text'}</button>
@@ -191,7 +201,7 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
       </details>
       <details name="import">
         <summary>A journal, from a spreadsheet</summary>
-        <p>A .csv file with a line for each day. The first line names the columns: “date”, “text” for what you wrote, and one for each check-in, such as “Walk” or “Coffee (count, at most 3 a day)”. Dates look like 2026-12-31. Days you already have only get what they miss.</p>
+        <p>Use a CSV with one row per day. Include a “date” column with dates like 2026-12-31. Use “text” for journal entries and a column per check-in, such as “Walk” or “Coffee (count, at most 3 a day)”. Existing days only get missing entries.</p>
         <button className="primary" disabled={busy !== ''} onClick={() => chooseFiles(([file]) => void journal(file!).catch(fail), { accept: '.csv,text/csv,text/plain', multiple: false })}>Import a journal</button>
       </details>
     </div>

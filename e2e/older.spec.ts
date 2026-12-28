@@ -53,8 +53,8 @@ test.describe('ZIP restore with an older server', () => {
     const update = () => expect(phone.locator('.sync')).toHaveAttribute('aria-label', /server still runs version/);
     await update();
     await phone.goto(server.url + '/#/settings');
-    await part(phone, 'Bring things over');
-    await phone.getByText('From a copy of Swanflowy').click();
+    await part(phone, 'Import and restore');
+    await phone.getByText('Restore from a Swanflowy ZIP').click();
     const nodes = [
       blankNode('trip', ROOT, 'a0', { text: 'Old trip', deleted: Date.now() }),
       blankNode('train', 'trip', 'a0', { text: 'Train times' }),

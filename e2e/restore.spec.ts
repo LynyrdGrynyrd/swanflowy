@@ -6,8 +6,8 @@ import { bullet, choose, confirmCopy, exchange, expect, expectOutline, menu, out
 
 async function openCopies(page: Page, server: TestServer) {
   await page.goto(server.url + '/#/settings');
-  await part(page, 'Bring things over');
-  await page.getByText('From a copy of Swanflowy').click();
+  await part(page, 'Import and restore');
+  await page.getByText('Restore from a Swanflowy ZIP').click();
   await synced(page);
 }
 
@@ -128,8 +128,8 @@ withRoutes('a ZIP review stays open when the server confirms what is already on 
     await write(app, 'Mine');
     await sent;
     await app.goto(server.url + '/#/settings');
-    await part(app, 'Bring things over');
-    await app.getByText('From a copy of Swanflowy').click();
+    await part(app, 'Import and restore');
+    await app.getByText('Restore from a Swanflowy ZIP').click();
     const dialog = await reviewCopy(app, [blankNode('hotel', ROOT, 'a1', { text: 'Hotel' })]);
     await expect(dialog).toBeVisible();
   } finally {

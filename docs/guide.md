@@ -298,9 +298,11 @@ another page or end Focus, and waits while you speak or play a recording. Songs 
 connection, for as long as there is room for them. The buttons of a lock screen or a headset work in a browser, but not in
 the Android app. The lock of the app covers the page, not the music.
 
-## Bring things over
+<a id="bring-things-over"></a>
 
-For a Swanflowy ZIP, open *Settings → Bring things over → From a copy of Swanflowy*. Select *Choose the copy*.
+## Import and restore
+
+For a Swanflowy ZIP, open *Settings → Import and restore → Restore from a Swanflowy ZIP*. Select *Choose the copy*.
 Review how many bullets will be added and how many of those belong in *Trash*. Canceling leaves the outline and
 files alone. If the outline changes while you read, choose the ZIP again to get a fresh count.
 
@@ -315,7 +317,7 @@ hadn't seen may leave some bullets only in the ZIP. Keep it until you have check
 device, including the files you need.
 
 If a copy leaves files missing, the device where you restored it lists them even after you reload.
-Choose a copy with those files to bring them back without duplicating bullets. If you restored the
+Select *Use another ZIP* in the warning to open the restore controls. Choose a ZIP with those files to recover them without duplicating bullets. If you restored the
 files on another device, reconnect and use *Check files again*. This reads the missing files and, over https,
 checks that their contents match. Signing out clears the warning on this device.
 

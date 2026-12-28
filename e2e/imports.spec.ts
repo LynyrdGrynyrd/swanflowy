@@ -11,15 +11,20 @@ test('an incomplete restore keeps the missing files in view until a good copy re
   const hash = createHash('sha256').update(text).digest('hex');
   const file = { id: 'receipt', hash, name: 'receipt.txt', type: 'text/plain', size: text.length };
   const nodes = [blankNode('trip', ROOT, 'a0', { text: 'Trip', files: [file] })];
+  const warning = app.locator('.banner[role=alert]');
   const restore = async (files: Record<string, string>) => {
-    await app.goto(server.url + '/#/settings');
-    await part(app, 'Bring things over');
-    await app.getByText('From a copy of Swanflowy').click();
+    if (await warning.isVisible()) {
+      await warning.getByRole('button', { name: 'Use another ZIP' }).click();
+      await expect(app.getByRole('button', { name: 'Choose the copy' })).toBeFocused();
+    } else {
+      await app.goto(server.url + '/#/settings');
+      await part(app, 'Import and restore');
+      await app.getByText('Restore from a Swanflowy ZIP').click();
+    }
     const buffer = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }), ...files });
     await choose(app, () => app.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'copy.zip', mimeType: 'application/zip', buffer });
     await confirmCopy(app);
   };
-  const warning = app.locator('.banner[role=alert]');
   await restore({});
   await expect(app.locator('.toast')).toContainText('1 file was not in it');
   await expect(warning).toContainText('receipt.txt');
@@ -59,8 +64,8 @@ test('a file in another copy can already be on the server or arrive later', asyn
   const nodes = [blankNode('trip', ROOT, 'a0', { text: 'Trip', files })];
   const buffer = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }) });
   await app.goto(server.url + '/#/settings');
-  await part(app, 'Bring things over');
-  await app.getByText('From a copy of Swanflowy').click();
+  await part(app, 'Import and restore');
+  await app.getByText('Restore from a Swanflowy ZIP').click();
   await choose(app, () => app.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'partial.zip', mimeType: 'application/zip', buffer });
   await confirmCopy(app);
   const warning = app.locator('.banner[role=alert]');
@@ -91,8 +96,8 @@ test('missing filenames in Private stay out of the global restore warning', asyn
   const nodes = [blankNode('private', ROOT, 'a0', { text: 'Private' }), blankNode('note', 'private', 'a0', { text: 'Note', files: [file] })];
   const buffer = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }) });
   await app.goto(server.url + '/#/settings');
-  await part(app, 'Bring things over');
-  await app.getByText('From a copy of Swanflowy').click();
+  await part(app, 'Import and restore');
+  await app.getByText('Restore from a Swanflowy ZIP').click();
   await choose(app, () => app.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'partial.zip', mimeType: 'application/zip', buffer });
   await confirmCopy(app);
   const warning = app.locator('.banner[role=alert]');
@@ -100,6 +105,13 @@ test('missing filenames in Private stay out of the global restore warning', asyn
   await app.reload();
   await expect(warning).toContainText('File in Private');
   await expect(warning).not.toContainText('private-note.txt');
+  // A new ZIP has the same missing file. Its warning must not disclose the name either.
+  await app.goto(server.url + '/#/settings');
+  await part(app, 'Copy and export');
+  await app.getByRole('button', { name: 'Save a copy' }).click();
+  const incomplete = app.locator('.part [role=alert]');
+  await expect(incomplete).toContainText('File in Private');
+  await expect(incomplete).not.toContainText('private-note.txt');
 });
 
 test('a failed write of the missing-file warning does not turn an import into a retry', async ({ app, server }) => {
@@ -108,8 +120,8 @@ test('a failed write of the missing-file warning does not turn an import into a 
   const nodes = [blankNode('trip', ROOT, 'a0', { text: 'Trip', files: [file] })];
   const buffer = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }) });
   await app.goto(server.url + '/#/settings');
-  await part(app, 'Bring things over');
-  await app.getByText('From a copy of Swanflowy').click();
+  await part(app, 'Import and restore');
+  await app.getByText('Restore from a Swanflowy ZIP').click();
   await app.evaluate(() => {
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (value, key) {
@@ -129,7 +141,7 @@ test('a failed write of the missing-file warning does not turn an import into a 
 
 test('a slow outline file shows that it is being read and cannot be chosen twice', async ({ app, server }) => {
   await app.goto(`${server.url}/#/settings`);
-  await part(app, 'Bring things over');
+  await part(app, 'Import and restore');
   await app.getByText('From WorkFlowy').click();
   await app.evaluate(() => {
     const read = File.prototype.text;
@@ -149,7 +161,7 @@ test('a slow outline file shows that it is being read and cannot be chosen twice
 test('cancel a slow file, then import another and undo just that file', async ({ app, server }) => {
   await write(app, 'Here already');
   await app.goto(`${server.url}/#/settings`);
-  await part(app, 'Bring things over');
+  await part(app, 'Import and restore');
   await app.getByText('From WorkFlowy').click();
   await app.evaluate(() => {
     const read = File.prototype.text;
@@ -176,7 +188,7 @@ test('cancel a slow file, then import another and undo just that file', async ({
 
 test('a large OPML import can be stopped while preparing the bullets', async ({ app, server }) => {
   await app.goto(`${server.url}/#/settings`);
-  await part(app, 'Bring things over');
+  await part(app, 'Import and restore');
   await app.getByText('From WorkFlowy').click();
   await app.evaluate(() => {
     // Act on the first progress update, even if preparation finishes before a Playwright click.
@@ -204,7 +216,7 @@ test('an offline import restores earlier edits if the browser dropped storage', 
   await app.context().setOffline(true);
   await write(app, 'Unsynced');
   await app.goto(`${server.url}/#/settings`);
-  await part(app, 'Bring things over');
+  await part(app, 'Import and restore');
   await app.getByText('From WorkFlowy').click();
   const cdp = await app.context().newCDPSession(app);
   await cdp.send('Storage.clearDataForOrigin', { origin: server.url, storageTypes: 'indexeddb' });
@@ -227,7 +239,7 @@ test('a saved import reaches a second tab offline, and skips copying the file wh
   await synced(app);
   const load = async (name: string) => {
     await app.goto(`${server.url}/#/settings`);
-    await part(app, 'Bring things over');
+    await part(app, 'Import and restore');
     await app.getByText('From WorkFlowy').click();
     const button = app.getByRole('button', { name: 'Import OPML or text' });
     const file = '<opml><body><outline text="Letters" _collapsed="true">' + '<outline text="Map"/>'.repeat(1200) + '</outline></body></opml>';
@@ -255,7 +267,7 @@ test('import a Google Keep export as it is, pictures included', async ({ app, se
     'Takeout/Keep/Shop.json': note({ title: 'Shop', isPinned: true, listContent: [{ text: 'milk', isChecked: true }, { text: 'bread', isChecked: false }] }),
   });
   await app.goto(`${server.url}/#/settings`);
-  await part(app, 'Bring things over');
+  await part(app, 'Import and restore');
   await app.getByText('From Google Keep').click();
   await choose(app, () => app.getByRole('button', { name: 'Choose the export' }).click(), { name: 'takeout.zip', mimeType: 'application/zip', buffer: zip });
   await expect(app.locator('.toast')).toContainText('Imported 2 notes');
@@ -282,7 +294,7 @@ test('Keep names a missing photo on its note, and can find it in a second archiv
   };
   const load = async (files: typeof takeout[]) => {
     await app.goto(`${server.url}/#/settings`);
-    await part(app, 'Bring things over');
+    await part(app, 'Import and restore');
     await app.getByText('From Google Keep').click();
     await choose(app, () => app.getByRole('button', { name: 'Choose the export' }).click(), files);
   };
@@ -322,7 +334,7 @@ test('import from Todoist, and take it back', async ({ app, server }) => {
     } });
   });
   await app.goto(`${server.url}/#/settings`);
-  await part(app, 'Bring things over');
+  await part(app, 'Import and restore');
   await app.getByText('From Todoist', { exact: true }).click();
   await app.getByLabel('API token').fill('secret-token');
   await app.getByRole('button', { name: 'Import from Todoist' }).click();
@@ -343,8 +355,8 @@ test('import a journal from a spreadsheet, into the days that are there', async 
   await app.keyboard.press('Control+Enter');
   const load = async (csv: string) => {
     await app.goto(`${server.url}/#/settings`);
-    const over = app.locator('.part', { hasText: 'Bring things over' });
-    if ((await over.getAttribute('open')) === null) await part(app, 'Bring things over');
+    const over = app.locator('.part', { hasText: 'Import and restore' });
+    if ((await over.getAttribute('open')) === null) await part(app, 'Import and restore');
     const kind = over.locator('details', { hasText: 'A journal, from a spreadsheet' });
     if ((await kind.getAttribute('open')) === null) await kind.locator('summary').click();
     await choose(app, () => app.getByRole('button', { name: 'Import a journal' }).click(), { name: 'journal.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
@@ -431,8 +443,8 @@ test('a copy of everything brings back what was lost, photos too', async ({ app,
     await write(other, 'Mine');
     const bring = async () => {
       await other.goto(`${empty.url}/#/settings`);
-      await part(other, 'Bring things over');
-      await other.getByText('From a copy of Swanflowy').click();
+      await part(other, 'Import and restore');
+      await other.getByText('Restore from a Swanflowy ZIP').click();
       await choose(other, () => other.getByRole('button', { name: 'Choose the copy' }).click(), copy);
       await confirmCopy(other);
     };
@@ -560,8 +572,8 @@ test('a phone with no server keeps asking after a canceled or incomplete copy', 
   const nodes = ordersBetween(null, null, 20).map((order, i) => blankNode(`item${i}`, ROOT, order, i ? { text: `Item ${i}` } : { text: 'House', files: [receipt] }));
   const bring = async (files: Record<string, string>) => {
     await page.goto(`${server.url}/#/settings`);
-    await part(page, 'Bring things over');
-    await page.getByText('From a copy of Swanflowy').click();
+    await part(page, 'Import and restore');
+    await page.getByText('Restore from a Swanflowy ZIP').click();
     const buffer = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }), ...files });
     await choose(page, () => page.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'copy.zip', mimeType: 'application/zip', buffer });
     await confirmCopy(page);
@@ -622,8 +634,8 @@ test('a damaged file in a copy is left out, and it says so', async ({ app, serve
   // The first has one other letter, and the second can't even be unpacked.
   zip[zip.indexOf(letter) + letter.length] = 0xff;
   await app.goto(`${server.url}/#/settings`);
-  await part(app, 'Bring things over');
-  await app.getByText('From a copy of Swanflowy').click();
+  await part(app, 'Import and restore');
+  await app.getByText('Restore from a Swanflowy ZIP').click();
   await choose(app, () => app.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'copy.zip', mimeType: 'application/zip', buffer: zip });
   await confirmCopy(app);
   await expect(app.locator('.toast')).toContainText('Brought back 3 bullets. 2 damaged files left out');
@@ -633,8 +645,8 @@ test('a damaged file in a copy is left out, and it says so', async ({ app, serve
 
   // A second copy, in which one of them is whole. Its bullet is here by now.
   await app.goto(`${server.url}/#/settings`);
-  await part(app, 'Bring things over');
-  await app.getByText('From a copy of Swanflowy').click();
+  await part(app, 'Import and restore');
+  await app.getByText('Restore from a Swanflowy ZIP').click();
   const [again] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('button', { name: 'Choose the copy' }).click()]);
   const whole = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }), [contract]: 'a contract', [letter]: 'A letter', [recipe]: 'a recipe' });
   await again.setFiles({ name: 'copy.zip', mimeType: 'application/zip', buffer: whole });
@@ -651,10 +663,10 @@ test('what is only loaded when it is opened says so when that fails', async ({ a
   await page.goto(`${server.url}/#/settings`);
   await page.reload();
   await page.route('**/assets/BringOver-*.js', (route) => route.fulfill({ status: 404 }));
-  await part(page, 'Bring things over');
+  await part(page, 'Import and restore');
   await expect(page.getByText('This did not load. Reload the page when the server can be reached.')).toBeVisible();
   await page.unroute('**/assets/BringOver-*.js');
   await page.reload();
-  await part(page, 'Bring things over');
+  await part(page, 'Import and restore');
   await expect(page.getByText('From Todoist', { exact: true })).toBeVisible();
 });

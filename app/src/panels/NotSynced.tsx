@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { DAY, describeDate, formatDate, PRIVATE } from '@swanflowy/core';
-import { checkMissingFiles } from '../data/copy.ts';
+import { DAY, describeDate, formatDate } from '@swanflowy/core';
+import { openSettings } from '../address.ts';
+import { checkMissingFiles, missingNames } from '../data/copy.ts';
 import { connected, onSynced, outline, sync, syncNow, usePendingCount } from '../data/engine.ts';
 import { useStore } from '../store.ts';
 import { fail, save, saved, toast } from '../ui.ts';
@@ -48,11 +49,7 @@ export function MissingFiles() {
   // A move to Private or the trash must hide the name on every page right away.
   useSyncExternalStore(outline.subscribe, () => refs.size && outline.treeVersion);
   if (!refs.size) return null;
-  const names = [...refs].map(([hash, id]) => {
-    if (outline.isDeleted(id)) return 'File in the trash';
-    if (outline.isInside(id, PRIVATE)) return 'File in Private';
-    return outline.get(id)?.files.find((f) => f.hash === hash)?.name ?? 'Removed file';
-  });
+  const names = missingNames(refs);
   const check = async () => {
     setBusy(true);
     try {
@@ -72,11 +69,12 @@ export function MissingFiles() {
       </p>
       {names.length > 3 && <details><summary>All missing files</summary><ul>{names.map((name, i) => <li key={i}>{name}</li>)}</ul></details>}
       <p>
-        In Settings → Bring things over, choose a copy with the files.
-        {connected() && ' If you restored them elsewhere, check again to read the files from your server.'}
+        Choose a ZIP with the missing files. Your existing bullets stay in place.
+        {connected() && ' If you restored the files elsewhere, check the server again.'}
       </p>
       {!remembered && <p>Keep this page open. This device couldn’t save the warning.</p>}
       <div className="buttons">
+        <button onClick={() => openSettings('Import and restore')}>Use another ZIP</button>
         <button disabled={busy} onClick={() => void check()}>{busy ? 'Checking…' : 'Check files again'}</button>
       </div>
     </div>

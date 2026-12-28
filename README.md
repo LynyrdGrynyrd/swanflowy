@@ -21,9 +21,9 @@ If your phone holds the only copy, [save a backup somewhere else](#android).
   when you’re ready.
 - **Keep a [journal](docs/guide.md#journal).** Track a habit or mood, answer a question of your own and see how it
   changes in *Trends*.
-- **Bring your notes along.** [Import](docs/guide.md#bring-things-over) from WorkFlowy, Todoist or Google Keep.
+- **Bring your notes along.** [Import](docs/guide.md#import-and-restore) from WorkFlowy, Todoist or Google Keep.
   Export OPML, plain text or a spreadsheet. Save a ZIP of your outline and attachments in
-  [Settings → Copy and export](docs/guide.md#bring-things-over).
+  [Settings → Copy and export](docs/guide.md#import-and-restore).
 
 <details>
 <summary>More ways to capture, find and use your notes</summary>
@@ -218,9 +218,9 @@ You can save one at any time under *Settings → Copy and export → Save a copy
 without saving the file. Check the other app for the .zip and open it before relying on it. Keep it somewhere private
 off the phone. Anyone with the file can read it.
 
-On a new phone, use *Settings → Bring things over → From a copy of Swanflowy*. Choose the ZIP, review the counts
+On a new phone, use *Settings → Import and restore → Restore from a Swanflowy ZIP*. Choose the ZIP, review the counts
 and select *Restore from ZIP*. Deleted lists go to *Trash* with their contents. You can restore a list there
-when you want it back on *Home*. [How a restore works](docs/guide.md#bring-things-over).
+when you want it back on *Home*. [How a restore works](docs/guide.md#import-and-restore).
 
 If you sync, update the server first. Until it understands the new restore, the updated app keeps edits on the
 device. Keep the ZIP and the old phone until you have checked the lists and opened a few attachments on the new one.

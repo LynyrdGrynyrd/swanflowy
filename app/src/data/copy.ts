@@ -1,4 +1,4 @@
-import { fileName, formatDate, fromCopy, ROOT, toCopy, toOpml, type Draft, type FileRef } from '@swanflowy/core';
+import { fileName, formatDate, fromCopy, PRIVATE, ROOT, toCopy, toOpml, type Draft, type FileRef } from '@swanflowy/core';
 import { ApiError } from './api.ts';
 import { api, connected, disk, outline, sync } from './engine.ts';
 import { hashOf, loadFile, saveFile, uploadNew } from './files.ts';
@@ -11,18 +11,18 @@ const OUTLINE = 'swanflowy.json';
 const isWhole = async (file: Blob, hash: string) => !crypto.subtle || (await hashOf(file).catch(() => null)) === hash;
 
 /** Prepares a copy. `missing` files could not be read, or are damaged. */
-export async function saveCopy(tell: (text: string) => void): Promise<{ saved: boolean; missing: string[] }> {
+export async function saveCopy(tell: (text: string) => void): Promise<{ saved: boolean; missing: Missing }> {
   const files = [
     { name: OUTLINE, blob: new Blob([toCopy(outline)]) },
     { name: 'for-other-apps.opml', blob: new Blob([toOpml(outline, outline.children(ROOT))]) },
   ];
-  const refs = [...new Map(outline.all().flatMap((n) => n.files.map((f) => [f.hash, f]))).values()];
-  const missing: string[] = [];
-  for (const [i, ref] of refs.entries()) {
+  const refs = [...new Map(outline.all().flatMap((n) => n.files.map((ref) => [ref.hash, { id: n.id, ref }] as const))).values()];
+  const missing: Missing = new Map();
+  for (const [i, { id, ref }] of refs.entries()) {
     if (i % 10 === 0) tell(`Reading file ${i + 1} of ${refs.length}…`);
     const blob = await loadFile(ref, false).catch(() => null);
     if (blob && (await isWhole(blob, ref.hash))) files.push({ name: `files/${ref.hash}/${fileName(ref.name)}`, blob });
-    else missing.push(ref.name);
+    else missing.set(ref.hash, id);
   }
   tell('Preparing…');
   return { saved: await saveFile(`swanflowy-${formatDate(new Date())}.zip`, await writeZip(files)), missing };
@@ -31,6 +31,15 @@ export async function saveCopy(tell: (text: string) => void): Promise<{ saved: b
 // File hashes and the bullets that need them. Look up names in the current outline
 // so there is no second copy of them to maintain, even across a sign-out.
 type Missing = Map<string, string>;
+
+/** Use the current location of each file for both copy and restore warnings. */
+export function missingNames(refs: Missing): string[] {
+  return [...refs].map(([hash, id]) => {
+    if (outline.isDeleted(id)) return 'File in the trash';
+    if (outline.isInside(id, PRIVATE)) return 'File in Private';
+    return outline.get(id)?.files.find((f) => f.hash === hash)?.name ?? 'Removed file';
+  });
+}
 
 function showMissing(refs: Missing, saved = true) {
   const missing = new Map([...refs].filter(([hash, id]) => outline.get(id)?.files.some((f) => f.hash === hash)));

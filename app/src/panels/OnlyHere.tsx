@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { DAY, describeMoment } from '@swanflowy/core';
 import { isNative } from '../data/api.ts';
-import { saveCopy } from '../data/copy.ts';
+import { missingNames, saveCopy } from '../data/copy.ts';
 import { outline, sync } from '../data/engine.ts';
 import { createStore, useStore } from '../store.ts';
 import { fail, save, saved, toast, ui } from '../ui.ts';
@@ -15,7 +15,7 @@ const PREPARED = `Copy prepared. ${CHECK}` + (crypto.subtle ? '' : ' Use https t
 
 /** Older versions recorded dates even for incomplete copies. Only use them to time the reminder. */
 export const copies = createStore({
-  last: Number(saved('copied')), missing: Number(saved('copyMissing')), busy: '', names: [] as string[],
+  last: Number(saved('copied')), missing: Number(saved('copyMissing')), busy: '', refs: new Map<string, string>(),
 });
 
 async function copy() {
@@ -25,14 +25,14 @@ async function copy() {
   try {
     const { saved: done, missing } = await saveCopy((busy) => copies.set({ busy }));
     if (!done) return;
-    save('copyMissing', String(missing.length));
-    if (!missing.length) {
+    save('copyMissing', String(missing.size));
+    if (!missing.size) {
       const last = Date.now();
       save('copied', String(last));
       copies.set({ last });
       toast(PREPARED);
     }
-    copies.set({ missing: missing.length, names: missing });
+    copies.set({ missing: missing.size, refs: missing });
   } catch (error) {
     fail(error);
   } finally {
@@ -41,7 +41,9 @@ async function copy() {
 }
 
 export function SaveCopy({ children }: { children?: React.ReactNode }) {
-  const { busy, missing, names, last } = useStore(copies, (s) => s);
+  const { busy, missing, refs, last } = useStore(copies, (s) => s);
+  useSyncExternalStore(outline.subscribe, () => refs.size && outline.treeVersion);
+  const names = missingNames(refs);
   const local = useStore(sync, (s) => s.state === 'local');
   return (
     <>
@@ -82,7 +84,7 @@ export function OnlyHere() {
         {!missing && (
           <>
             {last ? `Last prepared ${describeMoment(last, false)}. ` : ''}
-            Save a copy somewhere private off this phone. To restore it, open Settings → Bring things over.
+            Save a copy somewhere private off this phone. To restore it, open Settings → Import and restore.
           </>
         )}
       </p>

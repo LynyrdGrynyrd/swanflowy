@@ -145,7 +145,7 @@ test('export and import', async ({ app }) => {
   await part(app, 'Copy and export');
   const [saved] = await Promise.all([app.waitForEvent('download'), app.getByRole('button', { name: 'Export OPML' }).first().click()]);
   const path = await saved.path();
-  await part(app, 'Bring things over');
+  await part(app, 'Import and restore');
   await app.getByText('From WorkFlowy').click();
   await choose(app, () => app.getByRole('button', { name: 'Import OPML' }).first().click(), { name: 'w.opml', mimeType: 'text/xml', buffer: (await import('node:fs')).readFileSync(path) });
   await expect(app.locator('.toast')).toBeVisible();
