@@ -9,7 +9,7 @@ import { App, Safety } from './App.tsx';
 import { watchBackups } from './backups.ts';
 import { isNative, messageOf } from './data/api.ts';
 import { loadMissingFiles } from './data/copy.ts';
-import { localDrafts, openEngine, outline, sync } from './data/engine.ts';
+import { disk, localDrafts, openEngine, outline, sync } from './data/engine.ts';
 import { isDayFirst } from './locale.ts';
 import { watchSounds } from './music.ts';
 import { startPhone } from './phone.ts';
@@ -59,7 +59,7 @@ function watchDisk() {
     }
   });
   addEventListener('beforeunload', (e) => {
-    if (sync.get().diskProblem && outline.pendingCount) e.preventDefault();
+    if (outline.pendingCount && (disk?.savingEdits || sync.get().diskProblem)) e.preventDefault();
   });
 }
 

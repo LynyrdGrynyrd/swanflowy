@@ -87,7 +87,7 @@ export async function openEngine(onEdit: () => void): Promise<void> {
   localDrafts = new Drafts(disk, outline.tab);
   disk.onError = (error) => {
     const name = error instanceof Error ? error.name : '';
-    // Chromium can abort a transaction with an empty message. An empty diskProblem means it is safe to close.
+    // Chromium can abort a transaction with an empty message. Still show the warning.
     const fallback = name === 'QuotaExceededError' ? 'Storage is full. Keep this page open and free up space.'
       : 'Keep this page open while Swanflowy tries again.';
     sync.set({ diskProblem: name === 'VersionError' ? 'Swanflowy was updated. Reload this page.' : messageOf(error).trim() || fallback });

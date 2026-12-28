@@ -51,6 +51,15 @@ test('a quick add survives going offline and reopening, and undo leaves the othe
   }
 });
 
+async function stay(app: Page) {
+  const dialog = app.waitForEvent('dialog');
+  const load = app.evaluate(() => location.reload());
+  const warning = await dialog;
+  expect(warning.type()).toBe('beforeunload');
+  await warning.dismiss();
+  await load;
+}
+
 test('closing the day survives an offline restart at each step with double-size text', async ({ app, device }) => {
   const today = `${new Date().getFullYear() - 1}-06-11`;
   const evening = new Date(`${today}T19:00:00`);
@@ -94,8 +103,25 @@ test('closing the day survives an offline restart at each step with double-size 
   await expect(priority).toHaveAttribute('aria-pressed', 'true');
   await press('Next');
   await at('How was today?');
+  // A read can keep the first check-in (creating the day and writing the note) waiting.
+  await app.evaluate(() => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open('swanflowy');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const ops = open.result.transaction('ops').objectStore('ops');
+      const hold = () => {
+        if (!sessionStorage.release) ops.get('unused').onsuccess = hold;
+        else open.result.close();
+      };
+      hold();
+      resolve();
+    };
+  }));
   await press('Walk');
   await expect(box.getByRole('button', { name: 'Walk' })).toHaveAttribute('aria-pressed', 'true');
+  await stay(app);
+  await app.evaluate(() => { sessionStorage.release = 'yes'; });
+  await expect.poll(() => app.evaluate(() => dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
   await resume('Three for tomorrow');
   await press('Next');
   await at('Done for today');
@@ -140,18 +166,10 @@ test('a dismissed draft stays with its own destination, even after a different q
 });
 
 test('reload gives the writer a chance to keep unsubmitted words', async ({ app }) => {
-  const stay = async () => {
-    const dialog = app.waitForEvent('dialog');
-    const load = app.evaluate(() => location.reload());
-    const warning = await dialog;
-    expect(warning.type()).toBe('beforeunload');
-    await warning.dismiss();
-    await load;
-  };
   await app.keyboard.press('Control+j');
   const words = app.getByRole('dialog', { name: 'Quick add' }).getByRole('textbox');
   await words.pressSequentially('Buy lemons');
-  await stay();
+  await stay(app);
   await expect(words).toHaveValue('Buy lemons');
   await words.press('Enter');
   await synced(app);
@@ -163,7 +181,7 @@ test('reload gives the writer a chance to keep unsubmitted words', async ({ app 
   await box.getByRole('button', { name: 'Next' }).click();
   const first = box.getByLabel('Something new for tomorrow');
   await first.pressSequentially('Buy oranges');
-  await stay();
+  await stay(app);
   await expect(first).toHaveValue('Buy oranges');
 });
 

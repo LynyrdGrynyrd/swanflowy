@@ -259,6 +259,9 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
 - A failed write could leave the cursor ahead of a changed row. After a reload the device never asked for that row
   again. Abort the whole transaction on a thrown write, also during a retry. For several edits in one action, let the
   browser commit after the last request succeeds. In Firefox, committing early can keep part of a failed batch.
+- A first check-in writes both the day and its note. A read in another tab can keep the write waiting even after the
+  check-in appears on screen. Reloading then could lose it. Warn before leaving until the write finishes or the server
+  confirms the edit. Being offline alone is no reason to warn.
 - A long upload could outlast the next attachment and the sync of its bullet. Check the queue again in that case.
   Count the upload index directly, load one file at a time and check the server identity before clearing the upload flag.
   Check the count again when signing out. A second tab may already have saved another file.

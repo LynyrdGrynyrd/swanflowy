@@ -45,6 +45,7 @@ export class Disk {
   private db: IDBPDatabase<Schema> | null = null;
   private connecting: Promise<IDBPDatabase<Schema>> | null = null;
   private last: Promise<unknown> = Promise.resolve();
+  private writing = 0;
   /** Something was not written. After that single changes are no use any more, only everything. */
   private behind = false;
   private again = false;
@@ -158,6 +159,11 @@ export class Disk {
     });
   }
 
+  /** A reload can cancel a queued edit even after all its requests have been handed to IndexedDB. */
+  get savingEdits(): boolean {
+    return !this.stopped && (this.writing > 0 || this.behind);
+  }
+
   /**
    * IndexedDB runs overlapping transactions in the order in which they were opened, so a later state is never overtaken
    * by an earlier one. Hand the edit over before returning, even if the page closes the next moment.
@@ -179,6 +185,10 @@ export class Disk {
       // partial batch if a later request fails, so let the browser commit batches.
       if (change.putOps.length + change.delOps.length === 1) tx.commit?.();
     }, { durability: 'relaxed' }).catch((error: unknown) => this.failed(error));
+    if (change.putOps.length) {
+      this.writing++;
+      void this.last.finally(() => { this.writing--; });
+    }
     if (change.clearRows) void this.reuploadAll();
   }
 
