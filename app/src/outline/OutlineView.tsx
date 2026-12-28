@@ -94,15 +94,15 @@ export function OutlineView() {
   useLayoutEffect(() => {
     if (!found || found.query !== query || searchingNow || found.incoming === incoming || picked || selection) return;
     const ready = () => {
-      const at = document.activeElement;
-      return !document.body.classList.contains('dragging') && !isCovered() && (!container.current!.contains(at) || at!.matches('.chips button'));
+      const [at, page] = [document.activeElement, container.current!];
+      const isNaming = page.querySelector('.chips input');
+      return !document.body.classList.contains('dragging') && !isCovered() && !isNaming && (!page.contains(at) || at!.matches('.chips button'));
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stop: (() => void) | undefined;
     const refresh = () => {
       clearTimeout(timer);
       stop?.();
-      if (!ready()) return;
       timer = setTimeout(() => {
         if (!ready()) return;
         stop = inPieces(finding(root, query, parseQuery(query)!, showDone), (next) => {
@@ -112,12 +112,14 @@ export function OutlineView() {
         });
       }, 100);
     };
-    document.addEventListener('focusin', refresh);
+    // The focus does not always tell when a box closes, or when it leaves the outline.
+    const events = ['focusin', 'keyup', 'pointerup'] as const;
+    for (const e of events) document.addEventListener(e, refresh);
     refresh();
     return () => {
       clearTimeout(timer);
       stop?.();
-      document.removeEventListener('focusin', refresh);
+      for (const e of events) document.removeEventListener(e, refresh);
     };
   }, [found, query, root, showDone, searchingNow, incoming, picked, selection]);
 

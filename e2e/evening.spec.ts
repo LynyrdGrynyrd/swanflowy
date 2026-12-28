@@ -279,6 +279,7 @@ test('what is still in the field when the third is chosen is kept for tomorrow, 
   await box(app).getByRole('textbox').fill('Write to Kim');
   await press(app, /^Soup/);
   // It can still be changed, and it is not one of the three.
+  await expect(box(app).getByRole('textbox')).toHaveValue('Write to Kim');
   await box(app).getByRole('textbox').fill('Write to Kim and Sam');
   await press(app, 'Next');
   await expect(box(app)).toContainText('Tomorrow begins with Bread, Cake and Soup.');

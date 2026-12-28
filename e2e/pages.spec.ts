@@ -201,7 +201,10 @@ test('trends and goals: by the week and the month, in a row, and how it is going
   await go(phone, '#/trends');
   await expect(phone.locator('.trend')).toHaveCount(2);
   // Room around a line would put it above what it stands for.
-  for (const page of [app, phone]) expect(Math.max(...await page.locator('.plot .line').evaluateAll((lines) => lines.map((l) => l.getBoundingClientRect().height)))).toBeLessThan(2);
+  for (const page of [app, phone]) {
+    await expect(page.locator('.plot .line.aim')).not.toHaveCount(0);
+    expect(Math.max(...await page.locator('.plot .line').evaluateAll((lines) => lines.map((l) => l.getBoundingClientRect().height)))).toBeLessThan(2);
+  }
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

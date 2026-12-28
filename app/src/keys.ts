@@ -21,7 +21,7 @@ export const hasMove = (e: Keys) => e.shiftKey && (e.altKey || (isMac && e.metaK
 
 /** On a Mac, Option and an arrow go through a text word by word. Other outliners use these keys there. */
 const eitherKey = (mac: string, other: string) => (e: Keys & { key: string }) =>
-  !e.shiftKey && (isMac ? e.metaKey && !e.altKey && e.key === mac : e.altKey && !e.ctrlKey && e.key === other);
+  isMac ? e.metaKey && !e.altKey && e.key === mac : e.altKey && !e.ctrlKey && !e.shiftKey && e.key === other;
 export const opens = eitherKey('.', 'ArrowRight');
 export const goesUp = eitherKey(',', 'ArrowLeft');
 

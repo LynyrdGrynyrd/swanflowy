@@ -273,7 +273,7 @@ function globalKeys() {
         if (opens(e) && spot && !isTitle(spot.row)) return () => openBullet(spot.row.cid, 'end');
         if (goesUp(e)) {
           const { root } = ui.get();
-          return root === ROOT ? () => {} : isDay(root) || isApart(root) || isMoments(outline, root) ? goUp : () => reveal(root);
+          return root === ROOT || isCovered() ? () => {} : isDay(root) || isApart(root) || isMoments(outline, root) ? goUp : () => reveal(root);
         }
       }
       // It ends one thing at a time: a box has had it by now.

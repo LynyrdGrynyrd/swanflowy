@@ -519,8 +519,18 @@ test('on a Mac: Option and an arrow stay in the text, and other keys go in and o
   await expect(mac.locator('.title')).toHaveCount(0);
   await mac.keyboard.press('Meta+.');
   await expect(mac.locator('.title .text')).toHaveText('House paint');
+  // Not away from what is open on top.
+  await mac.keyboard.press('Meta+/');
+  await expect(mac.getByRole('dialog')).toBeVisible();
+  await mac.keyboard.press('Meta+,');
+  await expect(mac.getByRole('dialog')).toBeVisible();
+  await mac.keyboard.press('Escape');
   await mac.keyboard.press('Meta+,');
   await expect(mac.locator('.title')).toHaveCount(0);
+  // A French keyboard has the period above another key.
+  await caretIn(mac, 'House');
+  await mac.evaluate(() => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: '.', metaKey: true, shiftKey: true, bubbles: true, cancelable: true })));
+  await expect(mac.locator('.title .text')).toHaveText('House paint');
 });
 
 test('a date is a word, also while its bullet is edited', async ({ app, browserName }) => {
