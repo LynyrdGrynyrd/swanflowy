@@ -91,7 +91,9 @@ version() {
 }
 # The WebView can leave the dialog out of the accessibility dump even when its text field has focus.
 keyboard_open() {
-  adb shell dumpsys input_method | grep -E 'mInputShown=true|mIsInputViewShown=true|packageName=app\.swanflowy' > /dev/null
+  local state
+  state=$(adb shell dumpsys input_method) || return 1
+  grep -Fq 'packageName=app.swanflowy' <<< "$state" && grep -Eq '(mInputShown|mIsInputViewShown)=true' <<< "$state"
 }
 upgrade() {
   # Start this trial from scratch. Only the in-place update below may follow the edit.
@@ -117,6 +119,14 @@ upgrade() {
   is_offline || stop 'The network came back'
   start "the to-do after updating to $code offline" "$3"
   start 'the to-do after restarting the updated app' "$3"
+  tap 'Add to-do'
+  wait_for 60 'the keyboard after updating' keyboard_open
+  adb shell input text "Fresh$3"
+  adb shell input keyevent KEYCODE_ENTER
+  adb shell input keyevent KEYCODE_ESCAPE
+  wait_for 60 'a new to-do while still offline' shows_words "Fresh$3"
+  start 'the new to-do after restarting' "Fresh$3"
+  is_offline || stop 'The network came back'
 }
 
 # A known version of the phone app, before the changes being tested.
@@ -143,6 +153,7 @@ emulator=$!
 wait_for 480 'Android to start' has_booted
 # A box that says that something else in Android is slow would be in front of the app.
 adb shell settings put global hide_error_dialogs 1
+adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell svc power stayon true
 adb shell wm dismiss-keyguard
 
