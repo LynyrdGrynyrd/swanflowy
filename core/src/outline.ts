@@ -1,7 +1,7 @@
 import { makeAgain, offers } from './again.ts';
 import { applyToRow, isLive, isOffer, newest, sameContent, waitsFor } from './apply.ts';
 import { isMadeAlike, isShared, newId } from './id.ts';
-import { compareSiblings } from './order.ts';
+import { compareSiblings, isOrder, tiedOrder } from './order.ts';
 import { nodeLink } from './text.ts';
 import { ROOT, type Draft, type FileRef, type Node, type Op, type ScalarField, type SyncRequest, type SyncResponse } from './types.ts';
 
@@ -438,8 +438,40 @@ export class Outline {
     const entry = from.pop();
     if (!entry) return undefined;
     const focus = this.focusProbe();
-    to.push({ drafts: this.perform(entry.drafts), focus });
+    to.push({ drafts: this.perform(entry.drafts.flatMap((draft) => this.returning(draft))), focus });
     return { focus: entry.focus };
+  }
+
+  /** A move or deletion may have left a tie before an insertion separated the remaining siblings. */
+  private returning(draft: Draft): Draft[] {
+    const row = draft.t === 'move' ? draft
+      : draft.t === 'set' && draft.f === 'deleted' && draft.v === null ? this.get(draft.id) : undefined;
+    if (!row) return [draft];
+    const list = this.children(row.parent);
+    const prefix = row.order + '00';
+    const start = this.place(list, { order: prefix, id: '' });
+    for (let i = start; i < list.length; i++) {
+      const other = this.get(list[i]!)!;
+      if (!other.order.startsWith(prefix)) break;
+      if (other.order !== tiedOrder(row.order, other.id)) continue;
+      const order = tiedOrder(row.order, row.id);
+      if (!isOrder(order)) break;
+      if (draft.t === 'move') return [{ ...draft, order }];
+      return [draft, { t: 'move', id: row.id, parent: row.parent, order, repair: { order: row.order, at: this.get(row.id)!.st.move ?? 0 } }];
+    }
+    return [draft];
+  }
+
+  private place(list: readonly string[], row: Pick<Node, 'order' | 'id'>): number {
+    // An import usually appends siblings in order.
+    if (list.length && compareSiblings(this.view.get(list.at(-1)!)!, row) < 0) return list.length;
+    let lo = 0, hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (compareSiblings(this.view.get(list[mid]!)!, row) < 0) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
   }
 
   /** Applies drafts to the view, queues them, and returns the edits that undo them. */
@@ -1014,15 +1046,7 @@ export class Outline {
       if (listedNow) {
         let list = this.kids.get(listedNow.parent);
         if (!list) this.kids.set(listedNow.parent, (list = []));
-        // An import usually appends siblings in order.
-        let lo = list.length && compareSiblings(this.view.get(list.at(-1)!)!, listedNow) < 0 ? list.length : 0;
-        let hi = list.length;
-        while (lo < hi) {
-          const mid = (lo + hi) >> 1;
-          if (compareSiblings(this.view.get(list[mid]!)!, listedNow) < 0) lo = mid + 1;
-          else hi = mid;
-        }
-        list.splice(lo, 0, id);
+        list.splice(this.place(list, listedNow), 0, id);
       }
     }
     if (next && next.deleted !== null) this.deletedIds.add(id);

@@ -1,7 +1,7 @@
 import { generateNKeysBetween } from 'fractional-indexing';
 import { addDays, dayInWords, formatDate, joinDue, moveDue, nextDue, parseDate, splitDue } from './dates.ts';
 import { blankNode, isBlank, lineId, newId } from './id.ts';
-import { orderBetween, ordersBetween } from './order.ts';
+import { MAX_ORDER, orderBetween, ordersBetween, tiedOrder } from './order.ts';
 import type { Outline } from './outline.ts';
 import { finish, STEP, type Steps } from './steps.ts';
 import { dueIn, fold, relink, remindersIn, titleOf, withDue, type Due, type Reminder } from './text.ts';
@@ -30,22 +30,42 @@ export function ordersAt(o: Outline, parent: string, after: string | null, n: nu
   const i = after === null ? -1 : kids.indexOf(after);
   const left = orderOf(o, kids[i]);
   const right = orderOf(o, kids[i + 1]);
-  if (!n || !repairs || left === null || left !== right) return ordersBetween(left, right, n);
-
-  // Copies and simultaneous edits can leave the id as the only tie-breaker.
-  // Give that run the same positions on every device, including the rows
-  // about to move, so Undo has a distinct place to put each one back.
-  const at = all.indexOf(kids[i]!);
-  let first = at;
-  let end = at + 1;
-  while (orderOf(o, all[first - 1]) === left) first--;
-  while (orderOf(o, all[end]) === left) end++;
-  const keys = [left, ...generateNKeysBetween(left, orderOf(o, all[end]), end - first - 1)];
-  for (let j = first + 1; j < end; j++) {
-    const id = all[j]!;
-    repairs.push({ t: 'move', id, parent, order: keys[j - first]!, repair: { order: left, at: o.get(id)!.st.move ?? 0 } });
+  if (!n || !repairs) return ordersBetween(left, right, n);
+  const fits = (key: string) => key.length <= MAX_ORDER;
+  const tied = left !== null && left === right;
+  if (!tied) {
+    const orders = ordersBetween(left, right, n);
+    if (orders.every(fits)) return orders;
   }
-  return ordersBetween(keys[at - first]!, keys[all.indexOf(kids[i + 1]!) - first]!, n);
+
+  // Include rows about to move so Undo has a distinct place to put them back.
+  const before = i < 0 ? -1 : all.indexOf(kids[i]!);
+  const afterGap = i + 1 === kids.length ? all.length : all.indexOf(kids[i + 1]!);
+  let start = Math.max(0, before);
+  let end = Math.min(all.length, afterGap + 1);
+  while (start && orderOf(o, all[start - 1]) === left) start--;
+  while (end < all.length && orderOf(o, all[end]) === right) end++;
+
+  // The id positions are close to the original key, leaving a concurrent
+  // insertion after the group on its own side of the gap.
+  let keys = tied ? all.slice(start, end).map((id) => tiedOrder(left, id)) : [];
+  const next = orderOf(o, all[end]);
+  const between = () => ordersBetween(keys[before - start] ?? null, keys[afterGap - start] ?? null, n);
+  let orders = keys.length && keys.every(fits) && (!next || keys.at(-1)! < next) ? between() : [];
+  if (!orders.length || !orders.every(fits)) {
+    // A valid imported key can already use all 2,000 characters. Make room
+    // between shorter neighbors before queuing anything the server will reject.
+    while (start && o.get(all[start - 1]!)!.order.length > MAX_ORDER / 2) start--;
+    while (end < all.length && o.get(all[end]!)!.order.length > MAX_ORDER / 2) end++;
+    keys = generateNKeysBetween(orderOf(o, all[start - 1]), orderOf(o, all[end]), end - start);
+    orders = between();
+  }
+  keys.forEach((order, j) => {
+    const id = all[start + j]!;
+    const node = o.get(id)!;
+    if (order !== node.order) repairs.push({ t: 'move', id, parent, order, repair: { order: node.order, at: node.st.move ?? 0 } });
+  });
+  return orders;
 }
 
 /** Whether `ids` can be placed under `parent` without ending up inside themselves. */

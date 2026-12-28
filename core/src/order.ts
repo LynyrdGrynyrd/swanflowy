@@ -1,6 +1,14 @@
 import { generateKeyBetween } from 'fractional-indexing';
 import { newId } from './id.ts';
 
+export const MAX_ORDER = 2000;
+
+/** Keep the current id tie-breaker even if two devices see different parts of a tie.
+ * Ids are ASCII. The final 1 comes before every encoded character, so A precedes AB. */
+export function tiedOrder(order: string, id: string): string {
+  return order + '00' + Array.from(id, (c) => c.charCodeAt(0).toString(16)).join('') + '1';
+}
+
 /**
  * A sort key strictly between `a` and `b` (null = open end).
  *
@@ -13,14 +21,14 @@ export function orderBetween(a: string | null, b: string | null): string {
   if (a !== null && b !== null && a >= b) b = null;
   const key = generateKeyBetween(a, b);
   const jittered = key + newId(3) + 'V'; // must not end in the lowest digit
-  return b === null || jittered < b ? jittered : key;
+  return jittered.length <= MAX_ORDER && (b === null || jittered < b) ? jittered : key;
 }
 
 /** Whether something can be put next to a bullet with this key. */
 export function isOrder(key: string): boolean {
   try {
     generateKeyBetween(key, null);
-    return /^[0-9A-Za-z]{1,2000}$/.test(key);
+    return key.length <= MAX_ORDER && /^[0-9A-Za-z]+$/.test(key);
   } catch {
     return false;
   }

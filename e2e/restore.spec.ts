@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { blankNode, Outline, ROOT, type Node } from '@swanflowy/core';
 import { makeZip } from '../app/test/make-zip.ts';
-import { bullet, choose, confirmCopy, exchange, expect, expectOutline, menu, outlineOf, part, synced, test, type TestServer, withFiles, write } from './fixtures.ts';
+import { bullet, caretIn, choose, confirmCopy, exchange, expect, expectOutline, menu, outlineOf, part, synced, test, type TestServer, withFiles, write } from './fixtures.ts';
 
 async function openCopies(page: Page, server: TestServer) {
   await page.goto(server.url + '/#/settings');
@@ -34,6 +34,21 @@ const oldTrip = () => [
   blankNode('trip', ROOT, 'a0', { text: 'Old trip', deleted: Date.now() }),
   blankNode('train', 'trip', 'a0', { text: 'Train times', files: [ticket] }),
 ];
+
+test('Enter between two equally positioned bullets stays there on a second device', async ({ app, server, device }) => {
+  const source = new Outline();
+  source.run(['Bravo', 'Alpha'].map((id) => ({ t: 'create', id, node: blankNode(id, ROOT, 'a0', { text: id }) })));
+  await exchange(source, app, server);
+  await app.reload();
+  await expectOutline(app, 'Alpha\nBravo');
+  await caretIn(app, 'Alpha');
+  await app.keyboard.press('Enter');
+  await app.keyboard.insertText('Middle');
+  await expectOutline(app, 'Alpha\nMiddle\nBravo');
+  await synced(app);
+  const reader = await device();
+  await expectOutline(reader, 'Alpha\nMiddle\nBravo');
+});
 
 withFiles('cancel a copy or restore it and undo just the new visible bullets', async ({ app, server }) => {
   await openCopies(app, server);
