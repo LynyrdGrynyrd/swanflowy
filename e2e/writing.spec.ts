@@ -136,19 +136,20 @@ test('indent, outdent and move with the keyboard', async ({ app }) => {
       C
       B1
   `);
+  // Everything stays on its line. What was below it there goes into it.
   await app.keyboard.press('Shift+Tab');
   await expectOutline(app, `
     A
     B
-      B1
     C
+      B1
   `);
   await app.keyboard.press('Alt+Shift+ArrowUp');
   await expectOutline(app, `
     A
     C
-    B
       B1
+    B
   `);
   expect(await focusedText(app)).toBe('C|');
 });

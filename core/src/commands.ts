@@ -104,10 +104,20 @@ export function indent(o: Outline, ids: readonly string[], visible: Visible = ev
   return above === undefined ? [] : moveUnder(o, ids, above, 'last');
 }
 
-/** Move the bullets out one level, to just after `parentRow`, the bullet they are shown under. */
-export function outdent(o: Outline, ids: readonly string[], parentRow: string): Draft[] {
+/**
+ * Move the bullets out one level, to just after `parentRow`, the bullet they are shown under. What is shown below them there
+ * goes into the last one, so that every line stays where it is.
+ */
+export function outdent(o: Outline, ids: readonly string[], parentRow: string, visible: Visible = everything): Draft[] {
   const parent = o.get(parentRow);
-  return parent ? moveTo(o, ids, parent.parent, parentRow) : [];
+  const last = o.get(ids.at(-1)!);
+  if (!parent || !last) return [];
+  const drafts = moveTo(o, ids, parent.parent, parentRow);
+  // Out of a mirror or into one, that would also happen at its original, far from here. In a board they would become columns.
+  if (!drafts.length || last.parent !== parentRow || last.mirrorOf || last.view === 'board') return drafts;
+  const siblings = o.children(last.parent);
+  const below = siblings.slice(siblings.indexOf(last.id) + 1).filter((k) => visible(k) && canMove(o, [k], last.id));
+  return below.length ? [...drafts, ...moveUnder(o, below, last.id, 'last')] : drafts;
 }
 
 /**

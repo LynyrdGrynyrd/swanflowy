@@ -120,7 +120,8 @@ export function indentRows(rows: Row[]) {
 export function outdentRows(rows: Row[]) {
   const parent = rows[0]!.parent;
   if (!parent) return;
-  if (!run(outdent(outline, ids(rows), parent.id))) return;
+  // On a board, the cards or columns below stay where they are.
+  if (!run(outdent(outline, ids(rows), parent.id, isCard(rows[0]!) || parent.board ? () => false : visible()))) return;
   keepFocus(rows);
   say('Moved out');
 }

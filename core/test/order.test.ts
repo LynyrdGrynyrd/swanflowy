@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blankNode, insertTrees, isOrder, mirror, moveTo, orderAfter, Outline, readOp, remove, restore, ROOT, shift, toCopy } from '../src/index.ts';
+import { blankNode, fromText, insertTrees, isOrder, mirror, moveTo, orderAfter, outdent, Outline, readOp, remove, restore, ROOT, shift, toCopy, toText } from '../src/index.ts';
 import { MemoryServer, settle } from './memory-server.ts';
 
 function example(letters = 'AB') {
@@ -195,5 +195,69 @@ describe('siblings with identical positions', () => {
     settle(a, server);
     expect(names(a)).toBe('LAXBCYDR');
     expect(names(b)).toBe(names(a));
+  });
+});
+
+describe('moving out', () => {
+  const plan = (text: string) => {
+    const o = new Outline();
+    o.run(insertTrees(o, fromText(text), ROOT, null).drafts, { undo: false });
+    const find = (name: string) => [...o.walk()].find((n) => n.text === name)!.id;
+    return { o, find, shown: () => toText(o, o.children(ROOT)) };
+  };
+  const TRIP = '- Trip\n  - Pack\n    - Coat\n  - Book\n    - Hotel\n  - Pay\n- Home';
+
+  it('leaves every line where it is, and is one undo', () => {
+    const { o, find, shown } = plan(TRIP);
+    o.run(outdent(o, [find('Pack')], find('Trip')));
+    expect(shown()).toBe('- Trip\n- Pack\n  - Coat\n  - Book\n    - Hotel\n  - Pay\n- Home');
+    o.undo();
+    expect(shown()).toBe(TRIP);
+    expect(o.undo()).toBeUndefined();
+  });
+
+  it('does so for several, with what is below in the last one', () => {
+    const { o, find, shown } = plan(TRIP);
+    o.run(outdent(o, [find('Pack'), find('Book')], find('Trip')));
+    expect(shown()).toBe('- Trip\n- Pack\n  - Coat\n- Book\n  - Hotel\n  - Pay\n- Home');
+  });
+
+  it('leaves alone what is hidden, and opens what was folded', () => {
+    const { o, find, shown } = plan(TRIP);
+    o.run([{ t: 'set', id: find('Pack'), f: 'collapsed', v: true }], { undo: false });
+    o.run(outdent(o, [find('Pack')], find('Trip'), (id) => id !== find('Book')));
+    expect(shown()).toBe('- Trip\n  - Book\n    - Hotel\n- Pack\n  - Coat\n  - Pay\n- Home');
+    expect(o.get(find('Pack'))!.collapsed).toBe(false);
+  });
+
+  it('makes no columns of what is below a board', () => {
+    const { o, find, shown } = plan(TRIP);
+    o.run([{ t: 'set', id: find('Pack'), f: 'view', v: 'board' }], { undo: false });
+    o.run(outdent(o, [find('Pack')], find('Trip')));
+    expect(shown()).toBe('- Trip\n  - Book\n    - Hotel\n  - Pay\n- Pack\n  - Coat\n- Home');
+  });
+
+  it('takes only that one out of a mirror', () => {
+    const { o, find } = plan(TRIP);
+    const { drafts, id } = mirror(o, find('Trip'), find('Home'), null);
+    o.run(drafts, { undo: false });
+    o.run(outdent(o, [find('Pack')], id));
+    expect(o.children(find('Trip')).map((k) => o.get(k)!.text)).toEqual(['Book', 'Pay']);
+    expect(o.children(find('Home'))).toEqual([id, find('Pack')]);
+    expect(o.children(find('Pack')).map((k) => o.get(k)!.text)).toEqual(['Coat']);
+  });
+
+  it('puts nothing into a mirror, nor a bullet into itself', () => {
+    const { o, find, shown } = plan(TRIP);
+    const { drafts, id } = mirror(o, find('Home'), find('Trip'), find('Pack'));
+    o.run(drafts, { undo: false });
+    o.run(outdent(o, [id], find('Trip')));
+    expect(shown()).toBe('- Trip\n  - Pack\n    - Coat\n  - Book\n    - Hotel\n  - Pay\n- Home\n- Home');
+    o.undo();
+    // Below "Pack" is a mirror of it now.
+    o.run(mirror(o, find('Pack'), find('Trip'), find('Pack')).drafts, { undo: false });
+    o.run(outdent(o, [find('Pack')], find('Trip')));
+    expect(o.children(find('Trip')).map((k) => o.content(k)!.text)).toEqual(['Pack']);
+    expect(o.children(find('Pack')).map((k) => o.content(k)!.text)).toEqual(['Coat', 'Home', 'Book', 'Pay']);
   });
 });
