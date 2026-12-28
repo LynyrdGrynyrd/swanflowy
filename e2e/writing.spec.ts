@@ -1,5 +1,5 @@
-import { formatDate } from '@swanflowy/core';
-import { bullet, caretIn, expect, expectOutline, focusedText, isMac, menu, outlineOf, paste, synced, test, write } from './fixtures.ts';
+import { addTo, formatDate, Outline, ROOT } from '@swanflowy/core';
+import { bullet, caretIn, exchange, expect, expectOutline, focusedText, isMac, menu, outlineOf, paste, test, write } from './fixtures.ts';
 
 test('type an outline with the keyboard only', async ({ app }) => {
   await app.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
@@ -352,21 +352,20 @@ test('a list is selected with all its levels, from anywhere in it, and copied as
   await expect(bullet(app, 'Call').getByRole('checkbox')).toBeVisible();
 });
 
-test('all of a long page is selected, also what is not drawn yet', async ({ app }) => {
-  await app.getByRole('button', { name: 'Start writing' }).click();
-  await paste(app, Array.from({ length: 400 }, (_, i) => `- Line ${i}.`).join('\n'));
-  await expect(bullet(app, 'Line 399.')).toBeVisible();
-  await synced(app);
-  // A browser goes back to where it was, and draws the lines there.
-  await app.evaluate(() => scrollTo(0, 0));
+test('all of a long page is selected, also what is not drawn yet', async ({ app, server }) => {
+  const o = new Outline();
+  o.run(addTo(o, ROOT, Array.from({ length: 400 }, (_, i) => ({ text: `Line ${i}.`, children: [] }))).drafts);
+  await exchange(o, app, server);
   await app.reload();
-  await caretIn(app, 'Line 0.');
+  // Not with `bullet`: looking for one among so many takes long.
+  const rows = app.locator('.rows > .row');
+  await rows.first().locator('.text').click();
   for (let i = 0; i < 3; i++) await app.keyboard.press('ControlOrMeta+a');
-  await expect(bullet(app, 'Line 0.')).toHaveClass(/selected/);
-  await expect(bullet(app, 'Line 399.')).toHaveCount(0);
+  await expect(rows.nth(1)).toHaveClass(/selected/);
+  expect(await rows.count()).toBeLessThan(400);
   // It can be made smaller right away.
   await app.keyboard.press('Shift+ArrowDown');
-  await expect(bullet(app, 'Line 0.')).not.toHaveClass(/selected/);
+  await expect(rows.first()).not.toHaveClass(/selected/);
   await app.keyboard.press('Delete');
   await expectOutline(app, 'Line 0.');
 });
