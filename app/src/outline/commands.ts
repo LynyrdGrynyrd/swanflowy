@@ -7,7 +7,7 @@ import { go, linkTo, openBullet, reveal } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { connected, outline } from '../data/engine.ts';
 import { shareAll, sharePage } from '../data/page.ts';
-import { ALT, MOD, SHIFT } from '../keys.ts';
+import { MOD, OPEN, SHIFT } from '../keys.ts';
 import { chooseMusic, music, play } from '../music.ts';
 import { ADDED } from '../places.ts';
 import { focusLater, isTitle, outermost, run } from '../screen.ts';
@@ -92,7 +92,7 @@ export function commandsFor(rows: Row[]): Command[] {
     one && { id: 'board', icon: node.view === 'board' ? List : Columns3, group: 1, label: node.view === 'board' ? 'Show as list' : 'Show as board', words: 'kanban columns cards', run: () => toggleBoard(row) },
 
     one && { id: 'quiet', icon: Focus, group: 2, label: 'Focus', words: 'music only write quiet', run: () => { setQuiet(true); play(); } },
-    one && !title && { id: 'open', icon: ZoomIn, group: 2, label: 'Open', words: 'zoom', keys: `${ALT}→`, run: () => openBullet(row.cid) },
+    one && !title && { id: 'open', icon: ZoomIn, group: 2, label: 'Open', words: 'zoom', keys: OPEN, run: () => openBullet(row.cid) },
     one && row.id !== row.cid && { id: 'original', icon: CornerUpLeft, group: 2, label: 'Go to original', words: 'mirror source', run: () => reveal(row.cid) },
     one && outline.children(row.cid).length > 0 && { id: 'expand', icon: ChevronsUpDown, group: 2, label: 'Expand all', run: () => deep(row, false) },
     one && outline.children(row.cid).length > 0 && { id: 'collapse', icon: ChevronsDownUp, group: 2, label: 'Collapse all', run: () => deep(row, true) },
