@@ -58,15 +58,17 @@ test('a check-in that is in use only offers what its numbers still mean somethin
   await press(app, 'New check-in');
   await press(app, 'Exercise');
   await press(app, 'Add');
-  const kinds = async (name: string) => {
+  const expectKinds = async (name: string, kinds: string[]) => {
     if (await app.getByRole('button', { name, exact: true }).and(app.locator('.chips button')).count()) await app.locator('.chips').getByRole('button', { name, exact: true }).click();
     await press(app, `${name}, change it`);
-    const all = await app.getByRole('dialog').getByRole('radio').allTextContents();
-    await press(app, 'Cancel');
-    return all;
+    const dialog = app.getByRole('dialog', { name: `Change ${name}`, exact: true });
+    // The editor loads on demand. An absent dialog would also have no choices.
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('radio')).toHaveText(kinds);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
   };
-  expect(await kinds('Drinks')).toEqual(['Did it', 'How many', 'How much']);
-  expect(await kinds('Mood')).toEqual([]);
+  await expectKinds('Drinks', ['Did it', 'How many', 'How much']);
+  await expectKinds('Mood', []);
   // Minutes of a week add up to the goal.
   await go(app, '#/today');
   await press(app, 'Exercise');
