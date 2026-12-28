@@ -328,7 +328,9 @@ export class Outline {
    */
   run(drafts: Draft[], options: { undo?: boolean; typing?: boolean } = {}): Draft[] {
     if (!drafts.length) return [];
-    const inverse = this.perform(drafts);
+    // Like Undo, bringing a row back from Trash can rejoin a former tie.
+    const undeletes = (d: Draft) => d.t === 'set' && d.f === 'deleted' && d.v === null;
+    const inverse = this.perform(drafts.some(undeletes) ? drafts.flatMap((d) => undeletes(d) ? this.returning(d) : d) : drafts);
     if (options.undo !== false && inverse.length) this.remember(drafts, inverse, options.typing);
     return inverse;
   }
@@ -443,7 +445,7 @@ export class Outline {
   }
 
   /** A move or deletion may have left a tie before an insertion separated the remaining siblings. */
-  returning(draft: Draft): Draft[] {
+  private returning(draft: Draft): Draft[] {
     const row = draft.t === 'move' ? draft
       : draft.t === 'set' && draft.f === 'deleted' && draft.v === null ? this.get(draft.id) : undefined;
     if (!row) return [draft];

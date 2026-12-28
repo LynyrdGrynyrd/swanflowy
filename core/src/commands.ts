@@ -172,7 +172,7 @@ export function restore(o: Outline, id: string): Draft[] {
   const node = o.get(id);
   if (!node) return [];
   const back: Draft = { t: 'set', id, f: 'deleted', v: null };
-  if (node.parent === ROOT || (o.get(node.parent) && !o.isDeleted(node.parent))) return o.returning(back);
+  if (node.parent === ROOT || (o.get(node.parent) && !o.isDeleted(node.parent))) return [back];
   // It moves while it is deleted itself, also when only the list around it was. Undoing this would otherwise put a
   // bullet that is not deleted into a list that is, which looks like new work there and revives the list.
   const drafts: Draft[] = [];
