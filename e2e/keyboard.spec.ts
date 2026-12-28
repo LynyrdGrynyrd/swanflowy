@@ -10,6 +10,14 @@ const press = async (it: Locator, key = 'Enter') => {
   await it.page().keyboard.press(key);
 };
 
+test('the list of keys fits on a narrow screen, also of one that is enlarged', async ({ device }) => {
+  const page = await device({ viewport: { width: 320, height: 640 } });
+  await page.keyboard.press('ControlOrMeta+/');
+  const help = page.getByRole('dialog', { name: 'Keyboard and search help' });
+  await expect(help).toBeVisible();
+  expect(await help.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+});
+
 for (const [size, options] of Object.entries({ phone: PHONE, wide: {} })) {
   test(`the bullet with the caret is never behind a bar: ${size}`, async ({ device }) => {
     const page = await device(options);
@@ -96,7 +104,7 @@ test('who presses twice at once means one thing', async ({ app, device }) => {
 });
 
 test('when nothing has that name, the arrows and Enter do nothing', async ({ app }) => {
-  await app.keyboard.press('Control+k');
+  await app.keyboard.press('ControlOrMeta+k');
   await app.keyboard.type('nowhere');
   await expect(app.locator('.results')).toContainText('No bullet has that name');
   for (const key of ['ArrowDown', 'Enter', 'ArrowUp', 'Enter']) await app.keyboard.press(key);
@@ -215,7 +223,7 @@ test('a message stays while the mouse or the focus is on it, and each button of 
   `);
   await caretIn(app, 'Milk');
   await app.clock.install();
-  await app.keyboard.press('Control+Shift+Backspace');
+  await app.keyboard.press('ControlOrMeta+Shift+Backspace');
   const [message, button] = [app.locator('.toast'), app.locator('.toast button')];
   await expect(message).toBeVisible();
   await message.hover();
@@ -243,7 +251,7 @@ test('restoring the last one in the trash does not lead to the button that delet
   `);
   for (const text of ['Milk', 'Bread']) {
     await caretIn(app, text);
-    await app.keyboard.press('Control+Shift+Backspace');
+    await app.keyboard.press('ControlOrMeta+Shift+Backspace');
   }
   await go(app, '#/trash');
   await press(app.getByRole('button', { name: /^Restore/ }).last());
@@ -262,7 +270,7 @@ test('in a search, Tab only goes under what can be seen, and Escape puts the car
   await caretIn(app, 'Car');
   const search = app.getByRole('searchbox');
   const find = async () => {
-    await app.keyboard.press('Control+f');
+    await app.keyboard.press('ControlOrMeta+f');
     await app.keyboard.type('kettle');
     await expect(bullet(app, 'Vet')).toHaveCount(0);
   };
@@ -293,7 +301,7 @@ test('in a search, Tab only goes under what can be seen, and Escape puts the car
   await app.keyboard.press('Enter');
   for (let i = 0; i < 3; i++) await app.keyboard.press('Escape');
   await expect.poll(() => focusedText(app)).toContain('Car');
-  await app.keyboard.press('Control+f');
+  await app.keyboard.press('ControlOrMeta+f');
   await app.keyboard.press('Escape');
   await expect.poll(() => focusedText(app)).toContain('Car');
 });
