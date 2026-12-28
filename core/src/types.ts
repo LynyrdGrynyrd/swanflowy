@@ -128,7 +128,8 @@ export type Op = CreateOp | RestoreOp | SetOp | TextOp | MoveOp | AddFileOp | Re
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 /** An op before it has been given its id and timestamp. */
-export type Draft = DistributiveOmit<Op, 'op' | 'ts'>;
+export type Draft = DistributiveOmit<Exclude<Op, MoveOp>, 'op' | 'ts'>
+  | (Omit<MoveOp, 'op' | 'ts'> & { repair?: { order: string; at: number } });
 
 export interface SyncRequest {
   /** Identity of the server database this device last synced with; null on first contact. */

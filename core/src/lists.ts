@@ -72,7 +72,7 @@ export function openDays(o: Outline, ids: string[]): Draft[] {
     }
   }
   for (const [after, list] of places) {
-    ordersAt(o, JOURNAL, after, list.length).forEach((order, i) => {
+    ordersAt(o, JOURNAL, after, list.length, undefined, drafts).forEach((order, i) => {
       const id = list[i]!;
       // It comes back with the journal around it, where `restore` would take it out of one that is in the trash.
       if (o.get(id)) drafts.push({ t: 'move', id, parent: JOURNAL, order }, { t: 'set', id, f: 'deleted', v: null });

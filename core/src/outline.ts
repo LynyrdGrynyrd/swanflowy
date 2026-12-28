@@ -459,7 +459,15 @@ export class Outline {
       const before = draft.t === 'restore' && draft.purgedAt !== undefined ? this.latest(draft.id) : this.view.get(draft.id);
       if (draft.t === 'move' && this.isInside(draft.parent, draft.id)) continue;
       const entry = saved?.putOps[i];
-      const op = entry?.op ?? { ...draft, op: newId(), ts: this.tick() } as Op;
+      // Keep the old move stamp on a tie repair so a real move on another
+      // device wins, even on older servers.
+      let op: Op;
+      const repair = draft.t === 'move' && draft.repair;
+      if (draft.t === 'move' && repair) {
+        if (!before || before.deleted !== null || before.parent !== draft.parent ||
+            before.order !== repair.order || (before.st.move ?? 0) !== repair.at) continue;
+        op = { t: 'move', op: newId(), id: draft.id, parent: draft.parent, order: draft.order, ts: repair.at };
+      } else op = entry?.op ?? { ...draft, op: newId(), ts: this.tick() } as Op;
       const after = applyToRow(before, op);
       if (after === before) continue;
       // A child in a deleted list must not acquire a deletion of its own on Undo.
@@ -469,7 +477,7 @@ export class Outline {
         inTrash = after!.deleted !== null || (hidden.get(after!.parent) ?? this.isDeleted(after!.parent));
         hidden.set(op.id, inTrash);
       }
-      const undo = inTrash ? null : invert(op, before, after!);
+      const undo = repair || inTrash ? null : invert(op, before, after!);
       if (undo) inverse.push(undo);
       this.setView(op.id, after);
       if (entry) {
