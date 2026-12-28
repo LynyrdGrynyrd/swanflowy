@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { create, formatDate, insertTrees, moveTo, orderAfter, Outline, purge, remove, ROOT, type SyncResponse, type Version } from '@swanflowy/core';
+import { blankNode, create, formatDate, fromCopy, insertTrees, moveTo, orderAfter, Outline, purge, remove, ROOT, type Op, type RestoreOp, type SyncResponse, type Version } from '@swanflowy/core';
 import { Agents } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
@@ -202,6 +202,65 @@ describe('syncing over http', () => {
     await call('/api/sync', { json: request, token });
     await sync(a, token);
     expect(texts(a)).toEqual(['one two']);
+  });
+
+  it.each([false, true])('undoes an insertion between tied siblings and then the ZIP (later edit: %s)', async (edit) => {
+    const token = await setUp();
+    const device = new Outline();
+    const other = new Outline();
+    const nodes = ['C', 'A', 'B'].map((id) => blankNode(id, ROOT, 'a0', { text: id }));
+    device.run(fromCopy(device, JSON.stringify({ app: 'swanflowy', copy: 1, nodes })).drafts);
+    await sync(device, token);
+    await sync(other, token);
+    device.run(insertTrees(device, [{ text: 'New', children: [] }], ROOT, 'A').drafts);
+    await sync(device, token);
+    expect(texts(device)).toEqual(['A', 'New', 'B', 'C']);
+    device.undo();
+    await sync(device, token);
+    expect(texts(device)).toEqual(['A', 'B', 'C']);
+    if (edit) {
+      other.run([{ t: 'text', id: 'C', f: 'text', base: 'C', v: 'Keep this' }]);
+      await sync(other, token);
+    }
+    device.undo();
+    await sync(device, token);
+    await sync(other, token);
+    expect(texts(other)).toEqual(edit ? ['Keep this'] : []);
+    expect(texts(device)).toEqual(texts(other));
+  });
+
+  it('only undoes rows the ZIP actually inserted, even after a retry and a server restart', async () => {
+    const token = await setUp();
+    const send = async (ops: Op[]) => {
+      const reply = await call('/api/sync', { token, json: { epoch: null, cursor: 0, ops } });
+      expect(reply.status).toBe(200);
+      const response = await reply.json() as SyncResponse;
+      expect(response.refused).toEqual([]);
+      return response.cursor;
+    };
+    const device = new Outline();
+    const existing = add(device, 'On the server');
+    await sync(device, token);
+    const restore = (id: string): RestoreOp => ({
+      op: 'zip-' + id, t: 'restore', id, ts: 10, node: blankNode(id, ROOT, 'a0', { text: 'From the ZIP' }),
+    });
+    const copy = [existing, 'changed', 'list', 'new'].map(restore);
+    expect(await send(copy)).toBe(4);
+    expect(await send(copy)).toBe(4);
+    await sync(device, token);
+    device.run([{ t: 'text', id: 'changed', f: 'text', base: 'From the ZIP', v: 'New words' }]);
+    add(device, 'Unseen child', 'list');
+    await sync(device, token);
+    await stop();
+    await start();
+    const undo = copy.map((op) => ({ ...op, reverse: op.op, op: 'undo-' + op.id, node: { ...op.node, deleted: 20 } }));
+    expect(await send(undo)).toBe(7);
+    expect(db.get(existing)).toMatchObject({ text: 'On the server', deleted: null });
+    expect(db.get('changed')).toMatchObject({ text: 'New words', deleted: null });
+    expect(db.get('list')?.deleted).toBeNull();
+    expect(db.get('new')?.deleted).toBe(20);
+    expect(await send([{ ...restore('new'), op: 'redo', reverse: 'undo-new' }])).toBe(8);
+    expect(db.get('new')?.deleted).toBeNull();
   });
 
   it('handles an outline larger than one page, and survives a restart', async () => {
@@ -507,6 +566,41 @@ describe('a second backup folder', () => {
     expect(fresh.get(late)!.text).toBe('written after the last backup');
   });
 
+  it('refuses to count the data folder itself as another copy', async () => {
+    const backups = new Backups(db, db.dir);
+    await expect(backups.copy()).rejects.toThrow(/same folder.*BACKUP_FOLDER/);
+  });
+
+  it('checks where a linked folder goes every time, even after a good copy', async () => {
+    const second = join(dir, 'second');
+    const link = join(dir, 'link');
+    mkdirSync(second);
+    fs.symlinkSync(second, link, 'junction');
+    const backups = new Backups(db, link);
+    await backups.run();
+    expect(backups.status()).toMatchObject({ second: { copied: expect.any(Number) }, problem: null });
+    const original = listed(second);
+    expect(original.some((name) => name.endsWith('.db'))).toBe(true);
+
+    fs.unlinkSync(link);
+    fs.symlinkSync(db.dir, link, 'junction');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      makeBackup(db, 'manual');
+      await backups.run();
+      expect(backups.status()).toMatchObject({ second: { copied: null }, problem: expect.stringMatching(/same folder.*BACKUP_FOLDER/) });
+      expect(listed(second)).toEqual(original);
+    } finally {
+      log.mockRestore();
+    }
+
+    fs.unlinkSync(link);
+    fs.symlinkSync(second, link, 'junction');
+    await backups.run();
+    expect(listed(second)).toContain('swanflowy-manual.db');
+    expect(backups.status()).toMatchObject({ second: { copied: expect.any(Number) }, problem: null });
+  });
+
   it('copies a backup that is made by hand right away, or says why not', () => {
     const second = join(dir, 'second');
     const backup = () => spawnSync(process.execPath, [join(import.meta.dirname, '../src/main.ts'), 'backup'],
@@ -537,6 +631,103 @@ describe('a second backup folder', () => {
     // The first of the month and the last fourteen days, today included.
     expect(listed(join(second, 'backups')).filter((f) => f.endsWith('.db'))).toHaveLength(1 + 13 + 1);
     expect(existsSync(join(second, 'my own file.txt'))).toBe(true);
+  });
+
+  it('keeps a snapshot warning when an attachment folder then fails to open', async () => {
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    makeBackup(db, 'manual');
+    const backups = new Backups(db, second);
+    await backups.run();
+    expect(backups.status()).toMatchObject({ second: { copied: expect.any(Number) }, problem: null });
+    truncateSync(join(second, 'backups', 'swanflowy-manual.db'), 1);
+    mkdirSync(join(db.dir, 'files', 'ab'), { recursive: true });
+    writeFileSync(join(second, 'files'), 'This is not a folder');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await backups.run();
+      expect(backups.status()).toMatchObject({ second: { copied: null }, problem: expect.stringMatching(/manual.db differ in size/) });
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it.each(['first', 'second'])('warns about a shorter backup on the %s disk without replacing either one', async (shorter) => {
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    const primary = makeBackup(db, 'manual')!;
+    const name = 'swanflowy-manual.db';
+    const copy = join(second, 'backups', name);
+    const backups = new Backups(db, second);
+    await backups.run();
+    expect(backups.status()).toMatchObject({ second: { copied: expect.any(Number) }, problem: null });
+    const good = readFileSync(primary);
+    const damaged = shorter === 'first' ? primary : copy;
+    truncateSync(damaged, good.length / 2);
+    const another = makeBackup(db, 'manual-new')!;
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await backups.run();
+      expect(backups.status()).toMatchObject({ second: { copied: null }, problem: expect.stringContaining(name) });
+      expect(readFileSync(damaged)).toEqual(good.subarray(0, good.length / 2));
+      expect(readFileSync(shorter === 'first' ? copy : primary)).toEqual(good);
+      expect(readFileSync(join(second, 'backups', 'swanflowy-manual-new.db'))).toEqual(readFileSync(another));
+    } finally {
+      log.mockRestore();
+    }
+    writeFileSync(damaged, good);
+    await backups.run();
+    expect(backups.status()).toMatchObject({ second: { copied: expect.any(Number) }, problem: null });
+  });
+
+  it.each(['db', 'opml'])('spots a changed byte in the %s backup, even when the size and date match', async (ext) => {
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    const primary = makeBackup(db, 'manual')!.replace(/db$/, ext);
+    const name = `swanflowy-manual.${ext}`;
+    const copy = join(second, 'backups', name);
+    const backups = new Backups(db, second);
+    await backups.run();
+    const date = new Date('2025-06-11T01:00:00Z');
+    utimesSync(copy, date, date);
+    await backups.run();
+    expect(backups.status().problem).toBeNull();
+    const reads = vi.spyOn(fs, 'createReadStream');
+    syncBuiltinESMExports();
+    try {
+      await backups.run();
+      expect(reads).not.toHaveBeenCalledWith(copy);
+    } finally {
+      reads.mockRestore();
+      syncBuiltinESMExports();
+    }
+    const good = readFileSync(primary);
+    const changed = Buffer.from(good);
+    changed[0] = changed[0]! ^ 1;
+    writeFileSync(copy, changed);
+    utimesSync(copy, date, date);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await backups.run();
+      expect(backups.status()).toMatchObject({ second: { copied: null }, problem: expect.stringContaining(name) });
+      expect(readFileSync(primary)).toEqual(good);
+      expect(readFileSync(copy)).toEqual(changed);
+    } finally {
+      log.mockRestore();
+    }
+    writeFileSync(copy, good);
+    await backups.run();
+    expect(backups.status().problem).toBeNull();
+  });
+
+  it('rejects a second folder whose backups lead to the original directory', async () => {
+    const second = join(dir, 'second');
+    mkdirSync(second);
+    const original = makeBackup(db, 'manual')!;
+    fs.symlinkSync(join(db.dir, 'backups'), join(second, 'backups'), 'junction');
+    const backups = new Backups(db, second);
+    await expect(backups.copy()).rejects.toThrow(/same folder/);
+    expect(existsSync(original)).toBe(true);
   });
 
   it('replaces a damaged attachment there, but never by one that is damaged here', async () => {

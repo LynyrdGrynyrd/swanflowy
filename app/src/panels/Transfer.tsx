@@ -14,15 +14,15 @@ export function Export() {
   const safe = useKept();
   return (
     <>
-      <p>Save your bullets, journal, trash, photos and files together. Keep the copy somewhere else than on this device. Anyone who has the file can read it.</p>
+      <p>Save a ZIP of your outline, journal, Trash and attachments. Keep it somewhere private off this device. Anyone with the ZIP can read it.</p>
       {safe !== null && <p>{safe ? 'Android keeps what is in this app, also when space runs low.' : 'Android may clear this app when space runs low, so a copy matters.'}</p>}
       <SaveCopy />
-      <p>For other apps, there are only the bullets, without files:</p>
+      <p>Export your outline without attachments for other apps.</p>
       <div className="buttons">
         <button onClick={() => void saveFile(`swanflowy-${day()}.opml`, new Blob([toOpml(outline, top())], { type: 'text/x-opml' })).catch(fail)}>Export OPML</button>
         <button onClick={() => void saveFile(`swanflowy-${day()}.txt`, new Blob([toText(outline, top())], { type: 'text/plain' })).catch(fail)}>Export text</button>
       </div>
-      <p>For a spreadsheet, there is the journal, with a line for each day. Swanflowy can read that file again. Photos, files, voice notes and stars are not in it.</p>
+      <p>Export your journal as a CSV with one row per day. You can import it again. Attachments, voice notes and stars stay here.</p>
       <div className="buttons">
         <button onClick={() => void saveFile(`swanflowy-journal-${day()}.csv`, new Blob([toJournalTable(outline)], { type: 'text/csv' })).catch(fail)}>Export the journal</button>
       </div>

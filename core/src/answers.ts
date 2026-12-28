@@ -2,9 +2,9 @@
 
 /**
  * Which edits this version knows. Goes up when an older server would not understand a new one, or would show agents what
- * they are not to see: version 4 knows no private page.
+ * they are not to see. Version 6 adds ZIP restores that leave deleted ancestors alone.
  */
-export const SYNC_VERSION = 5;
+export const SYNC_VERSION = 6;
 
 export const MIN_PASSWORD = 10;
 

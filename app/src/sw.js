@@ -3,6 +3,8 @@ const CACHE = 'swanflowy-__VERSION__';
 const FILES = ['__FILES__'];
 
 self.addEventListener('install', (event) => {
+  // The long poll goes straight to the server. It must not keep an old worker busy during an update.
+  if (event.addRoutes) event.waitUntil(event.addRoutes({ condition: { urlPattern: '/api/wait' }, source: 'network' }));
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));
 });
 
@@ -14,7 +16,7 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data === 'activate') self.skipWaiting();
+  if (event.data === 'activate') event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener('fetch', (event) => {

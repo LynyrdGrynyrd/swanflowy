@@ -45,6 +45,7 @@ export class Disk {
   private db: IDBPDatabase<Schema> | null = null;
   private connecting: Promise<IDBPDatabase<Schema>> | null = null;
   private last: Promise<unknown> = Promise.resolve();
+  private writing = 0;
   /** Something was not written. After that single changes are no use any more, only everything. */
   private behind = false;
   private again = false;
@@ -158,6 +159,11 @@ export class Disk {
     });
   }
 
+  /** A reload can cancel a queued edit even after all its requests have been handed to IndexedDB. */
+  get savingEdits(): boolean {
+    return !this.stopped && (this.writing > 0 || this.behind);
+  }
+
   /**
    * IndexedDB runs overlapping transactions in the order in which they were opened, so a later state is never overtaken
    * by an earlier one. Hand the edit over before returning, even if the page closes the next moment.
@@ -179,6 +185,10 @@ export class Disk {
       // partial batch if a later request fails, so let the browser commit batches.
       if (change.putOps.length + change.delOps.length === 1) tx.commit?.();
     }, { durability: 'relaxed' }).catch((error: unknown) => this.failed(error));
+    if (change.putOps.length) {
+      this.writing++;
+      void this.last.finally(() => { this.writing--; });
+    }
     if (change.clearRows) void this.reuploadAll();
   }
 
@@ -320,6 +330,23 @@ export class Disk {
     await tx.done;
   }
 
+  /** A failed restore must not leave the first few files waiting to upload. */
+  async restoreBlobs(files: ReadonlyMap<string, Blob>, check: () => void) {
+    const db = await this.connect();
+    if (this.stopped) throw new Error('Reload the page before restoring the copy.');
+    check();
+    const tx = db.transaction('blobs', 'readwrite');
+    heard(tx);
+    try {
+      for (const [hash, blob] of files) await tx.store.put({ hash, blob, upload: 1, used: Date.now() });
+      check();
+      await tx.done;
+    } catch (error) {
+      try { tx.abort(); } catch { /* already finished */ }
+      throw error;
+    }
+  }
+
   async uploadCount(): Promise<number> {
     return (await this.connect()).countFromIndex('blobs', 'upload', 1);
   }
@@ -346,7 +373,10 @@ export class Disk {
   /** Not together with the rows: this can take long, and edits would have to wait for it. */
   private async reuploadAll(): Promise<void> {
     const tx = (await this.connect()).transaction('blobs', 'readwrite');
-    for await (const cursor of tx.store) void cursor.update({ ...cursor.value, upload: 1 });
+    for await (const cursor of tx.store) {
+      // A pending file may still be streaming to the old server. Leave its blob in place.
+      if (!cursor.value.upload) void cursor.update({ ...cursor.value, upload: 1 });
+    }
     await tx.done;
     await this.last;
     this.reupload = false;

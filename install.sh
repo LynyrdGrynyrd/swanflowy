@@ -88,6 +88,15 @@ main() {
   folder=$(pwd -P)
   if [ -n "$running" ] && [ "$running" != "$folder" ]; then stop "Swanflowy already runs on this machine, from the folder $running."; fi
   if [ -f swanflowy.db ]; then stop "There is an outline in $folder already, from an installation by hand. Update it where its docker-compose.yml is."; fi
+  # Compose creates missing folders. An update must not start an empty outline in place of a missing disk.
+  if [ -f .env ] && [ ! -d data ]; then
+    path=${DATA_FOLDER-$(sed -En 's/^[[:space:]]*(export[[:space:]]+)?DATA_FOLDER[[:space:]]*[:=][[:space:]]*//p' .env | tail -n 1)}
+    case $path in
+      "" | "''" | '""' | data | ./data | "$folder/data")
+        stop "The data folder $folder/data is missing. Check that the disk is mounted before updating." \
+          "To recover from a backup: $readme#after-a-broken-disk" ;;
+    esac
+  fi
 
   if [ -d .git ]; then git pull --ff-only
   elif [ -f "$here/install.sh" ]; then cp "$here/docker-compose.yml" .

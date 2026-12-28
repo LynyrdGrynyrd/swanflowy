@@ -1,7 +1,7 @@
 import { makeAgain, offers } from './again.ts';
 import { applyToRow, isLive, isOffer, newest, sameContent, waitsFor } from './apply.ts';
 import { isMadeAlike, isShared, newId } from './id.ts';
-import { compareSiblings } from './order.ts';
+import { compareSiblings, isOrder, tiedOrder } from './order.ts';
 import { nodeLink } from './text.ts';
 import { ROOT, type Draft, type FileRef, type Node, type Op, type ScalarField, type SyncRequest, type SyncResponse } from './types.ts';
 
@@ -66,6 +66,10 @@ export class Outline {
   cursor = 0;
   /** Bumped when anything that affects which bullets are shown, or where, changes. */
   treeVersion = 0;
+  /** Content, filters and placement, without the server confirming what is already on screen. */
+  searchVersion = 0;
+  /** The last of those changes that came from another tab or device. */
+  incomingSearchVersion = 0;
   /** Bumped on every change. */
   version = 0;
   onChange: (change: Change) => void = () => {};
@@ -244,7 +248,12 @@ export class Outline {
 
   /** Whether a bullet with this id was deleted for good. A new one can't have it, except for the lists and days with fixed ids. */
   isPurged(id: string): boolean {
-    return this.latest(id)?.purged === true;
+    return this.purgedAt(id) !== undefined;
+  }
+
+  purgedAt(id: string): number | undefined {
+    const row = this.latest(id);
+    return row?.purged ? row.updated : undefined;
   }
 
   get pendingCount(): number {
@@ -319,7 +328,9 @@ export class Outline {
    */
   run(drafts: Draft[], options: { undo?: boolean; typing?: boolean } = {}): Draft[] {
     if (!drafts.length) return [];
-    const inverse = this.perform(drafts);
+    // Like Undo, bringing a row back from Trash can rejoin a former tie.
+    const undeletes = (d: Draft) => d.t === 'set' && d.f === 'deleted' && d.v === null;
+    const inverse = this.perform(drafts.some(undeletes) ? drafts.flatMap((d) => undeletes(d) ? this.returning(d) : d) : drafts);
     if (options.undo !== false && inverse.length) this.remember(drafts, inverse, options.typing);
     return inverse;
   }
@@ -365,13 +376,21 @@ export class Outline {
   }
 
   /** Not when another device or tab has made it meanwhile. */
-  private isPreview(id: string): boolean {
+  isPreview(id: string): boolean {
     const preview = this.previews.get(id);
     return preview !== undefined && this.view.get(id) === preview.node;
   }
 
   /** What has to be made before this edit can be. */
   private unmade(d: Draft): Draft[] {
+    // A day that was only viewed must not become an ordinary write during a ZIP restore.
+    if (d.t === 'restore') {
+      if (this.isPreview(d.id)) {
+        this.previews.delete(d.id);
+        this.setView(d.id, undefined);
+      }
+      return [];
+    }
     const about = d.t === 'create' ? [d.node.parent, d.node.mirrorOf ?? ROOT] : d.t === 'move' ? [d.id, d.parent] : [d.id];
     // An edit of something around it may delete that, with everything in it.
     if (d.t !== 'create') about.push(...[...this.previews.keys()].filter((id) => this.isInside(id, d.id)));
@@ -421,8 +440,41 @@ export class Outline {
     const entry = from.pop();
     if (!entry) return undefined;
     const focus = this.focusProbe();
-    to.push({ drafts: this.perform(entry.drafts), focus });
+    to.push({ drafts: this.perform(entry.drafts.flatMap((draft) => this.returning(draft))), focus });
     return { focus: entry.focus };
+  }
+
+  /** A move or deletion may have left a tie before an insertion separated the remaining siblings. */
+  private returning(draft: Draft): Draft[] {
+    const row = draft.t === 'move' ? draft
+      : draft.t === 'set' && draft.f === 'deleted' && draft.v === null ? this.get(draft.id) : undefined;
+    if (!row) return [draft];
+    const list = this.children(row.parent);
+    const prefix = row.order + '00';
+    const start = this.place(list, { order: prefix, id: '' });
+    for (let i = start; i < list.length; i++) {
+      const other = this.get(list[i]!)!;
+      if (!other.order.startsWith(prefix)) break;
+      const base = row.order + other.order.slice(prefix.length).match(/^0*/)![0];
+      if (other.order !== tiedOrder(base, other.id)) continue;
+      const order = tiedOrder(base, row.id);
+      if (!isOrder(order)) break;
+      if (draft.t === 'move') return [{ ...draft, order }];
+      return [draft, { t: 'move', id: row.id, parent: row.parent, order, repair: { order: row.order, at: this.get(row.id)!.st.move ?? 0 } }];
+    }
+    return [draft];
+  }
+
+  private place(list: readonly string[], row: Pick<Node, 'order' | 'id'>): number {
+    // An import usually appends siblings in order.
+    if (list.length && compareSiblings(this.view.get(list.at(-1)!)!, row) < 0) return list.length;
+    let lo = 0, hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (compareSiblings(this.view.get(list[mid]!)!, row) < 0) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
   }
 
   /** Applies drafts to the view, queues them, and returns the edits that undo them. */
@@ -437,14 +489,30 @@ export class Outline {
     const inverse: Draft[] = [];
     const touched = new Set<string>();
     const change = saved ?? emptyChange();
+    let hidden: Map<string, boolean> | undefined;
     for (const [i, draft] of drafts.entries()) {
-      const before = this.view.get(draft.id);
+      const before = draft.t === 'restore' && draft.purgedAt !== undefined ? this.latest(draft.id) : this.view.get(draft.id);
       if (draft.t === 'move' && this.isInside(draft.parent, draft.id)) continue;
       const entry = saved?.putOps[i];
-      const op = entry?.op ?? { ...draft, op: newId(), ts: this.tick() } as Op;
+      // Keep the old move stamp on a tie repair so a real move on another
+      // device wins, even on older servers.
+      let op: Op;
+      const repair = draft.t === 'move' && draft.repair;
+      if (draft.t === 'move' && repair) {
+        if (!before || before.deleted !== null || before.parent !== draft.parent ||
+            before.order !== repair.order || (before.st.move ?? 0) !== repair.at) continue;
+        op = { t: 'move', op: newId(), id: draft.id, parent: draft.parent, order: draft.order, ts: repair.at };
+      } else op = entry?.op ?? { ...draft, op: newId(), ts: this.tick() } as Op;
       const after = applyToRow(before, op);
       if (after === before) continue;
-      const undo = invert(op, before, after!);
+      // A child in a deleted list must not acquire a deletion of its own on Undo.
+      let inTrash = false;
+      if (op.t === 'restore' && !op.reverse) {
+        hidden ??= new Map();
+        inTrash = after!.deleted !== null || (hidden.get(after!.parent) ?? this.isDeleted(after!.parent));
+        hidden.set(op.id, inTrash);
+      }
+      const undo = repair || inTrash ? null : invert(op, before, after!);
       if (undo) inverse.push(undo);
       this.setView(op.id, after);
       if (entry) {
@@ -578,6 +646,7 @@ export class Outline {
     }
     this.breakLoops(this.pendingById.keys());
     this.treeVersion++;
+    this.searchVersion++;
     this.notify([]);
   }
 
@@ -596,14 +665,19 @@ export class Outline {
         if (entry.tab !== this.tab && !this.confirmedElsewhere.has(id)) barrier = Math.min(barrier, entry.n);
       }
     }
-    // This tab may have missed that it was confirmed, but not the bullet itself.
-    const isUnmade = ({ op, tab }: Pending) => op.t === 'create' && tab !== this.tab && !this.confirmedElsewhere.has(op.op) && !isLive(this.base.get(op.id));
+    // An acknowledgement alone doesn't tell us whether a restore inserted the row.
+    // Wait for the last page before sending edits that depend on it.
+    const isUnmade = ({ op, tab }: Pending) => op.t === 'restore'
+      ? (tab !== this.tab || this.acked.has(op.op)) && !isLive(this.base.get(op.id))
+      : op.t === 'create' && tab !== this.tab && !this.confirmedElsewhere.has(op.op) && !isLive(this.base.get(op.id));
     this.refuseTooLarge();
     const held = this.heldBack(isUnmade);
     const ops: Op[] = [];
     let size = 0;
     for (const entry of this.pending.values()) {
       if (entry.tab !== this.tab || this.acked.has(entry.op.op) || entry.n > barrier || held.has(entry.op.op)) continue;
+      // An older server cannot tell which edits depend on an unfamiliar restore.
+      if (ops.length && (entry.op.t === 'restore') !== (ops[0]!.t === 'restore')) break;
       if (entry.op.t === 'purge' && isMadeAlike(entry.op.id) && this.waitsForRow(entry.op)) break;
       size += weight(entry.op);
       if (ops.length === limit || size > MAX_BATCH) break;
@@ -658,7 +732,7 @@ export class Outline {
         sent.push(op);
         if (op.t === 'purge' && entry.tab === this.tab) purges.push(op);
         // A day that was made again since is a new one.
-        if (op.t === 'create') purges = purges.filter(({ id }) => id !== op.id);
+        if (op.t === 'create' || (op.t === 'restore' && op.purgedAt !== undefined)) purges = purges.filter(({ id }) => id !== op.id);
         touched.add(op.id);
         change.delOps.push(opId);
       }
@@ -687,9 +761,7 @@ export class Outline {
     this.cursor = response.cursor;
     this.epoch = response.epoch;
     change.synced = { from, cursor: this.cursor, epoch: this.epoch };
-    const changed: string[] = [];
-    for (const id of touched) if (this.setView(id, this.compute(id))) changed.push(id);
-    this.breakLoops(changed);
+    const changed = this.applyIncoming(touched);
     this.onChange(change);
     if (changed.length) this.notify(changed);
     else for (const fn of [...this.listeners]) fn();
@@ -832,8 +904,7 @@ export class Outline {
     }
     // What another tab had to split off goes to where it was made.
     if (isLate) this.lineUp([...this.pending.values()].sort((a, b) => a.n - b.n));
-    const changed = [...touched].filter((id) => this.setView(id, this.compute(id)));
-    this.breakLoops(changed);
+    const changed = this.applyIncoming(touched);
     if (change.putOps.length) this.onChange(change);
     this.notify(changed);
   }
@@ -937,8 +1008,17 @@ export class Outline {
     }
   }
 
-  private setView(id: string, next: Node | undefined): boolean {
-    if (next?.purged) next = undefined;
+  private applyIncoming(touched: Set<string>) {
+    const before = this.searchVersion;
+    const changed: string[] = [];
+    for (const id of touched) if (this.setView(id, this.compute(id))) changed.push(id);
+    this.breakLoops(changed);
+    if (this.searchVersion !== before) this.incomingSearchVersion = this.searchVersion;
+    return changed;
+  }
+
+  private setView(id: string, row: Node | undefined): boolean {
+    const next = row?.purged ? undefined : row;
     const prev = this.view.get(id);
     if (prev === next) return false;
     if (next) this.view.set(id, next);
@@ -949,6 +1029,12 @@ export class Outline {
     else this.tagged.delete(id);
 
     const treeChanged = !prev || !next || TREE_FIELDS.some((f) => prev[f] !== next[f]);
+    // A fresh copy of the same row has a new sequence number but answers the same questions.
+    if (treeChanged || prev.text !== next.text || prev.note !== next.note || prev.updated !== next.updated ||
+        prev.created !== next.created || prev.by !== next.by || prev.kind !== next.kind || prev.priority !== next.priority ||
+        prev.starred !== next.starred || (prev.files !== next.files && (prev.files.length || next.files.length) && !sameContent(prev, next))) {
+      this.searchVersion++;
+    }
     if (!treeChanged) return true;
     this.treeVersion++;
 
@@ -963,15 +1049,7 @@ export class Outline {
       if (listedNow) {
         let list = this.kids.get(listedNow.parent);
         if (!list) this.kids.set(listedNow.parent, (list = []));
-        // An import usually appends siblings in order.
-        let lo = list.length && compareSiblings(this.view.get(list.at(-1)!)!, listedNow) < 0 ? list.length : 0;
-        let hi = list.length;
-        while (lo < hi) {
-          const mid = (lo + hi) >> 1;
-          if (compareSiblings(this.view.get(list[mid]!)!, listedNow) < 0) lo = mid + 1;
-          else hi = mid;
-        }
-        list.splice(lo, 0, id);
+        list.splice(this.place(list, listedNow), 0, id);
       }
     }
     if (next && next.deleted !== null) this.deletedIds.add(id);
@@ -993,7 +1071,7 @@ export class Outline {
 const isMarked = (node: Node) => node.starred !== null || node.text.includes('@') || node.note.includes('@');
 const isTagged = (node: Node) => node.text.includes('#') || node.note.includes('#');
 const weight = (op: Op) =>
-  op.t === 'text' ? op.base.length + op.v.length : op.t === 'create' ? op.node.text.length + op.node.note.length + op.node.files.length * 300 : 0;
+  op.t === 'text' ? op.base.length + op.v.length : op.t === 'create' || op.t === 'restore' ? op.node.text.length + op.node.note.length + op.node.files.length * 300 : 0;
 
 function emptyChange(): Change {
   return { putOps: [], delOps: [], putRows: [], clearRows: false };
@@ -1019,6 +1097,12 @@ function editsBetween(earlier: Op, later: Op): Op[] {
 /** The edit that undoes `op`, given the row as it was before and after. */
 function invert(op: Op, before: Node | undefined, after: Node): Draft | null {
   switch (op.t) {
+    case 'restore': {
+      // The server checks the exact operation and revision before reversing it.
+      if (op.fill || isShared(op.id)) return null;
+      const deleted = op.reverse ? before!.deleted : op.ts;
+      return { t: 'restore', id: op.id, node: { ...after, deleted }, reverse: op.op };
+    }
     case 'create':
       // Another device may have put something in the same day or list, so an empty one stays.
       return isShared(op.id) ? null : { t: 'set', id: op.id, f: 'deleted', v: op.ts };

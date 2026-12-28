@@ -1,26 +1,45 @@
-# Swanflowy
+<a name="swanflowy"></a>![Swanflowy shows the same train tickets in a Lisbon trip outline and on a phone in Today.](docs/showcase/swanflowy.png)
 
-Notes, to-dos and ideas in one endless outline of bullets that lives on your own server. It works in the browser, as an
-installed app on a laptop, and as an Android app, and your AI agents can work with it too. Every device holds the whole
-outline, so it opens at once and works without a connection; edits are exchanged through the server when there is one.
+# One outline for your notes, tasks and journal
 
-- **An outline without an end.** Zoom into any bullet, collapse, drag, undo. With notes, `#tags`, pictures and files, links
-  between bullets, the same bullet in several places, and any list as a board. Search as you type, also with a typo
-- **To-dos.** Type "call Ana every friday 3pm p1" and it understands. *Today* and *Upcoming* show what is due from
-  everywhere in the outline, next to the [appointments of your calendars](docs/guide.md#calendars). In the evening you can
-  [close the day](docs/guide.md#close-the-day)
-- **A place for what comes to mind.** Quick add sorts it: to-dos go to *Inbox*, notes to *Notes*, ideas and
-  [links](docs/guide.md#links) to *Ideas*. [Voice notes](docs/guide.md#voice-notes) become text
-- **A [journal](docs/guide.md#journal).** Check in with a tap: a mood, a habit, a count, an answer to a question of your
-  own. *Trends* shows how it is going
-- **Pages for what matters**: [goals, values, and moments with someone](docs/guide.md#goals-values-and-moments), the
-  [car](docs/guide.md#fill-ups), and a [private page](docs/guide.md#the-private-page-and-pages-to-give-away) that no agent
-  sees
-- **[Agents](#agents)**: an MCP server and a web API, with access per agent and undo for everything they do
-- **It stays yours.** [Bring things over](docs/guide.md#bring-things-over) from Todoist, Google Keep and WorkFlowy, and take
-  them out again as OPML, plain text, a spreadsheet, or one file with everything in it
+Plan a trip and give “Pick up train tickets” a time. It shows up in *Today*. Check it off on your phone and it’s
+done in the trip plan too.
 
-[**How to use it**](docs/guide.md) has all of that, part by part. Press `Ctrl` `/` in the app for all keys and search words.
+[**Install the server**](#install-the-server) · [**Get the Android app**](#android) ·
+[**Take the tour**](docs/tour.md) · [**Download the demo**](docs/showcase/swanflowy.mp4?raw=true) (27 seconds, MP4)
+
+Swanflowy is for one person. Each device keeps the whole outline, so you can work offline. Start on Android without
+a server, or run your own server with Docker to sync Android, the web and an [installed laptop app](#laptop).
+If your phone holds the only copy, [save a backup somewhere else](#android).
+
+## What you can do
+
+- **Organize a project.** Open any [bullet as a page](docs/guide.md#the-outline), add pictures and files, or turn
+  a list into a [board](docs/tour.md#see-the-trip-as-a-board). Link two bullets or show the same one in several places.
+- **Plan the day.** Type `Call Ana every Friday at 3pm p1` in [Quick add](docs/guide.md#to-dos). See what’s due in
+  *Today* and *Upcoming* alongside your [calendars](docs/guide.md#calendars). [Close the day](docs/guide.md#close-the-day)
+  when you’re ready.
+- **Keep a [journal](docs/guide.md#journal).** Track a habit or mood, answer a question of your own and see how it
+  changes in *Trends*.
+- **Bring your notes along.** [Import](docs/guide.md#import-and-restore) from WorkFlowy, Todoist or Google Keep.
+  Export OPML, plain text or a spreadsheet. Save a ZIP of your outline and attachments in
+  [Settings → Copy and export](docs/guide.md#import-and-restore).
+
+<details>
+<summary>More ways to capture, find and use your notes</summary>
+
+- From *Home*, Quick add sends to-dos to *Inbox*, notes to *Notes* and ideas and [links](docs/guide.md#links) to *Ideas*.
+  Turn [voice notes](docs/guide.md#voice-notes) into text.
+- Collapse, drag and undo in the outline. Search as you type, even with a typo, or follow a `#tag`.
+- Keep [goals, values and moments](docs/guide.md#goals-values-and-moments), track [fill-ups](docs/guide.md#fill-ups)
+  or write on a [private page](docs/guide.md#the-private-page-and-pages-to-give-away) that agents can’t see.
+- Connect [agents](#agents) through MCP or the web API. Choose what each agent can do and undo its changes.
+
+</details>
+
+[User guide](docs/guide.md) · [Backups](#backups) · [Agents](#agents) · [Development](#development) · [License](#license)
+
+Press `Ctrl` + `/` in the app for shortcuts and search words.
 
 ## Install the server
 
@@ -191,10 +210,20 @@ To write something down without opening the outline first, there are the *Add so
 the quick settings, holding the app's icon, and sharing a text, link or picture from another app. *Settings → Add from
 anywhere* has a button for the first two.
 
-**Without a server, the phone has the only copy of what you write.** Once a week the app asks you to save one somewhere
-else. *Settings → Copy and export → Save a copy* makes one .zip with everything in it, also the attached files, and
-*Bring things over* adds what is missing from it on any device, without changing what is there. Anyone who has the file
-can read it.
+**Without a server, new changes stay on the phone.** The app asks you to save a copy when your oldest bullet is
+a week old, or sooner if you reach 20 bullets. Choosing *Ask me next week* or preparing a copy with no files missing
+gives you another week.
+
+You can save one at any time under *Settings → Copy and export → Save a copy*. Android can close the share sheet
+without saving the file. Check the other app for the .zip and open it before relying on it. Keep it somewhere private
+off the phone. Anyone with the file can read it.
+
+On a new phone, use *Settings → Import and restore → Restore from a Swanflowy ZIP*. Choose the ZIP, review the counts
+and select *Restore from ZIP*. Deleted lists go to *Trash* with their contents. You can restore a list there
+when you want it back on *Home*. [How a restore works](docs/guide.md#import-and-restore).
+
+If you sync, update the server first. Until it understands the new restore, the updated app keeps edits on the
+device. Keep the ZIP and the old phone until you have checked the lists and opened a few attachments on the new one.
 
 **In the course of 2027, Android begins to refuse apps whose maker is not registered with Google**, and their updates too. To go
 on with this one, turn on *Developer options* and choose *Settings → System → Developer options → Allow apps from unverified
@@ -231,9 +260,15 @@ owner that `.env` has as `OWNER`. Then set `BACKUP_FOLDER` in `.env`, and run th
 sudo mkdir -p -m 700 /mnt/disk2/swanflowy && sudo chown -R 1000:1000 /mnt/disk2/swanflowy
 ```
 
+Check on the host that the second folder is on another disk. The server can tell if both paths lead to the same
+folder, even through a link. Two different folders can still be on the same disk.
+
 Every hour the server copies there what is missing: backups and attachments. It never removes an attachment there.
 The server checks the contents of each attachment it copies, and checks again when the copy changes or a week has passed.
 If the copy is damaged, only a file with the right contents can replace it.
+The server compares the contents of databases and OPML files when copying them, when either file changes, and at least
+once a week. If two backups with the same name differ, it warns you and leaves both in place. Check each database with
+`check-backup` before choosing one. Even two matching copies can share the same damage.
 *Settings → Backups* shows when it last worked, and the app warns you when it does not.
 
 In the folder of the server:
@@ -257,8 +292,10 @@ trash. It reads the files again every time, uses only the disk you chose and cha
 a name from that disk's `backups` folder. For a missing or damaged file it lists the IDs of the bullets that need it.
 Check the other disk or an earlier backup before restoring.
 
-Going back changes the outline, not who may get in: devices, passkeys and agents that you removed since stay out. A backup
-that is damaged is refused, and then nothing changes.
+The `restore` command checks the database. Use `check-backup` first to check its attachments too. When the current
+database is readable and set up, going back keeps your current access settings. On a fresh installation or when
+the database is unreadable, the password, devices, passkeys and agents come from the backup. Review them after
+restoring and remove any you no longer use.
 
 Your devices still have what you wrote after the backup. After a plain `restore` they put it in a list called *Newer
 versions*, so that you can compare; no agent sees that list. With `--keep-newer` they bring everything up to date again. What
@@ -274,20 +311,31 @@ on another device. Compare the text, notes and files before deleting either copy
 
 1. Install the server on the new disk like the first time, with the same https address as before: your devices and passkeys
    only know that one. Don't choose a password: the old one comes back.
-2. In its folder, with your second folder, the `OWNER` that `.env` has now, and your `DATA_FOLDER` if you set one:
+2. Stop the server. Check your chosen backup on the second disk before you copy it. Substitute your own path and
+   the actual file name. Keep `BACKUP_FOLDER` unset until recovery is complete.
 
    ```sh
    docker compose stop
-   sudo mv data data-empty && sudo mkdir -m 700 data
-   sudo cp -r /mnt/disk2/swanflowy/. data/
-   sudo chown -R 1000:1000 data
-   sudo ls data/backups                             # take the .db with the latest date in its name
-   docker compose run --rm swanflowy swanflowy restore --keep-newer /data/backups/<file>.db
-   docker compose up -d
+   sudo ls /mnt/disk2/swanflowy/backups
+   snapshot=swanflowy-2026-12-25.db
+   docker compose run --rm -v /mnt/disk2/swanflowy:/source:ro swanflowy swanflowy check-backup "/source/backups/$snapshot"
    ```
 
-3. Open Swanflowy on your devices: they bring what is newer than that backup. Then set `BACKUP_FOLDER` again, as above, and
-   enter what is in no backup. `data-empty` can go.
+3. If the check passes, copy the folder and check the copy before restoring. In the same shell, use the `OWNER` from
+   `.env` and replace `data` on the host with your `DATA_FOLDER` if you set one. Choose an unused name for `data-empty`.
+
+   ```sh
+   sudo mv data data-empty &&
+     sudo mkdir -m 700 data &&
+     sudo cp -r /mnt/disk2/swanflowy/. data/ &&
+     sudo chown -R 1000:1000 data &&
+     docker compose run --rm swanflowy swanflowy check-backup "/data/backups/$snapshot" &&
+     docker compose run --rm swanflowy swanflowy restore --keep-newer "/data/backups/$snapshot" &&
+     docker compose up -d
+   ```
+
+4. Review who can get in. Open Swanflowy on your devices so they bring what is newer than that backup. Check the
+   outline and open an attachment. Set `BACKUP_FOLDER` again, as above, and enter what is in no backup. `data-empty` can go.
 
 **Without a second folder**, a device that you used can bring back what it has: every bullet, and the attachments that were
 added or opened there. Install the server as in step 1, open Swanflowy on that device, and enter the setup code and a

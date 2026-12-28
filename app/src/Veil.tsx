@@ -5,7 +5,7 @@ import { stops } from './focus.ts';
 import { keepPlace } from './outline/caret.ts';
 import { rowOf } from './screen.ts';
 
-/** Give the writer a chance to save a draft before a reload. Submitted edits already live on the device. */
+/** Give the writer a chance to save a draft before a reload. The disk watcher covers submitted edits. */
 export function useDraftWarning(pending: boolean) {
   useEffect(() => {
     if (!pending) return;

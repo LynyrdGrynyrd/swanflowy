@@ -1,6 +1,7 @@
+import { generateNKeysBetween } from 'fractional-indexing';
 import { addDays, dayInWords, formatDate, joinDue, moveDue, nextDue, parseDate, splitDue } from './dates.ts';
 import { blankNode, isBlank, lineId, newId } from './id.ts';
-import { orderBetween, ordersBetween } from './order.ts';
+import { MAX_ORDER, orderBetween, ordersBetween, tiedOrder } from './order.ts';
 import type { Outline } from './outline.ts';
 import { finish, STEP, type Steps } from './steps.ts';
 import { dueIn, fold, relink, remindersIn, titleOf, withDue, type Due, type Reminder } from './text.ts';
@@ -17,18 +18,58 @@ export function create(parent: string, order: string, init: Partial<Node> = {}):
 
 const orderOf = (o: Outline, id: string | undefined) => (id === undefined ? null : o.get(id)!.order);
 
-/** Sort key for the place after `after` (or first, when null) among the children of `parent`. */
-export function orderAfter(o: Outline, parent: string, after: string | null): string {
-  const kids = o.children(parent);
-  const i = after === null ? -1 : kids.indexOf(after);
-  return orderBetween(orderOf(o, kids[i]), orderOf(o, kids[i + 1]));
+/** Sort key after `after` (first when null). Pass the edits for the action so a full gap can be opened. */
+export function orderAfter(o: Outline, parent: string, after: string | null, repairs?: Draft[]): string {
+  return ordersAt(o, parent, after, 1, undefined, repairs)[0]!;
 }
 
 /** Consecutive keys for `n` nodes placed after `after`, ignoring the nodes that are being moved. */
-export function ordersAt(o: Outline, parent: string, after: string | null, n: number, moving: ReadonlySet<string> = new Set()): string[] {
-  const kids = o.children(parent).filter((k) => !moving.has(k));
+export function ordersAt(o: Outline, parent: string, after: string | null, n: number, moving?: ReadonlySet<string>, repairs?: Draft[]): string[] {
+  const all = o.children(parent);
+  const kids = moving ? all.filter((k) => !moving.has(k)) : all;
   const i = after === null ? -1 : kids.indexOf(after);
-  return ordersBetween(orderOf(o, kids[i]), orderOf(o, kids[i + 1]), n);
+  const left = orderOf(o, kids[i]);
+  const right = orderOf(o, kids[i + 1]);
+  if (!n) return [];
+  const fits = (key: string) => key.length <= MAX_ORDER;
+  const tied = left !== null && left === right;
+  if (!tied) {
+    const orders = ordersBetween(left, right, n);
+    if (orders.every(fits)) return orders;
+  }
+  // A caller asking only for a key cannot separate the neighbors. Keep the
+  // tie and let ids decide rather than supplying an unsyncable position.
+  if (!repairs) return Array<string>(n).fill((left ?? right)!);
+
+  // Include rows about to move so Undo has a distinct place to put them back.
+  const before = i < 0 ? -1 : all.indexOf(kids[i]!);
+  const afterGap = i + 1 === kids.length ? all.length : all.indexOf(kids[i + 1]!);
+  let start = Math.max(0, before);
+  let end = Math.min(all.length, afterGap + 1);
+  while (start && orderOf(o, all[start - 1]) === left) start--;
+  while (end < all.length && orderOf(o, all[end]) === right) end++;
+
+  // The id positions are close to the original key, leaving a concurrent
+  // insertion after the group on its own side of the gap.
+  const next = orderOf(o, all[end]);
+  const zeros = left && next?.startsWith(left) ? next.slice(left.length).match(/^0*/)![0] : '';
+  let keys = tied ? all.slice(start, end).map((id) => tiedOrder(left + zeros, id)) : [];
+  const between = () => ordersBetween(keys[before - start] ?? null, keys[afterGap - start] ?? null, n);
+  let orders = keys.length && keys.every(fits) && (!next || keys.at(-1)! < next) ? between() : [];
+  if (!orders.length || !orders.every(fits)) {
+    // A valid imported key can already use all 2,000 characters. Make room
+    // between shorter neighbors before queuing anything the server will reject.
+    while (start && o.get(all[start - 1]!)!.order.length > MAX_ORDER / 2) start--;
+    while (end < all.length && o.get(all[end]!)!.order.length > MAX_ORDER / 2) end++;
+    keys = generateNKeysBetween(orderOf(o, all[start - 1]), orderOf(o, all[end]), end - start);
+    orders = between();
+  }
+  keys.forEach((order, j) => {
+    const id = all[start + j]!;
+    const node = o.get(id)!;
+    if (order !== node.order) repairs.push({ t: 'move', id, parent, order, repair: { order: node.order, at: node.st.move ?? 0 } });
+  });
+  return orders;
 }
 
 /** Whether `ids` can be placed under `parent` without ending up inside themselves. */
@@ -48,8 +89,10 @@ function moveUnder(o: Outline, ids: readonly string[], row: string, where: 'firs
 
 export function moveTo(o: Outline, ids: readonly string[], parent: string, after: string | null): Draft[] {
   if (!canMove(o, ids, parent)) return [];
-  const orders = ordersAt(o, parent, after, ids.length, new Set(ids));
-  return ids.map((id, i) => ({ t: 'move', id, parent, order: orders[i]! }));
+  const drafts: Draft[] = [];
+  const orders = ordersAt(o, parent, after, ids.length, new Set(ids), drafts);
+  ids.forEach((id, i) => drafts.push({ t: 'move', id, parent, order: orders[i]! }));
+  return drafts;
 }
 
 /** Make the bullets children of the bullet above them. */
@@ -132,7 +175,9 @@ export function restore(o: Outline, id: string): Draft[] {
   if (node.parent === ROOT || (o.get(node.parent) && !o.isDeleted(node.parent))) return [back];
   // It moves while it is deleted itself, also when only the list around it was. Undoing this would otherwise put a
   // bullet that is not deleted into a list that is, which looks like new work there and revives the list.
-  const drafts: Draft[] = [{ t: 'move', id, parent: ROOT, order: orderAfter(o, ROOT, null) }, back];
+  const drafts: Draft[] = [];
+  const order = orderAfter(o, ROOT, null, drafts);
+  drafts.push({ t: 'move', id, parent: ROOT, order }, back);
   return node.deleted === null ? [{ t: 'set', id, f: 'deleted', v: Date.now() }, ...drafts] : drafts;
 }
 
@@ -209,7 +254,11 @@ function writeLog(o: Outline, log: string, day: string, done: boolean): Draft[] 
   const id = lineId(log, day);
   const line = o.get(id);
   const text = dayInWords(day);
-  if (!line) return done ? [{ t: 'create', id, node: blankNode(id, log, orderAfter(o, log, null), { text }) }] : [];
+  if (!line) {
+    const drafts: Draft[] = [];
+    if (done) drafts.push({ t: 'create', id, node: blankNode(id, log, orderAfter(o, log, null, drafts), { text }) });
+    return drafts;
+  }
   if (done) return line.deleted === null ? [] : [{ t: 'set', id, f: 'deleted', v: null }];
   return isBlank({ ...line, text: line.text.replace(text, '') }) && !o.children(id).length ? remove(o, [id]) : [];
 }
@@ -339,12 +388,10 @@ export function* preparingTrees(
   }
   progress?.(total, total);
   // A sync may have changed the neighbours while we were preparing the import.
-  if (roots.length === 1) roots[0]!.order = orderAfter(o, parent, after);
-  else {
-    const orders = ordersAt(o, parent, after, roots.length);
-    roots.forEach((node, i) => { node.order = orders[i]!; });
-  }
-  return { drafts, ids: roots.map((node) => node.id) };
+  const repairs: Draft[] = [];
+  const orders = ordersAt(o, parent, after, roots.length, undefined, repairs);
+  roots.forEach((node, i) => { node.order = orders[i]!; });
+  return { drafts: repairs.length ? repairs.concat(drafts) : drafts, ids: roots.map((node) => node.id) };
 }
 
 /** Copy of a bullet with everything under it, ready for insertTrees. */
@@ -354,6 +401,7 @@ export function toTree(o: Outline, id: string): Tree {
 }
 
 export function mirror(o: Outline, id: string, parent: string, after: string | null): { drafts: Draft[]; id: string } {
-  const made = create(parent, orderAfter(o, parent, after), { mirrorOf: o.contentId(id), collapsed: true });
-  return { drafts: [made.draft], id: made.id };
+  const drafts: Draft[] = [];
+  const made = create(parent, orderAfter(o, parent, after, drafts), { mirrorOf: o.contentId(id), collapsed: true });
+  return { drafts: [...drafts, made.draft], id: made.id };
 }

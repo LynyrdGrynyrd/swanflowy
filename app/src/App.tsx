@@ -6,9 +6,6 @@ import { closeTop, endSearch, go, linkTo, openBullet, reveal, setQuery, START } 
 import { isNative } from './data/api.ts';
 import { askServer, disk, outline, sync, syncNow, useOutlineVersion } from './data/engine.ts';
 import { isLost, keepGoing } from './focus.ts';
-import { CheckInDialog } from './journal/CheckInDialog.tsx';
-import { JournalPage } from './journal/JournalPage.tsx';
-import { Trends } from './journal/Trends.tsx';
 import { hasMod, isTyping } from './keys.ts';
 import { redo, undo } from './outline/actions.ts';
 import { setQuiet } from './outline/motion.ts';
@@ -24,7 +21,7 @@ import { ContextMenu, DatePicker, Enlarged, Help, History, Picker, SuggestList, 
 import { NewYear } from './panels/NewYear.tsx';
 import { FillUpBox } from './panels/FillUp.tsx';
 import { NewCardBox } from './panels/NewCard.tsx';
-import { NotSynced } from './panels/NotSynced.tsx';
+import { MissingFiles, NotSynced } from './panels/NotSynced.tsx';
 import { OnlyHere } from './panels/OnlyHere.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
 import { Later } from './panels/Part.tsx';
@@ -110,14 +107,16 @@ const PAGES: Record<Page, (day: string) => React.ReactNode> = {
   today: (day) => <Today key={day} />,
   upcoming: (day) => <Upcoming key={day} />,
   ideas: (day) => <Ideas key={day} />,
-  journal: (day) => <JournalPage key={day} />,
-  trends: (day) => <Trends key={day} />,
+  // Later keeps the loaded module. Give each page its own instance when going straight from one to the next.
+  journal: (day) => <Later key="journal" load={() => import('./journal/JournalPage.tsx')}>{({ JournalPage }) => <JournalPage key={day} />}</Later>,
+  trends: (day) => <Later key="trends" load={() => import('./journal/Trends.tsx')}>{({ Trends }) => <Trends key={day} />}</Later>,
   trash: () => <Trash />,
-  settings: () => <Later load={() => import('./panels/Settings.tsx')}>{({ SettingsPage }) => <SettingsPage />}</Later>,
+  settings: () => <Later key="settings" load={() => import('./panels/Settings.tsx')}>{({ SettingsPage }) => <SettingsPage />}</Later>,
 };
 
 function Main() {
   const page = useStore(ui, (s) => s.page);
+  const editCheckIn = useStore(ui, (s) => !!s.checkIn);
   const root = useStore(ui, (s) => s.root);
   const sidebar = useStore(ui, (s) => s.sidebar);
   const quiet = useStore(ui, (s) => s.quiet);
@@ -134,12 +133,25 @@ function Main() {
   // The link that was followed is gone too. A keyboard and a screen reader go on from the title of the new page.
   const isFirst = useRef(true);
   useEffect(() => {
-    const title = document.querySelector<HTMLElement>('main h1');
-    if (!isFirst.current && title && isLost()) {
-      title.tabIndex = -1;
-      title.focus({ preventScroll: true });
+    if (isFirst.current) {
+      isFirst.current = false;
+      return;
     }
-    isFirst.current = false;
+    // The heading of a page loaded on demand can arrive after navigation.
+    const main = document.querySelector('main')!;
+    const focusTitle = () => {
+      const title = main.querySelector('h1');
+      if (!title) return false;
+      if (isLost()) {
+        title.tabIndex = -1;
+        title.focus({ preventScroll: true });
+      }
+      return true;
+    };
+    if (focusTitle() || (page !== 'journal' && page !== 'trends' && page !== 'settings')) return;
+    const changes = new MutationObserver(() => { if (focusTitle()) changes.disconnect(); });
+    changes.observe(main, { childList: true });
+    return () => changes.disconnect();
   }, [page, root]);
   return (
     <div className={`shell${quiet ? ' quiet' : sidebar ? ' with-side' : ''}`}>
@@ -155,6 +167,7 @@ function Main() {
           </div>
         )}
         <NotSynced day={day} />
+        <MissingFiles />
         {page !== 'settings' && <OnlyHere />}
         {PAGES[page](day)}
       </main>
@@ -170,7 +183,7 @@ function Main() {
       <DatePicker />
       <Enlarged />
       <History />
-      <CheckInDialog />
+      {editCheckIn && <Later load={() => import('./journal/CheckInDialog.tsx')}>{({ CheckInDialog }) => <CheckInDialog />}</Later>}
       <FillUpBox />
       <NewCardBox />
       <AddPage />

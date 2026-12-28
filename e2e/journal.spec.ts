@@ -8,6 +8,7 @@ const press = (page: Page, name: string | RegExp) => page.getByRole('button', { 
 /** A day in the calendar, which starts with this month. */
 async function cell(page: Page, day: string) {
   const it = page.locator(`[data-day="${day}"]`);
+  await expect(page.locator('[data-day]').first()).toBeVisible();
   while (!(await it.count())) await press(page, 'Previous month');
   return it;
 }
@@ -71,7 +72,7 @@ test('check in on Today, write about it, and read it back in the journal', async
     Called Sam.`);
 
   await app.locator('nav').getByRole('link', { name: 'Journal' }).click();
-  expect(await entries(app)).toEqual([['Today', 'walk · 1 coffee · 7.5 h sleep', 'The boiler works.', 'Called Sam.']]);
+  await expect.poll(() => entries(app)).toEqual([['Today', 'walk · 1 coffee · 7.5 h sleep', 'The boiler works.', 'Called Sam.']]);
   await expect(app.locator('.day svg')).toHaveAttribute('aria-label', 'good');
   // The journal is an ordinary bullet. Home leaves it to its own page, but a search finds it.
   await go(app, '#/');

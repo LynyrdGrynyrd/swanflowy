@@ -7,7 +7,7 @@ import { without } from '../src/private.ts';
 const HARMLESS = {
   'says something only about ids that one has already': ['contentId', 'isDeleted', 'isInside', 'isPurged', 'compare'],
   'finds its bullets with what is covered': ['walk', 'linkedFrom'],
-  'is not about any bullet': ['tab', 'epoch', 'cursor', 'version', 'treeVersion', 'pendingCount', 'hasUnsent', 'refusedCount', 'confirmedSoFar', 'pendingTabs'],
+  'is not about any bullet': ['tab', 'epoch', 'cursor', 'version', 'treeVersion', 'searchVersion', 'incomingSearchVersion', 'pendingCount', 'hasUnsent', 'refusedCount', 'confirmedSoFar', 'pendingTabs'],
   'changes something, and only the desk does that, with the whole outline': [
     'run', 'preview', 'undo', 'redo', 'load', 'receive', 'retryRefused', 'importPending', 'noteConfirmedElsewhere', 'adopt', 'closePending',
   ],
@@ -53,7 +53,7 @@ it('shows nothing of a hidden page, whatever is asked', () => {
       const answer = (typeof it === 'function' ? it.call(seen, id) : it) as Iterable<unknown> | undefined;
       return JSON.stringify(typeof answer === 'object' && 'next' in answer ? [...answer] : answer) ?? '';
     };
-    if (['snapshot', 'nextRequest', 'hasPending', 'runImport'].includes(name)) expect(() => ask(open)).toThrow(/whole outline/);
+    if (['snapshot', 'nextRequest', 'hasPending', 'runImport', 'isPreview', 'purgedAt'].includes(name)) expect(() => ask(open)).toThrow(/whole outline/);
     else for (const id of [ROOT, ...ids]) for (const word of ['secret', ...hidden]) expect(ask(id), `${name} of ${id}`).not.toContain(word);
   }
   expect(seen.size).toBe(ids.length - hidden.length);

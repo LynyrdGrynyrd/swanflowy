@@ -21,8 +21,9 @@ const lastVisible = (cid: string) => outline.children(cid).filter(visible()).at(
 
 export function addChild(row: Row | null, cid: string, where: 'first' | 'last', before: Draft[] = []) {
   const after = where === 'first' ? null : (outline.children(cid).at(-1) ?? null);
-  const made = create(cid, orderAfter(outline, cid, after));
-  const drafts: Draft[] = [...before, made.draft];
+  const drafts = [...before];
+  const made = create(cid, orderAfter(outline, cid, after, drafts));
+  drafts.push(made.draft);
   if (row && !isTitle(row)) drafts.push(...unfold(outline, row.id));
   run(drafts, newRowFocus(made.id, row && isTitle(row) ? null : row));
 }
@@ -47,19 +48,20 @@ export function enter(row: Row, offset: number, text: string) {
 
   const kind: Kind = node.kind === 'todo' ? 'todo' : 'bullet';
   const parent = parentId(row);
+  const repairs: Draft[] = [];
   if (offset === 0 && text) {
     const siblings = outline.children(parent);
-    const made = create(parent, orderAfter(outline, parent, siblings[siblings.indexOf(row.id) - 1] ?? null), { kind });
-    run([...becomes(text), made.draft], { id: row.id, key: row.key, at: 0 });
+    const made = create(parent, orderAfter(outline, parent, siblings[siblings.indexOf(row.id) - 1] ?? null, repairs), { kind });
+    run([...becomes(text), ...repairs, made.draft], { id: row.id, key: row.key, at: 0 });
     return;
   }
   const isCode = node.kind === 'code';
   const rest = isCode ? '' : text.slice(offset);
   const inside = row.open && !row.board && !isCard(row);
   const made = inside
-    ? create(row.cid, orderAfter(outline, row.cid, null), { text: rest, kind })
-    : create(parent, orderAfter(outline, parent, row.id), { text: rest, kind });
-  run([...becomes(isCode ? text.slice(0, offset).replace(/\n$/, '') : text.slice(0, offset)), made.draft], newRowFocus(made.id, inside ? row : row.parent));
+    ? create(row.cid, orderAfter(outline, row.cid, null, repairs), { text: rest, kind })
+    : create(parent, orderAfter(outline, parent, row.id, repairs), { text: rest, kind });
+  run([...becomes(isCode ? text.slice(0, offset).replace(/\n$/, '') : text.slice(0, offset)), ...repairs, made.draft], newRowFocus(made.id, inside ? row : row.parent));
 }
 
 /** Backspace at the start: join with the bullet above. Returns false when that would lose something. */

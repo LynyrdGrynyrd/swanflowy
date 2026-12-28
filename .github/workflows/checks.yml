@@ -136,6 +136,19 @@ jobs:
           curl -fsS http://127.0.0.1:8420 > /dev/null
           if curl -s "$network" > /dev/null; then echo 'The network can still reach it'; exit 1; fi
           docker rm -f swanflowy
+      - name: An update stops if the data folder is missing and accepts a custom folder
+        run: |
+          folder="$HOME/swanflowy"
+          mv "$folder/data" "$folder/outline"
+          cp "$folder/.env" before.env
+          if ./install.sh --folder "$folder" --port 8421 > missing.txt 2>&1; then exit 1; fi
+          grep '#after-a-broken-disk' missing.txt
+          cmp before.env "$folder/.env"
+          test ! -e "$folder/data"
+          echo 'DATA_FOLDER=./outline' >> "$folder/.env"
+          ./install.sh --folder "$folder" | grep 'up to date'
+          test ! -e "$folder/data"
+          docker rm -f swanflowy
       # The browser tests bring notes from older versions into this one. This is about the installer, and the way back in the README.
       - name: It updates an old version that is in use, and goes back to it
         run: |

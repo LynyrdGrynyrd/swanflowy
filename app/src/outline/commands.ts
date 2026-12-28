@@ -126,7 +126,7 @@ async function share(id: string, all = false) {
     const more = !all && files.length > 0;
     const bullets = (done: boolean) => [...nodesOnPage(outline, id, done)].length;
     const says = [
-      !saved ? 'Not shared.' : `${isNative ? 'Done' : 'Saved to your downloads'}. ${all ? 'Unpack it, then open the page in it.' : 'Any browser opens it, and prints it.'}`,
+      !saved ? 'Not shared.' : `${isNative ? 'File prepared. Check the other app' : 'File prepared. Check your downloads'}. ${all ? 'Unpack it, then open the page in it.' : 'Any browser opens it, and prints it.'}`,
       saved && missing > 0 && `${missing} ${missing > 1 ? 'files are' : 'file is'} not in it: ${all ? '' : 'too large, or '}not on this device.`,
       saved && all && !showDone && bullets(true) > bullets(false) && 'What is completed is not in it, because it is hidden.',
       more && files.some((f) => /^(image|video)\//.test(f.ref.type)) && 'The originals can tell where a photo was taken.',

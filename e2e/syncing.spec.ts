@@ -1,5 +1,5 @@
 import { devices, type Browser } from '@playwright/test';
-import { bullet, caretIn, day, expect, expectOutline, menu, outlineOf, part, PASSWORD, synced, test, write, type TestServer } from './fixtures.ts';
+import { bullet, caretIn, day, expect, expectOutline, focusedText, menu, outlineOf, part, PASSWORD, synced, test, write, type TestServer } from './fixtures.ts';
 
 test('first visit: setup code, password, and signing in again', async ({ page, server }) => {
   await page.goto(server.url);
@@ -25,6 +25,90 @@ test('first visit: setup code, password, and signing in again', async ({ page, s
   await page.getByLabel(/password/i).fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expectOutline(page, 'Secret plan');
+});
+
+test('search follows another device while the search box has focus', async ({ app, device }) => {
+  await write(app, 'Trip 2048\nFlights 2049');
+  await synced(app);
+  const other = await device();
+  await expectOutline(other, 'Trip 2048\nFlights 2049');
+  const search = app.getByLabel('Search', { exact: true });
+  await search.fill('2048');
+  await expectOutline(app, 'Trip 2048');
+  await caretIn(other, 'Trip');
+  await other.keyboard.press('Backspace');
+  await other.keyboard.type('9');
+  await caretIn(other, 'Flights');
+  await other.keyboard.press('Backspace');
+  await other.keyboard.type('8');
+  await synced(other);
+  await expectOutline(app, 'Flights 2048');
+  await expect(search).toBeFocused();
+});
+
+test('a search limited to a list stays current after the scope button takes focus', async ({ app, device }) => {
+  await write(app, 'Trip\n  Flights 2049\nBills 2048');
+  await synced(app);
+  const other = await device();
+  await expectOutline(other, 'Trip\n  Flights 2049\nBills 2048');
+  await bullet(app, 'Trip').locator('.bullet').click();
+  await app.getByLabel('Search', { exact: true }).fill('2048');
+  await expectOutline(app, 'Bills 2048');
+  const only = app.getByRole('button', { name: 'Only in Trip' });
+  await only.click();
+  await expectOutline(app, '');
+  await caretIn(other, 'Flights');
+  await other.keyboard.press('Backspace');
+  await other.keyboard.type('8');
+  await synced(other);
+  await expectOutline(app, 'Flights 2048');
+  await expect(only).toHaveAttribute('aria-pressed', 'true');
+  await only.click();
+  await expectOutline(app, 'Trip\n  Flights 2048\nBills 2048');
+});
+
+test('another device cannot refresh a search out from under the caret', async ({ app, device }) => {
+  await write(app, 'Paris\n  Trip 2048\nFlights 2049\nShared 2048');
+  await synced(app);
+  const other = await device();
+  await expectOutline(other, 'Paris\n  Trip 2048\nFlights 2049\nShared 2048');
+  const search = app.getByLabel('Search', { exact: true });
+  await search.fill('2048');
+  await caretIn(app, 'Trip 2048');
+  await app.keyboard.press('Backspace');
+  await expectOutline(other, 'Paris\n  Trip 204\nFlights 2049\nShared 2048');
+  await caretIn(other, 'Flights');
+  await other.keyboard.press('Backspace');
+  await other.keyboard.type('8');
+  await caretIn(other, 'Shared');
+  await other.keyboard.type('!');
+  await synced(other);
+  await expect(bullet(app, 'Shared 2048!')).toBeVisible();
+  await expect.poll(() => focusedText(app)).toBe('Trip 204|');
+  await app.keyboard.type('9');
+  await expect.poll(() => focusedText(app)).toBe('Trip 2049|');
+  await expectOutline(other, 'Paris\n  Trip 2049\nFlights 2048\nShared 2048!');
+  await search.focus();
+  await expectOutline(app, 'Paris\n  Trip 2049\nFlights 2048\nShared 2048!');
+});
+
+test('confirmation of a local edit leaves an active search alone', async ({ app }) => {
+  await write(app, 'Trip 2048');
+  await synced(app);
+  const search = app.getByLabel('Search', { exact: true });
+  await search.fill('2048');
+  await expect(app.getByRole('status')).toContainText('1 found');
+  await app.context().setOffline(true);
+  await caretIn(app, 'Trip 2048');
+  await app.keyboard.press('Backspace');
+  await app.keyboard.type('9');
+  await search.focus();
+  await app.context().setOffline(false);
+  await synced(app);
+  // A fresh search announces a new count a second later.
+  await app.waitForTimeout(1300);
+  await expect(app.getByRole('status')).not.toContainText('found');
+  await expectOutline(app, 'Trip 2049');
 });
 
 test('two devices see each other’s edits within a moment', async ({ app, device }) => {

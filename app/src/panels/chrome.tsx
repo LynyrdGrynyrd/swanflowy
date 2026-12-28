@@ -25,16 +25,18 @@ const SYNC: Record<SyncState, [typeof CloudCheck, string]> = {
   offline: [CloudOff, 'Offline. Your edits are kept here and will sync later.'], 'signed-out': [CloudAlert, 'Not signed in'], error: [CloudAlert, 'Syncing failed'],
 };
 
-function syncDetail({ state, message, diskProblem, files, fileProblem }: ReturnType<typeof sync.get>, waiting: number, refused: number) {
+function syncDetail({ state, message, diskProblem, files, fileProblem, missingAfterRestore }: ReturnType<typeof sync.get>, waiting: number, refused: number) {
   // The last keystrokes are on their way for a moment.
   const sending = state === 'synced' && waiting > refused;
   const stuck = state === 'synced' && (refused > 0 || fileProblem !== '');
-  const bad = diskProblem !== '' || stuck;
+  const missing = missingAfterRestore.size;
+  const bad = diskProblem !== '' || stuck || (state === 'synced' && missing > 0);
   const [Icon, text] = SYNC[bad ? 'error' : state];
   const detail = diskProblem ? `This device can’t save your edits: ${diskProblem}`
     : sending ? 'Saving…'
     : stuck && refused ? `Your server did not accept ${refused} edit${refused > 1 ? 's' : ''}. They are kept on this device. Update the server, or shorten the text if it is very long.`
     : state === 'synced' && files ? `${files} attachment${files > 1 ? 's are' : ' is'} only on this device so far. ${fileProblem}`.trim()
+    : state === 'synced' && missing ? `Edits synced. ${missing} ${missing === 1 ? 'file' : 'files'} still missing after restore.`
     : `${text}${message && state !== 'synced' ? ` (${message})` : ''}${waiting && state !== 'local' ? ` ${waiting} edit${waiting > 1 ? 's' : ''} waiting.` : ''}`;
   return { Icon, detail, kind: bad ? 'error' : state, complete: state === 'synced' && !bad && !waiting && !files };
 }

@@ -301,6 +301,20 @@ test('Today says at once that reminders are off, and does not move when the phon
   await context.close();
 });
 
+test('a phone without a server can turn on reminders without asking for push status', async ({ page, server }) => {
+  await page.addInitScript(madeUpAndroid);
+  await page.goto(`${server.url}/#/`);
+  await page.getByRole('button', { name: 'Use it on this phone only for now' }).click();
+  const push: string[] = [];
+  page.on('request', (r) => { if (r.url().endsWith('/api/push')) push.push(r.method()); });
+  await page.goto(`${server.url}/#/settings`);
+  await page.getByRole('heading', { name: 'Reminders' }).click();
+  await page.getByRole('button', { name: 'Allow notifications' }).click();
+  await page.getByLabel('Also remind me earlier').selectOption('10 minutes');
+  expect((await handedOver(page)).at(-1)).toMatchObject({ ahead: 10 });
+  expect(push).toEqual([]);
+});
+
 test('the phone hands over its reminders when they change, and not by the clock', async ({ browser, server }) => {
   const context = await browser.newContext(devices['Pixel 7']);
   await context.addInitScript(madeUpAndroid);

@@ -298,10 +298,30 @@ another page or end Focus, and waits while you speak or play a recording. Songs 
 connection, for as long as there is room for them. The buttons of a lock screen or a headset work in a browser, but not in
 the Android app. The lock of the app covers the page, not the music.
 
-## Bring things over
+<a id="bring-things-over"></a>
 
-*Settings → Bring things over* imports into one new bullet, and changes nothing in the other app. A copy that Swanflowy
-made goes back to where everything was.
+## Import and restore
+
+For a Swanflowy ZIP, open *Settings → Import and restore → Restore from a Swanflowy ZIP*. Select *Choose the copy*.
+Review how many bullets will be added and how many of those belong in *Trash*. Canceling leaves the outline and
+files alone. If the outline changes while you read, choose the ZIP again to get a fresh count.
+
+Select *Restore from ZIP* to add missing bullets. Your existing words stay. Missing notes and attachments can
+be added to days and lists you already have. If all the new bullets belong in *Trash*, the app opens it.
+Choose *Restore* next to a list there to bring back the list and its contents. The *Undo* offered after a ZIP
+restore applies to new visible bullets. It leaves shared days, built-in lists and items already in *Trash* alone.
+
+If you sync, update the server before restoring a ZIP with the new app. Until then, edits wait on this device.
+After you reconnect, a list deleted on another device stays in *Trash*. A permanent deletion the device
+hadn't seen may leave some bullets only in the ZIP. Keep it until you have checked the result on another
+device, including the files you need.
+
+If a copy leaves files missing, the device where you restored it lists them even after you reload.
+Select *Use another ZIP* in the warning to open the restore controls. Choose a ZIP with those files to recover them without duplicating bullets. If you restored the
+files on another device, reconnect and use *Check files again*. This reads the missing files and, over https,
+checks that their contents match. Signing out clears the warning on this device.
+
+Imports from other apps go into a new bullet and change nothing in the other app.
 
 - **Todoist**: open tasks with projects, sections, subtasks, dates, repeats, priorities, labels and comments. Not
   completed tasks, attachments (they become links) and reminders at another time than the task itself.

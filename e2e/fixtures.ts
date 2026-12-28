@@ -298,3 +298,5 @@ export async function part(page: Page, title: string) {
 }
 
 export const inMenu = (page: Page, command: string) => page.getByRole('menuitemradio', { name: command }).or(page.getByRole('menuitem', { name: command })).first();
+
+export const confirmCopy = (page: Page) => page.getByRole('dialog').getByRole('button', { name: 'Restore from ZIP' }).click();

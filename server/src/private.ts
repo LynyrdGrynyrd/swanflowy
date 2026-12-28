@@ -33,6 +33,8 @@ export function without(o: Outline, pages: readonly string[]): Outline {
     nextRequest: refuse,
     hasPending: refuse,
     runImport: refuse,
+    isPreview: refuse,
+    purgedAt: refuse,
   } satisfies Partial<Outline>;
   return Object.create(o, Object.getOwnPropertyDescriptors(open)) as Outline;
 }

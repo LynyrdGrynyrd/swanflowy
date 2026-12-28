@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
-import { addTo, checkIn, GOALS, IDEAS, INBOX, insertTrees, KINDS, MOMENTS, NOTES, Outline, PRIVATE, ROOT, SYNC_VERSION, VALUES, type Node } from '@swanflowy/core';
-import { attach, bullet, caretIn, exchange, expect, HERE, outlineOf, synced, test as base, TestServer, write } from './fixtures.ts';
+import { addTo, blankNode, checkIn, GOALS, IDEAS, INBOX, insertTrees, KINDS, MOMENTS, NOTES, Outline, PRIVATE, ROOT, SYNC_VERSION, VALUES, type Node } from '@swanflowy/core';
+import { makeZip } from '../app/test/make-zip.ts';
+import { attach, bullet, caretIn, choose, confirmCopy, exchange, expect, HERE, outlineOf, part, synced, test as base, TestServer, write } from './fixtures.ts';
 
 // Phones keep their app until they are updated, and one that was offline for weeks still has edits from then.
 
@@ -41,6 +42,45 @@ const stored = (page: Page, what: 'nodes' | 'ops') => page.evaluate((what) => ne
 
 /** Which build of the app a page runs. */
 const app = (page: Page) => page.locator('script[src]').getAttribute('src');
+
+test.describe('ZIP restore with an older server', () => {
+  test.use({ age: 1 });
+  test('the whole restore waits through a restart and syncs into Trash after the server upgrade', async ({ device, server }) => {
+    await server.stop();
+    server.builtIn.app = HERE;
+    await server.start();
+    const phone = await device();
+    const update = () => expect(phone.locator('.sync')).toHaveAttribute('aria-label', /server still runs version/);
+    await update();
+    await phone.goto(server.url + '/#/settings');
+    await part(phone, 'Import and restore');
+    await phone.getByText('Restore from a Swanflowy ZIP').click();
+    const nodes = [
+      blankNode('trip', ROOT, 'a0', { text: 'Old trip', deleted: Date.now() }),
+      blankNode('train', 'trip', 'a0', { text: 'Train times' }),
+    ];
+    const buffer = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }) });
+    await choose(phone, () => phone.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'trip.zip', mimeType: 'application/zip', buffer });
+    await confirmCopy(phone);
+    await expect.poll(async () => (await stored(phone, 'ops')).length).toBe(2);
+    await phone.reload();
+    await update();
+    await expect(phone.locator('.entry')).toContainText('Old trip');
+    expect(await stored(phone, 'ops')).toHaveLength(2);
+
+    await server.stop();
+    server.builtIn.server = HERE;
+    await server.start();
+    await phone.reload();
+    await synced(phone);
+    await expect.poll(async () => (await stored(phone, 'ops')).length).toBe(0);
+    const reader = new Outline();
+    await exchange(reader, await device(), server);
+    expect(reader.children(ROOT)).toEqual([]);
+    expect(reader.trash().map((n) => n.id)).toEqual(['trip']);
+    expect(reader.get('train')).toMatchObject({ parent: 'trip', text: 'Train times', deleted: null });
+  });
+});
 
 test('an update keeps an offline edit, its file and a draft that belongs only to this device', async ({ server, device }) => {
   const phone = await device();

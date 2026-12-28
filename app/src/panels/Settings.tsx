@@ -15,7 +15,7 @@ import { Links } from './Links.tsx';
 import { LubeLogger } from './LubeLogger.tsx';
 import { copies } from './OnlyHere.tsx';
 import { Paperless } from './Paperless.tsx';
-import { Attention, Later, NoAnswer, Part, ServerPart, useAttempt, useDevice, useServer } from './Part.tsx';
+import { Attention, Later, NoAnswer, Part, ServerPart, useAttempt, useDevice, useServer, type OnServer } from './Part.tsx';
 import { SigningIn } from './SigningIn.tsx';
 import { Clipper, Export } from './Transfer.tsx';
 import { VoiceNotes } from './VoiceNotes.tsx';
@@ -26,7 +26,7 @@ export function SettingsPage() {
   const state = useStore(sync, (s) => s.state);
   const hasServer = state !== 'local';
   const { last, missing } = useStore(copies, (s) => s);
-  const lastCopy = last ? `Last copy ${describeMoment(last, false)}` : 'No copy yet';
+  const lastCopy = last ? `Last prepared ${describeMoment(last, false)}` : 'No copy prepared yet';
   useEffect(() => () => ui.set({ part: '' }), []);
   const themes: Record<Theme, string> = { auto: 'Like the device', light: 'Light', dark: 'Dark' };
   return (
@@ -37,7 +37,7 @@ export function SettingsPage() {
           <Part title="Your server" now="Not connected">
             {() => (
               <>
-                <p>Your outline is only on this phone. Connect it to your server to reach it from other devices; what you have here is added to it.</p>
+                <p>Your outline is only on this phone. Connecting adds it to your server so you can use it on your other devices.</p>
                 <ConnectForm />
               </>
             )}
@@ -52,7 +52,7 @@ export function SettingsPage() {
             </div>
           )}
         </Part>
-        <Reminders />
+        {hasServer ? <ServerReminders /> : <Reminders />}
         <DraftRecovery />
         {isNative && <AddAnywhere />}
         {isNative && <Lock />}
@@ -61,7 +61,7 @@ export function SettingsPage() {
       <Group title="Your data">
         {hasServer && <Backups />}
         <Part title="Copy and export" now={missing ? <Attention /> : hasServer ? undefined : lastCopy}>{() => <Export />}</Part>
-        <Part title="Bring things over">{() => <Later load={() => import('./BringOver.tsx')}>{({ BringOver }) => <BringOver hasServer={hasServer} />}</Later>}</Part>
+        <Part title="Import and restore">{() => <Later load={() => import('./BringOver.tsx')}>{({ BringOver }) => <BringOver hasServer={hasServer} />}</Later>}</Part>
         {hasServer && <Part title="Other services" now="Calendars, weather, voice…" holds={['Calendars', 'Weather', 'Links', 'Voice notes', 'LubeLogger', 'Paperless']}>{() => <OtherServices />}</Part>}
       </Group>
       {hasServer && (
@@ -99,11 +99,16 @@ function ServerVersion() {
   return now === undefined ? null : now ? `, on a server with ${now.version}` : ', no connection to the server';
 }
 
-function Reminders() {
-  const [permission = 'unknown', setPermission] = useDevice(permissionState);
-  const { now: push, load } = useServer<PushStatus>('/api/push');
+function ServerReminders() {
+  const server = useServer<PushStatus>('/api/push');
   // Just after the start, the server may not have been told yet.
-  useEffect(() => void tellServer().then(load), []);
+  useEffect(() => void tellServer().then(server.load), []);
+  return <Reminders server={server} />;
+}
+
+function Reminders({ server }: { server?: OnServer<PushStatus> }) {
+  const [permission = 'unknown', setPermission] = useDevice(permissionState);
+  const push = server?.now;
   const inBrowser = push && push.on ? 'On, also when Swanflowy is closed, as long as this browser is running.' : 'On, while Swanflowy is open in this browser. The Android app also notifies you when it is closed.';
   const text: Record<Permission, string> = {
     unknown: '', granted: isNative ? 'On. This phone notifies you at the time you set, even without a connection.' : inBrowser,
@@ -114,8 +119,7 @@ function Reminders() {
   const problem = permission === 'granted' && push && push.problem;
   const allow = async () => {
     setPermission(await askPermission());
-    await tellServer();
-    load();
+    if (server) await tellServer().then(server.load);
   };
   const now = { unknown: null, granted: 'On', inexact: 'On, may be late', ask: 'Off', denied: 'Off', unavailable: 'Off' }[permission];
   return (
@@ -228,15 +232,14 @@ function Devices() {
 
 function Backups() {
   const { now } = useServer<BackupStatus>('/api/backups');
-  const when = (at: number | null) => (at === null ? 'not yet' : describeMoment(at));
   return (
-    <ServerPart title="Backups" value={now} now={({ second }) => (second ? 'On two disks' : 'On one disk')}>
+    <ServerPart title="Backups" value={now} now={({ second }) => (second ? 'Second folder set' : 'On one disk')}>
       {({ problem, made, second }) => (
         <>
           {problem && <p className="error" role="alert">{problem}</p>}
-          <p>Your server makes one every night. Last checked: {when(made)}.</p>
-          {second ? <p>A copy goes to the second disk. Last copied: {when(second.copied)}.</p> : (
-            <p>They are on the same disk as the outline, so when that disk breaks, both are gone. <a href="https://github.com/LynyrdGrynyrd/swanflowy#backups" target="_blank" rel="noreferrer">How to add a second disk</a></p>
+          <p>Your server backs up the outline every night. {made === null ? 'No backup checked yet.' : `Last checked ${describeMoment(made)}.`}</p>
+          {second ? <p>{second.copied === null ? 'Nothing copied to the second folder yet.' : `Last copied to the second folder ${describeMoment(second.copied)}.`} Make sure that folder is on another disk.</p> : (
+            <p>These backups are on the same disk as your outline. A disk failure would erase both. <a href="https://github.com/LynyrdGrynyrd/swanflowy#backups" target="_blank" rel="noreferrer">How to add a second disk</a></p>
           )}
         </>
       )}

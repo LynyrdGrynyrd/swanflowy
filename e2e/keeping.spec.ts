@@ -155,7 +155,7 @@ test('the week is planned on one page, and the next one begins there', async ({ 
 test('the journal goes to a spreadsheet, and comes back from it', async ({ app, server }) => {
   const settings = async (title: string) => { await app.goto(`${server.url}/#/settings`); await part(app, title); };
   const load = async (csv: string) => {
-    await settings('Bring things over');
+    await settings('Import and restore');
     await app.locator('summary', { hasText: 'A journal, from a spreadsheet' }).click();
     await choose(app, () => app.getByRole('button', { name: 'Import a journal' }).click(), { name: 'journal.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
   };

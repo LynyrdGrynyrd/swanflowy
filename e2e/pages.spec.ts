@@ -58,15 +58,17 @@ test('a check-in that is in use only offers what its numbers still mean somethin
   await press(app, 'New check-in');
   await press(app, 'Exercise');
   await press(app, 'Add');
-  const kinds = async (name: string) => {
+  const expectKinds = async (name: string, kinds: string[]) => {
     if (await app.getByRole('button', { name, exact: true }).and(app.locator('.chips button')).count()) await app.locator('.chips').getByRole('button', { name, exact: true }).click();
     await press(app, `${name}, change it`);
-    const all = await app.getByRole('dialog').getByRole('radio').allTextContents();
-    await press(app, 'Cancel');
-    return all;
+    const dialog = app.getByRole('dialog', { name: `Change ${name}`, exact: true });
+    // The editor loads on demand. An absent dialog would also have no choices.
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('radio')).toHaveText(kinds);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
   };
-  expect(await kinds('Drinks')).toEqual(['Did it', 'How many', 'How much']);
-  expect(await kinds('Mood')).toEqual([]);
+  await expectKinds('Drinks', ['Did it', 'How many', 'How much']);
+  await expectKinds('Mood', []);
   // Minutes of a week add up to the goal.
   await go(app, '#/today');
   await press(app, 'Exercise');
@@ -168,6 +170,7 @@ test('trends and goals: by the week and the month, in a row, and how it is going
   await press(app, 'Mood: good');
   for (const n of [0, 1, 2]) {
     await go(app, '#/journal');
+    await expect(app.locator('[data-day]').first()).toBeVisible();
     const cell = app.locator(`[data-day="${formatDate(addDays(new Date(), -n))}"]`);
     if (!(await cell.count())) await press(app, 'Previous month');
     await cell.click();
@@ -388,7 +391,7 @@ test('a page as one file, for somebody without Swanflowy', async ({ app, browser
   await app.locator('.title .more').click();
   const [saved] = await Promise.all([app.waitForEvent('download'), app.getByRole('menuitem', { name: 'Share as a file' }).click()]);
   expect(saved.suggestedFilename()).toBe('Weekend.html');
-  await expect(app.locator('.toast')).toContainText('Any browser opens it');
+  await expect(app.locator('.toast')).toContainText('File prepared. Check your downloads. Any browser opens it');
 
   const file = info.outputPath(saved.suggestedFilename());
   await saved.saveAs(file);
@@ -450,7 +453,7 @@ test('years with somebody: everything in full size, in a folder with a page that
     return { folder, names };
   };
   const { folder, names } = await save(app);
-  await expect(app.locator('.toast')).toHaveText('Saved to your downloads. Unpack it, then open the page in it.');
+  await expect(app.locator('.toast')).toHaveText('File prepared. Check your downloads. Unpack it, then open the page in it.');
   const today = formatDate(new Date());
   expect(names).toEqual(['Kim.html', `files/${today} 001 100% #1_.png`, `files/${today} 002 100% #1_.png`, `files/${today} 003 laugh.wav`, `files/${today} 004 .._plan.pdf`]);
   // The photo is the one that was taken, not a smaller copy.
@@ -485,7 +488,7 @@ test('years with somebody: everything in full size, in a folder with a page that
   await expect(bullet(laptop, 'First tooth').locator('img')).toHaveCount(2);
   await laptop.context().setOffline(true);
   const second = await save(laptop);
-  await expect(laptop.locator('.toast')).toHaveText('Saved to your downloads. Unpack it, then open the page in it. 2 files are not in it: not on this device. What is completed is not in it, because it is hidden.');
+  await expect(laptop.locator('.toast')).toHaveText('File prepared. Check your downloads. Unpack it, then open the page in it. 2 files are not in it: not on this device. What is completed is not in it, because it is hidden.');
   expect(second.names).toHaveLength(3);
   const html = await readFile(resolve(second.folder, 'Kim.html'), 'utf8');
   expect(html).toContain('laugh.wav is not included');
@@ -498,4 +501,31 @@ test('years with somebody: everything in full size, in a folder with a page that
   await laptop.getByRole('menuitem', { name: 'Share as a file' }).click();
   await press(laptop, everything);
   await expect(laptop.locator('.toast')).toHaveText('That is more than 4 GB, too much for one file. Share a part of it.');
+});
+
+test('Journal, Trends and Settings still open offline on their first visit', async ({ app }) => {
+  await synced(app);
+  await app.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await app.context().setOffline(true);
+  const heading = (name: string) => app.getByRole('heading', { level: 1, name, exact: true });
+  await go(app, '#/journal');
+  await expect(heading('Journal')).toBeFocused();
+  await press(app, 'Mood');
+  await press(app, 'New check-in');
+  const editor = app.getByRole('dialog', { name: 'New check-in' });
+  await expect(editor).toBeVisible();
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await expect(app.getByRole('button', { name: 'New check-in' })).toBeFocused();
+  await press(app, 'Mood: good');
+  await press(app, 'Trends');
+  await expect(heading('Trends')).toBeFocused();
+  await expect(app.locator('.trend h2')).toHaveText('Mood');
+  await go(app, '#/settings');
+  await expect(heading('Settings')).toBeFocused();
+  await app.getByRole('heading', { name: 'Appearance' }).click();
+  await expect(app.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+  await go(app, '#/journal');
+  await expect(app.getByRole('button', { name: 'Mood: good' })).toHaveAttribute('aria-pressed', 'true');
+  await app.context().setOffline(false);
+  await synced(app);
 });

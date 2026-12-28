@@ -26,8 +26,8 @@ describe('a copy of everything', () => {
   it('makes a new device the same as the old one', () => {
     const old = build();
     const o = new Outline();
-    const { drafts, bullets, damaged } = fromCopy(o, toCopy(old));
-    expect([bullets, damaged]).toEqual([old.all().length, 0]);
+    const { drafts, bullets, damaged, inTrash, blocked } = fromCopy(o, toCopy(old));
+    expect([bullets, damaged, inTrash, blocked]).toEqual([old.all().length, 0, 1, 0]);
     o.run(drafts);
     expect(all(o)).toBe(all(old));
     expect(o.trash().map((n) => n.text)).toEqual(['Old']);
@@ -43,7 +43,7 @@ describe('a copy of everything', () => {
     o.run([{ t: 'text', id: trip, f: 'text', base: 'Trip', v: 'Trip to Oslo' }]);
     o.run(remove(o, [find(o, 'Milk').id]));
     const before = all(o);
-    expect(fromCopy(o, copy)).toEqual({ drafts: [], bullets: 0, damaged: 0 });
+    expect(fromCopy(o, copy)).toEqual({ drafts: [], bullets: 0, damaged: 0, inTrash: 0, blocked: 0 });
     // Deleted for good it has to come back under another name, and what points to it has to follow.
     for (const id of [find(o, 'House').id, trip]) {
       o.run(remove(o, [id]));
@@ -110,10 +110,11 @@ describe('a copy of everything', () => {
     expect(damaged).toBe(4); // with the mirror, which would show nothing
     expect(all(o)).toContain('- Boat');
     // Two that are inside each other have no place, and must not hang the app.
-    const [a, b] = data.nodes;
+    const [a, b] = JSON.parse(toCopy(old)).nodes;
     Object.assign(a, { parent: b.id });
     Object.assign(b, { parent: a.id });
-    fromCopy(new Outline(), JSON.stringify(data));
+    const cycle = fromCopy(new Outline(), JSON.stringify({ ...data, nodes: [a, b] }));
+    expect(cycle).toMatchObject({ drafts: [], damaged: 2 });
     for (const wrong of ['', 'null', '[]', '{"app":"other","copy":1,"nodes":[]}']) expect(() => fromCopy(o, wrong)).toThrow('not a copy');
     expect(() => fromCopy(o, '{"app":"swanflowy","copy":2,"nodes":[]}')).toThrow('newer version');
   });

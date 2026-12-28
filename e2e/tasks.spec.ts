@@ -58,6 +58,23 @@ test('quick add shows the destination before saving at double text size on a sma
   await expect(box(phone).getByRole('button', { name: 'Add', exact: true })).toBeInViewport({ ratio: 1 });
 });
 
+test('quick add keeps the date, destination and Add in view above a phone keyboard with large text', async ({ device }) => {
+  const phone = await device({ ...devices['Pixel 7'], viewport: { width: 320, height: 640 } });
+  await phone.evaluate(() => document.documentElement.style.setProperty('--size', '32px'));
+  await phone.getByRole('button', { name: 'Quick add' }).last().tap();
+  await phone.setViewportSize({ width: 320, height: 340 });
+  await field(phone).fill('Call Sam next Friday at 9');
+  const add = box(phone).getByRole('button', { name: 'Add', exact: true });
+  // Check before tapping. A tap can scroll a hidden button into view.
+  await expect(add).toBeInViewport({ ratio: 1 });
+  await expect(box(phone).getByRole('button', { name: 'Goes to Inbox' })).toBeInViewport({ ratio: 1 });
+  await expect(box(phone).locator('.chips button')).toBeInViewport({ ratio: 1 });
+  await expect(field(phone)).toBeInViewport({ ratio: 1 });
+  await expect(field(phone)).toBeFocused();
+  await add.tap();
+  await expect(box(phone).getByRole('status')).toContainText('Added to Inbox');
+});
+
 test('quick add says which date it understood once the typing is over, and at once where it went', async ({ device }) => {
   const phone = await device(devices['Pixel 7']);
   await phone.getByRole('button', { name: 'Quick add' }).last().tap();

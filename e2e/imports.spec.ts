@@ -1,13 +1,147 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { blankNode, ordersBetween, ROOT } from '@swanflowy/core';
+import type { Page } from '@playwright/test';
+import { blankNode, DAY, ordersBetween, ROOT } from '@swanflowy/core';
 import { readZip } from '../app/src/data/zip.ts';
 import { makeZip } from '../app/test/make-zip.ts';
-import { attach, bullet, choose, expect, expectOutline, outlineOf, part, PASSWORD, PNG, synced, test, TestServer, write } from './fixtures.ts';
+import { attach, bullet, caretIn, choose, confirmCopy, expect, expectOutline, outlineOf, part, PASSWORD, PNG, synced, test, TestServer, write } from './fixtures.ts';
+
+test('an incomplete restore keeps the missing files in view until a good copy repairs them', async ({ app, server }) => {
+  const text = 'Trip receipt';
+  const hash = createHash('sha256').update(text).digest('hex');
+  const file = { id: 'receipt', hash, name: 'receipt.txt', type: 'text/plain', size: text.length };
+  const nodes = [blankNode('trip', ROOT, 'a0', { text: 'Trip', files: [file] })];
+  const warning = app.locator('.banner[role=alert]');
+  const restore = async (files: Record<string, string>) => {
+    if (await warning.isVisible()) {
+      await warning.getByRole('button', { name: 'Use another ZIP' }).click();
+      await expect(app.getByRole('button', { name: 'Choose the copy' })).toBeFocused();
+    } else {
+      await app.goto(server.url + '/#/settings');
+      await part(app, 'Import and restore');
+      await app.getByText('Restore from a Swanflowy ZIP').click();
+    }
+    const buffer = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }), ...files });
+    await choose(app, () => app.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'copy.zip', mimeType: 'application/zip', buffer });
+    await confirmCopy(app);
+  };
+  await restore({});
+  await expect(app.locator('.toast')).toContainText('1 file was not in it');
+  await expect(warning).toContainText('receipt.txt');
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 file still missing/);
+  await app.reload();
+  await expect(warning).toContainText('receipt.txt');
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 file still missing/);
+  await caretIn(app, 'Trip');
+  await app.keyboard.press('Control+Shift+Backspace');
+  await expect(warning).toContainText('File in the trash');
+  await expect(warning).not.toContainText('receipt.txt');
+  await app.keyboard.press('Control+z');
+  await expect(warning).toContainText('receipt.txt');
+  expect((await app.request.get(server.url + '/api/files/' + hash)).status()).toBe(404);
+  await restore({ [`files/${hash}/receipt.txt`]: text });
+  await expect(app.locator('.toast')).toContainText('Brought back 1 file');
+  await synced(app);
+  await expect(warning).toHaveCount(0);
+  expect(await (await app.request.get(server.url + '/api/files/' + hash)).text()).toBe(text);
+  await app.goto(server.url + '/#/');
+  await app.reload();
+  await synced(app);
+  await expect(warning).toHaveCount(0);
+  await expectOutline(app, 'Trip');
+});
+
+test('a file in another copy can already be on the server or arrive later', async ({ app, server }) => {
+  const files = ['One', 'Two'].map((text) => ({
+    id: text, name: text + '.txt', type: 'text/plain', size: text.length, hash: createHash('sha256').update(text).digest('hex'),
+  }));
+  const upload = async (i: number) => {
+    const file = files[i]!;
+    const answer = await app.request.put(server.url + '/api/files/' + file.hash, { headers: { 'x-swanflowy': '1' }, data: file.id });
+    expect(answer.ok()).toBe(true);
+  };
+  await upload(0);
+  const nodes = [blankNode('trip', ROOT, 'a0', { text: 'Trip', files })];
+  const buffer = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }) });
+  await app.goto(server.url + '/#/settings');
+  await part(app, 'Import and restore');
+  await app.getByText('Restore from a Swanflowy ZIP').click();
+  await choose(app, () => app.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'partial.zip', mimeType: 'application/zip', buffer });
+  await confirmCopy(app);
+  const warning = app.locator('.banner[role=alert]');
+  await expect(warning).toContainText('Two.txt');
+  await expect(warning).not.toContainText('One.txt');
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 file still missing/);
+  await warning.getByRole('button', { name: 'Check files again' }).click();
+  await expect(app.locator('.toast')).toContainText('still missing');
+  await upload(1);
+  // A successful response, even one of the expected size, need not be the right file.
+  const path = '**/api/files/' + files[1]!.hash;
+  await app.route(path, (r) => r.fulfill({ body: 'bad' }));
+  await warning.getByRole('button', { name: 'Check files again' }).click();
+  await expect(warning.getByRole('button', { name: 'Check files again' })).toBeEnabled();
+  await expect(warning).toContainText('Two.txt');
+  await app.unroute(path);
+  await warning.getByRole('button', { name: 'Check files again' }).click();
+  await expect(warning).toHaveCount(0);
+  await app.reload();
+  await synced(app);
+  await expect(warning).toHaveCount(0);
+  await expectOutline(app, 'Trip');
+});
+
+test('missing filenames in Private stay out of the global restore warning', async ({ app, server }) => {
+  const hash = createHash('sha256').update('file').digest('hex');
+  const file = { id: 'note', name: 'private-note.txt', type: 'text/plain', size: 4, hash };
+  const nodes = [blankNode('private', ROOT, 'a0', { text: 'Private' }), blankNode('note', 'private', 'a0', { text: 'Note', files: [file] })];
+  const buffer = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }) });
+  await app.goto(server.url + '/#/settings');
+  await part(app, 'Import and restore');
+  await app.getByText('Restore from a Swanflowy ZIP').click();
+  await choose(app, () => app.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'partial.zip', mimeType: 'application/zip', buffer });
+  await confirmCopy(app);
+  const warning = app.locator('.banner[role=alert]');
+  await expect(warning).toContainText('File in Private');
+  await app.reload();
+  await expect(warning).toContainText('File in Private');
+  await expect(warning).not.toContainText('private-note.txt');
+  // A new ZIP has the same missing file. Its warning must not disclose the name either.
+  await app.goto(server.url + '/#/settings');
+  await part(app, 'Copy and export');
+  await app.getByRole('button', { name: 'Save a copy' }).click();
+  const incomplete = app.locator('.part [role=alert]');
+  await expect(incomplete).toContainText('File in Private');
+  await expect(incomplete).not.toContainText('private-note.txt');
+});
+
+test('a failed write of the missing-file warning does not turn an import into a retry', async ({ app, server }) => {
+  const hash = createHash('sha256').update('file').digest('hex');
+  const file = { id: 'note', name: 'note.txt', type: 'text/plain', size: 4, hash };
+  const nodes = [blankNode('trip', ROOT, 'a0', { text: 'Trip', files: [file] })];
+  const buffer = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }) });
+  await app.goto(server.url + '/#/settings');
+  await part(app, 'Import and restore');
+  await app.getByText('Restore from a Swanflowy ZIP').click();
+  await app.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === 'meta' && key === 'missingAfterRestore') throw new DOMException('Full', 'QuotaExceededError');
+      return put.call(this, value, key);
+    };
+  });
+  await choose(app, () => app.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'partial.zip', mimeType: 'application/zip', buffer });
+  await confirmCopy(app);
+  await expect(app.locator('.toast')).toContainText('Brought back 1 bullet');
+  await expect(app.locator('.banner[role=alert]')).toContainText('Keep this page open');
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 file still missing/);
+  await expectOutline(app, 'Trip');
+  await app.reload();
+  await expectOutline(app, 'Trip');
+});
 
 test('a slow outline file shows that it is being read and cannot be chosen twice', async ({ app, server }) => {
   await app.goto(`${server.url}/#/settings`);
-  await part(app, 'Bring things over');
+  await part(app, 'Import and restore');
   await app.getByText('From WorkFlowy').click();
   await app.evaluate(() => {
     const read = File.prototype.text;
@@ -27,7 +161,7 @@ test('a slow outline file shows that it is being read and cannot be chosen twice
 test('cancel a slow file, then import another and undo just that file', async ({ app, server }) => {
   await write(app, 'Here already');
   await app.goto(`${server.url}/#/settings`);
-  await part(app, 'Bring things over');
+  await part(app, 'Import and restore');
   await app.getByText('From WorkFlowy').click();
   await app.evaluate(() => {
     const read = File.prototype.text;
@@ -54,7 +188,7 @@ test('cancel a slow file, then import another and undo just that file', async ({
 
 test('a large OPML import can be stopped while preparing the bullets', async ({ app, server }) => {
   await app.goto(`${server.url}/#/settings`);
-  await part(app, 'Bring things over');
+  await part(app, 'Import and restore');
   await app.getByText('From WorkFlowy').click();
   await app.evaluate(() => {
     // Act on the first progress update, even if preparation finishes before a Playwright click.
@@ -82,7 +216,7 @@ test('an offline import restores earlier edits if the browser dropped storage', 
   await app.context().setOffline(true);
   await write(app, 'Unsynced');
   await app.goto(`${server.url}/#/settings`);
-  await part(app, 'Bring things over');
+  await part(app, 'Import and restore');
   await app.getByText('From WorkFlowy').click();
   const cdp = await app.context().newCDPSession(app);
   await cdp.send('Storage.clearDataForOrigin', { origin: server.url, storageTypes: 'indexeddb' });
@@ -105,7 +239,7 @@ test('a saved import reaches a second tab offline, and skips copying the file wh
   await synced(app);
   const load = async (name: string) => {
     await app.goto(`${server.url}/#/settings`);
-    await part(app, 'Bring things over');
+    await part(app, 'Import and restore');
     await app.getByText('From WorkFlowy').click();
     const button = app.getByRole('button', { name: 'Import OPML or text' });
     const file = '<opml><body><outline text="Letters" _collapsed="true">' + '<outline text="Map"/>'.repeat(1200) + '</outline></body></opml>';
@@ -133,7 +267,7 @@ test('import a Google Keep export as it is, pictures included', async ({ app, se
     'Takeout/Keep/Shop.json': note({ title: 'Shop', isPinned: true, listContent: [{ text: 'milk', isChecked: true }, { text: 'bread', isChecked: false }] }),
   });
   await app.goto(`${server.url}/#/settings`);
-  await part(app, 'Bring things over');
+  await part(app, 'Import and restore');
   await app.getByText('From Google Keep').click();
   await choose(app, () => app.getByRole('button', { name: 'Choose the export' }).click(), { name: 'takeout.zip', mimeType: 'application/zip', buffer: zip });
   await expect(app.locator('.toast')).toContainText('Imported 2 notes');
@@ -160,7 +294,7 @@ test('Keep names a missing photo on its note, and can find it in a second archiv
   };
   const load = async (files: typeof takeout[]) => {
     await app.goto(`${server.url}/#/settings`);
-    await part(app, 'Bring things over');
+    await part(app, 'Import and restore');
     await app.getByText('From Google Keep').click();
     await choose(app, () => app.getByRole('button', { name: 'Choose the export' }).click(), files);
   };
@@ -200,7 +334,7 @@ test('import from Todoist, and take it back', async ({ app, server }) => {
     } });
   });
   await app.goto(`${server.url}/#/settings`);
-  await part(app, 'Bring things over');
+  await part(app, 'Import and restore');
   await app.getByText('From Todoist', { exact: true }).click();
   await app.getByLabel('API token').fill('secret-token');
   await app.getByRole('button', { name: 'Import from Todoist' }).click();
@@ -221,8 +355,8 @@ test('import a journal from a spreadsheet, into the days that are there', async 
   await app.keyboard.press('Control+Enter');
   const load = async (csv: string) => {
     await app.goto(`${server.url}/#/settings`);
-    const over = app.locator('.part', { hasText: 'Bring things over' });
-    if ((await over.getAttribute('open')) === null) await part(app, 'Bring things over');
+    const over = app.locator('.part', { hasText: 'Import and restore' });
+    if ((await over.getAttribute('open')) === null) await part(app, 'Import and restore');
     const kind = over.locator('details', { hasText: 'A journal, from a spreadsheet' });
     if ((await kind.getAttribute('open')) === null) await kind.locator('summary').click();
     await choose(app, () => app.getByRole('button', { name: 'Import a journal' }).click(), { name: 'journal.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
@@ -270,6 +404,17 @@ test('a bookmark saves the page you are reading', async ({ app, server }) => {
   await synced(added);
 });
 
+test('preparing a copy cannot confirm that a browser kept the download', async ({ device, server }) => {
+  const app = await device({ acceptDownloads: false });
+  await write(app, 'Trip');
+  await app.goto(server.url + '/#/settings');
+  await part(app, 'Copy and export');
+  const [download] = await Promise.all([app.waitForEvent('download'), app.getByRole('button', { name: 'Save a copy' }).click()]);
+  expect(await download.failure()).toBeTruthy();
+  await expect(app.locator('.toast')).toHaveText('Copy prepared. Check your downloads.');
+  expect(await app.evaluate(() => localStorage.getItem('swanflowy.lastComplete'))).toBeNull();
+});
+
 test('a copy of everything brings back what was lost, photos too', async ({ app, server }) => {
   await write(app, `
     Trip
@@ -282,7 +427,7 @@ test('a copy of everything brings back what was lost, photos too', async ({ app,
   await part(app, 'Copy and export');
   const [saved] = await Promise.all([app.waitForEvent('download'), app.getByRole('button', { name: 'Save a copy' }).click()]);
   expect(saved.suggestedFilename()).toMatch(/^swanflowy-\d{4}-\d\d-\d\d\.zip$/);
-  await expect(app.locator('.toast')).toHaveText(/Saved a copy of everything/);
+  await expect(app.locator('.toast')).toHaveText('Copy prepared. Check your downloads.');
   const copy = { name: 'copy.zip', mimeType: 'application/zip', buffer: readFileSync(await saved.path()) };
 
   // Another server, with something of its own.
@@ -291,19 +436,22 @@ test('a copy of everything brings back what was lost, photos too', async ({ app,
   try {
     const context = await app.context().browser()!.newContext();
     const other = await context.newPage();
+    await other.setViewportSize({ width: 360, height: 740 });
     await context.request.post(`${empty.url}/api/setup`, { data: { password: PASSWORD, code: empty.code, device: 'New' }, headers: { 'x-swanflowy': '1' } });
     await other.goto(`${empty.url}/#/`);
     await other.waitForSelector('.outline');
     await write(other, 'Mine');
     const bring = async () => {
       await other.goto(`${empty.url}/#/settings`);
-      await part(other, 'Bring things over');
-      await other.getByText('From a copy of Swanflowy').click();
+      await part(other, 'Import and restore');
+      await other.getByText('Restore from a Swanflowy ZIP').click();
       await choose(other, () => other.getByRole('button', { name: 'Choose the copy' }).click(), copy);
+      await confirmCopy(other);
     };
     await bring();
     await expect(other.locator('.toast')).toContainText('Brought back 3 bullets');
-    await other.goto(`${empty.url}/#/`);
+    await expect(bullet(other, 'Trip')).toBeVisible();
+    await other.reload();
     await expect.poll(async () => (await outlineOf(other)).sort()).toEqual(['  Pack', 'House', 'Mine', 'Trip']);
     await expect(bullet(other, 'Pack').locator('img')).toBeVisible();
     await bring();
@@ -314,7 +462,7 @@ test('a copy of everything brings back what was lost, photos too', async ({ app,
   }
 });
 
-test('a partial copy keeps the last complete date and can be tried again after reconnecting', async ({ app, server, device }) => {
+test('a partial copy keeps the previous preparation date and can be tried again after reconnecting', async ({ app, server, device }) => {
   const save = async (name: string) => {
     const [download] = await Promise.all([app.waitForEvent('download'), app.getByRole('button', { name, exact: true }).click()]);
     return readZip(new Blob([new Uint8Array(readFileSync(await download.path()))]));
@@ -346,16 +494,18 @@ test('a partial copy keeps the last complete date and can be tried again after r
   await app.reload();
   await part(app, 'Copy and export');
   await expect(app.locator('.part [role=alert]')).toContainText('1 file missing');
-  await expect(app.locator('.part [role=alert]')).toContainText('Last complete copy');
+  await expect(app.locator('.part [role=alert]')).toContainText('Earlier copy prepared');
+  await expect(app.locator('.part [role=alert]')).toContainText('Check your downloads');
+  await expect(app.locator('.part [role=alert]')).not.toContainText('Last complete copy');
   const complete = await save('Try again');
   expect(await (await complete.find((e) => e.name.endsWith('/receipt.txt'))!.read()).text()).toBe('receipt');
   expect(await date()).toBeGreaterThan(last);
   await expect(app.locator('.part [role=alert]')).toHaveCount(0);
 });
 
-test('a phone with no server keeps asking after a canceled or incomplete copy', async ({ page, server }) => {
+async function phoneOnly(page: Page, server: TestServer, cancelFirst = false) {
   await page.setViewportSize({ width: 360, height: 740 });
-  await page.addInitScript(() => {
+  await page.addInitScript((cancelFirst) => {
     const methods = ['addListener', 'schedule', 'connect', 'answered', 'permission', 'speech', 'setStyle', 'lock', 'ways', 'rmdir', 'writeFile', 'share']
       .map((name) => ({ name, rtype: name === 'addListener' ? 'callback' : 'promise' }));
     Object.assign(window, {
@@ -365,26 +515,68 @@ test('a phone with no server keeps asking after a canceled or incomplete copy', 
         nativeCallback: () => Promise.resolve('id'),
         nativePromise: async (_plugin: string, method: string, options: { data?: string }) => {
           if (method === 'writeFile') sessionStorage.setItem('archive', options.data!);
-          if (method === 'share' && !sessionStorage.getItem('canceled')) {
+          if (method === 'share' && cancelFirst && !sessionStorage.getItem('canceled')) {
             sessionStorage.setItem('canceled', 'yes');
             throw new Error('Canceled');
           }
+          if (method === 'share') return { activityType: 'test.files' };
           return { done: [], uri: 'file:///copy.zip', state: 'granted' };
         },
       },
     });
-  });
+  }, cancelFirst);
   await page.goto(`${server.url}/#/`);
   await page.getByRole('button', { name: /this phone only/ }).click();
+}
+
+test('a phone with just a few notes asks after a week and waits a week after a snooze or a copy', async ({ page, server }) => {
+  const start = Date.now();
+  await page.clock.setFixedTime(new Date(start));
+  await phoneOnly(page, server);
+  await write(page, 'Receipt\nTicket\nMap\nHotel\nTrain');
+  await attach(page, 'Receipt', { name: 'photo.png', mimeType: 'image/png', buffer: PNG });
+  const photo = bullet(page, 'Receipt').getByRole('button', { name: 'Enlarge photo.png' });
+  await expect(photo).toBeVisible();
+  const reopen = async (after: number) => {
+    await page.clock.setFixedTime(new Date(start + after * DAY));
+    await page.reload();
+    await expect(photo).toBeVisible();
+  };
+  const later = page.getByRole('button', { name: 'Ask me next week' });
+  await reopen(6);
+  await expect(later).toHaveCount(0);
+  await reopen(7);
+  await expect(later).toBeVisible();
+  await later.click();
+  await reopen(13);
+  await expect(later).toHaveCount(0);
+  await reopen(14);
+  await expect(later).toBeVisible();
+  await page.getByRole('button', { name: 'Save a copy' }).click();
+  await expect(page.locator('.toast')).toHaveText('Copy prepared. Check the other app for the .zip.');
+  expect(await page.evaluate(() => localStorage.getItem('swanflowy.lastComplete'))).toBeNull();
+  await page.goto(`${server.url}/#/settings`);
+  await expect(page.getByText(/^Last prepared /)).toBeVisible();
+  await page.goto(`${server.url}/#/`);
+  await reopen(20);
+  await expect(later).toHaveCount(0);
+  await reopen(21);
+  await expect(later).toBeVisible();
+  await expect(page.locator('.banner')).toContainText('Last prepared');
+});
+
+test('a phone with no server keeps asking after a canceled or incomplete copy', async ({ page, server }) => {
+  await phoneOnly(page, server, true);
   const hash = createHash('sha256').update('receipt').digest('hex');
   const receipt = { id: 'receipt', name: 'receipt.txt', hash, type: 'text/plain', size: 7 };
   const nodes = ordersBetween(null, null, 20).map((order, i) => blankNode(`item${i}`, ROOT, order, i ? { text: `Item ${i}` } : { text: 'House', files: [receipt] }));
   const bring = async (files: Record<string, string>) => {
     await page.goto(`${server.url}/#/settings`);
-    await part(page, 'Bring things over');
-    await page.getByText('From a copy of Swanflowy').click();
+    await part(page, 'Import and restore');
+    await page.getByText('Restore from a Swanflowy ZIP').click();
     const buffer = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }), ...files });
     await choose(page, () => page.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'copy.zip', mimeType: 'application/zip', buffer });
+    await confirmCopy(page);
     await expect(page.locator('.toast')).toContainText('Brought back');
     await page.goto(`${server.url}/#/`);
   };
@@ -397,11 +589,16 @@ test('a phone with no server keeps asking after a canceled or incomplete copy', 
   await save.click();
   await expect(page.locator('.banner [role=alert]')).toContainText('receipt.txt');
   await page.reload();
-  await expect(page.locator('.banner [role=alert]')).toContainText('No complete copy yet');
-  // An earlier version saved the date even when it could not include every file.
-  await page.evaluate(() => localStorage.setItem('swanflowy.copied', String(Date.now() - 14 * 86_400_000)));
+  await expect(page.locator('.banner [role=alert]')).toContainText('Copy prepared with 1 file missing');
+  // Older versions marked a copy complete without knowing whether the other app kept it.
+  const previous = String(Date.now() - 14 * DAY);
+  await page.evaluate((date) => {
+    localStorage.setItem('swanflowy.copied', date);
+    localStorage.setItem('swanflowy.lastComplete', date);
+  }, previous);
   await page.reload();
-  await expect(page.locator('.banner [role=alert]')).toContainText('Earlier copy');
+  await expect(page.locator('.banner [role=alert]')).toContainText('Earlier copy prepared');
+  await expect(page.locator('.banner [role=alert]')).toContainText('Check the other app for the .zip.');
   await expect(page.locator('.banner [role=alert]')).not.toContainText('Last complete copy');
   // The phone still has bytes under the right name, of the right length, but they are damaged.
   await page.evaluate((hash) => new Promise<void>((done, fail) => {
@@ -416,9 +613,12 @@ test('a phone with no server keeps asking after a canceled or incomplete copy', 
   }), hash);
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('.banner [role=alert]')).toContainText('receipt.txt');
+  expect(await page.evaluate(() => localStorage.getItem('swanflowy.copied'))).toBe(previous);
   await bring({ [`files/${hash}/receipt.txt`]: 'receipt' });
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.locator('.toast')).toContainText('Saved a copy of everything');
+  await expect(page.locator('.toast')).toHaveText('Copy prepared. Check the other app for the .zip.');
+  expect(await page.evaluate(() => localStorage.getItem('swanflowy.lastComplete'))).toBe(previous);
+  expect(await page.evaluate(() => Number(localStorage.getItem('swanflowy.copied')))).toBeGreaterThan(Number(previous));
   await expect(page.locator('.banner')).toHaveCount(0);
   const data = await page.evaluate(() => sessionStorage.getItem('archive')!);
   const files = await readZip(new Blob([new Uint8Array(Buffer.from(data, 'base64'))]));
@@ -434,23 +634,26 @@ test('a damaged file in a copy is left out, and it says so', async ({ app, serve
   // The first has one other letter, and the second can't even be unpacked.
   zip[zip.indexOf(letter) + letter.length] = 0xff;
   await app.goto(`${server.url}/#/settings`);
-  await part(app, 'Bring things over');
-  await app.getByText('From a copy of Swanflowy').click();
+  await part(app, 'Import and restore');
+  await app.getByText('Restore from a Swanflowy ZIP').click();
   await choose(app, () => app.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'copy.zip', mimeType: 'application/zip', buffer: zip });
+  await confirmCopy(app);
   await expect(app.locator('.toast')).toContainText('Brought back 3 bullets. 2 damaged files left out');
-  await synced(app);
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /2 files still missing/);
   const statuses = await Promise.all(files.map(async ({ hash }) => (await app.request.get(`${server.url}/api/files/${hash}`)).status()));
   expect(statuses).toEqual([404, 404, 200]);
 
   // A second copy, in which one of them is whole. Its bullet is here by now.
   await app.goto(`${server.url}/#/settings`);
-  await part(app, 'Bring things over');
-  await app.getByText('From a copy of Swanflowy').click();
+  await part(app, 'Import and restore');
+  await app.getByText('Restore from a Swanflowy ZIP').click();
   const [again] = await Promise.all([app.waitForEvent('filechooser'), app.getByRole('button', { name: 'Choose the copy' }).click()]);
   const whole = makeZip({ 'swanflowy.json': JSON.stringify({ app: 'swanflowy', copy: 1, nodes }), [contract]: 'a contract', [letter]: 'A letter', [recipe]: 'a recipe' });
   await again.setFiles({ name: 'copy.zip', mimeType: 'application/zip', buffer: whole });
+  await confirmCopy(app);
   await expect(app.locator('.toast')).toHaveText(/^Brought back 1 file of bullets that are here\. 1 damaged file left out/);
   await expect.poll(async () => (await app.request.get(`${server.url}/api/files/${files[0]!.hash}`)).text()).toBe('a contract');
+  await expect(app.locator('.sync')).toHaveAttribute('aria-label', /1 file still missing/);
 });
 
 test('what is only loaded when it is opened says so when that fails', async ({ app: page, server }) => {
@@ -460,10 +663,10 @@ test('what is only loaded when it is opened says so when that fails', async ({ a
   await page.goto(`${server.url}/#/settings`);
   await page.reload();
   await page.route('**/assets/BringOver-*.js', (route) => route.fulfill({ status: 404 }));
-  await part(page, 'Bring things over');
+  await part(page, 'Import and restore');
   await expect(page.getByText('This did not load. Reload the page when the server can be reached.')).toBeVisible();
   await page.unroute('**/assets/BringOver-*.js');
   await page.reload();
-  await part(page, 'Bring things over');
+  await part(page, 'Import and restore');
   await expect(page.getByText('From Todoist', { exact: true })).toBeVisible();
 });

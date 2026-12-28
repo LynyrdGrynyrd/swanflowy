@@ -38,6 +38,9 @@ export const sync = createStore({
   /** Attachments that are only on this device so far, and why, if there is a reason. */
   files: 0,
   fileProblem: '',
+  /** Attachments a restored copy could not provide. They have nothing to upload. */
+  missingAfterRestore: new Map<string, string>(),
+  restoreWarningSaved: true,
 });
 
 type TabMessage = { ops: Pending[]; confirmed: string[]; readDisk?: boolean } | { ask: 'who' } | { tab: string } | { signedOut: true };
@@ -84,7 +87,7 @@ export async function openEngine(onEdit: () => void): Promise<void> {
   localDrafts = new Drafts(disk, outline.tab);
   disk.onError = (error) => {
     const name = error instanceof Error ? error.name : '';
-    // Chromium can abort a transaction with an empty message. An empty diskProblem means it is safe to close.
+    // Chromium can abort a transaction with an empty message. Still show the warning.
     const fallback = name === 'QuotaExceededError' ? 'Storage is full. Keep this page open and free up space.'
       : 'Keep this page open while Swanflowy tries again.';
     sync.set({ diskProblem: name === 'VersionError' ? 'Swanflowy was updated. Reload this page.' : messageOf(error).trim() || fallback });
@@ -272,8 +275,13 @@ export function syncNow(): Promise<void> {
 /** What the server says about itself. If it is new enough to sync with, it is not asked again. */
 export async function askServer() {
   const status = await api.status();
-  if ((status.sync ?? 1) >= SYNC_VERSION) checked = api;
+  checked = (status.sync ?? 1) >= SYNC_VERSION ? api : null;
   return status;
+}
+
+async function checkVersion() {
+  const { version } = await askServer();
+  if (checked !== api) throw new ApiError(426, `Your server still runs version ${version}. Update it. Until then your edits stay on this device`);
 }
 
 async function exchange() {
@@ -281,10 +289,7 @@ async function exchange() {
   // Only say "syncing" when it takes long enough to notice.
   const notice = setTimeout(() => sync.set({ state: 'syncing' }), 700);
   try {
-    if (checked !== api) {
-      const { version } = await askServer();
-      if (checked !== api) throw new ApiError(426, `Your server still runs version ${version}. Update it; until then your edits stay on this device`);
-    }
+    if (checked !== api) await checkVersion();
     await adoptClosedTabs('before');
     for (;;) {
       const confirmed = outline.confirmedSoFar();
@@ -293,6 +298,9 @@ async function exchange() {
       const request = outline.nextRequest(500, patient);
       const waiting = !request.ops.length && outline.hasUnsent;
       const response = await api.json<SyncResponse>('/api/sync', { json: request, timeout: 60_000 });
+      // A server replaced since the last check may not understand the ZIP. Keep
+      // the whole batch queued for the upgrade instead of marking it refused.
+      if (response.refused?.length && request.ops[0]?.t === 'restore') await checkVersion();
       outline.receive(request, response, confirmed);
       if (response.more || response.reset) continue;
       if (!outline.hasUnsent) waitingSince = Infinity;

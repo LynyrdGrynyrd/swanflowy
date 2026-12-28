@@ -259,6 +259,9 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
 - A failed write could leave the cursor ahead of a changed row. After a reload the device never asked for that row
   again. Abort the whole transaction on a thrown write, also during a retry. For several edits in one action, let the
   browser commit after the last request succeeds. In Firefox, committing early can keep part of a failed batch.
+- A first check-in writes both the day and its note. A read in another tab can keep the write waiting even after the
+  check-in appears on screen. Reloading then could lose it. Warn before leaving until the write finishes or the server
+  confirms the edit. Being offline alone is no reason to warn.
 - A long upload could outlast the next attachment and the sync of its bullet. Check the queue again in that case.
   Count the upload index directly, load one file at a time and check the server identity before clearing the upload flag.
   Check the count again when signing out. A second tab may already have saved another file.
@@ -289,3 +292,27 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
   if nothing else has been announced since.
 - On each keystroke, the list of links back to the open bullet checked the parents of every tagged bullet.
   Look for the link first. Only a match needs a walk up the tree to see if it is in the trash.
+
+## Restoring a ZIP when another device has newer work
+
+- Normal typing in a deleted list can bring it back. Restoring a ZIP used to do the same thing, even if the
+  deletion was still on its way to the device. Sync version 6 gives restores their own edit. The server checks
+  each row against the current tree. Old edits and old ZIP files still read as before.
+- Send parents before children and originals before mirrors. A deleted list needs just one deletion at the top.
+  An empty day shown in the journal can be a preview. Treat it as missing until someone writes in it.
+- Acknowledging a restore may mean the bullet was already there. Only an insertion gets an Undo receipt in
+  `applied_ops`. The operation ID and server revision have to match, and a list with a new child stays visible.
+  Redo gets the same check. Receipts expire along with the other operation IDs.
+- Keep later edits waiting until the last sync page. If a purged parent prevented a child from being added,
+  save new words and files in that child under the nearest surviving parent. Leave the rest in the ZIP.
+
+## When siblings have the same position
+
+- Ids decide which sibling comes first when their sort keys match. Inserting between them used to put the
+  new line after the entire group. Give the neighbors distinct positions in id order. Use the original
+  move stamp so a later move on another device wins. Keep room after the group for a concurrent append.
+- Undo and Restore from Trash may bring a bullet back to a group whose keys changed while it was away.
+  Look for a sibling with the matching id-based position before placing the returning bullet.
+- Separate ties in a ZIP before sending new rows when there is room between existing siblings. Sending
+  a move afterward changes the server revision and would prevent Undo from taking the restored row back.
+  Existing rows stay where they are, including those in Trash.

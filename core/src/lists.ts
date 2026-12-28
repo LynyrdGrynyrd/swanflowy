@@ -55,7 +55,10 @@ export function openList(o: Outline, id: string): Draft[] {
   if (!nameOfList(id) || (o.get(id) && !o.isDeleted(id))) return [];
   if (isDay(id) || id === CHECK_INS) return openDays(o, [id]);
   if (o.get(id)) return restore(o, id);
-  return [make(id, ROOT, orderAfter(o, ROOT, id === JOURNAL ? (o.children(ROOT).at(-1) ?? null) : null))];
+  const drafts: Draft[] = [];
+  const after = id === JOURNAL ? (o.children(ROOT).at(-1) ?? null) : null;
+  drafts.push(make(id, ROOT, orderAfter(o, ROOT, after, drafts)));
+  return drafts;
 }
 
 /** What it takes for days of the journal, or its list of check-ins, to exist: that first, then the newest day. */
@@ -72,7 +75,7 @@ export function openDays(o: Outline, ids: string[]): Draft[] {
     }
   }
   for (const [after, list] of places) {
-    ordersAt(o, JOURNAL, after, list.length).forEach((order, i) => {
+    ordersAt(o, JOURNAL, after, list.length, undefined, drafts).forEach((order, i) => {
       const id = list[i]!;
       // It comes back with the journal around it, where `restore` would take it out of one that is in the trash.
       if (o.get(id)) drafts.push({ t: 'move', id, parent: JOURNAL, order }, { t: 'set', id, f: 'deleted', v: null });
