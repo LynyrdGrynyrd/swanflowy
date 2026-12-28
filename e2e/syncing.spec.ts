@@ -1,5 +1,5 @@
 import { devices, type Browser } from '@playwright/test';
-import { bullet, caretIn, day, expect, expectOutline, focusedText, menu, outlineOf, part, PASSWORD, synced, test, write, type TestServer } from './fixtures.ts';
+import { bullet, caretIn, day, expect, expectOutline, focusedText, menu, OPEN, outlineOf, part, PASSWORD, synced, test, write, type TestServer } from './fixtures.ts';
 
 test('first visit: setup code, password, and signing in again', async ({ page, server }) => {
   await page.goto(server.url);
@@ -65,6 +65,22 @@ test('a search limited to a list stays current after the scope button takes focu
   await expect(only).toHaveAttribute('aria-pressed', 'true');
   await only.click();
   await expectOutline(app, 'Trip\n  Flights 2048\nBills 2048');
+});
+
+test('a search stays current after going to another page and back', async ({ app, device }) => {
+  await write(app, 'Flights 2048\nBills 2049');
+  await synced(app);
+  const other = await device();
+  await expectOutline(other, 'Flights 2048\nBills 2049');
+  await app.getByLabel('Search', { exact: true }).fill('2048');
+  await expectOutline(app, 'Flights 2048');
+  await app.getByRole('link', { name: 'Today' }).click();
+  await app.goBack();
+  await expectOutline(app, 'Flights 2048');
+  await caretIn(other, 'Bills');
+  await other.keyboard.press('Backspace');
+  await other.keyboard.type('8');
+  await expectOutline(app, 'Flights 2048\nBills 2048');
 });
 
 test('another device cannot refresh a search out from under the caret', async ({ app, device }) => {
@@ -226,7 +242,7 @@ test('a link to a bullet that this device does not have yet opens it when it arr
       Hotel
   `);
   await caretIn(app, 'Trip');
-  await app.keyboard.press('Alt+ArrowRight');
+  await app.keyboard.press(OPEN);
   await synced(app);
   const link = new URL(app.url()).hash;
   await other.evaluate((to) => { location.hash = to; }, link);

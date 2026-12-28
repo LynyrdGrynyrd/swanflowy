@@ -13,6 +13,7 @@ import { DraftReminder } from '../panels/DraftRecovery.tsx';
 import { KeepSearch } from '../panels/KeepSearch.tsx';
 import { useStore } from '../store.ts';
 import { said, say, setPreference, ui, UNSELECTED } from '../ui.ts';
+import { isCovered } from '../Veil.tsx';
 import { addChild } from './actions.ts';
 import { Board } from './Board.tsx';
 import { endIn, setCaret } from './caret.ts';
@@ -92,8 +93,10 @@ export function OutlineView() {
   const incoming = useSyncExternalStore(outline.subscribe, () => query ? outline.incomingSearchVersion : 0);
   useLayoutEffect(() => {
     if (!found || found.query !== query || searchingNow || found.incoming === incoming || picked || selection) return;
-    const ready = () => !document.body.classList.contains('dragging') &&
-      (document.activeElement === document.body || document.activeElement?.matches('.search input, .chips button'));
+    const ready = () => {
+      const at = document.activeElement;
+      return !document.body.classList.contains('dragging') && !isCovered() && (!container.current!.contains(at) || at!.matches('.chips button'));
+    };
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stop: (() => void) | undefined;
     const refresh = () => {
