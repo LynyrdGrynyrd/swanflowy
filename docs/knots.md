@@ -331,3 +331,17 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
   columns that reached it.
 - The browser tests press `ControlOrMeta`, and `OPEN` and `UP` from `e2e/fixtures.ts`. In WebKit on a Mac, five of
   them still fail: Tab passes over buttons there, and Home and End leave the caret where it is. On Linux they pass.
+
+## Lists (starting from `c98f918`, which is 0.19.5)
+
+- A bullet that was moved out went below its old neighbors, and what was inside them. Now it stays on its line, and what is
+  shown below it goes into it. What is hidden stays where it was, and so do the cards of a board. Out of a mirror,
+  or when a mirror is moved out, only that one moves: the rest would also move at the original. Nor does anything go into a
+  board, where it would become columns.
+- `.selected` is only on the outermost of the selected bullets, because actions work on those. What is in them has `.along`.
+- A drag that begins outside of the list goes by the bullet at the same height. What a browser selects by itself then is
+  often nothing, and has no levels when it is copied. Safari goes on selecting words during a drag across bullets. It then
+  put the caret in one, which ended the selection.
+- Copied bullets are also on the clipboard as a list in HTML, for documents and mails. It says to which plain
+  text it belongs, so that pasting both into an outline takes the text, which has the to-dos, dates and notes. *Copy as text* in the
+  menu stays plain.

@@ -8,17 +8,20 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
 
 ## The outline
 
-- `Enter` makes a bullet, `Tab` puts it inside the one above. Click its dot to open it as a page of its own
+- `Enter` makes a bullet, `Tab` puts it inside the one above. `Shift+Tab` takes it out again: every line stays where it is,
+  so what stood below it there goes into it. Click its dot to open it as a page of its own
 - *Home* is for the lists that you make yourself. What you write down in a hurry has its place in the menu: to-dos go to
   *Inbox*, notes to *Notes*, ideas to *Ideas*. *Move to…* in a bullet's menu brings one into a list
 - Select several bullets to move, complete or delete them together: by dragging across them, or on a phone with *Select
-  several* in a bullet's menu
+  several* in a bullet's menu. `Ctrl+A` (⌘A on a Mac) takes the words, once more the bullet, and once more the page. What you
+  copy then keeps its levels, also in a document or a mail
 - `[[` links to another bullet, or makes a page with that name in *Notes* when there is none. An opened bullet shows what
   links to it, and what only mentions its name; *Link* makes a link of that
 - In a bullet's menu, *Mirror to…* shows the same bullet in a second place, and *Show as board* shows what is in it as columns.
   A card says what comes next in it: its first open to-do
 - What has an end, such as a new kitchen, is a project. What goes on, such as recipes or books, is a notebook: a bullet in
-  *Notes* with a star, which puts it in the menu. *New notebook* there makes one, and quick add on its page puts notes into it
+  *Notes* with a star, which puts it in the menu. *New notebook* there makes one, and quick add on its page puts notes into it.
+  *Unstar* in its menu takes it out of the menu, and it stays in *Notes*
 - After leaving the outline for *Today* or another page, choose *Resume writing* in the menu to return to the last bullet
   and character you left in this tab. Closing or reloading the tab forgets the position
 - *History…* after *More…* in a bullet's menu has what it said before, for a year and up to 100 versions.
