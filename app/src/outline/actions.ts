@@ -346,7 +346,11 @@ export function pasteTrees(row: Row, trees: Tree[]) {
 /** In a table, each line becomes a row, and another table gives the rows it has, below its title. */
 function pasteRows({ rows, at }: Place, trees: Tree[]) {
   const line = rows[at]!;
-  const inserted = tryInsert(trees.flatMap((t) => (t.view === 'table' ? [...(t.text || t.note ? [{ ...t, children: [] }] : []), ...t.children] : [t])), parentId(line.row), line.row.id);
+  const inserted = tryInsert(trees.flatMap((t) => {
+    if (t.view !== 'table') return [t];
+    const isBare = !t.text && !t.note && !t.files?.length && t.children.length > 0;
+    return isBare ? t.children : [{ ...t, view: 'list' as const, children: [] }, ...t.children];
+  }), parentId(line.row), line.row.id);
   if (!inserted) return;
   const { drafts, ids: made } = inserted;
   if (isBlankRow(line)) drafts.push(...remove(outline, [line.row.id]));

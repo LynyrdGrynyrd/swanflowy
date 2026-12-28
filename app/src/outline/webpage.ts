@@ -52,18 +52,19 @@ export function fromWebPage(html: string): Tree[] | null {
     for (const child of parent.childNodes) read(child, marks, href);
   };
 
-  /** The cells of a row as lines of their own, also the ones that a wide cell goes across. */
-  const cellsOf = (row: HTMLTableRowElement): Tree[] => {
-    const cells = [...row.cells].flatMap((cell) => {
-      inRow = true;
-      all(cell, []);
-      inRow = false;
-      const text = written(line);
-      line = [];
-      return [text, ...Array<string>(Math.min(cell.colSpan, 100) - 1).fill('')];
-    });
-    return cells.map((text) => ({ text, children: [] }));
+  /** All that is in a cell, or in the title of a table, as one line. */
+  const lineOf = (cell: Element): string => {
+    inRow = true;
+    all(cell, []);
+    inRow = false;
+    const text = written(line);
+    line = [];
+    return text;
   };
+
+  /** The cells of a row, also the ones that a wide cell goes across. */
+  const cellsOf = (row: HTMLTableRowElement): Tree[] =>
+    [...row.cells].flatMap((cell) => [lineOf(cell), ...Array<string>(Math.min(cell.colSpan, 100) - 1).fill('')]).map((text) => ({ text, children: [] }));
 
   const read = (node: Node, marks: readonly string[], href?: string): void => {
     if (node.nodeType === Node.TEXT_NODE) return void line.push({ text: node.nodeValue!, marks, href });
@@ -127,11 +128,12 @@ export function fromWebPage(html: string): Tree[] | null {
       kind = 'bullet';
     } else if (tag === 'TABLE' && !inRow && isGrid(node)) {
       endLine();
-      const rows = [...(node as HTMLTableElement).rows].map((row) => {
+      const { caption, rows } = node as HTMLTableElement;
+      const children = [...rows].map((row) => {
         const [first, ...children] = cellsOf(row);
         return { text: first?.text ?? '', children };
       });
-      list.push({ text: (node as HTMLTableElement).caption?.textContent?.trim().replace(/\s+/g, ' ') ?? '', view: 'table', children: rows });
+      list.push({ text: caption ? lineOf(caption) : '', view: 'table', children });
     } else if (tag === 'TR' && !inRow && isPlainRow(node)) {
       endLine();
       inRow = true;

@@ -351,6 +351,6 @@ test('nothing is lost where a table ends, and in what is hidden', async ({ app }
 
   // The title of a table that goes into another one.
   await caretIn(app, 'Milk');
-  await paste(app, 'x', '<table><caption>For ten</caption><tr><td>Eggs</td><td>4</td></tr><tr><script>no()</script><td>Salt</td><td>1</td></tr></table>');
-  await expectCells(app, 'What, Price, ', 'Milk, 2, ·', 'For ten, ·, ·', 'Eggs, 4, ·', 'Salt, 1, ·');
+  await paste(app, 'x', '<table><caption>For <b>ten</b></caption><tr><td>Eggs</td><td>4</td></tr><tr><script>no()</script><td>Salt</td><td>1</td></tr></table>');
+  await expectCells(app, 'What, Price, ', 'Milk, 2, ·', 'For **ten**, ·, ·', 'Eggs, 4, ·', 'Salt, 1, ·');
 });

@@ -10,10 +10,11 @@ export function mirrorInto(row: Row, text: string, source: string) {
   const node = outline.get(row.cid)!;
   const parent = outline.get(row.id)?.parent;
   if (parent === undefined || isTitle(row)) return toast('Start a new bullet for the mirror');
-  if (outline.isInside(parent, outline.contentId(source))) return toast('A bullet can’t be mirrored inside itself');
   const empty = isBlank({ ...node, text }) && !outline.children(row.cid).length && row.id === row.cid;
   // A cell with words of its own keeps its place, and gets the mirror inside.
-  const made = placeOf(row)?.column && !empty ? mirror(outline, source, row.cid, null) : mirror(outline, source, parent, row.id);
+  const inCell = !!placeOf(row)?.column && !empty;
+  if (outline.isInside(inCell ? row.cid : parent, outline.contentId(source))) return toast('A bullet can’t be mirrored inside itself');
+  const made = inCell ? mirror(outline, source, row.cid, null) : mirror(outline, source, parent, row.id);
   // Without its text first, or what was typed to find the other one would be in the trash.
   const tidy: Draft[] = [{ t: 'text', id: row.cid, f: 'text', base: node.text, v: text }, ...empty ? remove(outline, [row.id], true) : []];
   run([...made.drafts, ...tidy], { id: made.id, at: 'end' });
