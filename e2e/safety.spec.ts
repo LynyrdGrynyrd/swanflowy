@@ -684,6 +684,16 @@ withRoutes('an attachment that arrives during a slow upload goes next without an
 withRoutes('an attachment that was sent before a restore is still sent to the restored server', async ({ app }) => {
   await write(app, 'Photos');
   await synced(app);
+  // Record a rewrite of the blob backing the upload while the first request is in flight.
+  await app.evaluate(() => {
+    const { update } = IDBCursor.prototype;
+    IDBCursor.prototype.update = function (value) {
+      if (this.source.name === 'blobs' && this instanceof IDBCursorWithValue && this.value.upload && value.upload) {
+        sessionStorage.rewroteUpload = 'yes';
+      }
+      return update.call(this, value);
+    };
+  });
   let release!: () => void;
   const waiting = new Promise<void>((done) => { release = done; });
   const sent: string[] = [];
@@ -713,6 +723,7 @@ withRoutes('an attachment that was sent before a restore is still sent to the re
   await synced(app);
   expect(sent[1]).toBe(sent[0]);
   expect(await (await app.request.get(sent[1]!)).text()).toBe('hello');
+  expect(await app.evaluate(() => sessionStorage.rewroteUpload)).toBeUndefined();
 });
 
 withRoutes('an attachment that is still offline in another tab is counted before signing out', async ({ app, browserName }) => {

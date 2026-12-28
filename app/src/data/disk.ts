@@ -363,7 +363,10 @@ export class Disk {
   /** Not together with the rows: this can take long, and edits would have to wait for it. */
   private async reuploadAll(): Promise<void> {
     const tx = (await this.connect()).transaction('blobs', 'readwrite');
-    for await (const cursor of tx.store) void cursor.update({ ...cursor.value, upload: 1 });
+    for await (const cursor of tx.store) {
+      // A pending file may still be streaming to the old server. Leave its blob in place.
+      if (!cursor.value.upload) void cursor.update({ ...cursor.value, upload: 1 });
+    }
     await tx.done;
     await this.last;
     this.reupload = false;
