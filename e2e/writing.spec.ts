@@ -308,6 +308,13 @@ test('a list is selected with all its levels, from anywhere in it, and copied as
   // So fast that the mouse was never seen on the last one.
   await drag(below, { x: words, y: pack.y }, 1);
   await expect(app.locator('.selected')).toHaveText(['Trip', 'Home']);
+  // Past the end of the list, just as fast; and in the space there, nothing.
+  await drag({ x: words + 20, y: pack.y }, below, 1);
+  await expect(app.locator('.selected')).toHaveText(['Trip', 'Home']);
+  await drag({ x: pack.x - 40, y: pack.y }, below, 1);
+  await expect(app.locator('.selected')).toHaveText(['Trip', 'Home']);
+  await drag(below, { x: below.x + 60, y: below.y + 30 });
+  await expect(app.locator('.selected')).toHaveCount(0);
   // Sideways, it is about that one.
   await drag({ x: pack.x - 40, y: book.y }, { x: words + 60, y: book.y });
   await expect(app.locator('.selected')).toHaveText(['Book']);
@@ -350,6 +357,15 @@ test('a list is selected with all its levels, from anywhere in it, and copied as
   await paste(app, '- [ ] Call', '<ul data-swanflowy="10"><li>☐ Call</li></ul>');
   await expect(bullet(app, 'Call').locator('.text')).toHaveText('Call');
   await expect(bullet(app, 'Call').getByRole('checkbox')).toBeVisible();
+
+  // All that the list only shows is in the text.
+  await app.keyboard.press('Enter');
+  const all = '- # Plans\n  - [x] Pay @2030-01-05\n    > by noon';
+  await paste(app, all, `<ul data-swanflowy="${all.length}"><li><b>Plans</b><ul><li>☑ Pay <time>Sat, Jan 5, 2030</time><br>by noon</li></ul></li></ul>`);
+  await expect(bullet(app, 'Plans').locator('> .line')).toHaveClass(/kind-h1/);
+  await expect(bullet(app, 'Pay').getByRole('checkbox')).toBeChecked();
+  await expect(bullet(app, 'Pay').locator('.date')).toBeVisible();
+  await expect(bullet(app, 'Pay').locator('[data-field=note]')).toHaveText('by noon');
 });
 
 test('all of a long page is selected, also what is not drawn yet', async ({ app, server }) => {

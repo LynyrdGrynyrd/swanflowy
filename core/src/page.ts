@@ -51,7 +51,7 @@ const kidsOf = (o: Outline, node: Node, showDone: boolean, above: readonly strin
 /** The words of a bullet with their marks, dates and links. `here` are the bullets on the same page, which a link can lead to. */
 const inWeb = (text: string, here?: ReadonlySet<string>): string => parseInline(text).map((s) => {
   if (s.syntax) return '';
-  // The page is read on another day: no "tomorrow".
+  // It is read on another day: no "tomorrow".
   let html = s.date ? `<time>${escapeXml(describeDue(joinDue(s.date, s.repeat), new Date(0), 'en-US'))}</time>` : s.href === undefined ? withContacts(s.text) : escapeXml(s.text);
   for (const style of s.styles) html = `<${TAGS[style]}>${html}</${TAGS[style]}>`;
   if (s.href === undefined) return html;
@@ -61,8 +61,8 @@ const inWeb = (text: string, here?: ReadonlySet<string>): string => parseInline(
 }).join('').replaceAll('&#10;', '<br>');
 
 /**
- * What says that a list on the clipboard belongs to the plain text next to it. Pasted here, that text is better: it has
- * to-dos, dates and notes. Another editor may keep the mark, but it writes a text of its own.
+ * What says that a list on the clipboard belongs to the plain text next to it: the length of that text. Another editor may
+ * keep the mark, but it writes a text of its own. Pasted here, the text is better than the list: it has to-dos, dates and notes.
  */
 export const markOf = (text: string) => `data-swanflowy="${text.length}"`;
 

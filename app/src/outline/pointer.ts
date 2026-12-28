@@ -38,25 +38,35 @@ export function attachPointer({ root, on, signal }: Area) {
     if (e.pointerType === 'mouse' && !isTitle(row) && (spot || !target.closest('button, a, audio')) && !ui.get().picked) selectFrom(row.key);
   });
 
-  /** Dragging the mouse across bullets selects them. Beside the list, it is about the one at the same height. */
+  /** The bullet under the mouse. Beside the list, it is the one at the same height. */
   const keyAt = ({ clientX, clientY }: PointerEvent) => {
     const { left, right } = (root.querySelector('.rows') ?? root).getBoundingClientRect();
-    const key = document.elementFromPoint(Math.min(Math.max(clientX, left + 1), right - 1), clientY)?.closest<HTMLElement>('[data-key]')?.dataset.key;
-    return key === TITLE ? undefined : key;
+    return document.elementFromPoint(Math.min(Math.max(clientX, left + 1), right - 1), clientY)?.closest<HTMLElement>('.row')?.dataset.key;
   };
+  /** The first or the last bullet when the mouse is above or below the list, however fast it went past that. */
+  const endAt = ({ clientY }: PointerEvent) => {
+    const { top, bottom } = (root.querySelector('.rows') ?? root).getBoundingClientRect();
+    if (clientY >= top && clientY <= bottom) return undefined;
+    const rows = root.querySelectorAll<HTMLElement>('.rows .row');
+    return rows[clientY < top ? 0 : rows.length - 1]?.dataset.key;
+  };
+  /** Dragging the mouse across bullets selects them. `beside` is where that began, if it was not on a bullet. */
   const selectFrom = (anchor?: string, beside?: PointerEvent) => {
     const over = new AbortController();
+    const startEnd = beside && endAt(beside);
     document.addEventListener('pointermove', (m) => {
-      // On a scrollbar, letting go is not always told.
+      // When the mouse lets go of a scrollbar, the browser does not always say so.
       if (!(m.buttons & 1)) return over.abort();
-      const key = keyAt(m);
+      const end = endAt(m);
+      const key = end ?? keyAt(m);
       const { selection } = ui.get();
-      // In its words, a drag within one bullet is for those. Beside them, a click may shake a little.
-      const isStill = beside ? Math.hypot(m.clientX - beside.clientX, m.clientY - beside.clientY) < 4 : key === anchor;
+      // A drag within one bullet is for its words. One from beside the list has to go a little way first: a click may shake.
+      // In the space below the list or above it, there is nothing to select yet.
+      const isStill = !beside ? key === anchor : Math.hypot(m.clientX - beside.clientX, m.clientY - beside.clientY) < 4 || (end && end === startEnd);
       if (!key || (isStill && !selection)) return;
       if (selection?.head !== key) selectBetween(root, anchor ??= key, key);
       getSelection()?.removeAllRanges();
-      // The click at the end of it is not one on a bullet. One beside them is not anyway.
+      // The click at the end of a drag is not meant for a bullet. After one from beside the list, no bullet gets it anyway.
       dragged = !beside;
     }, { signal: over.signal });
     // Safari goes on selecting words meanwhile, and puts the caret in one of them. That would end the selection.
@@ -67,20 +77,15 @@ export function attachPointer({ root, on, signal }: Area) {
     }, { signal: over.signal, capture: true });
     for (const type of ['pointerup', 'pointercancel'] as const) addEventListener(type, () => over.abort(), { signal: over.signal });
   };
-  // Beside the list there are no words to select, and what a browser copies from a list has no levels.
+  // A drag can also begin beside the list. What the browser selects by itself then is often nothing, and has no levels when it is copied.
   const shell = root.closest<HTMLElement>('.shell')!;
   shell.addEventListener('pointerdown', (e) => {
     const target = e.target as Element;
-    // The menu and the boxes are in there too, and what is selected is what they are about.
+    // The menu and the boxes are in the shell too. They are about what is selected, so that has to stay.
     if (target !== shell && (!target.closest('main') || target.closest('.row, header, button, a, input, textarea'))) return;
     if (e.button !== 0 || e.pointerType !== 'mouse' || e.shiftKey || ui.get().picked) return;
     ui.set({ selection: null });
-    // From above or below the list it begins at that end, however fast the mouse goes past it.
-    const list = root.querySelector('.rows');
-    const rows = [...list?.querySelectorAll<HTMLElement>('.row') ?? []];
-    const { top, bottom } = (list ?? root).getBoundingClientRect();
-    const end = e.clientY < top ? rows[0] : e.clientY > bottom ? rows.at(-1) : undefined;
-    selectFrom(end?.dataset.key ?? keyAt(e), e);
+    selectFrom(endAt(e) ?? keyAt(e), e);
   }, { signal });
 
   const menuAt = (row: Row, x: number, y: number) => ui.set({ menu: { key: row.key, x, y } });
