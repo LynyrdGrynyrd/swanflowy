@@ -78,6 +78,8 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
     marker.remove();
     ghost.remove();
     document.body.classList.remove('dragging');
+    // Firefox selects words meanwhile, and would drag those the next time.
+    getSelection()?.removeAllRanges();
     for (const el of root.querySelectorAll('.lifted')) el.classList.remove('lifted');
     if (!apply || !drop) return;
     const drafts = moveTo(outline, rows.map((r) => r.id), drop.parent, drop.after);

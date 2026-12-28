@@ -167,7 +167,8 @@ function removeAll(o: Outline, ids: readonly string[]): Draft[] {
       drafts.push(...takePlaceOf(o, node, heir, now));
       rescued.add(node.id);
     }
-    if (!rescued.has(id)) drafts.push({ t: 'set', id, f: 'deleted', v: now });
+    // What is in a bullet that lives on stays in it.
+    if (![...rescued].some((r) => o.isInside(id, r))) drafts.push({ t: 'set', id, f: 'deleted', v: now });
   }
   return drafts;
 }

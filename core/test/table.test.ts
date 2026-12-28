@@ -158,4 +158,14 @@ describe('tables', () => {
     run(o, [{ t: 'text', id: id('Food'), f: 'note', base: '', v: 'Without tax' }, { t: 'text', id: id('Food'), f: 'text', base: 'Food', v: '' }]);
     expect(toList(o, [o.children(ROOT)[0]!])).toContain('Without tax');
   });
+
+  it('keep a row whole that lives on in a second table', () => {
+    const { o, id } = food();
+    run(o, insertTrees(o, [{ text: 'Shops', view: 'table', children: [] }], ROOT, null).drafts);
+    const shops = id('Shops');
+    run(o, mirror(o, id('Bread'), shops, null).drafts);
+    run(o, remove(o, [id('Food'), id('3')]));
+    expect(o.children(shops)).toEqual([id('Bread')]);
+    expect(o.children(id('Bread')).map((c) => o.get(c)!.text)).toEqual(['3', 'Bakery']);
+  });
 });
