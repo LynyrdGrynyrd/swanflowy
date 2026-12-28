@@ -269,8 +269,12 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .sentinel { height: 400px; }
 
 .files { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 0 4px; }
-.picture { position: relative; max-width: 100%; border-radius: 8px; overflow: hidden; background: var(--panel); display: grid; place-items: center; min-width: 48px; min-height: 48px; }
-.picture img { width: 100%; height: 100%; object-fit: contain; display: block; cursor: zoom-in; }
+.picture { position: relative; container-type: inline-size; max-width: 100%; border-radius: 8px; overflow: hidden; background: var(--panel); display: grid; place-items: center; min-width: 48px; min-height: 96px; max-height: 320px; }
+.picture img { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; display: block; cursor: zoom-in; }
+/* On a narrow thumbnail the Remove target needs its own space above the picture. */
+@container (width < 96px) {
+  .picture img { height: calc(100% - 48px); align-self: end; }
+}
 .picture img:focus-visible { outline-offset: -2px; }
 .picture span { padding: 12px; color: var(--soft); font-size: 0.875rem; text-align: center; }
 .picture > button { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: #0009; color: #fff; opacity: 0; }

@@ -194,8 +194,9 @@ test('two fingers make a picture larger', async ({ device }) => {
   await write(phone, 'Holiday');
   await caretIn(phone, 'Holiday');
   await pasteFiles(phone, 'red.png');
-  // So small a picture is all behind its button.
-  await phone.locator('.picture img').evaluate((el: HTMLElement) => el.click());
+  // Even a tiny thumbnail must open when tapped in the middle.
+  const thumbnail = phone.getByRole('button', { name: 'Enlarge red.png' });
+  await thumbnail.tap();
   const large = phone.getByRole('dialog', { name: 'red.png' });
   const picture = async () => (await large.locator('img').boundingBox())!;
   await expect(large.locator('img')).toBeVisible();
@@ -212,6 +213,8 @@ test('two fingers make a picture larger', async ({ device }) => {
   await expect.poll(async () => (await picture()).width).toBe(small.width);
   await large.locator('img').tap();
   await expect(large).toHaveCount(0);
+  await phone.getByRole('button', { name: 'Remove red.png' }).tap();
+  await expect(thumbnail).toHaveCount(0);
 });
 
 test('Undo in a message is about what the message says', async ({ app }) => {
