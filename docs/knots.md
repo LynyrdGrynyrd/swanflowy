@@ -345,3 +345,14 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
 - Copied bullets are also on the clipboard as a list in HTML, for documents and mails. It says to which plain
   text it belongs, so that pasting both into an outline takes the text, which has the to-dos, dates and notes. *Copy as text* in the
   menu stays plain.
+
+## Tables (starting from `90f79a8`, which is 0.20.0)
+
+- A table is one more `view` of a bullet, like a board. The text of a row is its first cell, and the bullets in it are the
+  others, by their order. So a cell has no column of its own, and nothing may take one out of the middle: `remove` and
+  `moveTo` put a blank bullet in its place, for the app and for agents. Only `removeColumn` does not.
+- A completed cell is shown where completed bullets are hidden, and so is the header. The others would move up.
+- A cell that comes back from the trash is one more: its blank stays. *Undo* takes that away as well.
+- Older apps show a table as a list, and keep it one. An older server refuses it, so `SYNC_VERSION` went up. In a copy,
+  older apps would leave its bullets out as damaged. A copy with a table in it has a higher number, and they refuse all of it.
+- The date picker has the class `grid`. A table that had it too was as narrow as it could be.

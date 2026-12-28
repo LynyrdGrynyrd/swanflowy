@@ -24,6 +24,7 @@ import { arrive } from './motion.ts';
 import { labelOf, nameOf, pathOf } from './names.ts';
 import { Check, Files, More, RowView, Texts, useNode } from './RowView.tsx';
 import { editableOf } from './spot.ts';
+import { Table } from './Table.tsx';
 
 const CHUNK = 150;
 const NONE: ReadonlySet<string> = new Set();
@@ -200,8 +201,8 @@ export function OutlineView() {
   // What is inside a selected bullet goes along with it.
   const isAlong = ({ parent }: Row): boolean => parent !== null && (selected.has(parent.key) || isAlong(parent));
   const lookOf = (row: Row) => (selected.has(row.key) ? ' selected' : selected.size && isAlong(row) ? ' along' : '');
-  const boardRoot = view.boards.has('');
-  const nothing = !view.rows.length && !boardRoot;
+  const Whole = view.boards.has('') ? Board : view.tables.has('') ? Table : null;
+  const nothing = !view.rows.length && !Whole;
 
   return (
     <div className={`outline${picked ? ' picking' : ''}`} ref={container} aria-busy={searchingNow}>
@@ -213,12 +214,14 @@ export function OutlineView() {
         </div>
       )}
       {!searchingNow && found?.instead && <p className="hint instead">Nothing matches “{found.query.trim()}”. This is for “{found.instead.trim()}”.</p>}
-      {boardRoot ? <Board row={null} cid={root} lookOf={lookOf} /> : (
+      {Whole ? <Whole row={null} cid={root} lookOf={lookOf} /> : (
         // A list with levels, and not a tree: in a tree the arrows open and close, here they move the caret.
         <div className={`rows${selected.size ? ' selecting' : ''}`} role="list">
           {view.rows.slice(0, drawn).flatMap((row) => {
             const line = <RowView key={row.key} row={row} look={lookOf(row)} />;
-            return row.board ? [line, <Board key={`${row.key} board`} row={row} cid={row.cid} lookOf={lookOf} />] : [line];
+            if (row.view === 'list') return [line];
+            const Below = row.view === 'board' ? Board : Table;
+            return [line, <Below key={`${row.key} ${row.view}`} row={row} cid={row.cid} lookOf={lookOf} />];
           })}
           {drawn < view.rows.length && <div ref={sentinel} className="sentinel" />}
         </div>
@@ -226,7 +229,7 @@ export function OutlineView() {
       {!searchingNow && nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && <> Completed bullets are hidden. <button onClick={() => setPreference({ showDone: true })}>Show them</button></>}</p>}
       {!query && nothing && root in FIXED && <p className="empty">{FIXED[root]!.about}</p>}
       {!query && nothing && <DraftReminder key={root} />}
-      {!query && !boardRoot && !isMoments(outline, root) && (
+      {!query && !Whole && !isMoments(outline, root) && (
         <button className={nothing ? 'start' : 'add-row'} aria-label={nothing ? undefined : 'Add bullet'} onClick={() => addChild(null, root, 'last')}>
           <Plus size={16} />{nothing && 'Start writing'}
         </button>

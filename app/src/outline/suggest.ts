@@ -17,7 +17,7 @@ const hide = () => suggest.get().items.length && suggest.set({ items: [] });
 let checkingPaperless: Promise<void> | undefined;
 
 /** The commands besides those of the strips that leave the caret where it is and show what they did only to the eye. */
-const QUIET = ['star', 'board', 'expand', 'collapse'];
+const QUIET = ['star', 'board', 'table', 'expand', 'collapse'];
 
 /** This runs for every letter; bullets are replaced when they change, so what was read stays true. */
 const read = new WeakMap<Node, string[]>();

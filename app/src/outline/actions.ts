@@ -1,10 +1,10 @@
 import {
-  childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, isBlank, moveTo, orderAfter, outdent, remove, restore, ROOT, shift,
-  toggleDone, toText, toTree, unfold, type Draft, type FileRef, type Kind, type Priority, type Row, type TextField, type Tree,
+  addColumn, blankCell, cellAt, childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, isBlank, moveTo, orderAfter, outdent, remove, removeColumn, restore, ROOT, shift,
+  toggleDone, toText, toTree, unfold, type Draft, type FileRef, type Kind, type Priority, type Row, type TableRow, type TextField, type Tree, type ViewMode,
 } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { chooseFiles, storeFile } from '../data/files.ts';
-import { focusLater, isCard, isTitle, linger, live, outermost, run, visible, type FocusTarget } from '../screen.ts';
+import { focusLater, isCard, isTitle, linger, live, outermost, placeOf, run, visible, widthOf, type FocusTarget, type Place } from '../screen.ts';
 import { fail, redraw, say, toast, ui, UNSELECTED } from '../ui.ts';
 import { unfolded } from './motion.ts';
 import { nameOf } from './names.ts';
@@ -32,6 +32,8 @@ export function addChild(row: Row | null, cid: string, where: 'first' | 'last', 
 export function enter(row: Row, offset: number, text: string) {
   const node = nodeOf(row);
   const becomes = (v: string): Draft[] => (v === node.text ? [] : [{ t: 'text', id: row.cid, f: 'text', base: node.text, v }]);
+  const first = isTitle(row) && live.layout.tables.get('');
+  if (first && first.length) return goToCell(first, 0, 0);
   if (isTitle(row)) return addChild(row, row.cid, 'first', becomes(text));
 
   if (node.kind === 'code' && !(offset === text.length && text.endsWith('\n'))) {
@@ -39,12 +41,14 @@ export function enter(row: Row, offset: number, text: string) {
     run(becomes(`${text.slice(0, offset)}\n${text.slice(offset)}`), { id: row.id, key: row.key, at: offset + 1 });
     return;
   }
+  const place = placeOf(row);
+  if (place) return enterBelow(place);
   const isEmpty = isBlank(node) && row.id === row.cid && !row.hasChildren;
   if (isEmpty && node.kind !== 'bullet') {
     run([{ t: 'set', id: row.cid, f: 'kind', v: 'bullet' }]);
     return;
   }
-  if (isEmpty && row.parent && !row.parent.board && !isCard(row) && lastVisible(parentId(row)) === row.id) return void outdentRows([row]);
+  if (isEmpty && row.parent && row.parent.view === 'list' && !isCard(row) && lastVisible(parentId(row)) === row.id) return void outdentRows([row]);
 
   const kind: Kind = node.kind === 'todo' ? 'todo' : 'bullet';
   const parent = parentId(row);
@@ -57,7 +61,7 @@ export function enter(row: Row, offset: number, text: string) {
   }
   const isCode = node.kind === 'code';
   const rest = isCode ? '' : text.slice(offset);
-  const inside = row.open && !row.board && !isCard(row);
+  const inside = row.open && row.view === 'list' && !isCard(row);
   const made = inside
     ? create(row.cid, orderAfter(outline, row.cid, null, repairs), { text: rest, kind })
     : create(parent, orderAfter(outline, parent, row.id, repairs), { text: rest, kind });
@@ -74,13 +78,15 @@ export function joinUp(row: Row, above: Row | undefined): boolean {
     if (node.kind === 'todo' && node.done !== null) plain.push({ t: 'set', id: row.cid, f: 'done', v: null });
     return run(plain, { id: row.id, key: row.key, at: 0 });
   }
+  const place = placeOf(row);
+  if (place) return isBlank(node) && leaveCell(row, place, above);
   const bare = isBlank(node) && !outline.children(row.cid).length;
   if (bare || row.id !== row.cid) {
     if (row.id !== row.cid && node.text) return false; // a mirror is removed through the menu, not by accident
     if (!above) return false;
     return run(remove(outline, [row.id]), { id: above.id, key: above.key, at: 'end' });
   }
-  if (!above || isTitle(above) || above.id !== above.cid) return false;
+  if (!above || isTitle(above) || above.id !== above.cid || placeOf(above)) return false;
   if (outline.mirrorsOf(row.cid).length) return false; // it would be empty in the other places
   const target = nodeOf(above);
   const isSibling = parentId(above) === parentId(row);
@@ -99,6 +105,81 @@ export function joinUp(row: Row, above: Row | undefined): boolean {
   return run(drafts, { id: above.id, key: above.key, at: target.text.length });
 }
 
+// ---- in a table ---------------------------------------------------------------------------
+// Nothing in it goes in or out, and nothing is split or joined: the keys go from cell to cell.
+
+const rowOfBlanks = (columns: number): Tree => ({ ...blankCell(), children: Array.from({ length: columns }, blankCell) });
+const isBlankRow = ({ row, cells }: TableRow) => [row, ...cells].every((r) => r.id === r.cid && isBlank(nodeOf(r)) && (r === row || !r.hasChildren));
+
+/** Puts the caret in a cell, which is made when there is none yet. Below the last row, that makes a row. */
+export function goToCell(rows: TableRow[], at: number, column: number) {
+  const line = rows[at]?.row;
+  if (line) {
+    const { drafts, id } = cellAt(outline, line.id, column);
+    const focus: FocusTarget = { id, key: column ? childKey(line, id) : line.key, at: 'end' };
+    if (!run(drafts, focus)) focusLater(focus);
+    return;
+  }
+  const last = rows.at(-1)!.row;
+  const { drafts } = insertTrees(outline, [rowOfBlanks(column)], parentId(last), last.id);
+  run(drafts, { id: drafts.findLast((d) => d.t === 'create')!.id, at: 0 });
+}
+
+/** Enter goes down. In an empty row at the end it ends the table, as it does with a list. */
+function enterBelow({ rows, at, column }: Place) {
+  const line = rows[at]!;
+  const table = line.row.parent;
+  if (!table || !at || at < rows.length - 1 || !isBlankRow(line)) return goToCell(rows, at + 1, column);
+  run([...remove(outline, ids(line.cells)), ...moveTo(outline, [line.row.id], parentId(table), table.id)], newRowFocus(line.row.id, table.parent));
+}
+
+/** To the cell before or after this one, from the end of a row to the next. */
+function stepCell({ rows, at, column }: Place, dir: -1 | 1) {
+  const width = widthOf(rows);
+  const next = at * width + column + dir;
+  if (next < 0) return;
+  const to = Math.floor(next / width);
+  // Going back, there is no need for the cells that a row does not have.
+  goToCell(rows, to, dir < 0 ? Math.min(next % width, rows[to]!.cells.length) : next % width);
+}
+
+/** Backspace in an empty cell. Only an empty row goes away by that. */
+function leaveCell(row: Row, place: Place, above: Row | undefined): boolean {
+  const { rows, at, column } = place;
+  if (above && at && !column && isBlankRow(rows[at]!)) return run(remove(outline, [row.id]), { id: above.id, key: above.key, at: 'end' });
+  stepCell(place, -1);
+  return true;
+}
+
+/** Tab, and the buttons for it on a phone. Whole rows that are selected stay where they are. */
+function tabInTable(rows: Row[], dir: -1 | 1): boolean {
+  const place = placeOf(rows[0]!);
+  if (place && !ui.get().selection) stepCell(place, dir);
+  return place !== null;
+}
+
+/** For what is done with a whole row, whichever of its cells the caret is in. */
+const wholeRows = (rows: Row[]) => [...new Set(rows.map((r) => (placeOf(r)?.column ? r.parent! : r)))];
+
+/** A column to the right of this one, or at the end. */
+export function insertColumn(table: string, rows: TableRow[], column = widthOf(rows)) {
+  const drafts = addColumn(outline, table, column);
+  const header = rows[0]!.row;
+  const made = drafts.findLast((d) => d.t === 'create' && d.node.parent === header.cid);
+  run(drafts, made && { id: made.id, key: childKey(header, made.id), at: 0 });
+}
+
+export function deleteColumn(row: Row) {
+  const { rows, at, column } = placeOf(row)!;
+  const line = rows[at]!;
+  const isEmpty = rows.every(({ cells }) => !cells[column - 1] || (isBlank(nodeOf(cells[column - 1]!)) && !cells[column - 1]!.hasChildren));
+  const before = column > 1 ? line.cells[column - 2]! : line.row;
+  if (run(removeColumn(outline, tableOf(row), column), { id: before.id, key: before.key, at: 'end' }) && !isEmpty) toast('Deleted a column', { label: 'Undo', run: undo });
+}
+
+/** The table that a row or a cell is in. */
+export const tableOf = (row: Row) => parentId(wholeRows([row])[0]!);
+
 // ---- actions on one or more rows --------------------------------------------------------
 // Indenting, moving up and down, and duplicating are for siblings. The others also get rows from all over the page.
 // The title of the page can come in here as well. What it cannot do is refused here, and not by everyone who asks.
@@ -111,26 +192,29 @@ const keepFocus = (rows: Row[]) => {
 };
 
 export function indentRows(rows: Row[]) {
-  if (rows.some(isTitle)) return;
+  if (rows.some(isTitle) || tabInTable(rows, 1)) return;
   if (!run(indent(outline, ids(rows), visible()))) return;
   keepFocus(rows);
   say(`Moved into ${nameOf(parentId(rows[0]!))}`);
 }
 
 export function outdentRows(rows: Row[]) {
+  if (tabInTable(rows, -1)) return;
   const parent = rows[0]!.parent;
   if (!parent) return;
   // On a board, the cards or columns below stay where they are.
-  if (!run(outdent(outline, ids(rows), parent.id, isCard(rows[0]!) || parent.board ? () => false : visible()))) return;
+  if (!run(outdent(outline, ids(rows), parent.id, isCard(rows[0]!) || parent.view === 'board' ? () => false : visible()))) return;
   keepFocus(rows);
   say('Moved out');
 }
 
-export function shiftRows(rows: Row[], dir: -1 | 1) {
-  if (rows.some(isTitle)) return;
+export function shiftRows(selected: Row[], dir: -1 | 1) {
+  if (selected.some(isTitle)) return;
+  const rows = wholeRows(selected);
   const from = parentId(rows[0]!);
-  if (!run(shift(outline, ids(rows), dir, rows[0]!.parent?.id ?? null, visible()))) return;
-  keepFocus(rows);
+  // At the end of a table there is no next one.
+  if (!run(shift(outline, ids(rows), dir, placeOf(rows[0]!) ? null : (rows[0]!.parent?.id ?? null), visible()))) return;
+  keepFocus(selected);
   // At the end of a list, or of a column, it goes on in the next one.
   const to = parentId(rows[0]!);
   say(to !== from ? `Moved to ${nameOf(to)}` : dir < 0 ? 'Moved up' : 'Moved down');
@@ -162,7 +246,10 @@ export function removeRows(selected: Row[], focus?: Row) {
   if (selected.some(isTitle)) return;
   const rows = outermost(selected);
   const count = rows.reduce((n, r) => n + 1 + (r.id === r.cid ? [...outline.walk(r.id)].length : 0), 0);
-  run(remove(outline, ids(rows)), focus && { id: focus.id, key: focus.key, at: 'end' });
+  const drafts = remove(outline, ids(rows));
+  // The caret stays in a cell that is blank now.
+  const blank = drafts.find((d) => d.t === 'create')?.id;
+  run(drafts, focus && (blank ? { id: blank, at: 0 } : { id: focus.id, key: focus.key, at: 'end' }));
   if (!focus) ui.set(UNSELECTED);
   // An empty bullet is no loss.
   if (count > 1 || rows.some(({ cid }) => !isBlank(outline.get(cid)!))) toast(count > 1 ? `Deleted ${count} bullets` : 'Deleted', { label: 'Undo', run: undo });
@@ -178,7 +265,7 @@ function tryInsert(trees: Tree[], parent: string, after: string | null) {
 
 export function duplicateRows(selected: Row[]) {
   if (selected.some(isTitle)) return;
-  const rows = outermost(selected);
+  const rows = outermost(wholeRows(selected));
   const last = rows.at(-1)!;
   const inserted = tryInsert(rows.map((r) => toTree(outline, r.id)), parentId(last), last.id);
   if (!inserted) return;
@@ -188,7 +275,8 @@ export function duplicateRows(selected: Row[]) {
 }
 
 export function toggleCollapsed(row: Row, open = !row.open) {
-  if (isTitle(row)) return;
+  // What is in a cell is seen when it is opened.
+  if (isTitle(row) || placeOf(row)) return;
   if (live.search) {
     if (open) live.search.expanded.add(row.key);
     else live.search.expanded.delete(row.key);
@@ -210,14 +298,21 @@ export function setPriority(rows: Row[], priority: Priority | null) {
   run([...new Set(rows.map((r) => r.cid))].map((id): Draft => ({ t: 'set', id, f: 'priority', v: priority })));
 }
 
-export function toggleBoard(row: Row) {
-  const board = nodeOf(row).view === 'board';
-  const drafts: Draft[] = [{ t: 'set', id: row.cid, f: 'view', v: board ? 'list' : 'board' }];
-  if (!board && !outline.children(row.cid).length) {
-    drafts.push(...insertTrees(outline, ['To do', 'Doing', 'Done'].map((text): Tree => ({ text, children: [] })), row.cid, null).drafts);
+/** What a board or a table begins with when nothing is in it yet. */
+const BEGINNINGS = { board: ['To do', 'Doing', 'Done'].map((text): Tree => ({ text, children: [] })), table: [rowOfBlanks(2), rowOfBlanks(2)] };
+
+export function showAs(row: Row, view: ViewMode) {
+  const drafts: Draft[] = [{ t: 'set', id: row.cid, f: 'view', v: view }];
+  let focus: FocusTarget | undefined;
+  if (view !== 'list') {
+    if (!outline.children(row.cid).length) {
+      const { drafts: made, ids: [first] } = insertTrees(outline, BEGINNINGS[view], row.cid, null);
+      drafts.push(...made);
+      if (view === 'table') focus = newRowFocus(first!, isTitle(row) ? null : row);
+    }
+    if (!isTitle(row)) drafts.push(...unfold(outline, row.id));
   }
-  if (!board && !isTitle(row)) drafts.push(...unfold(outline, row.id));
-  run(drafts);
+  run(drafts, focus);
 }
 
 export function toggleStar(row: Row) {
@@ -235,14 +330,26 @@ export function textOf(rows: Row[]): string {
 /** Put a parsed tree where the caret is. An empty bullet is replaced. */
 export function pasteTrees(row: Row, trees: Tree[]) {
   if (!trees.length) return;
+  const place = placeOf(row);
+  if (place) return pasteRows(place, trees);
   const node = nodeOf(row);
   const replace = !isTitle(row) && isBlank(node) && !row.hasChildren && row.id === row.cid;
-  const inside = isTitle(row) || (row.open && !row.board);
+  const inside = isTitle(row) || (row.open && row.view === 'list');
   const inserted = tryInsert(trees, inside ? row.cid : parentId(row), inside ? null : row.id);
   if (!inserted) return;
   const { drafts, ids: made } = inserted;
   if (replace) drafts.push(...remove(outline, [row.id]));
   run(drafts, { ...newRowFocus(made.at(-1)!, inside ? (isTitle(row) ? null : row) : row.parent), at: 'end' });
+}
+
+/** In a table, each line becomes a row, and another table gives the rows it has. */
+function pasteRows({ rows, at }: Place, trees: Tree[]) {
+  const line = rows[at]!;
+  const inserted = tryInsert(trees.flatMap((t) => (t.view === 'table' ? t.children : [t])), parentId(line.row), line.row.id);
+  if (!inserted) return;
+  const { drafts, ids: made } = inserted;
+  if (isBlankRow(line)) drafts.push(...remove(outline, [line.row.id]));
+  run(drafts, { ...newRowFocus(made.at(-1)!, line.row.parent), at: 'end' });
 }
 
 export async function attachFiles(row: Pick<Row, 'cid'>, files: Iterable<File>) {

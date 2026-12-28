@@ -1,6 +1,6 @@
 import type { Outline } from './outline.ts';
 import type { SearchResult } from './search.ts';
-import { ROOT, type Node } from './types.ts';
+import { ROOT, type Node, type ViewMode } from './types.ts';
 
 /** One visible line. The same bullet can be on several lines through mirrors, so lines have their own key. */
 export interface Row {
@@ -15,8 +15,8 @@ export interface Row {
   open: boolean;
   /** A mirror shown somewhere inside its own original: not expandable, or it would never end. */
   loop: boolean;
-  /** Children are drawn as a board below the row instead of as rows. */
-  board: boolean;
+  /** As a board or a table, the children are drawn below the row instead of as rows. */
+  view: ViewMode;
 }
 
 export interface RowOptions {
@@ -56,8 +56,8 @@ function makeRow(o: Outline, id: string, parent: Row | null, rootCid: string, op
     (search
       ? search.expanded.has(key) || kids.some((k) => search.keep.has(k) || search.shown.has(childKey({ key, id, cid } as Row, k)))
       : !node.collapsed);
-  const board = content?.view === 'board' && !search && open;
-  return { key, id, cid, depth: parent ? parent.depth + 1 : 0, parent, hasChildren, open, loop, board };
+  const view = content && !search && open ? content.view : 'list';
+  return { key, id, cid, depth: parent ? parent.depth + 1 : 0, parent, hasChildren, open, loop, view };
 }
 
 export interface BoardColumn {
@@ -65,20 +65,30 @@ export interface BoardColumn {
   cards: Row[];
 }
 
-/** Everything the current view shows: its lines, and the boards among them. */
+/** The text of the row itself is its first cell, and what is in it are the others. */
+export interface TableRow {
+  row: Row;
+  cells: Row[];
+}
+
+/** Everything the current view shows: its lines, and the boards and tables among them. */
 export interface Layout {
   rows: Row[];
   /** Columns by the key of the row the board belongs to; '' when the opened bullet is a board itself. */
   boards: Map<string, BoardColumn[]>;
+  /** The same for tables. */
+  tables: Map<string, TableRow[]>;
   byKey: Map<string, Row>;
 }
 
 export function layout(o: Outline, rootCid: string, options: RowOptions): Layout {
-  const out: Layout = { rows: [], boards: new Map(), byKey: new Map() };
-  const list = (cid: string, parent: Row | null): Row[] => {
+  const out: Layout = { rows: [], boards: new Map(), tables: new Map(), byKey: new Map() };
+  const all = { ...options, showDone: true };
+  /** `fixed` is how many of the first stay when they are completed. */
+  const list = (cid: string, parent: Row | null, fixed = 0): Row[] => {
     const rows: Row[] = [];
-    for (const id of o.children(cid)) {
-      const row = makeRow(o, id, parent, rootCid, options);
+    for (const [i, id] of o.children(cid).entries()) {
+      const row = makeRow(o, id, parent, rootCid, i < fixed ? all : options);
       if (!row) continue;
       out.byKey.set(row.key, row);
       rows.push(row);
@@ -88,14 +98,21 @@ export function layout(o: Outline, rootCid: string, options: RowOptions): Layout
   const board = (cid: string, parent: Row | null) => {
     out.boards.set(parent?.key ?? '', list(cid, parent).map((row) => ({ row, cards: row.loop ? [] : list(row.cid, row) })));
   };
+  // Without its header, the next row would be one. Without one of its cells, the others would be in the wrong columns.
+  const table = (cid: string, parent: Row | null) => {
+    out.tables.set(parent?.key ?? '', list(cid, parent, 1).map((row) => ({ row, cells: row.loop ? [] : list(row.cid, row, Infinity) })));
+  };
   const add = (cid: string, parent: Row | null) => {
     for (const row of list(cid, parent)) {
       out.rows.push(row);
-      if (row.board) board(row.cid, row);
+      if (row.view === 'board') board(row.cid, row);
+      else if (row.view === 'table') table(row.cid, row);
       else if (row.open) add(row.cid, row);
     }
   };
-  if (rootCid !== ROOT && !options.search && o.get(rootCid)?.view === 'board') board(rootCid, null);
+  const view = rootCid !== ROOT && !options.search && o.get(rootCid)?.view;
+  if (view === 'board') board(rootCid, null);
+  else if (view === 'table') table(rootCid, null);
   else add(rootCid, null);
   return out;
 }

@@ -6,7 +6,7 @@ import { duplicateRows, indentRows, outdentRows, removeRows, shiftRows, toggleCo
 import { atEdgeLine, caretIn, caretRect, endIn, offsetNear, selectAll, setCaret } from './caret.ts';
 import { editNote } from './commands.ts';
 import { openLinkAt } from './links.ts';
-import { editableOf, rowAt, rowBeside, selectBetween, spotOf, type Area, type Spot } from './spot.ts';
+import { editableOf, rowAt, rowBeside, selectBetween, spotOf, textBeside, type Area, type Spot } from './spot.ts';
 import { suggestKey } from './suggest.ts';
 import { join, pressEnter, removeDate } from './typing.ts';
 
@@ -14,7 +14,13 @@ import { join, pressEnter, removeDate } from './typing.ts';
 function moveCaret(root: HTMLElement, spot: Spot, dir: -1 | 1, x: number) {
   const { row, field } = spot;
   const own = (f: TextField) => editableOf(root, row.key, f);
-  const beside = () => rowBeside(root, row.key, dir);
+  const beside = () => {
+    const to = rowBeside(root, row.key, dir);
+    // In a table, to the cell that is nearest.
+    const away = (el: Element) => { const { left, right } = el.closest('.cell')!.getBoundingClientRect(); return Math.max(left - x, x - right); };
+    const cells = [...(to?.el.closest('tr')?.querySelectorAll<HTMLElement>('[data-field=text]') ?? [])].sort((a, b) => away(a) - away(b));
+    return cells[0] ? spotOf(cells[0]) : to;
+  };
   let to: HTMLElement | null;
   if (dir > 0) to = (field === 'text' ? own('note') : null) ?? beside()?.el ?? null;
   else if (field === 'note') to = own('text');
@@ -92,7 +98,7 @@ export function attachTextKeys({ root, on }: Area) {
       }
       if (caret && caret.start === caret.end && !e.shiftKey && !mod && !e.altKey) {
         if (e.key === 'ArrowLeft' && caret.start === 0) {
-          const to = field === 'note' ? editableOf(root, row.key, 'text') : rowBeside(root, row.key, -1)?.el;
+          const to = field === 'note' ? editableOf(root, row.key, 'text') : textBeside(root, row.key, -1)?.el;
           if (to) {
             to.focus();
             setCaret(to, endIn(to));
@@ -100,7 +106,7 @@ export function attachTextKeys({ root, on }: Area) {
           return true;
         }
         if (e.key === 'ArrowRight' && caret.start >= end) {
-          const to = (field === 'text' && editableOf(root, row.key, 'note')) || rowBeside(root, row.key, 1)?.el;
+          const to = (field === 'text' && editableOf(root, row.key, 'note')) || textBeside(root, row.key, 1)?.el;
           if (to) {
             to.focus();
             setCaret(to, 0);

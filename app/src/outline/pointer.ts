@@ -1,7 +1,7 @@
 import type { Row } from '@swanflowy/core';
 import { isForBrowser, openBullet, setQuery } from '../address.ts';
 import { outline } from '../data/engine.ts';
-import { isTitle, selectedRows, TITLE } from '../screen.ts';
+import { focusLater, isTitle, placeOf, selectedRows, TITLE } from '../screen.ts';
 import { ui } from '../ui.ts';
 import { dateAt, isBroken, restoreFromTrash, toggleCollapsed, toggleDoneRows } from './actions.ts';
 import { startDrag } from './drag.ts';
@@ -20,7 +20,8 @@ export function attachPointer({ root, on, signal }: Area) {
     const spot = spotOf(target);
     // A mouse can take a card anywhere, unless its text is being edited.
     const card = e.pointerType === 'mouse' && !e.shiftKey && target.closest('.card') && !target.closest('button') && document.activeElement !== spot?.el;
-    if ((card || target.closest('.bullet')) && !isTitle(row)) {
+    // Of a table, whole rows can be dragged. A cell keeps its place.
+    if ((card || target.closest('.bullet')) && !isTitle(row) && !placeOf(row)?.column) {
       const rows = selectedRows();
       startDrag(e, root, rows.some((r) => r.key === row.key) ? rows : [row], () => { dragged = true; });
       return;
@@ -126,6 +127,8 @@ export function attachPointer({ root, on, signal }: Area) {
       return;
     }
     const spot = spotOf(target);
+    // Next to a tall cell there is room below the words.
+    if (target.matches('.cell, .cell > .line') && !isBroken(row)) return focusLater({ id: row.id, key: row.key, at: 'end' });
     if (!spot || isBroken(row)) return;
     // While a bullet is being edited its text is just text; use Ctrl/Cmd-click to follow it.
     const editing = document.activeElement === spot.el;

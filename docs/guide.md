@@ -19,6 +19,9 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
   links to it, and what only mentions its name; *Link* makes a link of that
 - In a bullet's menu, *Mirror to…* shows the same bullet in a second place, and *Show as board* shows what is in it as columns.
   A card says what comes next in it: its first open to-do
+- *Show as table* makes a row of each bullet in it. The bullets in a row are its other cells, and the first row is the header.
+  Tab goes to the next cell and Enter to the one below, or to a new row at the end; Enter in an empty last row ends the table.
+  Columns are added and deleted in the menu of a cell. *Show as list* turns it back, with nothing lost
 - What has an end, such as a new kitchen, is a project. What goes on, such as recipes or books, is a notebook: a bullet in
   *Notes* with a star, which puts it in the menu. *New notebook* there makes one, and quick add on its page puts notes into it.
   *Unstar* in its menu takes it out of the menu, and it stays in *Notes*
@@ -29,7 +32,8 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
   Dates in the copy are quoted so the reminder sounds only once. Both choices have *Undo*
 - Search as you type, also for words that are spread over a list and what is in it, and with a typo; `#tags` and `@people`,
   `is:done`, `has:file` and more. *Keep this search* puts one that you need again in the menu, under a name of its own
-- Paste from web pages and documents: lists stay nested, and links and headings stay. `Ctrl` `Shift` `V` pastes only the text
+- Paste from web pages and documents: lists stay nested, and links and headings stay. A table stays one,
+  also from and to a spreadsheet. `Ctrl` `Shift` `V` pastes only the text
 
 ## To-dos
 

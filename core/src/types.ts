@@ -40,7 +40,7 @@ export const OWN: Record<string, { name?: string; takes?: 'todo' | 'note' | 'ide
 export const KINDS = ['bullet', 'todo', 'idea', 'h1', 'h2', 'h3', 'quote', 'code'] as const;
 export type Kind = (typeof KINDS)[number];
 export const isKind = (v: unknown): v is Kind => KINDS.includes(v as Kind);
-export type ViewMode = 'list' | 'board';
+export type ViewMode = 'list' | 'board' | 'table';
 
 export interface FileRef {
   id: string;

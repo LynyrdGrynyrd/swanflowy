@@ -92,7 +92,7 @@ export function moveTo(o: Outline, ids: readonly string[], parent: string, after
   const drafts: Draft[] = [];
   const orders = ordersAt(o, parent, after, ids.length, new Set(ids), drafts);
   ids.forEach((id, i) => drafts.push({ t: 'move', id, parent, order: orders[i]! }));
-  return drafts;
+  return [...drafts, ...blanksFor(o, ids.filter((id) => o.get(id)?.parent !== parent))];
 }
 
 /** Make the bullets children of the bullet above them. */
@@ -113,8 +113,8 @@ export function outdent(o: Outline, ids: readonly string[], parentRow: string, v
   const last = o.get(ids.at(-1)!);
   if (!parent || !last) return [];
   const drafts = moveTo(o, ids, parent.parent, parentRow);
-  // Out of a mirror or into one, that would also happen at its original, far from here. In a board they would become columns.
-  if (!drafts.length || last.parent !== parentRow || last.mirrorOf || last.view === 'board') return drafts;
+  // Out of a mirror or into one, that would also happen at its original, far from here. In a board they would become columns, and in a table rows.
+  if (!drafts.length || last.parent !== parentRow || last.mirrorOf || last.view !== 'list') return drafts;
   const siblings = o.children(last.parent);
   const below = siblings.slice(siblings.indexOf(last.id) + 1).filter((k) => visible(k) && canMove(o, [k], last.id));
   return below.length ? [...drafts, ...moveUnder(o, below, last.id, 'last')] : drafts;
@@ -146,9 +146,13 @@ export function shift(
 /**
  * Delete bullets with everything under them. If something being deleted is
  * still mirrored elsewhere, the original moves to where that mirror was, so
- * the other place keeps its content.
+ * the other place keeps its content. With `isSwap`, something else takes the place of a cell.
  */
-export function remove(o: Outline, ids: readonly string[]): Draft[] {
+export function remove(o: Outline, ids: readonly string[], isSwap = false): Draft[] {
+  return isSwap ? removeAll(o, ids) : [...removeAll(o, ids), ...blanksFor(o, ids)];
+}
+
+function removeAll(o: Outline, ids: readonly string[]): Draft[] {
   const drafts: Draft[] = [];
   const now = Date.now();
   const going = (id: string) => ids.some((top) => o.isInside(id, top));
@@ -165,6 +169,53 @@ export function remove(o: Outline, ids: readonly string[]): Draft[] {
   }
   return drafts;
 }
+
+// ---- tables ---------------------------------------------------------------------
+// The bullets in a table are its rows. The text of a row is its first cell, and the bullets in it are the others, by their order.
+
+export const blankCell = (): Tree => ({ text: '', children: [] });
+
+/** Whether what is in this bullet are the cells of a row, here or where it is mirrored. */
+const isLine = (o: Outline, id: string) => [id, ...o.mirrorsOf(id)].some((m) => o.get(o.get(m)?.parent ?? ROOT)?.view === 'table');
+
+/** A blank cell in the place of each one that leaves its row, or those behind it would move into another column. */
+function blanksFor(o: Outline, ids: readonly string[]): Draft[] {
+  return ids.flatMap((id) => {
+    // One that is only just being made was in no row.
+    const parent = o.get(id)?.parent;
+    if (parent === undefined || ids.includes(parent) || !isLine(o, parent)) return [];
+    const cells = o.children(parent);
+    const isLast = cells.slice(cells.indexOf(id) + 1).every((c) => ids.includes(c));
+    return isLast ? [] : insertTrees(o, [blankCell()], parent, id).drafts;
+  });
+}
+
+/** The cell in this column of a row, where 0 is the row itself. If it is not there yet, it is made, with the blank ones before it. */
+export function cellAt(o: Outline, line: string, column: number): { drafts: Draft[]; id: string } {
+  const row = o.contentId(line);
+  const cells = o.children(row);
+  const id = column ? cells[column - 1] : line;
+  if (id !== undefined) return { drafts: [], id };
+  const { drafts, ids } = insertTrees(o, Array.from({ length: column - cells.length }, blankCell), row, cells.at(-1) ?? null);
+  return { drafts, id: ids.at(-1)! };
+}
+
+/** The rows of a table by what they show, each once, without the table itself. */
+const linesOf = (o: Outline, table: string) =>
+  [...new Set(o.children(table).map((id) => o.contentId(id)))].filter((id) => !o.isInside(table, id));
+
+/** A new column at this place, 1 or more. The cell in the header is always made: it says that the column is there. */
+export function addColumn(o: Outline, table: string, column: number): Draft[] {
+  return linesOf(o, table).flatMap((line, i) => {
+    const cells = o.children(line);
+    if (cells.length >= column) return insertTrees(o, [blankCell()], line, cells[column - 2] ?? null).drafts;
+    return i ? [] : cellAt(o, line, column).drafts;
+  });
+}
+
+/** The first column has the rows themselves, and stays. */
+export const removeColumn = (o: Outline, table: string, column: number): Draft[] =>
+  removeAll(o, linesOf(o, table).flatMap((line) => o.children(line)[column - 1] ?? []));
 
 /** Puts a bullet where one of its mirrors is, so that it lives on there. */
 function takePlaceOf(o: Outline, node: Node, mirror: string, now: number): Draft[] {

@@ -33,11 +33,19 @@ export const editableOf = (root: ParentNode, key: string, field: TextField): HTM
   root.querySelector(`[data-key="${CSS.escape(key)}"]`)
     ?.querySelector<HTMLElement>(`:scope > [data-field=${field}], :scope > .line > .body > [data-field=${field}]`) ?? null;
 
-/** The bullet above or below in the order of the page, boards included. */
-export function rowBeside(root: ParentNode, key: string, dir: -1 | 1): Spot | null {
+/** The text before or after this one on the page, boards and tables included. */
+export function textBeside(root: ParentNode, key: string, dir: -1 | 1): Spot | null {
   const all = [...root.querySelectorAll<HTMLElement>('[data-field=text]')];
   const own = editableOf(root, key, 'text');
   return own && spotOf(all[all.indexOf(own) + dir] ?? null);
+}
+
+/** The bullet above or below. In a table, that is the row above or below. */
+export function rowBeside(root: ParentNode, key: string, dir: -1 | 1): Spot | null {
+  const line = editableOf(root, key, 'text')?.closest('tr');
+  let to = textBeside(root, key, dir);
+  while (to && line?.contains(to.el)) to = textBeside(root, to.row.key, dir);
+  return to && spotOf(to.el.closest('tr')?.querySelector('[data-field=text]') ?? to.el);
 }
 
 /** Selects whole bullets, from one to another. The title of the page is not one of them. */
