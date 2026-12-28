@@ -231,6 +231,7 @@ span.player { display: flex; align-items: center; flex: none; }
 .row:hover > .line > .more, .more:focus-visible { opacity: 1; }
 .more:hover { background: var(--hover); }
 .selected > .line { background: var(--here), var(--select); border-radius: 6px; }
+.along > .line { background: var(--select); border-radius: 6px; }
 .selecting, .picking { user-select: none; }
 /* A tap is for the whole bullet then, whatever is under the finger. Only what unfolds it keeps working. */
 .picking :is(.title, .add-row, .add, .line > :not(.toggle)) { pointer-events: none; }
@@ -941,15 +942,15 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
 }
 /* A contrast theme takes all backgrounds and shadows away. What they say has to be said in its own colors. */
 @media (forced-colors: active) {
-  :is([aria-selected='true'], [aria-pressed='true'], [aria-checked='true'], [aria-current='page'], .menu button:focus-visible, .selected > .line, .pill.on) {
+  :is([aria-selected='true'], [aria-pressed='true'], [aria-checked='true'], [aria-current='page'], .menu button:focus-visible, :is(.selected, .along) > .line, .pill.on) {
     forced-color-adjust: none; background: Highlight !important; border-color: Highlight;
     &, * { color: HighlightText !important; }
     & :is(.date, .m-code, .m-hl, .text) { background: none !important; }
   }
   .check[aria-checked='true'] svg { stroke: HighlightText; }
   :is(.bullet i, aside .dot, .drop-line) { forced-color-adjust: none; background: CanvasText !important; }
-  .selected > .line > .bullet i { background: HighlightText !important; }
-  .selected > .line > .check { background: none; border-color: HighlightText; }
+  :is(.selected, .along) > .line > .bullet i { background: HighlightText !important; }
+  :is(.selected, .along) > .line > .check { background: none; border-color: HighlightText; }
   :is(.m-hl, mark) { forced-color-adjust: none; background: Mark; color: MarkText; }
   /* These are nothing but colors. */
   :is(.days, .year, .plots, .tracked i) { forced-color-adjust: none; color: var(--ink); background: var(--bg); }

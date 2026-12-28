@@ -41,7 +41,7 @@ const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board'
 const FOR_BROKEN = new Set(['several', 'move', 'copy', 'delete']);
 
 /** What the menu of a bullet shows at first, in this order; `share` only on its own page. *More…* shows everything. */
-export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'music', 'several', 'move', 'year', 'quiet', 'share', 'more', 'delete'];
+export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'music', 'star', 'several', 'move', 'year', 'quiet', 'share', 'more', 'delete'];
 
 const KINDS: [Kind, string, LucideIcon, string][] = [
   ['bullet', 'Plain bullet', Dot, 'text normal'], ['todo', 'To-do', SquareCheck, 'todo checkbox task'], ['idea', 'Idea', Lightbulb, 'interesting someday maybe'],

@@ -233,6 +233,13 @@ test('a notebook: a bullet in the notes that is in the menu, and takes notes', a
     From Ana
     + Pancakes`);
   await expect(app.locator('.first-line')).toHaveText('3 eggs, milk');
+  // The star comes off at first sight, and the notebook stays.
+  await app.locator('.title .more').click();
+  await app.getByRole('menuitem', { name: 'Unstar' }).click();
+  await expect(inMenu(app, 'Recipes')).toHaveCount(0);
+  await app.locator('.title .more').click();
+  await expect(app.getByRole('menuitem', { name: 'Star' })).toHaveCount(0);
+  await app.keyboard.press('Escape');
   await inMenu(app, 'Notes').click();
   await expect(bullet(app, 'Recipes')).toBeVisible();
 });

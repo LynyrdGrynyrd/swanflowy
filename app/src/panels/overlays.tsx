@@ -80,7 +80,7 @@ export function ContextMenu() {
   const commands = commandsFor(rows);
   const short = rows.length === 1 && !menu.all;
   const more: Command = { id: 'more', icon: Ellipsis, group: 3, label: 'More…', run: () => ui.set({ menu: { ...menu, all: true } }) };
-  const plain = short ? FIRST.flatMap((id) => [...commands, more].filter((c) => c.id === id && !c.current && (isTitle(row) || (id !== 'share' && id !== 'quiet')))) : commands.filter((c) => !c.strip);
+  const plain = short ? FIRST.flatMap((id) => [...commands, more].filter((c) => c.id === id && !c.current && (isTitle(row) || (id !== 'share' && id !== 'quiet')) && (id !== 'star' || node.starred !== null))) : commands.filter((c) => !c.strip);
   const choose = (c: Command) => {
     close();
     if (!c.current) c.run(rows);
@@ -445,7 +445,7 @@ const KEYS: [string, [string, string][]][] = (() => {
     ['Write', [['Enter', 'New bullet'], ['Shift Enter', 'Note'], ['Tab / Shift Tab', 'Indent / outdent'], [`${MOVE} ↑ ↓`, 'Move bullet'],
       [`${M} J`, 'Quick add'], [`${M} Enter`, 'Complete'], [`${M} D`, 'Duplicate'], [`${M} Shift M`, 'Move to…'], [`${M} Shift Backspace`, 'Delete'], [`${M} Z / ${M} Shift Z`, 'Undo / redo']]],
     ['Look around', [[`${M} ↑ ↓`, 'Collapse / expand'], [IN_OUT, 'Open bullet / go up'], [`${M} K`, 'Go to a bullet or page'], [`${M} F`, 'Search'], [`${A} Enter`, 'Open the link'],
-      ['Shift ↑ ↓', 'Select bullets'], ['Esc Esc Tab', 'To its files, then out of the list'], [`${M} Shift O`, 'Show or hide completed']]],
+      ['Shift ↑ ↓', 'Select bullets'], [`${M} A`, 'Select words, bullet, page'], ['Esc Esc Tab', 'To its files, then out of the list'], [`${M} Shift O`, 'Show or hide completed']]],
     ['Format', [[`${M} B / I / E`, 'Bold / italic / code'], [`${M} Shift X / H`, 'Strike / highlight'], ['# @', 'Tag, person or date'],
       ['[[', 'Link to a bullet or a new page'], ['((', 'Mirror a bullet'], ['/', 'All actions']]],
     ['Search for', [['#tag  -word  "a phrase"', 'Tags, exclusions, phrases'], ['this OR that', 'Either'], ['is:done  is:todo  is:idea  is:starred', 'State'], ['priority:1  by:agent', 'Priority, author'],

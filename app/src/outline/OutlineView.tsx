@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, SquareCheck } from 'lucide-react';
-import { isMoments, layout, linkMention, mentioning, parseQuery, respelling, ROOT, searching, YEARLY, type Node, type Query, type SearchResult, type Steps } from '@swanflowy/core';
+import { isMoments, layout, linkMention, mentioning, parseQuery, respelling, ROOT, searching, YEARLY, type Node, type Query, type Row, type SearchResult, type Steps } from '@swanflowy/core';
 import { reveal, searchIn } from '../address.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
@@ -197,6 +197,9 @@ export function OutlineView() {
   }, []);
 
   const selected = useMemo(() => (picked ? new Set(picked) : selection ? new Set(selectedRows().map((r) => r.key)) : NONE), [picked, selection, view]);
+  // What is inside a selected bullet goes along with it.
+  const isAlong = ({ parent }: Row): boolean => parent !== null && (selected.has(parent.key) || isAlong(parent));
+  const lookOf = (row: Row) => (selected.has(row.key) ? ' selected' : selected.size && isAlong(row) ? ' along' : '');
   const boardRoot = view.boards.has('');
   const nothing = !view.rows.length && !boardRoot;
 
@@ -210,12 +213,12 @@ export function OutlineView() {
         </div>
       )}
       {!searchingNow && found?.instead && <p className="hint instead">Nothing matches “{found.query.trim()}”. This is for “{found.instead.trim()}”.</p>}
-      {boardRoot ? <Board row={null} cid={root} selected={selected} /> : (
+      {boardRoot ? <Board row={null} cid={root} lookOf={lookOf} /> : (
         // A list with levels, and not a tree: in a tree the arrows open and close, here they move the caret.
         <div className={`rows${selected.size ? ' selecting' : ''}`} role="list">
           {view.rows.slice(0, drawn).flatMap((row) => {
-            const line = <RowView key={row.key} row={row} selected={selected.has(row.key)} />;
-            return row.board ? [line, <Board key={`${row.key} board`} row={row} cid={row.cid} selected={selected} />] : [line];
+            const line = <RowView key={row.key} row={row} look={lookOf(row)} />;
+            return row.board ? [line, <Board key={`${row.key} board`} row={row} cid={row.cid} lookOf={lookOf} />] : [line];
           })}
           {drawn < view.rows.length && <div ref={sentinel} className="sentinel" />}
         </div>

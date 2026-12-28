@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { addTo, filesOnPage, fromText, insertTrees, mirror, MOMENTS, nodeLink, Outline, PRIVATE, ROOT, setDone, toPage, type FileRef } from '../src/index.ts';
+import { addTo, filesOnPage, fromText, insertTrees, mirror, MOMENTS, nodeLink, Outline, PRIVATE, ROOT, setDone, toList, toPage, toText, type FileRef } from '../src/index.ts';
 
 const NOW = new Date(2026, 11, 24);
 const build = (text: string) => {
@@ -8,6 +8,29 @@ const build = (text: string) => {
   return { o, id: (start: string) => [...o.walk()].find((n) => n.text.startsWith(start))!.id };
 };
 const body = (html: string) => html.slice(html.indexOf('<body'));
+
+describe('a list for the clipboard', () => {
+  it('keeps the levels, and says what is a to-do, when, and whether it is done', () => {
+    const { o, id } = build(`
+- # Trip
+  - [ ] Book **soon** @2026-12-25
+    > by phone
+    > or mail
+  - [x] Pack
+    - Coat <new>
+- Home`);
+    const ids = [id('Trip'), id('Home')];
+    expect(toList(o, ids)).toBe(`<ul data-swanflowy="${toText(o, ids).length}"><li><b>Trip</b><ul>`
+      + '<li>☐ Book <b>soon</b> <time>Fri, Dec 25, 2026</time><br>by phone<br>or mail</li>'
+      + '<li>☑ Pack<ul><li>Coat &lt;new&gt;</li></ul></li></ul></li><li>Home</li></ul>');
+  });
+
+  it('ends with a mirror inside of its original', () => {
+    const { o, id } = build('- House\n  - Kitchen');
+    o.run(mirror(o, id('House'), id('Kitchen'), null).drafts);
+    expect(toList(o, [id('House')])).toContain('><li>House<ul><li>Kitchen<ul><li>House</li></ul></li></ul></li></ul>');
+  });
+});
 
 describe('a page to share', () => {
   beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: NOW }));

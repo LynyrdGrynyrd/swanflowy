@@ -115,7 +115,7 @@ export function attachTextKeys({ root, on }: Area) {
           return true;
         }
         if (e.key.toLowerCase() === 'a' && !e.shiftKey) {
-          // First all of the text, with its dates; then the bullet.
+          // First all of the text, with its dates; then the bullet; then the page.
           if (caret.start > 0 || caret.end < length) selectAll(el);
           else if (!isTitle(row)) selectBetween(root, row.key, row.key);
           return true;
@@ -206,6 +206,15 @@ export function attachSelectionKeys({ root, signal }: Area) {
           if (!mod || e.shiftKey) return false;
           duplicateRows(rows);
           return true;
+        case 'a':
+        case 'A': {
+          // Not `rows`: those of a board are not in it.
+          const all = [...live.layout.byKey.values()].filter((r) => !r.parent);
+          if (!mod || e.shiftKey || !all.length) return false;
+          // It ends at the first one: the last may not be drawn yet, and Shift with an arrow goes on from there.
+          selectBetween(root, all.at(-1)!.key, all[0]!.key, false);
+          return true;
+        }
       }
       return false;
     };

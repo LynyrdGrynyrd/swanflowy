@@ -32,6 +32,16 @@ test('boards: columns, cards, dragging', async ({ app }) => {
   await expect.poll(() => cards('Doing')).toEqual(['Research', 'Write text', 'Call', 'Mail']);
   expect(await cards('To do')).toEqual(['Draw']);
 
+  // The third time takes all columns, also on a page that is a board.
+  await bullet(app, 'Project').locator('> .line .bullet').click();
+  await expect(app.locator('.title .text')).toHaveText('Project');
+  await caretIn(app, 'Mail');
+  for (let i = 0; i < 3; i++) await app.keyboard.press('ControlOrMeta+a');
+  await expect(app.locator('.column-title.selected')).toHaveCount(3);
+  await expect(app.locator('.card.along')).toHaveCount(5);
+  await app.keyboard.press('Escape');
+  await app.goBack();
+
   await menu(app, 'Project', 'Show as list');
   await expectOutline(app, `
     Project

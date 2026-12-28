@@ -1,4 +1,4 @@
-import { fromOpml, fromText, oneLine, toOpml } from '@swanflowy/core';
+import { fromOpml, fromText, markOf, oneLine, toList, toOpml } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { isTyping } from '../keys.ts';
 import { live, selectedRows } from '../screen.ts';
@@ -18,6 +18,7 @@ export function attachClipboard({ on, signal }: Area) {
     if (!rows.length) return;
     e.preventDefault();
     e.clipboardData?.setData('text/plain', textOf(rows));
+    e.clipboardData?.setData('text/html', toList(outline, rows.map((r) => r.id)));
     // For pasting here: with attachments and all. A copy does not go into the sidebar once more.
     const opml = toOpml(outline, rows.map((r) => r.id));
     e.clipboardData?.setData(OPML, e.type === 'cut' ? opml : opml.replaceAll(' _starred="true"', ''));
@@ -41,6 +42,7 @@ export function attachClipboard({ on, signal }: Area) {
     const isLine = spot.field === 'text' && node.kind !== 'code';
     const opml = data.getData(OPML);
     if (opml && isLine) return pasteTrees(spot.row, fromOpml(opml));
+    if (isLine && html.includes(markOf(text))) return pasteTrees(spot.row, fromText(text));
     const isUrl = /^https?:\/\/\S+$/.test(text.trim());
     const copied = isLine && !isUrl ? fromWebPage(html) : null;
     // Part of a line goes into the line.

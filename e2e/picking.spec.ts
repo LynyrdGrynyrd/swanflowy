@@ -383,3 +383,19 @@ test('schedule open to-dos together and undo once', async ({ device }) => {
   await phone.locator('.toast').getByRole('button', { name: 'Undo' }).tap();
   await expect(words).toHaveText(['Milk @' + day + ' 10:30 every week', 'Bread', 'Groceries']);
 });
+
+test('with a mouse at a touchscreen, a drag selects nothing behind what was picked', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  await write(phone, HOUSE);
+  await pick(phone, 'Milk');
+  const [salt, shed] = [(await bullet(phone, 'Salt').boundingBox())!, (await bullet(phone, 'Shed').boundingBox())!];
+  for (const x of [salt.x - 8, salt.x + 200]) {
+    await phone.mouse.move(x, salt.y + salt.height / 2);
+    await phone.mouse.down();
+    await phone.mouse.move(shed.x + 200, shed.y + shed.height / 2, { steps: 8 });
+    await phone.mouse.up();
+  }
+  // A key would be for what cannot be seen.
+  await phone.keyboard.press('Delete');
+  await expect.poll(async () => (await outlineOf(phone)).map((l) => l.replace('> ', ''))).toEqual(HOUSE.trim().split('\n').map((l) => l.replace(/^ {2}/, '')));
+});

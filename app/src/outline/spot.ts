@@ -41,7 +41,7 @@ export function rowBeside(root: ParentNode, key: string, dir: -1 | 1): Spot | nu
 }
 
 /** Selects whole bullets, from one to another. The title of the page is not one of them. */
-export function selectBetween(root: HTMLElement, anchor: string, head: string) {
+export function selectBetween(root: HTMLElement, anchor: string, head: string, scroll = true) {
   if (anchor === TITLE || head === TITLE) return;
   (document.activeElement as HTMLElement | null)?.blur();
   getSelection()?.removeAllRanges();
@@ -52,7 +52,7 @@ export function selectBetween(root: HTMLElement, anchor: string, head: string) {
   while (last.parent && !rows.includes(last)) last = last.parent;
   say(`${nameOf(last.cid)}, ${rows.length} selected`);
   // Not the row: Tab goes on from what was scrolled to, and the text of the first row would be next, again and again.
-  editableOf(root, head, 'text')?.scrollIntoView({ block: 'nearest' });
+  if (scroll) editableOf(root, head, 'text')?.scrollIntoView({ block: 'nearest' });
 }
 
 /** Selects one more bullet by touch, wherever it is, or takes it out again. The first one starts this, without the last it ends. */
