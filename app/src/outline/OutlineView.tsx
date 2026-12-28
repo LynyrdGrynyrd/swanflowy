@@ -95,8 +95,9 @@ export function OutlineView() {
     if (!found || found.query !== query || searchingNow || found.incoming === incoming || picked || selection) return;
     const ready = () => {
       const [at, page] = [document.activeElement, container.current!];
-      const isNaming = page.querySelector('.chips input');
-      return !document.body.classList.contains('dragging') && !isCovered() && !isNaming && (!page.contains(at) || at!.matches('.chips button'));
+      // The form that gives the search a name would go with the last match.
+      const isFree = page.contains(at) ? at!.matches('.chips button') : !page.querySelector('.chips input');
+      return isFree && !isCovered() && !document.body.classList.contains('dragging');
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stop: (() => void) | undefined;
