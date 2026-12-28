@@ -316,3 +316,15 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
 - Separate ties in a ZIP before sending new rows when there is room between existing siblings. Sending
   a move afterward changes the server revision and would prevent Undo from taking the restored row back.
   Existing rows stay where they are, including those in Trash.
+
+## On a Mac (starting from `c322336`, which is 0.19.4)
+
+- Option and an arrow go through a text word by word there, but opened a bullet or went up instead. On a Mac those are
+  now ⌘. and ⌘, as in other outliners.
+- After a search, results only follow other devices while nobody is busy in them. That used to be a list of places where
+  the focus may be, and it could also be on a hidden heading or a link in the menu. Now it is anywhere but in the outline
+  or below an open box.
+- A line in a chart has the class `line`, like a row of the outline, and got its padding. So a goal stood higher than the
+  columns that reached it.
+- The browser tests press `ControlOrMeta`, and `OPEN` and `UP` from `e2e/fixtures.ts`. In WebKit on a Mac, five of
+  them still fail: Tab passes over buttons there, and Home and End leave the caret where it is. On Linux they pass.
