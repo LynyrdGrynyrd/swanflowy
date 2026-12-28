@@ -1,4 +1,6 @@
+import { generateNKeysBetween } from 'fractional-indexing';
 import { isMadeAlike, isShared, lineId, newId } from './id.ts';
+import { compareSiblings, isOrder } from './order.ts';
 import type { Outline } from './outline.ts';
 import { isId, relink } from './text.ts';
 import { ROOT, type Draft, type Node } from './types.ts';
@@ -116,5 +118,39 @@ export function fromCopy(o: Outline, json: string) {
     }
   }
   damaged += nodes.size - ready.length; // circular references
+  separateTies(o, drafts);
   return { drafts, bullets, damaged, inTrash, blocked };
+}
+
+/** A later move to separate tied positions would invalidate the server's receipt for undoing the restore. */
+function separateTies(o: Outline, drafts: Draft[]) {
+  const families = new Map<string, Node[]>();
+  for (const d of drafts) {
+    if (d.t !== 'restore' || d.fill) continue;
+    if (!families.has(d.node.parent)) families.set(d.node.parent, []);
+    families.get(d.node.parent)!.push(d.node);
+  }
+  if (!families.size) return;
+  // Existing siblings, even those in the trash, keep their positions.
+  for (const node of o.all()) families.get(node.parent)?.push(node);
+  for (const rows of families.values()) {
+    if (rows.length < 2) continue;
+    rows.sort(compareSiblings);
+    const tied = (i: number) => {
+      const node = rows[i];
+      return node && (node.order === rows[i - 1]?.order || node.order === rows[i + 1]?.order) &&
+        (!o.get(node.id) || o.isPreview(node.id));
+    };
+    for (let i = 0; i < rows.length;) {
+      if (!tied(i)) { i++; continue; }
+      const start = i++;
+      while (tied(i)) i++;
+      const left = rows[start - 1]?.order ?? null;
+      const right = rows[i]?.order ?? null;
+      // Keep the original id order if two existing rows leave no usable space.
+      if (left !== null && left === right) continue;
+      const keys = generateNKeysBetween(left, right, i - start);
+      if (keys.every(isOrder)) keys.forEach((key, j) => { rows[start + j]!.order = key; });
+    }
+  }
 }

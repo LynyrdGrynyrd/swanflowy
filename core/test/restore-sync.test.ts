@@ -337,6 +337,39 @@ describe('a parent that disappeared while this device was offline', () => {
 });
 
 describe('undoing a ZIP restore', () => {
+  it('preserves a tie when separating it would make an invalid restore operation', () => {
+    const prefix = 'a0' + 'z'.repeat(1997);
+    const at = (id: string, suffix: string) => blankNode(id, ROOT, prefix + suffix, { text: id });
+    const o = new Outline();
+    o.run(fromCopy(o, zip(at('A', 'K'), at('C', 'L'), at('B', 'L'), at('D', 'M'))).drafts);
+    expect(o.children(ROOT)).toEqual(['A', 'B', 'C', 'D']);
+    expect(o.get('B')!.order).toBe(o.get('C')!.order);
+    for (const op of o.nextRequest().ops) expect(readOp(op)).toEqual(op);
+  });
+
+  it('separates new tied rows around existing siblings, including one in the trash', () => {
+    const server = new MemoryServer();
+    server.put(row('B'));
+    server.put(row('D', ROOT, { deleted: 15 }));
+    const o = read(server);
+    const before = toCopy(o);
+    const copy = zip(row('E'), row('B'), row('C'), row('A'), row('D'));
+    const plan = fromCopy(o, copy);
+    expect(toCopy(o)).toBe(before);
+    o.run(plan.drafts);
+    settle(o, server);
+    expect(o.children(ROOT)).toEqual(['A', 'B', 'C', 'E']);
+    expect(o.get('A')!.order < 'a0').toBe(true);
+    expect(o.get('E')!.order > 'a0').toBe(true);
+    expect(o.get('C')!.order).toBe('a0'); // No room between the two existing positions.
+    expect(fromCopy(o, copy).drafts).toEqual([]);
+    o.undo();
+    settle(o, server);
+    expect(read(server).children(ROOT)).toEqual(['B']);
+    expect(server.get('B')).toMatchObject({ order: 'a0', seq: 1 });
+    expect(server.get('D')).toMatchObject({ order: 'a0', seq: 2, deleted: 15 });
+  });
+
   it('undoes and redoes only new visible rows, keeping the deleted branch as it was', () => {
     const o = new Outline();
     const server = new MemoryServer();

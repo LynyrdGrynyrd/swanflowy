@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { blankNode, create, formatDate, insertTrees, moveTo, orderAfter, Outline, purge, remove, ROOT, type Op, type RestoreOp, type SyncResponse, type Version } from '@swanflowy/core';
+import { blankNode, create, formatDate, fromCopy, insertTrees, moveTo, orderAfter, Outline, purge, remove, ROOT, type Op, type RestoreOp, type SyncResponse, type Version } from '@swanflowy/core';
 import { Agents } from '../src/agents.ts';
 import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
@@ -202,6 +202,31 @@ describe('syncing over http', () => {
     await call('/api/sync', { json: request, token });
     await sync(a, token);
     expect(texts(a)).toEqual(['one two']);
+  });
+
+  it.each([false, true])('undoes an insertion between tied siblings and then the ZIP (later edit: %s)', async (edit) => {
+    const token = await setUp();
+    const device = new Outline();
+    const other = new Outline();
+    const nodes = ['C', 'A', 'B'].map((id) => blankNode(id, ROOT, 'a0', { text: id }));
+    device.run(fromCopy(device, JSON.stringify({ app: 'swanflowy', copy: 1, nodes })).drafts);
+    await sync(device, token);
+    await sync(other, token);
+    device.run(insertTrees(device, [{ text: 'New', children: [] }], ROOT, 'A').drafts);
+    await sync(device, token);
+    expect(texts(device)).toEqual(['A', 'New', 'B', 'C']);
+    device.undo();
+    await sync(device, token);
+    expect(texts(device)).toEqual(['A', 'B', 'C']);
+    if (edit) {
+      other.run([{ t: 'text', id: 'C', f: 'text', base: 'C', v: 'Keep this' }]);
+      await sync(other, token);
+    }
+    device.undo();
+    await sync(device, token);
+    await sync(other, token);
+    expect(texts(other)).toEqual(edit ? ['Keep this'] : []);
+    expect(texts(device)).toEqual(texts(other));
   });
 
   it('only undoes rows the ZIP actually inserted, even after a retry and a server restart', async () => {
