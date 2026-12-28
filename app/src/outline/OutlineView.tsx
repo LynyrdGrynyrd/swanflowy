@@ -103,6 +103,7 @@ export function OutlineView() {
     const refresh = () => {
       clearTimeout(timer);
       stop?.();
+      if (!ready()) return;
       timer = setTimeout(() => {
         if (!ready()) return;
         stop = inPieces(finding(root, query, parseQuery(query)!, showDone), (next) => {
@@ -112,14 +113,14 @@ export function OutlineView() {
         });
       }, 100);
     };
-    // The focus does not always tell when a box closes, or when it leaves the outline.
-    const events = ['focusin', 'keyup', 'pointerup'] as const;
-    for (const e of events) document.addEventListener(e, refresh);
+    document.addEventListener('focusin', refresh);
+    document.addEventListener('uncovered', refresh);
     refresh();
     return () => {
       clearTimeout(timer);
       stop?.();
-      for (const e of events) document.removeEventListener(e, refresh);
+      document.removeEventListener('focusin', refresh);
+      document.removeEventListener('uncovered', refresh);
     };
   }, [found, query, root, showDone, searchingNow, incoming, picked, selection]);
 
