@@ -30,6 +30,8 @@ interface Rule {
 }
 
 export interface Event {
+  /** What it is called in every copy of the calendar. */
+  uid: string;
   title: string;
   place: string;
   start: Time;
@@ -120,7 +122,7 @@ export function readCalendar(file: Buffer, owner = ''): Event[] {
     const isGone = /^CANCELLED$/i.test(lines.STATUS?.[0]?.value ?? '')
       || (owner !== '' && lines.ATTENDEE?.some((a) => /;PARTSTAT=DECLINED/i.test(a.head) && a.value.toLowerCase() === `mailto:${owner.toLowerCase()}`)) === true;
     const event: Event = {
-      title: words(lines.SUMMARY), place: words(lines.LOCATION), start, end: times(lines.DTEND, start.zone)[0] ?? null, lasts: readDuration(lines.DURATION?.[0]?.value),
+      uid: words(lines.UID), title: words(lines.SUMMARY), place: words(lines.LOCATION), start, end: times(lines.DTEND, start.zone)[0] ?? null, lasts: readDuration(lines.DURATION?.[0]?.value),
       rule: from ? null : readRule(lines.RRULE?.[0]?.value, start), more: from ? [] : times(lines.RDATE, start.zone), not: times(lines.EXDATE, start.zone), changes: from ? [] : known,
     };
     if (from) known.push({ from, event, isGone, andLater: /;RANGE=THISANDFUTURE/i.test(lines['RECURRENCE-ID']![0]!.head) });

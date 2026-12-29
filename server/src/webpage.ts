@@ -47,6 +47,7 @@ interface Opening {
   headers: Record<string, string>;
   /** What to send there, and to nobody else. */
   body?: Buffer;
+  method?: string;
   signal: AbortSignal;
   /** Only tests open others than public addresses. */
   allowed?: typeof isPublic;
@@ -57,7 +58,7 @@ interface Opening {
 }
 
 /** Opens an address on the internet, and follows where it leads. `host` is where it ended up. */
-export async function open(address: string, { headers: asked, body, signal, allowed = isPublic, chosen = false, follow = !body }: Opening): Promise<{ response: IncomingMessage; host: string }> {
+export async function open(address: string, { headers: asked, body, method = body ? 'POST' : 'GET', signal, allowed = isPublic, chosen = false, follow = !body }: Opening): Promise<{ response: IncomingMessage; host: string }> {
   let url = new URL(address);
   const own = chosen ? url.hostname : null;
   for (let left = REDIRECTS; ; left--) {
@@ -67,7 +68,7 @@ export async function open(address: string, { headers: asked, body, signal, allo
     if (!isOwn && isIP(url.hostname.replace(/^\[|\]$/g, '')) && !allowed(url.hostname)) throw new Error('It is not on the internet');
     const ask = url.protocol === 'https:' ? askSecure : askPlain;
     const response = await new Promise<IncomingMessage>((done, fail) => {
-      ask(url, { method: body ? 'POST' : 'GET', ...(isOwn ? {} : { lookup: lookupOnly(allowed) }), signal, agent: false, headers: { ...asked, 'Accept-Encoding': 'gzip, br' } }, done).on('error', fail).end(body);
+      ask(url, { method, ...(isOwn ? {} : { lookup: lookupOnly(allowed) }), signal, agent: false, headers: { ...asked, 'Accept-Encoding': 'gzip, br' } }, done).on('error', fail).end(body);
     });
     const { statusCode = 0, headers } = response;
     if (!follow || statusCode < 300 || statusCode > 399 || !headers.location) return { response, host: url.hostname };

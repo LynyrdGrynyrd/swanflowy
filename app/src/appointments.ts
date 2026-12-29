@@ -38,7 +38,7 @@ function forgetHere() {
 }
 
 const withoutBirthdays = <T extends Appointments | null | undefined>(last: T) =>
-  last && { calendars: last.calendars.filter((c) => c.id !== BIRTHDAYS), appointments: last.appointments.filter((a) => a.calendar !== BIRTHDAYS) };
+  last && { ...last, calendars: last.calendars.filter((c) => c.id !== BIRTHDAYS), appointments: last.appointments.filter((a) => a.calendar !== BIRTHDAYS) };
 
 export function keep(last: Appointments | null) {
   known.set({ last });

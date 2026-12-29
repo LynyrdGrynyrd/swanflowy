@@ -257,13 +257,17 @@ export function createApp(options: AppOptions): Server {
     'POST /api/calendars': async ({ req }) => calendars.change(await readJson(req)),
     'GET /api/appointments': async ({ url }) => {
       const [from, to] = [url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''];
-      return google.withBirthdays(await calendars.appointments(from, to), from, to);
+      return google.addTo(await calendars.appointments(from, to), from, to, (uid) => calendars.has(uid));
     },
     'GET /api/google': ({ req }) => google.settings(addressAsked(req) + GOOGLE_BACK),
     'POST /api/google': async ({ req, session }) => google.start(await readJson(req), addressAsked(req) + GOOGLE_BACK, session.id),
     'DELETE /api/google': async ({ req }) => {
       await google.disconnect();
       return google.settings(addressAsked(req) + GOOGLE_BACK);
+    },
+    'POST /api/google/events': async ({ req }) => {
+      await google.addEvent(await readJson(req));
+      return { ok: true };
     },
     'GET /api/contacts': () => google.contacts(),
     'POST /api/import/todoist': async ({ req }) => readTodoist(textOf((await readJson(req)).token).trim(), options.todoist),

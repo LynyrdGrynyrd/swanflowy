@@ -504,6 +504,7 @@ button.danger { background: var(--danger); color: var(--bg); }
 /* Leave the buttons in reach without covering a field that Tab just brought into view. */
 .closing .step { min-height: 120px; padding: 18px 20px 4px; overflow: auto; scroll-padding-block: 4px; }
 .closing h2 { font-size: 1.15rem; outline: none; }
+.check-in h2 { font-size: 1.15rem; }
 .closing.end { text-align: center; }
 .closing.end .step { margin-top: auto; }
 .closing .step > p { margin: 4px 0 8px; color: var(--soft); }
@@ -528,6 +529,9 @@ button.danger { background: var(--danger); color: var(--bg); }
 .pair { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 14px; }
 .pair input:not([type=checkbox]) { width: 100%; height: 45px; }
 .pair .tick { padding-bottom: 11px; }
+/* On a narrow phone, two of them next to each other would be cut off. */
+.pair:has([type=time]) { grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); }
+.pair :is([type=time], :has(> [type=time])) { min-width: 0; }
 :is(.goal, .stack label) select { padding: 9px 8px; border: 1px solid var(--faint); border-radius: 9px; background: var(--bg); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .capture .chips { padding: 2px 18px 8px; }
@@ -954,6 +958,7 @@ details[open] > summary::before { rotate: 45deg; }
 .stack > button { justify-self: start; }
 .stack p { color: var(--soft); font-size: 15px; }
 .stack .error, .welcome .error, .part .error { color: var(--danger); }
+.dialog .error a { text-decoration: underline; }
 .plain { color: var(--accent); font-weight: 550; }
 .banner { background: var(--panel); border-radius: 12px; padding: 16px 18px; margin: 8px 0 18px; }
 .banner > p { margin-bottom: 12px; max-width: 60ch; }

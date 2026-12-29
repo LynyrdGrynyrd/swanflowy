@@ -288,15 +288,37 @@ use a computer. You make a *client* at Google that belongs to you. It costs noth
    Make a new project there that is only for this: when you disconnect Swanflowy, Google ends all that uses the same project.
 2. Choose *Web application*. Under *Authorized redirect URIs*, enter the address that the settings of Swanflowy show, accept the
    terms, and continue. Google shows the client ID and the client secret. It shows the whole secret only this once.
-3. [Turn on the People API](https://console.cloud.google.com/apis/library/people.googleapis.com) for the same project. That is
-   Google's name for the way to your contacts.
-4. Enter both in the settings of Swanflowy, and sign in.
+3. Turn on the [People API](https://console.cloud.google.com/apis/library/people.googleapis.com) and the
+   [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) for the same project. The
+   first is Google's name for the way to your contacts.
+4. Enter the client ID and the client secret in the settings of Swanflowy, and sign in. Google asks for your contacts and
+   for your calendar. What you leave out there stays off, and the other works.
 
-Swanflowy may only read your contacts, not change them. It reads them again when they are older than an hour and you have the app
-open. The server keeps what Google gave it encrypted in `data/google.json`, with the key to that in `data/google.key`. Only the
-server can read these files, and neither is part of the nightly backups. When one of them is lost or damaged, sign in again. The
-server has the contacts in its memory only. Each device keeps them for when there is no connection, until you sign out there or
-disconnect Google. One that you signed out from elsewhere forgets them the next time it reaches the server. Agents see neither the key, nor the contacts, nor the birthdays: only the name that you wrote.
+Swanflowy may only read your contacts, not change them. It reads them again when they are older than an hour and you have the
+app open. What it may do in your calendar is [below](#adding-to-google-calendar). The server keeps what Google gave it
+encrypted in `data/google.json`, with the key to that in `data/google.key`. Only the server can read these files, and neither
+is part of the nightly backups. When one of them is lost or damaged, sign in again. The server has the contacts in its memory
+only. Each device keeps them for when there is no connection, until you sign out there or disconnect Google. One that you
+signed out from elsewhere forgets them the next time it reaches the server. Agents see neither the key, nor the contacts, nor
+the birthdays: only the name that you wrote.
+
+## Adding to Google Calendar
+
+When you are signed in with Google as described above, choose *Add to Google Calendar…* in the menu of a bullet. The title,
+the day and the time come from the bullet, and you can change them before you add the event. It goes into your main calendar,
+in the time zone of your device. After that, the two are separate: a change to one does not change the other. If the date of
+the bullet repeats, the event still happens only once.
+
+The event is on *Today* and in *Upcoming* at once. After a day, when the server starts again, or when you sign in with
+Google again, it is only there if Swanflowy also [reads this calendar](#calendars) by its secret address. If Swanflowy can't tell whether it worked, choose
+*Add* again. As long as you don't reload the page in between, this makes no second event.
+
+Google has no permission just for adding. The one that Swanflowy asks for also covers seeing, changing and deleting events in
+your own calendars. Swanflowy does not use it for that, except when you add an event again because the answer got lost: then
+it changes that same event to what you entered last. Agents can't add events.
+
+If you signed in with version 0.22, your contacts stay. To add events, turn on the Google Calendar API as well (step 3), and
+choose *Sign in again* in the settings.
 
 ## Voice notes
 

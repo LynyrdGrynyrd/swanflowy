@@ -242,6 +242,8 @@ export interface Appointment {
 export interface Appointments {
   calendars: CalendarList;
   appointments: Appointment[];
+  /** Whether events can be added to the owner's Google Calendar. False when they did not allow that there; missing without Google, and from a server before version 0.23. */
+  adds?: boolean;
 }
 
 /**
@@ -259,6 +261,22 @@ export interface GoogleSettings {
   count: number;
   read: number | null;
   problem?: string;
+  /** What the owner allowed at Google: nothing while it is not connected. Missing from a server before version 0.23, which knows only contacts. */
+  may?: GoogleMay[];
+}
+/** What Swanflowy may do at Google: read the contacts, add events to the calendar. */
+export type GoogleMay = 'contacts' | 'events';
+
+/** POST /api/google/events: adds an event to the owner's main calendar there. */
+export interface NewEvent {
+  /** Made on the device: 32 of 0-9 and a-f. Asking again with the same one makes no second event, but changes the first to what is asked for then. */
+  id: string;
+  title: string;
+  /** Moments or days, as in an appointment. */
+  start: number | string;
+  end: number | string;
+  /** The time zone of the device, such as "America/New_York". */
+  zone: string;
 }
 
 /** Somebody in the owner's address book. */
