@@ -311,6 +311,48 @@ test('dragging across a table selects cells of a row, or whole rows, and copies 
   await expectCells(app, 'What, Price, Where');
 });
 
+test('a column changes places with the one beside it', async ({ app }) => {
+  await food(app);
+  await menu(app, 'Price', 'Move column right');
+  await expectCells(app, 'What, Where, Price', 'Bread, Bakery, 3', 'Milk, , 2');
+  await expect.poll(() => focusedText(app)).toBe('Price|');
+  // The first one has the rows themselves, so nothing goes in front of it.
+  await bullet(app, 'Bakery').locator('> .line').hover();
+  await bullet(app, 'Bakery').locator('> .line .more').click();
+  await app.getByRole('menuitem', { name: 'More…' }).click();
+  await expect(app.getByRole('menuitem', { name: 'Move column right' })).toBeVisible();
+  await expect(app.getByRole('menuitem', { name: 'Move column left' })).toHaveCount(0);
+  await press(app, 'Escape');
+  await menu(app, '3', 'Move column left');
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', 'Milk, 2, ');
+  await press(app, 'ControlOrMeta+z', 'ControlOrMeta+z');
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', 'Milk, 2, ·');
+});
+
+test('a copied column fills the cells from the caret down', async ({ app }) => {
+  const column = (...texts: string[]) => `<table><tbody>${texts.map((t) => `<tr><td>${t}</td></tr>`).join('')}</tbody></table>`;
+  await food(app);
+  await caretIn(app, '3');
+  await paste(app, '4\n\n6\n7', column('4', '', '6', '7'));
+  await expectCells(app, 'What, Price, Where', 'Bread, 4, Bakery', 'Milk, , ·', ', 6, ·', ', 7, ·');
+  await expect.poll(() => focusedText(app)).toBe('7|');
+  await app.getByRole('button', { name: 'Undo' }).first().click();
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', 'Milk, 2, ·');
+  // Also where a row has no such cell yet.
+  await caretIn(app, 'Bakery');
+  await paste(app, 'Shop\nFarm', column('Shop', 'Farm'));
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Shop', 'Milk, 2, Farm');
+  // Outside of a table it is a list.
+  await caretIn(app, 'Later');
+  await paste(app, 'Soap\nSalt', column('Soap', 'Salt'));
+  await expectOutline(app, `
+    Food
+    Later
+    Soap
+    Salt
+  `);
+});
+
 test('a table from a spreadsheet or a web page', async ({ app }) => {
   const table = '<table><caption>Prices</caption><thead><tr><th>What</th><th colspan="2">Price</th></tr></thead><tbody><tr><td><b>Bread</b></td><td>3</td><td><p>each</p></td></tr><tr><td></td><td>2</td></tr></tbody></table>';
   await app.getByRole('button', { name: 'Start writing' }).click();

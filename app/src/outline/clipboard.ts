@@ -1,7 +1,7 @@
 import { fromOpml, fromText, markOf, oneLine, toList, toOpml } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { isTyping } from '../keys.ts';
-import { live, selectedRows } from '../screen.ts';
+import { live, placeOf, selectedRows } from '../screen.ts';
 import { openBox, toast, ui } from '../ui.ts';
 import { attachFiles, pasteTrees, removeSelected, replaceText, textOf } from './actions.ts';
 import { caretIn } from './caret.ts';
@@ -51,7 +51,7 @@ export function attachClipboard({ on, signal }: Area) {
     if (opml && isLine) return pasteTrees(spot.row, fromOpml(opml), caret, Number(opml.match(/<body cut="(\d+)"/)?.[1]));
     if (isLine && html.includes(markOf(text))) return pasteTrees(spot.row, fromText(text, false, true), caret);
     const isUrl = /^https?:\/\/\S+$/.test(text.trim());
-    const copied = isLine && !isUrl ? fromWebPage(html) : null;
+    const copied = isLine && !isUrl ? fromWebPage(html, placeOf(spot.row) !== null) : null;
     // Part of a line goes into the line.
     const words = copied?.[0]?.text;
     const isPart = copied ? copied.length === 1 && !copied[0]!.children.length && !words?.includes('\n') : !text.trim().includes('\n');

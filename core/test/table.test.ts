@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addColumn, cellAt, fromCopy, fromOpml, fromText, insertTrees, layout, mirror, moveTo, outdent, Outline, remove, removeColumn, ROOT, setDone, toCopy, toList, toOpml, toPage, toText, type Draft,
+  addColumn, cellAt, fromCopy, fromOpml, fromText, insertTrees, layout, mirror, moveTo, outdent, Outline, remove, removeColumn, ROOT, setDone, swapColumns, toCopy, toList, toOpml, toPage, toText, type Draft,
 } from '../src/index.ts';
 
 /** A table called Food, with a row that is one cell short. */
@@ -95,6 +95,17 @@ describe('tables', () => {
     expect(cells()).toEqual([['What', 'Price', 'Where', ''], ['Bread', '3', 'Bakery'], ['Milk', '2']]);
     run(o, removeColumn(o, id('Food'), 2));
     expect(cells()).toEqual([['What', 'Price', ''], ['Bread', '3'], ['Milk', '2']]);
+  });
+
+  it('get two columns in the other order, also where a row has only one of them', () => {
+    const { o, id, cells } = food();
+    run(o, [...insertTrees(o, fromText('- Salt'), id('Food'), id('Milk')).drafts, ...setDone(o, [id('Bread')], true)]);
+    run(o, swapColumns(o, id('Food'), 1));
+    run(o, setDone(o, [id('Bread')], false));
+    expect(cells()).toEqual([['What', 'Where', 'Price'], ['Bread', 'Bakery', '3'], ['Milk', '', '2'], ['Salt']]);
+    o.undo();
+    o.undo();
+    expect(cells()).toEqual([['What', 'Price', 'Where'], ['Milk', '2'], ['Salt']]);
   });
 
   it('end where a row shows the table itself', () => {

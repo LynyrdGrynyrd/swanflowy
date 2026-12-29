@@ -219,6 +219,15 @@ export function addColumn(o: Outline, table: string, column: number): Draft[] {
 export const removeColumn = (o: Outline, table: string, column: number): Draft[] =>
   removeAll(o, linesOf(o, table).flatMap((line) => o.children(line)[column - 1] ?? []));
 
+/** A column and the one after it change places. A row that has only the first of them gets a blank cell in front of it. */
+export const swapColumns = (o: Outline, table: string, column: number): Draft[] =>
+  linesOf(o, table).flatMap((line) => {
+    const cells = o.children(line);
+    const [cell, next] = cells.slice(column - 1);
+    const before = cells[column - 2] ?? null;
+    return next ? moveTo(o, [next], line, before) : cell ? insertTrees(o, [blankCell()], line, before).drafts : [];
+  });
+
 /** Puts a bullet where one of its mirrors is, so that it lives on there. */
 function takePlaceOf(o: Outline, node: Node, mirror: string, now: number): Draft[] {
   const place = o.get(mirror)!;

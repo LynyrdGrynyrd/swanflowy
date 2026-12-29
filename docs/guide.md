@@ -22,7 +22,8 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
   A card says what comes next in it: its first open to-do
 - *Show as table* makes a row of each bullet in it. The bullets in a row are its other cells, and the first row is the header.
   Tab goes to the next cell and Enter to the one below, or to a new row at the end; Enter in an empty last row ends the table.
-  Rows and columns are added in the menu of a cell, and columns are deleted there. *Show as list* turns it back, with nothing lost
+  Rows and columns are added in the menu of a cell, and columns are deleted there; *More…* also moves one to the left or right.
+  *Show as list* turns it back, with nothing lost
 - What has an end, such as a new kitchen, is a project. What goes on, such as recipes or books, is a notebook: a bullet in
   *Notes*. *New notebook* there makes one, and quick add on its page puts notes into it. A star, after *More…* in the menu of any
   bullet, puts it in the menu at the side
@@ -34,7 +35,10 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
 - Search as you type, also for words that are spread over a list and what is in it, and with a typo; `#tags` and `@people`,
   `is:done`, `has:file` and more. *Keep this search* puts one that you need again in the menu, under a name of its own
 - Paste from web pages and documents: lists stay nested, and links and headings stay. A table stays one,
-  also from and to a spreadsheet. `Ctrl` `Shift` `V` pastes only the text
+  also from and to a spreadsheet. One column of a spreadsheet, pasted into a cell, goes over that cell and those below it.
+  `Ctrl` `Shift` `V` pastes only the text
+- After `1. ` at the start of a bullet, Enter begins the next one with `2. `, and Enter behind an empty number ends the list. The
+  numbers are plain text: when you move or delete one, the others stay as they are
 
 ## To-dos
 

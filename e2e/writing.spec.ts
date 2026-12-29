@@ -815,6 +815,61 @@ test('lines that are pasted into the middle of a card become the next cards', as
   `);
 });
 
+test('a numbered list keeps its numbers, and goes on with the next one', async ({ app }) => {
+  await write(app, 'Bread');
+  await caretIn(app, 'Bread');
+  await paste(app, 'Mix\nBake\nCool\nEat', `<ol><li>Mix<ul><li>well</li><li>slowly</li></ul></li><li>Bake</li></ol><p>Then:</p><ol start="3"><li>Cool</li><li>Eat</li></ol>
+    <ol style="list-style: none"><li>Home</li><li>Shop</li></ol>`);
+  await expectOutline(app, `
+    Bread
+    1. Mix
+      well
+      slowly
+    2. Bake
+    Then:
+    3. Cool
+    4. Eat
+    Home
+    Shop
+  `);
+  const press = async (...keys: string[]) => { for (const key of keys) await app.keyboard.press(key); };
+  await caretIn(app, '4. Eat');
+  await press('Enter');
+  await app.keyboard.type('Wash up');
+  await press('Enter');
+  await expect.poll(() => focusedText(app)).toBe('6. |');
+  // Enter once more ends it.
+  await press('Enter');
+  await app.keyboard.type('Rest');
+  await expectOutline(app, `
+    Bread
+    1. Mix
+      well
+      slowly
+    2. Bake
+    Then:
+    3. Cool
+    4. Eat
+    5. Wash up
+    Rest
+    Home
+    Shop
+  `);
+  await caretIn(app, '3. Cool', 5);
+  await press('Enter');
+  await expect.poll(() => focusedText(app)).toBe('4. |ol');
+  await press('ControlOrMeta+z');
+  await expect(bullet(app, '3. Cool')).toBeVisible();
+  // Inside, and after a heading, no list goes on.
+  await caretIn(app, '1. Mix');
+  await press('Enter');
+  await expect.poll(() => focusedText(app)).toBe('|');
+  await menu(app, '2. Bake', 'Heading 1');
+  await caretIn(app, '2. Bake');
+  await press('Enter');
+  await expect.poll(() => focusedText(app)).toBe('|');
+});
+
 test('a real copy from a web page keeps its lists and links', async ({ app }) => {
   await write(app, 'Reading');
   const page = await app.context().newPage();

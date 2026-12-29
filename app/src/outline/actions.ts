@@ -1,5 +1,5 @@
 import {
-  addColumn, blankCell, bringBack, canMove, cellAt, childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, isBlank, moveTo, oneLine, orderAfter, outdent, remove, removeColumn, restore, ROOT, shift,
+  addColumn, blankCell, bringBack, canMove, cellAt, childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, isBlank, moveTo, oneLine, orderAfter, outdent, remove, removeColumn, restore, ROOT, shift, swapColumns,
   toggleDone, toList, toText, toTree, unfold, type Draft, type FileRef, type Kind, type Priority, type Row, type TableRow, type TextField, type Tree, type ViewMode,
 } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
@@ -53,6 +53,10 @@ export function enter(row: Row, offset: number, text: string) {
   if (isEmpty && row.parent?.view === 'list' && !isCard(row) && lastVisible(parentId(row)) === row.id) return void outdentRows([row]);
 
   const kind: Kind = node.kind === 'todo' ? 'todo' : 'bullet';
+  // A numbered list goes on with the next number, until there is nothing behind one.
+  // shortcut: the numbers are plain text, so those below stay as they are. Count them when drawing if that is missed.
+  const [number, n] = (node.kind === kind && text.match(/^(\d{1,3})\. /)) || ['', ''];
+  if (number && text === number) return void run(becomes(''), { id: row.id, key: row.key, at: 0 });
   const parent = parentId(row);
   const repairs: Draft[] = [];
   if (offset === 0 && text) {
@@ -64,10 +68,11 @@ export function enter(row: Row, offset: number, text: string) {
   const isCode = node.kind === 'code';
   const rest = isCode ? '' : text.slice(offset);
   const inside = row.open && row.view === 'list' && !isCard(row);
+  const next = !inside && number && offset >= number.length ? `${Number(n) + 1}. ` : '';
   const made = inside
     ? create(row.cid, orderAfter(outline, row.cid, null, repairs), { text: rest, kind })
-    : create(parent, orderAfter(outline, parent, row.id, repairs), { text: rest, kind });
-  run([...becomes(isCode ? text.slice(0, offset).replace(/\n$/, '') : text.slice(0, offset)), ...repairs, made.draft], newRowFocus(made.id, inside ? row : row.parent));
+    : create(parent, orderAfter(outline, parent, row.id, repairs), { text: next + rest, kind });
+  run([...becomes(isCode ? text.slice(0, offset).replace(/\n$/, '') : text.slice(0, offset)), ...repairs, made.draft], { ...newRowFocus(made.id, inside ? row : row.parent), at: next.length });
 }
 
 /** Backspace at the start: join with the bullet above. Returns false when that would lose something. With `forward` it is Delete at the end of that one. */
@@ -182,6 +187,12 @@ export function insertColumn(rows: TableRow[], column = widthOf(rows)) {
   const drafts = addColumn(outline, parentId(header), column);
   const made = drafts.findLast((d) => d.t === 'create' && d.node.parent === header.cid);
   run(drafts, made && { id: made.id, key: childKey(header, made.id), at: 0 });
+}
+
+export function moveColumn(row: Row, dir: -1 | 1) {
+  const { rows, column } = placeOf(row)!;
+  run(swapColumns(outline, parentId(rows[0]!.row), dir < 0 ? column - 1 : column), { id: row.id, key: row.key, at: 'end' });
+  say(dir < 0 ? 'Moved left' : 'Moved right');
 }
 
 export function deleteColumn(row: Row) {
@@ -383,14 +394,42 @@ export function pasteTrees(row: Row, trees: Tree[], caret: { start: number; end:
   run([...first, ...drafts], { ...newRowFocus(made[trees.length - 1]!, inside ? (isTitle(row) ? null : row) : row.parent), at: 'end' });
 }
 
+/** A copied column goes over this cell and those below it, as in a spreadsheet, and makes the rows that are missing. */
+function fillDown({ rows, at, column }: Place, texts: string[]) {
+  // A mirror inside of its own original has no cells here.
+  const below = rows.slice(at).filter(({ row }) => !row.loop);
+  const last = rows.at(-1)!.row;
+  const made = tryInsert(texts.slice(below.length).map((text) => {
+    const row = rowOfBlanks(column);
+    (row.children.at(-1) ?? row).text = text;
+    return row;
+  }), parentId(last), last.id);
+  if (!made) return;
+  let focus: FocusTarget | undefined;
+  let isOver = false;
+  const drafts = texts.slice(0, below.length).flatMap((v, i): Draft[] => {
+    const { row } = below[i]!;
+    const cell = cellAt(outline, row.id, column);
+    const node = outline.content(cell.id);
+    focus = { id: cell.id, key: column ? childKey(row, cell.id) : row.key, at: 'end' };
+    isOver ||= !!node?.text && node.text !== v;
+    return [...cell.drafts, { t: 'text', id: node?.id ?? cell.id, f: 'text', base: node?.text ?? '', v }];
+  });
+  const end = made.drafts.findLast((d) => d.t === 'create');
+  if (run([...drafts, ...made.drafts], end ? { id: end.id, at: 'end' } : focus) && isOver) toast('Pasted over what was there', { label: 'Undo', run: undo });
+}
+
 /** In a table, each line becomes a row, and another table gives the rows it has, below its title. */
-function pasteRows({ rows, at }: Place, trees: Tree[], first: Draft[], cutAt?: number, edited?: string) {
+function pasteRows(place: Place, trees: Tree[], first: Draft[], cutAt?: number, edited?: string) {
+  const { rows, at } = place;
   const line = rows[at]!;
   const isEmpty = isBlankRow(line);
+  const isBare = (t: Tree) => !t.text && !t.note && !t.files?.length && t.children.length > 0;
+  const [only, ...others] = trees;
+  if (only!.view === 'table' && !others.length && isBare(only!) && only!.children.every((t) => !t.children.length)) return fillDown(place, only!.children.map((t) => t.text ?? ''));
   const inserted = tryInsert(trees.flatMap((t) => {
     if (t.view !== 'table') return [t];
-    const isBare = !t.text && !t.note && !t.files?.length && t.children.length > 0;
-    return isBare ? t.children : [{ ...t, view: 'list' as const, children: [] }, ...t.children];
+    return isBare(t) ? t.children : [{ ...t, view: 'list' as const, children: [] }, ...t.children];
   }), parentId(line.row), line.row.id, trees.some((t) => t.view === 'table') ? 0 : cutAt, isEmpty ? line.row.id : edited);
   if (!inserted) return;
   const { drafts, ids: made } = inserted;
