@@ -781,8 +781,16 @@ withRoutes('signing out keeps the last words of a tab that nobody heard of', asy
 
 withRoutes('a page that comes back with the Back button and the one that took its words over do not disturb each other', async ({ app, device }) => {
   const other = await device();
-  // Without locks a page is taken for closed when it does not answer, as one behind the Back button does not.
-  await app.context().addInitScript(() => { Reflect.deleteProperty(Navigator.prototype, 'locks'); });
+  // Without locks a page is taken for closed when it does not answer. One behind the Back button does not, and hears nothing.
+  await app.context().addInitScript(() => {
+    Reflect.deleteProperty(Navigator.prototype, 'locks');
+    const { postMessage } = BroadcastChannel.prototype;
+    BroadcastChannel.prototype.postMessage = function (data) { if (!sessionStorage.asleep) postMessage.call(this, data); };
+    const on = Object.getOwnPropertyDescriptor(BroadcastChannel.prototype, 'onmessage')!;
+    Object.defineProperty(BroadcastChannel.prototype, 'onmessage', {
+      ...on, set(hear: (e: MessageEvent) => void) { on.set!.call(this, (e: MessageEvent) => sessionStorage.asleep || hear(e)); },
+    });
+  });
   await app.reload();
   await write(app, 'Known');
   await synced(app);
@@ -802,7 +810,7 @@ withRoutes('a page that comes back with the Back button and the one that took it
   expect(await left(app)).toBe(1);
   await app.evaluate(() => {
     dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
-    BroadcastChannel.prototype.postMessage = () => {};
+    sessionStorage.asleep = '1';
   });
   const next = await app.context().newPage();
   await next.goto(app.url());
@@ -817,6 +825,7 @@ withRoutes('a page that comes back with the Back button and the one that took it
   expect(await left(app)).toBe(0);
   await app.evaluate(() => {
     sessionStorage.release = '1';
+    delete sessionStorage.asleep;
     dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
   });
   await caretIn(app, 'Milk');
