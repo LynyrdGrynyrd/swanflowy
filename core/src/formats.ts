@@ -202,7 +202,7 @@ function* readingText(text: string, titled: boolean, quotes: boolean): Steps<Tre
       rest = quote[1]!;
     } else {
       rest = rest.replace(DASH, '');
-      const box = rest.match(/^\[( |x|X|\?|COMPLETE)\] ?/);
+      const box = rest.match(/^\[( |x|X|\?|COMPLETE)\](?!\() ?/);
       if (box) {
         rest = rest.slice(box[0].length);
         if (/[xXE]/.test(box[1]!)) tree.done = now;
@@ -218,8 +218,8 @@ function* readingText(text: string, titled: boolean, quotes: boolean): Steps<Tre
         rest = rest.slice(head[0].length);
         tree.kind = `h${head[1]!.length}` as Kind;
       }
-      // An agent that adds this may mean the character, and so does whoever begins an open to-do or an idea with it.
-      if (quotes && /^>( |$)/.test(rest) && !/[ ?]/.test(box?.[1] ?? '')) {
+      // An agent that adds this may mean the character, and so does whoever begins a to-do or a heading with it.
+      if (quotes && !box && !head && /^>( |$)/.test(rest)) {
         rest = rest.slice(2);
         tree.kind = 'quote';
       }
