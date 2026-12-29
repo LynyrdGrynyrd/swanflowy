@@ -613,6 +613,12 @@ for (const messages of [true, false]) {
   });
 }
 
+/** Firefox writes an error when a page goes while a font is on its way, as right after another start. */
+async function restart(app: Page) {
+  await app.evaluate(() => document.fonts.ready.then(() => undefined));
+  await app.reload();
+}
+
 withRoutes('words that wait for a slow disk are still there when the page goes away', async ({ app, device }) => {
   const other = await device();
   await write(app, 'Known');
@@ -626,7 +632,7 @@ withRoutes('words that wait for a slow disk are still there when the page goes a
   // The app asks before it goes, where the browser lets it. Playwright answers at once that it may.
   await app.reload();
   await expectOutline(app, 'Known\nWaiting');
-  await app.reload();
+  await restart(app);
   await expectOutline(app, 'Known\nWaiting');
   expect(await outlineOf(other)).toEqual(['Known']);
   await app.unroute('**/api/sync');
@@ -750,7 +756,7 @@ withRoutes('the last words show and sync when there is no room to store them', a
     };
   });
   for (let i = 0; i < 2; i++) {
-    await app.reload();
+    await restart(app);
     await expectOutline(app, 'Known\nWaiting');
     expect(await left(app)).toBeGreaterThan(0);
   }
