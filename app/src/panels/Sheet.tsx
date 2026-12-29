@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { CalendarDays, CornerDownRight, Trash2, X } from 'lucide-react';
-import { describeDue, joinDue, oneLine, withDue, withWords, workDate, type Node, type Row, type TextField } from '@swanflowy/core';
+import { deadlineIn, deadlineInWords, describeDue, joinDue, keepDeadline, oneLine, withDeadline, withDue, withWords, workDate, type Node, type Row, type TextField } from '@swanflowy/core';
 import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, toggleDoneRows } from '../outline/actions.ts';
@@ -30,7 +30,7 @@ const close = () => ui.set({ sheet: null });
 
 function Open({ row }: { row: Row }) {
   const node = outline.get(row.cid)!;
-  const due = workDate(node);
+  const [due, deadline] = [workDate(node), deadlineIn(node)];
   const isDone = node.done !== null;
   return (
     <Veil close={close}>
@@ -49,6 +49,7 @@ function Open({ row }: { row: Row }) {
         <Words node={node} field="note" label="Note" />
         <div className="chips">
           <button onClick={() => addDate(row)}><CalendarDays size={16} />{due ? describeDue(joinDue(due.date, due.repeat)) : 'Add a date'}</button>
+          {deadline && <button onClick={() => addDate(row, undefined, true)}><CalendarDays size={16} />{deadlineInWords(deadline.date)}</button>}
           <button onClick={() => reveal(node.id)}><CornerDownRight size={16} />Show in {nameOf(node.parent)}</button>
           <button className="drop" onClick={() => { close(); removeRows([row]); }}><Trash2 size={16} />Delete</button>
         </div>
@@ -57,24 +58,23 @@ function Open({ row }: { row: Row }) {
   );
 }
 
-/** One of its texts, without the date, which has a button. What is typed is kept at once. */
+/** One of its texts, without the date and the deadline, which have buttons. What is typed is kept at once. */
 function Words({ node, field, label }: { node: Node; field: TextField; label: string }) {
   const el = useRef<HTMLTextAreaElement>(null);
-  const [text, setText] = useState(() => wordsOf(node, field));
-  /** It can also change from elsewhere, such as a deadline from the box for the date. */
-  const [seen, setSeen] = useState(node[field]);
+  const words = wordsOf(node, field);
+  const [text, setText] = useState(words);
+  /** They can also change from elsewhere. */
+  const [seen, setSeen] = useState(words);
   const caret = useRef<[number, number]>(null);
-  if (node[field] !== seen) {
-    let next = wordsOf(node, field);
+  if (words !== seen) {
     const { selectionStart: from, selectionEnd: to } = el.current!;
     // Where it was, counted from the end when the change is in front of it. Nothing that came in gets selected.
-    const by = next.length - text.length;
+    const by = words.length - text.length;
     const end = Math.max(0, to + by);
-    caret.current = next.startsWith(text.slice(0, to)) ? [from, to] : [next.endsWith(text.slice(from)) ? from + by : end, end];
-    // A deadline that comes in where a new line begins goes below that line.
-    if (el.current === document.activeElement && to === text.length && next.startsWith(`${text}Deadline @`)) next = `${text}\n${next.slice(to)}`;
-    setSeen(node[field]);
-    setText(next);
+    const isAfter = words.startsWith(text.slice(0, to)) && !(text && words.endsWith(text));
+    caret.current = isAfter ? [from, to] : [words.endsWith(text.slice(from)) ? from + by : end, end];
+    setSeen(words);
+    setText(words);
   }
   useHeight(el, text);
   useLayoutEffect(() => {
@@ -87,9 +87,12 @@ function Words({ node, field, label }: { node: Node; field: TextField; label: st
     const v = field === 'text' ? oneLine(typed) : typed;
     setText(v);
     const now = outline.get(node.id)!;
-    const next = withWords(now[field], text, v);
+    const isNote = field === 'note';
+    let next = withWords(isNote ? withDeadline(now.note, null) : now.text, text, v);
+    // One that was typed here goes when it is taken out here.
+    if (isNote && !deadlineIn({ note: text })) next = keepDeadline(next, now.note);
     if (next !== now[field]) outline.run([{ t: 'text', id: node.id, f: field, base: now[field], v: next }], { typing: true });
-    setSeen(outline.get(node.id)![field]);
+    setSeen(wordsOf(outline.get(node.id)!, field));
   };
   return (
     <textarea ref={el} className={field} rows={1} value={text} aria-label={label} placeholder={label} autoCapitalize="sentences" enterKeyHint={field === 'text' ? 'done' : 'enter'}
@@ -103,7 +106,8 @@ function Words({ node, field, label }: { node: Node; field: TextField; label: st
 }
 
 const wordsOf = (node: Node, field: TextField) => {
-  if (!workDate(node)) return node[field];
-  const without = withDue(node, null);
-  return without.field === field ? without.v : node[field];
+  const own = { text: node.text, note: withDeadline(node.note, null) };
+  if (!workDate(node)) return own[field];
+  const without = withDue(own, null);
+  return without.field === field ? without.v : own[field];
 };
