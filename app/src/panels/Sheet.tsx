@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { CalendarDays, CornerDownRight, Trash2, X } from 'lucide-react';
-import { deadlineIn, deadlineInWords, describeDue, joinDue, oneLine, withDeadline, withDue, withNote, withWords, workDate, type Node, type Row, type TextField } from '@swanflowy/core';
+import { bareNote, deadlineIn, deadlineInWords, describeDue, joinDue, oneLine, withDue, withNote, withWords, workDate, type Node, type Row, type TextField } from '@swanflowy/core';
 import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, toggleDoneRows } from '../outline/actions.ts';
@@ -106,7 +106,7 @@ function Words({ node, field, label }: { node: Node; field: TextField; label: st
 }
 
 const wordsOf = (node: Node, field: TextField) => {
-  const own = { text: node.text, note: withDeadline(node.note, null) };
+  const own = { text: node.text, note: bareNote(node.note) };
   if (!workDate(node)) return own[field];
   const without = withDue(own, null);
   return without.field === field ? without.v : own[field];

@@ -4,19 +4,13 @@ import { openBullet } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { nameOf } from '../outline/names.ts';
 import { run } from '../screen.ts';
-import { useStore } from '../store.ts';
 import { toast, ui } from '../ui.ts';
 import { Veil } from '../Veil.tsx';
 
 const close = () => ui.set({ newCard: null });
 
 /** A few dates of a new card or account, which become its to-dos. For one that was opened today, the name is enough. */
-export function NewCardBox() {
-  const page = useStore(ui, (s) => s.newCard);
-  return page && <Box page={page} />;
-}
-
-function Box({ page }: { page: string }) {
+export function NewCardBox({ page }: { page: string }) {
   const today = formatDate(new Date());
   const [opened, setOpened] = useState(today);
   // It follows the day before it, until it is changed.

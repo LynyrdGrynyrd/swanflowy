@@ -1060,7 +1060,7 @@ test('on a Mac: Option and an arrow stay in the text, and other keys go in and o
   await expect(mac.locator('.title .text')).toHaveText('House paint');
   // Not away from what is open on top.
   await mac.keyboard.press('Meta+/');
-  await expect(mac.getByRole('dialog')).toBeVisible();
+  await expect(mac.getByRole('dialog')).toBeFocused();
   await mac.keyboard.press('Meta+,');
   await expect(mac.getByRole('dialog')).toBeVisible();
   await mac.keyboard.press('Escape');
