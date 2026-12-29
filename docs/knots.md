@@ -264,8 +264,9 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
   confirms the edit. Being offline alone is no reason to warn.
 - That warning does not come on an iPhone, and anybody can tap *Leave*. WebKit writes each letter to the disk before it
   begins with the next. On a busy disk it was up to three seconds behind the typing, and a reload dropped all of that.
-  The page now puts what is not stored yet in `localStorage` when it goes, and the next one to open moves it into the
-  database. In WebKit's private windows, which most tests use, the database is only in memory, so they never saw this.
+  The page now puts what is not stored yet in `localStorage` when it goes or gets out of sight, and the next one shows it
+  and stores it. What the server confirms goes from there too: kept any longer, old words would be merged into newer
+  ones. In WebKit's private windows, which most tests use, the database is only in memory, so they never saw this.
 - A long upload could outlast the next attachment and the sync of its bullet. Check the queue again in that case.
   Count the upload index directly, load one file at a time and check the server identity before clearing the upload flag.
   Check the count again when signing out. A second tab may already have saved another file.

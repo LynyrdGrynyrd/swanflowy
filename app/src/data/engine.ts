@@ -4,6 +4,7 @@ import { createStore } from '../store.ts';
 import { Api, ApiError, deviceName, isNative, messageOf } from './api.ts';
 import { Disk } from './disk.ts';
 import { Drafts } from './drafts.ts';
+import { left } from './left.ts';
 
 export type SyncState =
   /** Android app used without a server. */
@@ -53,7 +54,8 @@ async function readMissedEdits() {
   if (sync.get().diskProblem) return;
   // Avoid cloning the whole queue of a busy tab for every check.
   if (outline.pendingCount && !(await disk.journalKeys()).some((id) => !outline.hasPending(id))) return;
-  const missed = (await disk.journal()).filter((p) => p.tab !== outline.tab && !outline.hasPending(p.op.op));
+  // What pages left behind comes last: by then what was confirmed or stored meanwhile is gone from there.
+  const missed = [...await disk.journal(), ...left()].filter((p) => p.tab !== outline.tab && !outline.hasPending(p.op.op));
   if (missed.length) outline.importPending(missed);
 }
 
@@ -98,7 +100,11 @@ export async function openEngine(onEdit: () => void): Promise<void> {
 
   // Held for as long as this tab lives, so that others can tell.
   void navigator.locks?.request(`tab:${outline.tab}`, () => untilClosed);
-  const loaded = disk.load().then((stored) => outline.load(stored));
+  const loaded = disk.load().then((stored) => {
+    outline.load(stored);
+    // Not before: an edit that another tab got confirmed meanwhile would be merged into the newer words.
+    outline.importPending(left());
+  });
   outline.onChange = (change) => {
     if (adopting) {
       const putOps = change.putOps.filter(adopting);
@@ -215,7 +221,8 @@ async function adoptClosedTabs(when: 'startup' | 'before' | 'after') {
   // a write interrupted on close can leave the message ahead. Keep the newer edit.
   const saved = new Map<string, Pending>();
   for (const p of await disk.journal()) if (gone.has(p.tab)) saved.set(p.op.op, p);
-  if (saved.size) outline.importPending([...saved.values()]);
+  // What the page left behind is not in there yet. Now that it is ours, it gets there.
+  outline.importPending([...saved.values(), ...left().filter((p) => gone.has(p.tab))]);
   adopt((tab) => gone.has(tab), ({ n, op }) => {
     const was = saved.get(op.op);
     return !was || !held.has(was.tab) || was.n !== n || JSON.stringify(was.op) !== JSON.stringify(op);
@@ -395,7 +402,7 @@ export async function disconnect(): Promise<void> {
     const files = await disk.uploadCount();
     // A tab can have saved a file without having had time to announce it yet.
     const elsewhere = channel ? (await disk.journalKeys()).some((id) => !outline.hasPending(id))
-      : (await disk.journal()).some((p) => p.tab !== outline.tab);
+      : [...await disk.journal(), ...left()].some((p) => p.tab !== outline.tab);
     if (elsewhere || files > expected || (outline.pendingCount && outline.version !== before)) {
       sync.set({ files, ...(ended && { state: 'signed-out' as const, message: 'Sign in again to keep syncing' }) });
       if (elsewhere) throw new Error('Another tab has unsynced edits. Swanflowy kept the copy in this browser. Close the other tab, reload here and sync before signing out again.');
