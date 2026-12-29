@@ -320,8 +320,14 @@ test('one line looks in all apps that are connected, and one that is slow or gon
     await look('leek');
     await expect(suggestions(app)).toHaveText(['Soup with leekMealie']);
     await expect(app.locator('.toast')).toHaveText(`Paperless: The server can’t reach ${new URL(papers.url).host}`);
-    // Without a connection, it is not for each of them to say so.
+    // It is also named when the answer comes from something in between.
     await app.keyboard.press('Escape');
+    await app.route('**/api/services/documents?in=mealie*', (route) => route.fulfill({ status: 504, body: 'Gateway Timeout' }));
+    await app.keyboard.type(']] ');
+    await look('leek');
+    await expect(app.locator('.toast')).toHaveText(`Paperless: The server can’t reach ${new URL(papers.url).host}. Mealie: The server answered with error 504`);
+    await app.unroute('**/api/services/documents?in=mealie*');
+    // Without a connection, it is not for each of them to say so.
     await app.context().setOffline(true);
     await app.keyboard.type(']] ');
     await look('pie');

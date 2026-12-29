@@ -95,8 +95,11 @@ export class LookUp {
     if (to === null) return this.#keep(null);
     const { url: typed, key: given } = isObject(to) ? to : {};
     const at = readAddress(typed);
-    const kept = { url: homeOf(at, this.#app.pages), key: readKey(given, at, this.#kept) };
+    const before = this.#kept;
+    const kept = { url: homeOf(at, this.#app.pages), key: readKey(given, at, before) };
     await this.#look(kept, '', 1);
+    // What was turned off meanwhile stays off.
+    if (this.#kept !== before) throw new HttpError(409, `${this.#name} was changed somewhere else meanwhile. Try again`);
     this.#keep(kept);
   }
 
@@ -107,7 +110,7 @@ export class LookUp {
 
   async find(typed: string): Promise<FoundThing[]> {
     if (!this.#kept) throw new HttpError(409, `${this.#name} is not set up yet. Add it in the settings.`);
-    // For Paperless, a * is the rest of a word. The others find parts of words as it is, and would look for the *.
+    // For Paperless, a * is the rest of a word. The others don’t know it, and would look for the * itself.
     const words = (this.#app === APPS.paperless ? typed : typed.replaceAll('*', ' ')).trim();
     return words ? this.#look(this.#kept, words, SHOWN) : [];
   }

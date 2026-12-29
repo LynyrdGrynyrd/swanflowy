@@ -101,7 +101,10 @@ describe.each(Object.keys(REAL) as Id[])('%s', (which) => {
     expect(JSON.parse(readFileSync(join(dir, `${which}.json`), 'utf8'))).toEqual({ url, key: KEY });
     app = new LookUp(dir, which);
     expect(await app.find('soup')).toHaveLength(found.length);
+    // It is turned off while another key is being tried.
+    const late = problem(app.change({ url }));
     await app.change(null);
+    expect(await late).toBe(`409 ${name} was changed somewhere else meanwhile. Try again`);
     expect([app.settings.url, existsSync(join(dir, `${which}.json`))]).toEqual(['', false]);
   });
 

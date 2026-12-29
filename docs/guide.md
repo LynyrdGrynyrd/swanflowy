@@ -256,8 +256,9 @@ Nothing is written to any of them, and Swanflowy keeps nothing of what it found 
 document, a recipe or a thing goes to the address that you entered, so take the one that also works when you are away. A link
 to a bookmark goes to the page itself.
 
-Paperless finds whole words, in the title and in what the document says. `insur*` finds all that begin like that. The other
-three find parts of words as it is.
+Paperless finds whole words, in the title and in what the document says. `insur*` finds all that begin like that.
+Homebox and Linkding find parts of words as it is. So does Mealie, unless it keeps its recipes in PostgreSQL: then it looks for
+words that are much alike.
 
 | | Where the key is made |
 |---|---|
