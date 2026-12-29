@@ -2,6 +2,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 export const CLIENT = { id: '123-made-up.apps.googleusercontent.com', secret: 'made-up-secret-0123456789' };
+/** Of another project. */
+export const OTHER = { id: '456-made-up.apps.googleusercontent.com', secret: 'made-up-secret-9876543210' };
+const CLIENTS = [CLIENT, OTHER];
 const [CONTACTS, EVENTS] = ['https://www.googleapis.com/auth/contacts.readonly', 'https://www.googleapis.com/auth/calendar.events.owned'];
 const isForm = (req: IncomingMessage) => req.headers['content-type'] === 'application/x-www-form-urlencoded';
 
@@ -30,7 +33,7 @@ export class MadeUpGoogle {
   says: ((req: IncomingMessage, res: ServerResponse) => void) | null = null;
   asked: string[] = [];
   /** All keys and codes that it ever gave. */
-  readonly secrets: string[] = [CLIENT.secret];
+  readonly secrets: string[] = CLIENTS.map(({ secret }) => secret);
   readonly #codes = new Map<string, URLSearchParams>();
   /** What each key and code is good for. */
   readonly #scopes = new Map<string, string>();
@@ -61,7 +64,7 @@ export class MadeUpGoogle {
     if (url.pathname.startsWith('/calendar/')) return this.#calendar(req, res, url.pathname, sent, say);
     if (req.method === 'POST' && !isForm(req)) return say(400, { error: 'invalid_request' });
     if (url.pathname === '/token') {
-      if (body.get('client_id') !== CLIENT.id || body.get('client_secret') !== CLIENT.secret) return say(401, { error: 'invalid_client', error_description: `Not ${body.get('client_secret')}` });
+      if (!CLIENTS.some(({ id, secret }) => body.get('client_id') === id && body.get('client_secret') === secret)) return say(401, { error: 'invalid_client', error_description: `Not ${body.get('client_secret')}` });
       const scope = this.#scopes.get(body.get('refresh_token') ?? body.get('code') ?? '') ?? '';
       const access_token = this.#new('short', scope);
       if (body.get('grant_type') === 'refresh_token') {
@@ -130,7 +133,7 @@ export class MadeUpGoogle {
   /** Where the owner says yes or no. What is wrong is said here, and never brings them back. */
   #page(asked: URLSearchParams, res: ServerResponse) {
     const back = asked.get('redirect_uri') ?? '';
-    const wrong = asked.get('client_id') !== CLIENT.id ? 'invalid_client' : !this.registered.includes(back) ? 'redirect_uri_mismatch'
+    const wrong = !CLIENTS.some(({ id }) => asked.get('client_id') === id) ? 'invalid_client' : !this.registered.includes(back) ? 'redirect_uri_mismatch'
       : asked.get('response_type') !== 'code' || asked.get('scope') !== `${CONTACTS} ${EVENTS}` || asked.get('code_challenge_method') !== 'S256' || !asked.get('code_challenge') ? 'invalid_request' : '';
     if (wrong) return res.writeHead(400).end(wrong);
     const to = (what: Record<string, string>) => `${back}?${new URLSearchParams({ state: asked.get('state') ?? '', ...what })}`.replaceAll('&', '&amp;');

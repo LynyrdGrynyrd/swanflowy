@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { addDays, formatDate, parseDate, splitDue, titleOf, workDate, type NewEvent } from '@swanflowy/core';
 import { openSettings } from '../address.ts';
-import { askForAppointments, useAppointments } from '../appointments.ts';
+import { askForAppointments, known } from '../appointments.ts';
 import { api, outline } from '../data/engine.ts';
 import { toast, ui } from '../ui.ts';
 import { Veil } from '../Veil.tsx';
@@ -19,12 +19,16 @@ function idFor(bullet: string): string {
   return ids.get(bullet)!;
 }
 
+/** One after the other: one that was slow to arrive must not undo what was corrected after it. */
+let last: Promise<unknown> = Promise.resolve();
+
 /** On the same day. */
 const hourAfter = (time: string) => (time < '23' ? time && `${String(Number(time.slice(0, 2)) + 1).padStart(2, '0')}${time.slice(2)}` : '23:59');
 
 /** Makes a bullet an event in the owner's main calendar at Google. After that, the two have nothing to do with each other. */
 export function NewEventBox({ bullet }: { bullet: string }) {
-  const isLeftOut = useAppointments()?.adds === false;
+  // As it was when this was opened, so that nothing typed gets lost.
+  const [isLeftOut] = useState(() => !known.get().last?.adds);
   return (
     <Veil close={close} form>
       <div className={`dialog ${isLeftOut ? 'new-year' : 'check-in'}`} role="dialog" aria-label="Add to Google Calendar">
@@ -59,9 +63,15 @@ function Fields({ bullet }: { bullet: string }) {
       id: idFor(bullet), title: title!, zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       ...(isAllDay ? { start: day!, end: formatDate(addDays(parseDate(day!), 1)) } : { start: at(from), end: at(to) }),
     };
-    await api.send('/api/google/events', { json: event });
-    // The answer can be late: by then there can be another event, or another box.
-    if (ids.get(bullet) === event.id) ids.delete(bullet);
+    const sending = last.then(() => {
+      // When the one before went well, it took the id away.
+      ids.set(bullet, event.id);
+      return api.send('/api/google/events', { json: event });
+    });
+    last = sending.catch(() => {});
+    await sending;
+    ids.delete(bullet);
+    // Not another box that was opened meanwhile.
     if (form.current) close();
     toast('Added to Google Calendar');
     void askForAppointments();

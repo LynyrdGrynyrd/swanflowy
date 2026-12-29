@@ -10,7 +10,7 @@ import { Auth } from '../src/auth.ts';
 import { makeBackup } from '../src/backups.ts';
 import { Database } from '../src/db.ts';
 import { listen, OPTIONS, PASSWORD, shut } from './helpers.ts';
-import { CLIENT, MadeUpGoogle, person } from './made-up-google.ts';
+import { CLIENT, MadeUpGoogle, OTHER, person } from './made-up-google.ts';
 
 const MINUTE = 60_000;
 /** Nobody but the owner may ever get to see one of these. */
@@ -180,10 +180,16 @@ describe('signing in with Google', () => {
     expect((await call('POST', '/api/google', { id: 'another' })).status).toBe(400);
     expect((await comeBack(await agree('Cancel'))).says).toBe('Google is connected as before  Google was not allowed to share anything, so nothing has changed.');
     await comeBack(await agree('Nothing ticked'));
-    // Neither does one with which the contacts can't be read.
+    // Neither does one of another project, with which the contacts can't be read, also when Google had a bad moment before that.
     there.isOn = false;
-    expect((await comeBack(await agree())).says).toMatch(/^Google is connected as before  The People API is off/);
+    expect((await comeBack(await agree('Allow', OTHER))).says).toMatch(/^Google is connected as before  The People API is off/);
+    later(61 * MINUTE);
+    expect(await names()).toEqual(['Ana Souza']);
+    expect((await call('GET', '/api/google')).body.problem).toMatch(/People API is off/);
+    expect((await comeBack(await agree('Allow', OTHER))).says).toMatch(/^Google is connected as before  The People API is off/);
     there.isOn = true;
+    later(6 * MINUTE);
+    expect(await names()).toEqual(['Ana Souza']);
     expect(readFileSync(file(), 'utf8')).toBe(kept);
     expect((await call('GET', '/api/google')).body.problem).toBeUndefined();
     // Whoever comes without having been asked does not get to know that there is one.
@@ -572,6 +578,33 @@ describe('adding to the calendar', () => {
     expect(await justAdded()).toMatchObject([{ start: NINE + 120 * MINUTE }]);
   });
 
+  it('does not add later what waited for another one, when it took too long or the connection has changed', async () => {
+    const until = AbortSignal.timeout.bind(AbortSignal);
+    let patience = 20_000;
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => until(patience));
+    const slowly = async (meanwhile: () => Promise<unknown>, patienceThen = patience) => {
+      await connect();
+      there.events.clear();
+      there.asked.length = 0;
+      let go = () => {};
+      there.wait = new Promise((done) => { go = done; });
+      const first = add();
+      await vi.waitFor(() => expect(there.events.size).toBe(1));
+      there.wait = Promise.resolve();
+      patience = patienceThen;
+      const second = add({ id: 'b2'.repeat(16) });
+      // Until it has arrived here.
+      await new Promise((done) => setTimeout(done, 100));
+      await meanwhile();
+      go();
+      const says = [await first, await second];
+      expect(there.events.size).toBe(1);
+      return says;
+    };
+    expect(await slowly(async () => comeBack(await agree('Only events')))).toEqual(['added', 'Google was connected anew or disconnected meanwhile. Try again']);
+    expect(await slowly(() => new Promise((done) => setTimeout(done, 300)), 200)).toEqual(['added', expect.stringContaining('127.0.0.1')]);
+  });
+
   it('shows what was just added until a calendar has it, or for a day', async () => {
     const lines = (uid: string, title: string) => ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', `UID:${uid}`, `SUMMARY:${title}`, 'DTSTART:20261228T140000Z', 'DTEND:20261228T150000Z', 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
     let feed = lines('other', 'Lunch');
@@ -638,6 +671,11 @@ describe('adding to the calendar', () => {
     // Such a key can last for a week only.
     there.lasting.clear();
     expect(await add()).toMatch(/Sign in again/);
+    expect((await comeBack(await agree('Allow', { id: '', secret: '' }))).says).toContain(says);
+    expect(await add()).toBe('added');
+    // Also when the contacts are new in it.
+    await comeBack(await agree('Only events', { id: '', secret: '' }));
+    there.lasting.clear();
     expect((await comeBack(await agree('Allow', { id: '', secret: '' }))).says).toContain(says);
     expect(await add()).toBe('added');
   });

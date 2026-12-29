@@ -782,34 +782,21 @@ withRoutes('an event is added once when the answer got lost, also after closing 
   expect(google.there.events.size).toBe(2);
 });
 
-withRoutes('an answer that comes late changes nothing in a box that was opened since', async ({ app, google }) => {
+withRoutes('an answer that comes late closes no box that was opened since', async ({ app, google }) => {
   await connect(app);
   await open(app, '');
   await write(app, 'Flight');
   const dialog = adding(app);
-  const add = async (title: string) => {
-    await menu(app, 'Flight', ADD);
-    await dialog.getByLabel('Title').fill(title);
-    await dialog.getByRole('button', { name: 'Add' }).click();
-  };
   let answer = () => {};
   const isTime = new Promise<void>((done) => { answer = done; });
-  let count = 0;
   await app.route('**/api/google/events', async (r) => {
-    const nth = ++count;
     const response = await r.fetch();
-    if (nth === 1) await isTime;
-    if (nth === 3) await r.abort();
-    else await r.fulfill({ response });
+    await isTime;
+    await r.fulfill({ response });
   });
-  // The first answer is slow, so its owner tries again. After that they add the way back, and this answer gets lost.
-  await add('Flight out');
+  await menu(app, 'Flight', ADD);
+  await dialog.getByRole('button', { name: 'Add' }).click();
   await expect.poll(() => google.there.events.size).toBe(1);
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await add('Flight out');
-  await expect(dialog).toHaveCount(0);
-  await add('Flight back');
-  await expect(dialog.getByRole('alert')).toContainText('Can’t reach the server');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await menu(app, 'Flight', ADD);
   await dialog.getByLabel('Title').fill('Flight back');
@@ -820,7 +807,57 @@ withRoutes('an answer that comes late changes nothing in a box that was opened s
   await expect(dialog.getByLabel('Title')).toHaveValue('Flight back');
   await dialog.getByRole('button', { name: 'Add' }).click();
   await expect(dialog).toHaveCount(0);
-  expect([...google.there.events.values()].map((it) => it.summary)).toEqual(['Flight out', 'Flight back']);
+  expect([...google.there.events.values()].map((it) => it.summary)).toEqual(['Flight', 'Flight back']);
+});
+
+withRoutes('what was corrected while the first try was under way is the one event there is', async ({ app, google }) => {
+  await connect(app);
+  await open(app, '');
+  await write(app, 'Dentist');
+  const dialog = adding(app);
+  let go = () => {};
+  const isTime = new Promise<void>((done) => { go = done; });
+  let count = 0;
+  // The first one is slow to arrive, and the answer to the second gets lost.
+  await app.route('**/api/google/events', async (r) => {
+    const nth = ++count;
+    if (nth === 1) await isTime;
+    const response = await r.fetch();
+    if (nth === 2) await r.abort();
+    else await r.fulfill({ response });
+  });
+  await menu(app, 'Dentist', ADD);
+  await dialog.getByRole('button', { name: 'Add' }).click();
+  await expect.poll(() => count).toBe(1);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await menu(app, 'Dentist', ADD);
+  await dialog.getByLabel('Title').fill('Dentist, upstairs');
+  await dialog.getByRole('button', { name: 'Add' }).click();
+  // Time enough for one that does not wait.
+  await app.waitForTimeout(500);
+  const isDone = app.waitForRequest('**/api/appointments*');
+  go();
+  await isDone;
+  await expect(dialog.getByRole('alert')).toContainText('Can’t reach the server');
+  await dialog.getByRole('button', { name: 'Add' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect([...google.there.events.values()].map((it) => it.summary)).toEqual(['Dentist, upstairs']);
+});
+
+withRoutes('what was typed stays when the calendar is turned off on another device', async ({ app }) => {
+  await connect(app);
+  await open(app, '');
+  await write(app, 'Dentist');
+  const dialog = adding(app);
+  await menu(app, 'Dentist', ADD);
+  await dialog.getByLabel('Title').fill('Dentist, upstairs');
+  await app.route('**/api/appointments*', async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), adds: false } }));
+  const isDone = app.waitForResponse('**/api/appointments*');
+  await app.clock.install({ time: Date.now() + 6 * 60_000 });
+  await app.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await isDone;
+  await app.clock.runFor(1000);
+  await expect(dialog.getByLabel('Title')).toHaveValue('Dentist, upstairs');
 });
 
 test('who left the calendar out at Google keeps the contacts, and is told how to turn it on', async ({ app, google }) => {

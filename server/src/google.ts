@@ -161,8 +161,9 @@ export class Google {
     const known = nothing();
     if (may.includes('contacts')) await this.#read(kept, known);
     check();
-    // What worked stays until this one works. The new key is not taken back at Google: that would take the old one along.
-    if (this.#kept?.key && !this.#known.problem && known.problem) throw new HttpError(424, known.problem);
+    // One of another project has to work first. In the same one, the old key can do no more than this one.
+    // The new key is not taken back at Google: that would take the old one along.
+    if (this.#kept?.key && this.#kept.id !== id && known.problem) throw new HttpError(424, known.problem);
     this.#keep(kept, known);
     return { ...known, may };
   }
@@ -216,16 +217,17 @@ export class Google {
    */
   async addEvent(typed: Record<string, unknown>): Promise<void> {
     const event = eventIn(typed);
+    const [kept, signal] = [this.#kept, AbortSignal.timeout(PATIENCE)];
     // One after the other, so that what was asked for last counts.
-    const adding = this.#adding.then(() => this.#add(event));
+    const adding = this.#adding.then(() => this.#add(event, kept, signal));
     this.#adding = adding.catch(() => {});
     await adding;
   }
 
-  async #add({ id, title, start, end, zone }: NewEvent): Promise<void> {
-    const kept = this.#kept;
+  async #add({ id, title, start, end, zone }: NewEvent, kept: Kept | null, signal: AbortSignal): Promise<void> {
+    // It could be another account by now.
+    if (kept !== this.#kept) throw new HttpError(409, 'Google was connected anew or disconnected meanwhile. Try again');
     if (!kept || !this.#may.includes('events')) throw new HttpError(409, 'Sign in with Google in the settings, and allow the calendar there');
-    const signal = AbortSignal.timeout(PATIENCE);
     const { access_token: key } = await this.#askForKey(kept, { grant_type: 'refresh_token', refresh_token: kept.key! }, AGAIN, signal);
     const at = (time: number | string) => (typeof time === 'number' ? { dateTime: new Date(time).toISOString(), timeZone: zone } : { date: time });
     const body = { id, summary: title, start: at(start), end: at(end), status: 'confirmed' };
