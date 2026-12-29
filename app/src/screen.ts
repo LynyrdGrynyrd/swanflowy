@@ -13,6 +13,8 @@ export interface Suggestion {
   label: string;
   icon?: LucideIcon;
   detail?: string;
+  /** From the owner's contacts, which can be forgotten while the list is open. */
+  isPerson?: true;
   pick: () => void;
 }
 /** The little list that appears while typing # @ / [[ or ((. */

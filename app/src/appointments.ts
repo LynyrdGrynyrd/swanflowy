@@ -33,8 +33,7 @@ export function forgetContacts() {
 
 /** What this tab has in its memory. */
 function forgetHere() {
-  // The list that is open may show some of them.
-  if (known.get().contacts) suggest.set({ items: [] });
+  if (suggest.get().items.some((it) => it.isPerson)) suggest.set({ items: [] });
   known.set({ contacts: undefined, last: withoutBirthdays(known.get().last) });
 }
 

@@ -314,7 +314,7 @@ withRoutes('what is chosen in the list stays chosen when people come a moment la
   await synced(app);
   expect((await outlineOf(app)).at(-2)!.trim()).toBe('Meet @Anna');
 
-  // Somebody else comes to the top meanwhile.
+  // Another name comes to the top meanwhile.
   const phone = await device();
   await app.evaluate(() => new Promise<void>((done) => {
     indexedDB.open('swanflowy').onsuccess = (e) => {
@@ -340,7 +340,7 @@ withRoutes('what is chosen in the list stays chosen when people come a moment la
   await expect(app.locator('main')).toContainText('Also @Anna');
   await expect.poll(() => answers.length).toBeGreaterThan(0);
   for (const answer of answers) answer();
-  await expect(options(app)).toHaveText([/^@Anna/, /^@Ann\d/, /^@Ana_Souza/]);
+  await expect(options(app)).toHaveText([/^@Ann\d/, /^@Anna/, /^@Ana_Souza/]);
   await expect(app.getByRole('option', { selected: true })).toHaveText(/^@Ann\d/);
 });
 
@@ -363,6 +363,29 @@ test('Enter is for the bullet with the caret, and not for the one with the list'
   await app.keyboard.press('Enter');
   await app.keyboard.type('new');
   expect(await outlineOf(app)).toEqual(['#al | uvw', 'xyz', 'new', 'Plan #alpha']);
+});
+
+test('forgetting the contacts closes a list with people in it, and no other', async ({ app, google }) => {
+  google.there.people = PEOPLE;
+  await connect(app);
+  await open(app, '');
+  // What another tab does.
+  const forget = () => app.evaluate(() => dispatchEvent(new StorageEvent('storage', { key: 'swanflowy.forgotten' })));
+  await write(app, 'Call @so');
+  await expect(options(app)).toHaveText([/^@Ana_Souza/]);
+  await app.keyboard.press('Escape');
+  await app.keyboard.type(' [[invoice');
+  await expect(options(app)).toHaveText([/^New page/]);
+  await forget();
+  await app.waitForTimeout(100);
+  await expect(options(app)).toHaveCount(1);
+  await app.reload();
+  await caretIn(app, 'Call');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('Ask @so');
+  await expect(options(app)).toHaveText([/^@Ana_Souza/]);
+  await forget();
+  await expect(options(app)).toHaveCount(0);
 });
 
 withRoutes('nobody is offered any more once the server says that Google was disconnected', async ({ app, google }) => {

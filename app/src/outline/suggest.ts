@@ -140,17 +140,18 @@ export function updateSuggest(spot: Spot | null) {
     if (!typed.includes(' ')) items.push(...matchingTags(`@${typed}`, counts).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(from, tag) })));
     if (typed && hasContacts()) {
       const found = contacts?.offers(typed, items);
+      const toItem = (it: { label: string; detail?: string }): Suggestion => ({ ...it, isPerson: true, pick: put(from, it.label) });
       complete ||= !!found?.isWhole;
-      if (found) items.push(...found.people.map((it) => ({ ...it, pick: put(from, it.label) })));
+      if (found) items.push(...found.people.map(toItem));
       // The first time they come a moment later. The list may be closed or another one by then, and the caret somewhere else.
       else void import('../contacts.ts').then(async (it) => {
         contacts = it;
         if (!await it.ready() || activeSpot()?.el !== el || caretIn(el)?.start !== at || outline.get(row.cid)?.[field] !== text) return;
-        const { items: open, index, chosen } = suggest.get();
+        const { items: open, chosen } = suggest.get();
         if (open !== shown) return;
-        updateSuggest(spot);
-        // What was chosen with the arrows stays so.
-        if (chosen) suggest.set({ index: suggest.get().items.findIndex((it) => it.label === open[index]!.label), chosen });
+        // What was chosen with the arrows stays where it is, and they come below it.
+        if (chosen && open.length) suggest.set({ items: [...open, ...it.offers(typed, open)!.people.map(toItem)] });
+        else updateSuggest(spot);
       }).catch(() => {});
     }
   }
