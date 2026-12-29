@@ -382,23 +382,20 @@ export function keepDeadline(words: string, note: string): string {
   return isAbove ? `${line}\n${words}` : withDeadline(words, deadline.date);
 }
 
-/** A note without its deadline, which is shown apart. With several of them, they stay in the text. */
-export function bareNote(note: string): string {
-  const rest = withDeadline(note, null);
-  return deadlineIn({ note: rest }) ? note : rest;
+/** A note that was shown without its deadline and the day to work on it, typed anew. */
+export function withNote(node: Words, shown: string, typed: string): string {
+  const own = deadlineIn({ note: typed });
+  const hadOwn = deadlineIn({ note: shown });
+  const [was, before, plain] = [withDeadline(node.note, null), withDeadline(shown, null), withDeadline(typed, null)];
+  // One that was typed goes when it is taken out again.
+  const join = (words: string) => (own ? withDeadline(keepDeadline(words, node.note), own.date) : hadOwn ? words : keepDeadline(words, node.note));
+  const note = join(withWords(was, before, plain));
+  // Another date, or the word "Deadline", can get in front of the day to work on it. Then that goes to the front.
+  const due = was.trim() !== before.trim() && workDate(node);
+  const isKept = !due || due.field === 'text' || dueText(workDate({ text: node.text, note })) === dueText(due);
+  return isKept ? note : join(`@${dueText(due)} ${plain}`);
 }
-
-/** A note that was shown without its deadline and the day to work on it, typed anew. A deadline that is typed is not shown either. */
-export function withNote(node: Words, shown: string, typed: string): { note: string; shown: string } {
-  const own = deadlineIn({ note: typed.trimStart() });
-  const plain = own ? bareNote(typed.trimStart()) : typed;
-  let words = withWords(bareNote(node.note), shown, plain);
-  // Behind the word "Deadline", the date that was not shown would become one.
-  const wrong = !deadlineIn({ note: plain.trim() }) && deadlineIn({ note: words });
-  if (wrong) words = `@${wrong.date} ${plain}`;
-  const note = keepDeadline(words, node.note);
-  return { note: own && !deadlineIn({ note: plain }) ? withDeadline(note, own.date) : note, shown: plain };
-}
+const dueText = (due: Due | null) => due && joinDue(due.date, due.repeat);
 
 /** The day to work on something can change without moving its deadline. */
 export function workDate(node: Words) {
