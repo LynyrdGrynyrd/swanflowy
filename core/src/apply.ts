@@ -349,15 +349,15 @@ function placed(store: Store, row: Node, next: Node): Node {
   return next.parent !== row.parent && !fits(store, row.id, next.parent) ? { ...next, parent: row.parent, order: row.order } : next;
 }
 
-/** A deadline is only one on a line of its own. It is merged like any date, but apart from the words around it. */
+/** A deadline is only one on a line of its own. Like any date, the later one stays, and the words around it are merged apart from that. */
 function mergeNotes(base: string, current: string, incoming: string): string {
   const [was, ours, theirs] = [base, current, incoming].map((note) => deadlineIn({ text: '', note })?.date ?? '') as [string, string, string];
   if (current === base || incoming === base || current === incoming || !(was || ours || theirs)) return merge3(base, current, incoming);
   const day = ours === was ? theirs : theirs === was || ours > theirs ? ours : theirs;
-  const words = merge3(withDeadline(base, null), withDeadline(current, null), withDeadline(incoming, null));
-  // It stays where it was, or a date below it could become the day to work on it.
-  const kept = [current, incoming].find((note) => deadlineIn({ text: '', note }) && withDeadline(note, null) === words);
-  return withDeadline(kept ?? words, day || null);
+  // With the same day in all three it stays in its place, or a date below it could become the day to work on it.
+  const same = was && ours && theirs ? day : null;
+  const words = merge3(withDeadline(base, same), withDeadline(current, same), withDeadline(incoming, same));
+  return same ? words : withDeadline(words, day || null);
 }
 
 /** What both sides made of it. Where there was nothing before, they may both have written the same. */

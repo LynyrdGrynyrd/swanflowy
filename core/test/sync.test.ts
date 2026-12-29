@@ -406,9 +406,11 @@ describe('sync', () => {
       ['Work @2026-12-23', 'Work @2026-12-23\nDeadline @2026-12-28', 'Work @2026-12-24\nDeadline @2026-12-26', 'Work @2026-12-24\nDeadline @2026-12-28'],
       ['Ask Ana\nDeadline @2026-12-25', 'Ask Ana', 'Ask Ana\nDeadline @2026-12-25\nCall Bob', 'Ask Ana\nCall Bob'],
       ['Ask Ana\nDeadline @2026-12-25', 'Ask Ana', 'Ask Ana\nDeadline @2026-12-27', 'Ask Ana\nDeadline @2026-12-27'],
+      ['Deadline @2026-12-24', '\nDeadline @2026-12-24', 'Deadline @2026-12-25', '\nDeadline @2026-12-25'],
       // In its place, or the other date would become the day to work on it.
       ['Deadline @2026-12-24\nAsked @2026-12-20', 'Deadline @2026-12-25\nAsked @2026-12-20', 'Deadline @2026-12-26\nAsked @2026-12-20', 'Deadline @2026-12-26\nAsked @2026-12-20'],
       ['Deadline @2026-12-24\nAsked @2026-12-20', 'Deadline @2026-12-25\nAsked @2026-12-20', 'Deadline @2026-12-24\nAsked Ana @2026-12-20', 'Deadline @2026-12-25\nAsked Ana @2026-12-20'],
+      ['Deadline @2026-12-24\nAsked @2026-12-20', 'Deadline @2026-12-24\nAsked Ana @2026-12-20', 'Deadline @2026-12-24\nAsked @2026-12-20\nCall Bob', 'Deadline @2026-12-24\nAsked Ana @2026-12-20\nCall Bob'],
     ] as const) {
       const { a, b } = pair();
       const id = add(a, 'Pay');

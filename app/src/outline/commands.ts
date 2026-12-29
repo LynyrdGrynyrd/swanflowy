@@ -170,7 +170,7 @@ export function editNote(row: Row) {
   // Above a deadline at the end: next to its date, what is written would take it away.
   if (deadline && !note.slice(deadline.end).trim()) {
     at = withDeadline(note, null).trimEnd().length;
-    if (!at) run([{ t: 'text', id: row.cid, f: 'note', base: note, v: `\n${note.trimStart()}` }]);
+    if (!at) outline.run([{ t: 'text', id: row.cid, f: 'note', base: note, v: `\n${note.trimStart()}` }], { undo: false });
   }
   focusLater({ id: row.id, key: row.key, field: 'note', at });
 }

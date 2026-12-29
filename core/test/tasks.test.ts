@@ -171,7 +171,8 @@ describe('a deadline next to the day to work on it', () => {
     for (const other of ['', 'Ask Ana', 'Ask Ana\n\nDue @2026-12-24']) expect(withDeadline(withDeadline(other, '2026-12-25'), null)).toBe(other);
     expect(withDeadline('Deadline @2026-12-25\nAsk Ana', null)).toBe('Ask Ana');
     expect(withDeadline('Bring\nDeadline @2026-12-25\n\n  milk', null)).toBe('Bring\n\n  milk');
-    expect(withDeadline(' \n', '2026-12-25')).toBe('Deadline @2026-12-25');
+    // An empty line at the end is where something is being written.
+    expect(withDeadline('Ask Ana\n', '2026-12-25')).toBe('Ask Ana\n\nDeadline @2026-12-25');
   });
 
   it('keeps its distance when one time was put off, skipped or taken back', () => {

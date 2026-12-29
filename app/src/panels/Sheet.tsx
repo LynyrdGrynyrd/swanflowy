@@ -63,18 +63,18 @@ function Words({ node, field, label }: { node: Node; field: TextField; label: st
   const [text, setText] = useState(() => wordsOf(node, field));
   /** It can also change from elsewhere, such as a deadline from the box for the date. */
   const [seen, setSeen] = useState(node[field]);
-  const caret = useRef<number>(null);
+  const caret = useRef<[number, number]>(null);
   if (node[field] !== seen) {
     const next = wordsOf(node, field);
-    const at = el.current!.selectionStart;
     // Where it was, counted from the end when the change is in front of it.
-    caret.current = next.startsWith(text.slice(0, at)) ? at : Math.max(0, next.length - text.length + at);
+    const now = (at: number) => (next.startsWith(text.slice(0, at)) ? at : Math.max(0, next.length - text.length + at));
+    caret.current = [now(el.current!.selectionStart), now(el.current!.selectionEnd)];
     setSeen(node[field]);
     setText(next);
   }
   useHeight(el, text);
   useLayoutEffect(() => {
-    if (caret.current !== null && el.current === document.activeElement) el.current!.setSelectionRange(caret.current, caret.current);
+    if (caret.current && el.current === document.activeElement) el.current!.setSelectionRange(...caret.current);
     caret.current = null;
   }, [seen]);
   // On a phone the keyboard would cover what the sheet was opened for.

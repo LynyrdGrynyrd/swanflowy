@@ -333,7 +333,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
     // Another device can have chosen a later one meanwhile, and that stays. Without a change, Undo would take back something else.
     const node = outline.get(row.cid)!;
     if (node === old) return;
-    const said = inWords(v, deadlineIn(node)?.date ?? '');
+    const said = inWords(isMoved ? v : null, deadlineIn(node)?.date ?? '');
     // On the other pages the bullet may go out of sight.
     if (ui.get().page !== 'outline') toast(said, { label: 'Undo', run: undo });
     else say(said);

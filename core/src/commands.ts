@@ -361,7 +361,7 @@ export const deadlineIn = (node: Words): Due | undefined =>
 /** The note with another deadline, or (null) without one. */
 export function withDeadline(note: string, day: string | null): string {
   const now = deadlineIn({ text: '', note });
-  if (!now) return day ? `${note.trim() && note.replace(/\n?$/, '\n')}Deadline @${day}` : note;
+  if (!now) return day ? `${note && `${note}\n`}Deadline @${day}` : note;
   if (day) return `${note.slice(0, now.start)}@${day}${note.slice(now.end)}`;
   // The line goes with one of the line breaks around it.
   const start = note.lastIndexOf('\n', now.start);
