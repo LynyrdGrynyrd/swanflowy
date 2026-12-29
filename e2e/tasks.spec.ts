@@ -400,6 +400,53 @@ test('a deadline survives what is written in the note next to it, also on anothe
   expect(await heard()).toMatch(/^To-do, Today, Deadline /);
 });
 
+test('what another device writes in a note stays apart from what is being written there', async ({ app, device }) => {
+  await write(app, 'First');
+  await paste(app, `\n- [ ] Pay the taxes @${day()}\n- [ ] Call the bank\n  > Ask Ana @${day()}`);
+  await synced(app);
+  const other = await device();
+  const open = async (page: Page, name: string) => {
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { location.hash = '#/today'; });
+    await page.locator('.entry .what', { hasText: name }).click();
+    return sheet(page).getByRole('textbox', { name: 'Note' });
+  };
+  const setDeadline = async (name: string) => {
+    await open(other, name);
+    await sheet(other).getByRole('button', { name: 'Today' }).click();
+    await other.getByLabel('Deadline', { exact: true }).fill(day(2));
+    await other.getByRole('dialog', { name: 'Date' }).getByRole('button', { name: 'Save' }).click();
+    await synced(other);
+  };
+  // In an empty note, just before the first letter.
+  let note = await open(app, 'Pay the taxes');
+  await note.focus();
+  await setDeadline('Pay the taxes');
+  await expect(note).toHaveValue(`\nDeadline @${day(2)}`);
+  await app.keyboard.type('Call');
+  await expect(note).toHaveValue(`Call\nDeadline @${day(2)}`);
+  // On a new line, which is not kept yet next to a date.
+  note = await open(app, 'Call the bank');
+  await expect(note).toHaveValue('Ask Ana');
+  await note.focus();
+  await app.keyboard.press('ControlOrMeta+ArrowDown');
+  await app.keyboard.press('End');
+  await app.keyboard.press('Enter');
+  await setDeadline('Call the bank');
+  await expect(note).toHaveValue(`Ask Ana\n\nDeadline @${day(2)}`);
+  await app.keyboard.type('or Bob');
+  await expect(note).toHaveValue(`Ask Ana\nor Bob\nDeadline @${day(2)}`);
+  await synced(app);
+  // What comes in before selected words is not selected with them.
+  await note.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 7));
+  const there = await open(other, 'Call the bank');
+  await there.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0));
+  await there.pressSequentially('At nine\n');
+  await expect(note).toHaveValue(`At nine\nAsk Ana\nor Bob\nDeadline @${day(2)}`);
+  await app.keyboard.type('Ask Li');
+  await expect(note).toHaveValue(`At nine\nAsk Li\nor Bob\nDeadline @${day(2)}`);
+});
+
 test('steps of what is planned are not to-dos without a date, but those of what has passed are', async ({ app }) => {
   await write(app, 'First');
   await paste(app, `\n- [ ] Plan the week @${day(3)} every week\n  - [ ] Empty the inbox\n- Meeting @${day(-3)}\n  - [ ] Send the notes\n- [ ] Paint the door`);
