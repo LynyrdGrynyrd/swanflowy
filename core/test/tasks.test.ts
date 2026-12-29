@@ -233,6 +233,23 @@ describe('a note that is shown without its dates', () => {
     expect(keepDeadline('Ask Ana\nCall Bob', 'Ask Ana\nCall Bob\nDeadline @2027-04-15\nSent @2027-04-08')).toBe('Ask Ana\nCall Bob\nDeadline @2027-04-15');
     expect(type('Ask Ana @2027-04-12\nDeadline @2027-04-15', 'Ask Ana', '\nSent @2027-04-08\nDeadline @2027-04-16').note).toBe('Ask Ana @2027-04-12\nSent @2027-04-08\nDeadline @2027-04-16');
     expect(type('Deadline @2027-04-15\nAsked @2027-04-08', 'Asked @2027-04-08', '\nDeadline @2027-04-20').note).toBe('Deadline @2027-04-20\nAsked @2027-04-08');
+    // A date that is shown below a deadline is no day to work on it, also when another device changed the line meanwhile.
+    expect(withNote({ text: 'Pay', note: 'Deadline @2027-04-15\nCall Ana @2027-04-10' }, 'Ask Ana @2027-04-10', 'Ask Ana @2027-04-10\nBob')).toBe('Deadline @2027-04-15\nAsk Ana @2027-04-10\nBob');
+    // In a line that begins with it, it stays there. On the same day as one that is shown, it is still another one.
+    const quote = 'Quote received\n@2027-04-12 09:00 every week Call Ana';
+    expect(type(quote, 'Quote received\nCall Ana', '!').note).toBe(`${quote}!`);
+    const sent = type('Call Ana @2027-04-12\nDeadline @2027-04-15', 'Call Ana', '\n\nSent @2027-04-12');
+    const louder = type(sent.note, sent.shown, '!', 8);
+    expect(withNote({ text: 'Pay', note: louder.note }, louder.shown, 'Call Ana!\n\nSent @2027-04-10')).toBe('Call Ana! @2027-04-12\n\nSent @2027-04-10\nDeadline @2027-04-15');
+    // The word "Deadline" within a line makes none.
+    const client = type('Client @2027-04-12\nDeadline @2027-04-15', 'Client', '\nDeadline');
+    const joined = withNote({ text: 'Pay', note: client.note }, client.shown, 'Client Deadline');
+    expect(type(joined, 'Client Deadline', ' @2027-04-20').note).toBe('@2027-04-12\nClient Deadline @2027-04-20\nDeadline @2027-04-15');
+    // In brackets, next to what is typed there.
+    expect(type('x (@2027-04-12), call', 'x ( ), call', 'Ana', 3).note).toBe('x (Ana @2027-04-12), call');
+    // Several stay in the text, as words like any others.
+    const two = 'Ask Ana @2027-04-12\nDeadline @2027-04-15\nDeadline @2027-04-20';
+    expect(type(two, 'Ask Ana\nDeadline @2027-04-15\nDeadline @2027-04-20', '!', 7).note).toBe(two.replace('Ana', 'Ana!').replace('!', '! ').replace('!  ', '! '));
     // A slip in one that was typed, put right again, leaves the day to work on it with its time and repeat.
     const weekly = type('Ask Ana @2027-04-12 09:00 every week', '\nAsk Ana', 'Deadline @2027-04-20', 0);
     for (const slip of [' Deadline @2027-04-20\nAsk Ana', 'Deadlin @2027-04-20\nAsk Ana', 'Deadline @2027-04-2\nAsk Ana']) {
