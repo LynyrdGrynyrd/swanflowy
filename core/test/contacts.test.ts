@@ -23,7 +23,6 @@ it('finds contacts by the beginning of any part of their name', () => {
   })) expect(names(contactsLike(all, typed)), typed).toEqual(found);
   // Two people with one name have one mention.
   expect(contactsLike([contact('Ana Souza'), contact('ana souza')], 'ana')).toHaveLength(1);
-  expect(contactsLike(Array.from({ length: 30 }, (_, i) => contact(`Ana ${i}`)), 'ana')).toHaveLength(5);
 });
 
 it('knows who a mention is about, also by a first name that only one has', () => {

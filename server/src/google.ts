@@ -1,4 +1,5 @@
-import { randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { BIRTHDAYS, birthdaysIn, isDay, isObject, type Appointments, type Contact, type Contacts, type GoogleSettings, type Reach } from '@swanflowy/core';
@@ -20,8 +21,9 @@ const OLD = 60 * 60_000;
 const SOON = 5 * 60_000;
 /** For all pages of them together. */
 const PATIENCE = 20_000;
-/** What to do when a key is worth nothing any more. */
+/** What to do when a key is worth nothing any more; and in the log when it can't be read. */
 const AGAIN = 'Google does not accept the key any more. Sign in again';
+const START_OVER = 'sign in with Google again';
 
 interface Client { id: string; secret: string }
 /** With the key once the owner has signed in, and the address that Google sent them back to. */
@@ -33,21 +35,36 @@ const nothing = (): Known => ({ contacts: [], read: null, tried: 0 });
 
 /**
  * The owner's contacts at Google, only to look at. The owner makes a client of their own there and signs in with it (OAuth 2.0
- * with PKCE, https://developers.google.com/identity/protocols/oauth2/web-server). The key for that is in a file of its own,
- * which is not part of the backups; the contacts are only in memory. Agents get to know nothing of this.
+ * with PKCE, https://developers.google.com/identity/protocols/oauth2/web-server). What Google gave for that is encrypted in
+ * google.json, as Google asks for, with the key in google.key. Neither is part of the backups; the contacts are only in
+ * memory. Agents get to know nothing of this.
  */
 export class Google {
   readonly #file: string;
+  readonly #keyFile: string;
   readonly #at: GoogleOptions;
-  #kept: Kept | null;
+  /** Opens the file. Null until there is one. */
+  #key: Buffer | null = null;
+  #kept: Kept | null = null;
   #known = nothing();
+  /** Goes up whenever the connection changes. */
+  #turn = 0;
   /** The sign-ins that are under way, by what Google brings back. */
   readonly #asked = new Once<Client & { back: string; verifier: string; session: string }>(TIME);
 
   constructor(dir: string, at: GoogleOptions = GOOGLE) {
     this.#file = join(dir, 'google.json');
+    this.#keyFile = join(dir, 'google.key');
     this.#at = at;
-    this.#kept = readSecret<Kept>(this.#file, 'connect Google again', (it) => isObject(it) && [it.id, it.secret, it.key ?? '', it.back ?? ''].every((v) => typeof v === 'string'));
+    const it = readSecret<{ sealed: string }>(this.#file, START_OVER, (it) => isObject(it) && typeof it.sealed === 'string');
+    const key = readSecret<{ key: string }>(this.#keyFile, START_OVER, (it) => isObject(it) && Buffer.from(textOf(it.key), 'base64url').length === 32);
+    this.#key = key && Buffer.from(key.key, 'base64url');
+    try {
+      this.#kept = it && unseal(it.sealed, this.#key ?? '');
+    } catch {
+      console.error(`Could not read ${this.#file}; ${START_OVER}. It is damaged, or its key in ${this.#keyFile} is.`);
+    }
+    if (!this.#kept && existsSync(this.#file)) this.#known.problem = 'What your server kept for Google can’t be read. Sign in again';
   }
 
   /** Never includes the secret or the key. `back` is where Google would send the owner who is here now. */
@@ -56,9 +73,17 @@ export class Google {
     return { back, connected: this.#kept?.key && this.#kept.back, hasClient: this.#kept !== null, count: contacts.length, read, problem };
   }
 
-  #keep(to: Kept | null): void {
-    keepSecret(this.#file, to);
-    this.#kept = to;
+  /** What was known goes with it: it can be another account now. */
+  #keep(kept: Kept, known = nothing()): void {
+    // Made with the first sign-in, and anew when it could not be read.
+    if (!this.#key) {
+      const key = randomBytes(32);
+      keepSecret(this.#keyFile, { key: key.toString('base64url') });
+      this.#key = key;
+    }
+    keepSecret(this.#file, { sealed: seal(kept, this.#key) });
+    [this.#kept, this.#known] = [kept, known];
+    this.#turn++;
   }
 
   /** Where the owner says yes at Google. An empty field stands for what is there already. */
@@ -84,40 +109,54 @@ export class Google {
    * device that still is. This answers with a page, and nothing on it comes from the address.
    */
   async back(res: ServerResponse, given: URLSearchParams, isSignedIn: (session: string) => boolean): Promise<void> {
-    let problem: string | undefined;
+    // Only somebody who was asked gets to know more.
+    let title = 'That did not work';
+    let text: string;
+    let status = 400;
     try {
       const asked = this.#asked.take(given.get('state') ?? '');
       if (!asked || !isSignedIn(asked.session)) throw new HttpError(400, 'This took too long, or it was done already. Start again in the settings.');
-      await this.#finish(asked, given.get('code'));
+      const { problem, contacts } = await this.#finish(asked, given.get('code')).catch((error) => {
+        title = this.#kept?.key ? 'Google is connected as before' : 'Google is not connected';
+        throw error;
+      });
+      title = 'Google is connected';
+      text = problem ? `But the contacts can’t be read yet. ${problem}` : `It has ${contacts.length} ${contacts.length === 1 ? 'contact' : 'contacts'}`;
+      status = 200;
     } catch (error) {
-      problem = error instanceof HttpError ? error.message : 'Something went wrong on the server. Its log has the details.';
+      text = error instanceof HttpError ? error.message : 'Something went wrong on the server. Its log has the details.';
       if (!(error instanceof HttpError)) console.error('Could not connect Google:', error);
     }
-    const { problem: later, contacts } = this.#known;
-    const [title, text] = problem ? ['Google is not connected', problem]
-      : ['Google is connected', later ? `But the contacts can’t be read yet. ${later}` : `It has ${contacts.length} ${contacts.length === 1 ? 'contact' : 'contacts'}`];
-    page(res, problem ? 400 : 200, `<h1>${title}</h1><p>${esc(text.replace(/\.?$/, '.'))}</p><a class="button" href="/#/settings">Back to Swanflowy</a>`);
+    page(res, status, `<h1>${title}</h1><p>${esc(text.replace(/\.?$/, '.'))}</p><a class="button" href="/#/settings">Back to Swanflowy</a>`);
   }
 
-  async #finish({ id, secret, back, verifier }: Client & { back: string; verifier: string }, code: string | null): Promise<void> {
+  async #finish({ id, secret, back, verifier }: Client & { back: string; verifier: string }, code: string | null): Promise<Known> {
+    const turn = this.#turn;
     if (!code) throw new HttpError(400, 'Google was not allowed to share anything, so nothing has changed.');
     const { refresh_token: key, scope } = await this.#askForKey({ id, secret }, { grant_type: 'authorization_code', code, redirect_uri: back, code_verifier: verifier }, 'That took too long. Start again in the settings');
     // What is asked for can be unticked there.
     if (!textOf(scope).split(' ').includes(SCOPE)) throw new HttpError(400, 'The contacts were not ticked at Google, so nothing has changed. Start again in the settings, and tick them.');
     if (!textOf(key)) throw new HttpError(424, 'Google gave no key that lasts. Start again in the settings.');
-    this.#keep({ id, secret, back, key: textOf(key) });
-    // It can be another account now.
-    this.#known = nothing();
-    await this.#look();
+    const kept = { id, secret, back, key: textOf(key) };
+    const known = nothing();
+    await this.#read(kept, known);
+    if (this.#turn !== turn) throw new HttpError(409, 'The connection was changed meanwhile. Start again in the settings.');
+    // What there was stays until this one works. The new key is not taken back at Google: that would take the old one along.
+    if (this.#kept?.key && known.problem) throw new HttpError(424, known.problem);
+    this.#keep(kept, known);
+    return known;
   }
 
   /** Forgets everything here, and has Google forget the key. */
   async disconnect(): Promise<void> {
     const key = this.#kept?.key;
-    this.#keep(null);
-    this.#known = nothing();
-    if (!key) return;
-    const { status, answer } = await askService(`${this.#at.keys}/revoke`, {}, { body: new URLSearchParams({ token: key }) }).catch(() => ({ status: 0, answer: null }));
+    [this.#key, this.#kept, this.#known] = [null, null, nothing()];
+    this.#turn++;
+    // Google is told also when the files can't be removed.
+    const told = key && askService(`${this.#at.keys}/revoke`, {}, { body: new URLSearchParams({ token: key }) }).catch(() => ({ status: 0, answer: null }));
+    for (const file of [this.#file, this.#keyFile]) keepSecret(file, null);
+    if (!told) return;
+    const { status, answer } = await told;
     // It may have been taken back there before.
     if (status !== 200 && !(isObject(answer) && answer.error === 'invalid_token')) throw new HttpError(424, 'It is off here, but Google could not be told. Take the access away at myaccount.google.com/connections too.');
   }
@@ -177,19 +216,37 @@ export class Google {
   }
 }
 
+/** Encrypted with AES-256-GCM: the nonce, which is never used twice, what it says, and the tag that shows whether it is whole. */
+function seal(value: unknown, key: Buffer): string {
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, nonce);
+  return Buffer.concat([nonce, cipher.update(JSON.stringify(value)), cipher.final(), cipher.getAuthTag()]).toString('base64url');
+}
+
+/** Throws when it is not whole, or sealed with another key. */
+function unseal(sealed: string, key: Buffer | string) {
+  const all = Buffer.from(sealed, 'base64url');
+  const decipher = createDecipheriv('aes-256-gcm', key, all.subarray(0, 12), { authTagLength: 16 }).setAuthTag(all.subarray(-16));
+  return JSON.parse(Buffer.concat([decipher.update(all.subarray(12, -16)), decipher.final()]).toString());
+}
+
 const failed = (status: number) => (status === 200 ? 'Google’s answer was not understood' : `Google answered with error ${status}`);
 
 /** Why there are no contacts, in words for the owner. What Google says itself is not passed on. */
 function whyNot(status: number, answer: unknown): string {
   if (status === 401) return AGAIN;
-  if (status !== 403) return failed(status);
-  return /SERVICE_DISABLED|accessNotConfigured/.test(JSON.stringify(answer)) ? 'The People API is off for your project at Google. Turn it on there, and wait a few minutes' : 'Google does not let this key see the contacts. Sign in again';
+  const says = (what: RegExp) => status === 403 && what.test(JSON.stringify(answer));
+  if (says(/SERVICE_DISABLED|accessNotConfigured/)) return 'The People API is off for your project at Google. Turn it on there, and wait a few minutes';
+  // It says 403 too when it was asked too often.
+  return says(/SCOPE_INSUFFICIENT|insufficientPermissions/) ? 'Google does not let this key see the contacts. Sign in again' : failed(status);
 }
 
 /** What can be used of somebody; null without a name. It is shown, and becomes part of texts and links. */
 function contactIn(person: unknown): Contact | null {
   if (!isObject(person)) return null;
-  const all = (field: string) => (Array.isArray(person[field]) ? person[field].filter(isObject) : []);
+  // Google sends them in any order, and marks the main one.
+  const isMain = ({ metadata }: Record<string, unknown>) => Number(isObject(metadata) && metadata.primary === true);
+  const all = (field: string) => (Array.isArray(person[field]) ? person[field].filter(isObject) : []).sort((a, b) => isMain(b) - isMain(a));
   const text = (it: unknown) => onOneLine(textOf(it)).slice(0, 200);
   const reach = (field: string): Reach[] => {
     const found = all(field).map((it) => ({ value: text(it.value), type: text(it.formattedType) })).filter(({ value }) => value);

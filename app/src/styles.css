@@ -533,6 +533,8 @@ button.danger { background: var(--danger); color: var(--bg); }
 .capture .chips { padding: 2px 18px 8px; }
 .chips :is(button, a) { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 10px; border-radius: 20px; background: var(--panel); color: var(--flag, var(--accent)); font-size: 14px; font-weight: 550; overflow-wrap: anywhere; text-align: left; }
 .chips :is(button, a):hover { background: var(--hover); }
+/* A number that can't be called. */
+.chips a:not([href]) { background: none; color: inherit; }
 .chips button[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
 .chips svg { flex: none; }
 .chips form { display: flex; gap: 6px; }

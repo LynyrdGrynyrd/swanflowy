@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { addDays, parseDate } from '@swanflowy/core';
 import { CLIENT, person, type MadeUpGoogle } from '../server/test/made-up-google.ts';
-import { caretIn, day, expect, outlineOf, part, synced, test as base, write } from './fixtures.ts';
+import { caretIn, day, expect, outlineOf, part, PASSWORD, synced, test as base, write } from './fixtures.ts';
 import { withGoogle } from './made-up-google.ts';
 
 const test = base.extend<{ google: { there: MadeUpGoogle } }>({
@@ -33,10 +33,15 @@ const stored = (page: Page) => page.evaluate(() => new Promise<string>((done) =>
   };
 }));
 
+/** A request in the name of this device. */
+const ask = (page: Page, path: string, method = 'GET') => page.evaluate(async ([path, method]) => (await fetch(path!, { method, headers: { 'x-swanflowy': '1' } })).json(), [path, method]);
+
 /** As the owner does it: with a click here, one at Google, and one to come back. */
 async function connect(page: Page) {
-  await open(page, 'today');
-  await open(page, 'settings');
+  // With clicks: after Back, WebKit does not follow a new address that a script gives it.
+  await page.getByRole('link', { name: 'Today', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await part(page, 'Google');
   await page.getByLabel('Client ID').fill(CLIENT.id);
   await page.getByLabel('Client secret').fill(CLIENT.secret);
@@ -83,7 +88,7 @@ test('after signing in with Google, people are found with @, and their number, m
   await app.keyboard.type('Ask @an');
   await expect(options(app)).toHaveText([/^@Ana_Souza\s*1$/]);
   await app.keyboard.press('Escape');
-  await app.keyboard.type(" and @conor o'b");
+  await app.keyboard.type(" and @conor_o'b");
   await expect(options(app)).toHaveText([/^@Conor_OBrien/]);
   await app.keyboard.press('Tab');
   await app.keyboard.press('Enter');
@@ -143,6 +148,12 @@ withRoutes('contacts are there without a connection, and forgotten when the owne
   await app.unroute('**/api/contacts');
 
   // Another device gets to know of it the next time that it asks.
+  await phone.clock.install();
+  await phone.reload();
+  await open(phone, '');
+  await caretIn(phone, 'Call');
+  await phone.keyboard.type(' @co');
+  await expect(options(phone)).toHaveText([/^@Conor_OBrien/]);
   await open(app, 'settings');
   await part(app, 'Google');
   await app.getByRole('button', { name: 'Disconnect' }).click();
@@ -150,9 +161,12 @@ withRoutes('contacts are there without a connection, and forgotten when the owne
   await expect.poll(() => stored(app)).not.toMatch(/Souza|0142/);
   expect(google.there.lasting.size).toBe(0);
   expect(await stored(phone)).toContain('0142');
-  await phone.reload();
+  await phone.clock.runFor(6 * 60_000);
+  await expect(options(phone)).toHaveCount(0);
   await expect.poll(() => stored(phone)).not.toMatch(/Souza|0142/);
-  await expect(phone.getByRole('region')).toHaveCount(0);
+  await phone.getByRole('searchbox').fill('@Ana_Souza');
+  await expect(phone.locator('.outline .chips')).toBeVisible();
+  await expect(phone.locator('main').getByRole('region')).toHaveCount(0);
 
   await connect(app);
   await open(app, '');
@@ -168,6 +182,351 @@ withRoutes('contacts are there without a connection, and forgotten when the owne
   await loaded;
   await expect(app.getByLabel('Password')).toBeVisible();
   expect(await stored(app)).not.toMatch(/Souza|0142/);
+});
+
+test('what is written after a mention, or around it, stays as it is', async ({ app, google }) => {
+  google.there.people = [...PEOPLE, person('Al Green'), person('Al Green Work')];
+  await connect(app);
+  await open(app, '');
+  await write(app, 'Call @so');
+  await expect(options(app)).toHaveCount(1);
+  await app.keyboard.press('Escape');
+  for (const typed of ['Bring @Al green', 'Bring @Al_Green', 'Thanks (@Ana_Souza)', 'Thanks @Ana_Souza']) {
+    await app.keyboard.press('Enter');
+    await app.keyboard.type(typed);
+  }
+  await app.keyboard.press('Shift+Enter');
+  await app.keyboard.type('Called @Li');
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('Na');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('today');
+  expect(await outlineOf(app)).toEqual(['Call @so', 'Bring @Al green', 'Bring @Al_Green', 'Thanks (@Ana_Souza)', 'Thanks @Ana_Souza | Called @Li\nNa\ntoday']);
+});
+
+withRoutes('people that come a moment later leave the choice where it is, and there are always five to choose from', async ({ app, google }) => {
+  google.there.people = [...PEOPLE, ...['A', 'B', 'C', 'D', 'E', 'F'].map((name) => person(`Jo ${name}`))];
+  await connect(app);
+  await open(app, '');
+  let answer: (() => void) | undefined;
+  await app.route('**/api/contacts', async (r) => {
+    await new Promise<void>((done) => { answer = done; });
+    await r.continue();
+  });
+  await write(app, 'With @Andy and @Anne and @Jo_A @Jo_B @Jo_C @Jo_D @Jo_E');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('Ask @an');
+  await expect(options(app)).toHaveText([/^@Andy/, /^@Anne/]);
+  await app.keyboard.press('ArrowDown');
+  await expect.poll(() => !!answer).toBe(true);
+  answer!();
+  await expect(options(app)).toHaveText([/^@Andy/, /^@Anne/, /^@Ana_Souza/]);
+  await expect(app.getByRole('option', { selected: true })).toHaveText(/^@Anne/);
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('and @jo');
+  await expect(options(app).last()).toHaveText('@Jo_F');
+
+  // A name that turns out to be whole is not to become a longer one.
+  await app.reload();
+  await caretIn(app, 'Ask');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('With @Jo_F_Kennedy');
+  await app.keyboard.press('Enter');
+  await app.evaluate(() => new Promise<void>((done) => {
+    indexedDB.open('swanflowy').onsuccess = (e) => {
+      const tx = (e.target as IDBOpenDBRequest).result.transaction('meta', 'readwrite');
+      tx.objectStore('meta').delete('contacts');
+      tx.oncomplete = () => done();
+    };
+  }));
+  await synced(app);
+  answer = undefined;
+  await app.reload();
+  await caretIn(app, 'With @Jo_F_Kennedy');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('Ask @Jo_F');
+  await expect(options(app)).toHaveText([/^@Jo_F_Kennedy/]);
+  await expect(app.getByRole('option', { selected: true })).toHaveCount(1);
+  await expect.poll(() => !!answer).toBe(true);
+  answer!();
+  await expect(app.getByRole('option', { selected: true })).toHaveCount(0);
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('Done');
+  expect((await outlineOf(app)).slice(-3)).toEqual(['Ask @Jo_F', 'Done', '']);
+});
+
+withRoutes('a list that was closed stays closed, whoever was looked for before', async ({ app, google }) => {
+  google.there.people = PEOPLE;
+  await connect(app);
+  await open(app, '');
+  let answer: (() => void) | undefined;
+  await app.route('**/api/contacts', async (r) => {
+    await new Promise<void>((done) => { answer = done; });
+    await r.continue();
+  });
+  await write(app, 'Plan #roadmap');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('See @Qz');
+  await expect.poll(() => !!answer).toBe(true);
+  for (let i = 0; i < 3; i++) await app.keyboard.press('Backspace');
+  await app.keyboard.type('#ro');
+  await expect(options(app)).toHaveText([/^#roadmap/]);
+  await app.keyboard.press('Escape');
+  await expect(options(app)).toHaveCount(0);
+  answer!();
+  await app.waitForTimeout(300);
+  await expect(options(app)).toHaveCount(0);
+});
+
+withRoutes('nobody is offered any more once the server says that Google was disconnected', async ({ app, google }) => {
+  google.there.people = PEOPLE;
+  await connect(app);
+  await open(app, '');
+  await write(app, 'Call @so');
+  await expect(options(app)).toHaveCount(1);
+  await app.keyboard.press('Escape');
+  await ask(app, '/api/google', 'DELETE');
+  // What it says about the birthdays comes later.
+  await app.route('**/api/appointments?*', (r) => r.abort());
+  let answer: (() => void) | undefined;
+  await app.route('**/api/contacts', async (r) => {
+    await new Promise<void>((done) => { answer = done; });
+    await r.continue();
+  });
+  await app.clock.install({ time: Date.now() + 6 * 60_000 });
+  await app.keyboard.press('Backspace');
+  await app.keyboard.type('o');
+  await expect(options(app)).toHaveText([/^@Ana_Souza/]);
+  await expect.poll(() => !!answer).toBe(true);
+  answer!();
+  await expect(options(app)).toHaveCount(0);
+  await expect.poll(() => stored(app)).not.toContain('0142');
+});
+
+withRoutes('nothing of the contacts is left on a device that was signed out from another one', async ({ app, device, google }) => {
+  google.there.people = PEOPLE;
+  await connect(app);
+  await open(app, '');
+  await write(app, 'Call @Ana_Souza');
+  await synced(app);
+  const phone = await device();
+  await phone.locator('[data-tag="@Ana_Souza"]').click();
+  await expect.poll(() => stored(phone)).toContain('0142');
+  await open(phone, '');
+  await caretIn(phone, 'Call');
+  await phone.keyboard.type(' @co');
+  await expect(options(phone)).toHaveText([/^@Conor_OBrien/]);
+  for (const { id, current } of await ask(app, '/api/sessions')) if (!current) await ask(app, `/api/sessions/${id}`, 'DELETE');
+  await phone.evaluate(() => dispatchEvent(new Event('online')));
+  await expect(phone.getByText('This device is signed out.')).toBeVisible();
+  await expect(options(phone)).toHaveCount(0);
+  await expect.poll(() => stored(phone)).not.toMatch(/Souza|0142/);
+  await phone.locator('[data-tag="@Ana_Souza"]').click();
+  await expect(phone.getByRole('searchbox')).toHaveValue('@Ana_Souza ');
+  await expect(phone.locator('main').getByRole('region')).toHaveCount(0);
+  await open(phone, 'today');
+  await expect(phone.getByText('Ana Souza’s birthday')).toHaveCount(0);
+  // Signed in again, all of it is there at once.
+  await phone.getByLabel('Password').fill(PASSWORD);
+  await phone.keyboard.press('Enter');
+  await expect(phone.getByText('Ana Souza’s birthday')).toBeVisible();
+});
+
+withRoutes('an answer that comes after signing out in another tab is not kept', async ({ app, google }) => {
+  google.there.people = PEOPLE;
+  await connect(app);
+  await open(app, '');
+  let answer: (() => void) | undefined;
+  await app.route('**/api/contacts', async (r) => {
+    const response = await r.fetch();
+    await new Promise<void>((done) => { answer = done; });
+    await r.fulfill({ response });
+  });
+  // It would load itself again half a second later, and what counts is what is there until then.
+  await app.evaluate(() => { const wait = window.setTimeout; window.setTimeout = ((fn: () => void, ms: number) => (ms === 500 ? 0 : wait(fn, ms))) as typeof setTimeout; });
+  await app.getByRole('searchbox').fill('@ana');
+  const tab = await app.context().newPage();
+  await tab.goto(app.url().replace(/#.*/, '#/settings'));
+  await part(tab, 'Signed-in devices');
+  await tab.getByRole('button', { name: 'Sign out here' }).click();
+  const loaded = tab.waitForEvent('load');
+  await tab.getByRole('button', { name: 'Cancel' }).locator('..').getByRole('button', { name: 'Sign out', exact: true }).click();
+  await loaded;
+  await expect.poll(() => !!answer).toBe(true);
+  answer!();
+  await app.waitForTimeout(300);
+  expect(await stored(tab)).not.toContain('Souza');
+});
+
+/** Shows Ana's card while the answers about contacts and appointments are still on their way. The next ones never come. */
+async function withLateAnswers(app: Page) {
+  await open(app, '');
+  await write(app, 'Call @Ana_Souza');
+  await app.locator('[data-tag="@Ana_Souza"]').click({ modifiers: ['ControlOrMeta'] });
+  await expect.poll(() => stored(app)).toContain('0142');
+  const late: (() => void)[] = [];
+  for (const path of ['**/api/appointments?*', '**/api/contacts']) {
+    let isFirst = true;
+    await app.route(path, async (r) => {
+      if (!isFirst) return r.abort();
+      isFirst = false;
+      const response = await r.fetch();
+      await new Promise<void>((done) => late.push(done));
+      await r.fulfill({ response });
+    });
+  }
+  await app.clock.install();
+  await app.reload();
+  await app.locator('[data-tag="@Ana_Souza"]').click({ modifiers: ['ControlOrMeta'] });
+  await expect(app.getByRole('region', { name: 'Ana Souza' })).toBeVisible();
+  await expect.poll(() => late.length).toBe(2);
+  return late;
+}
+
+withRoutes('disconnecting counts in every tab at once, whatever else is still under way', async ({ app, google }) => {
+  google.there.people = PEOPLE;
+  await connect(app);
+  const late = await withLateAnswers(app);
+  const tab = await app.context().newPage();
+  await tab.goto(app.url().replace(/#.*/, '#/settings'));
+  await part(tab, 'Google');
+  await tab.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(tab.getByLabel('Client ID')).toBeVisible();
+  await expect.poll(() => stored(tab)).not.toMatch(/Souza|0142/);
+  for (const answer of late) answer();
+  await app.waitForTimeout(300);
+  expect(await stored(tab)).not.toMatch(/Souza|0142/);
+});
+
+withRoutes('disconnecting counts here at once, whatever else is still under way', async ({ app, google }) => {
+  google.there.people = PEOPLE;
+  await connect(app);
+  const late = await withLateAnswers(app);
+  await open(app, 'settings');
+  await part(app, 'Google');
+  await expect(app.getByText('the same project')).toBeVisible();
+  await app.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(app.getByLabel('Client ID')).toBeVisible();
+  await expect.poll(() => stored(app)).not.toMatch(/Souza|0142/);
+  for (const answer of late) answer();
+  await app.waitForTimeout(300);
+  expect(await stored(app)).not.toMatch(/Souza|0142/);
+  await open(app, 'today');
+  await expect(app.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await expect(app.getByText('Ana Souza’s birthday')).toHaveCount(0);
+});
+
+withRoutes('with another address book, nobody from the one before is offered', async ({ app, device, google }) => {
+  google.there.people = PEOPLE;
+  await connect(app);
+  await open(app, '');
+  await write(app, 'Call @so');
+  await expect(options(app)).toHaveCount(1);
+  await app.keyboard.press('Escape');
+  await open(app, 'settings');
+  await part(app, 'Google');
+  await app.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(app.getByLabel('Client ID')).toBeVisible();
+  google.there.people = [person('Sol Marin')];
+  await connect(await device());
+  await app.evaluate(() => dispatchEvent(new Event('online')));
+  await open(app, 'today');
+  await app.clock.install({ time: Date.now() + 6 * 60_000 });
+  await open(app, '');
+  await app.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(async () => (await stored(app))).toContain('birthdays');
+  await caretIn(app, 'Call');
+  await app.keyboard.type('l');
+  await app.keyboard.press('Backspace');
+  await expect(options(app)).toHaveText(['@Sol_Marin']);
+});
+
+withRoutes('an older version that ran next to this one leaves no contacts behind', async ({ app, google }) => {
+  google.there.people = PEOPLE;
+  await connect(app);
+  await open(app, '');
+  await write(app, 'Call @so');
+  await expect.poll(() => stored(app)).toContain('0142');
+  // It takes over that there are no birthdays any more, and knows nothing of contacts.
+  await ask(app, '/api/google', 'DELETE');
+  await app.evaluate(() => new Promise<void>((done) => {
+    indexedDB.open('swanflowy').onsuccess = (e) => {
+      const tx = (e.target as IDBOpenDBRequest).result.transaction('meta', 'readwrite');
+      tx.objectStore('meta').put({ calendars: [], appointments: [] }, 'appointments');
+      tx.oncomplete = () => done();
+    };
+  }));
+  await app.reload();
+  await expect.poll(() => stored(app)).not.toMatch(/Souza|0142/);
+});
+
+withRoutes('what is above a search is always about who is searched for now', async ({ app, google }) => {
+  google.there.people = [...PEOPLE, person('Ext Ension', { phoneNumbers: [{ value: '+1 (330) 555-0142 ext. 12' }, { value: '330 555 0177 (x34)' }, { value: '+44 20 ٧٩٤٦' }, { value: '1-800-FLOWERS' }] })];
+  await connect(app);
+  await open(app, '');
+  const search = app.getByRole('searchbox');
+  const cards = app.locator('main').getByRole('region');
+  let answer: (() => void) | undefined;
+  let number = '';
+  await app.route('**/api/contacts', async (r) => {
+    const response = await r.fetch();
+    if (!number) await new Promise<void>((done) => { answer = done; });
+    await r.fulfill({ body: (await response.text()).replaceAll('555-0142', number || '555-0142'), headers: response.headers() });
+  });
+  await write(app, 'Call @Ana_Souza and @Conor_OBrien, or @Ana @Souza');
+  await search.fill('@ana');
+  await expect.poll(() => !!answer).toBe(true);
+  // The disk is busy with something else for a while.
+  await app.evaluate(() => {
+    indexedDB.open('swanflowy').onsuccess = (e) => {
+      const store = (e.target as IDBOpenDBRequest).result.transaction('meta', 'readwrite').objectStore('meta');
+      const go = () => { if (!('goOn' in window)) store.get('x').onsuccess = go; };
+      go();
+    };
+  });
+  answer!();
+  await app.waitForTimeout(200);
+  await search.fill('@conor');
+  await expect(cards).toContainText(['Conor O’Brien']);
+  await app.evaluate(() => { Object.assign(window, { goOn: true }); });
+  await app.waitForTimeout(300);
+  await expect(cards).toContainText(['Conor O’Brien']);
+  // Two mentions are not one name.
+  for (const other of ['@Ana @Souza', '@A/na']) {
+    await search.fill(other);
+    await app.waitForTimeout(100);
+    await expect(cards).toHaveCount(0);
+  }
+  // What is new shows without searching again.
+  number = '555-0199';
+  await app.clock.install({ time: Date.now() + 6 * 60_000 });
+  await search.fill('@Ana_Souza');
+  await expect(cards.getByRole('link', { name: '555-0199' })).toHaveAttribute('href', 'tel:+13305550199');
+  await search.fill('@Ext_Ension');
+  await expect(cards.getByRole('link', { name: 'ext. 12' })).toHaveAttribute('href', 'tel:+13305550199,12');
+  await expect(cards.getByRole('link', { name: '(x34)' })).toHaveAttribute('href', 'tel:3305550177,34');
+  for (const other of ['1-800-FLOWERS', '+44 20 ٧٩٤٦']) await expect(cards.getByText(other)).not.toHaveAttribute('href');
+});
+
+test('what was entered can be removed again, and a sign-in that was called off takes nothing away', async ({ app, google }) => {
+  google.there.people = PEOPLE;
+  await open(app, 'settings');
+  await part(app, 'Google');
+  await expect(app.getByRole('button', { name: 'Remove what is saved' })).toHaveCount(0);
+  await app.getByLabel('Client ID').fill('mistyped');
+  await app.getByLabel('Client secret').fill('mistyped');
+  await app.getByRole('button', { name: 'Sign in with Google' }).click();
+  await expect(app.getByText('invalid_client')).toBeVisible();
+  await app.goBack();
+  await part(app, 'Google');
+  await app.getByRole('button', { name: 'Remove what is saved' }).click();
+  await expect(app.getByRole('button', { name: 'Remove what is saved' })).toHaveCount(0);
+  await expect(app.getByLabel('Client secret')).toHaveAttribute('required');
+  await connect(app);
+  await app.getByRole('button', { name: 'Sign in again' }).click();
+  await app.getByRole('link', { name: 'Cancel' }).click();
+  await expect(app.getByRole('heading')).toHaveText('Google is connected as before');
 });
 
 test('a birthday on February 29 is on the 28th in other years', async ({ app, google }) => {

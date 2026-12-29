@@ -1,3 +1,4 @@
+import { createDecipheriv, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -62,7 +63,7 @@ async function stop() {
   db.close();
 }
 const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
-const file = () => join(dir, 'data', 'google.json');
+const file = (name = 'google.json') => join(dir, 'data', name);
 
 const call = async (method: string, path: string, json?: unknown, token: string | null = owner) => {
   const r = await fetch(base + path, {
@@ -89,7 +90,7 @@ const names = async () => (await call('GET', '/api/contacts')).body?.contacts.ma
 const days = async (from = '2026-12-25', to = '2027-01-22') => (await call('GET', `/api/appointments?from=${from}&to=${to}`)).body;
 
 describe('signing in with Google', () => {
-  it('gives the owner their contacts, and keeps the key in a file that only the server can read', async () => {
+  it('gives the owner their contacts, and still does after a restart', async () => {
     const back = `${base}/api/google/back`;
     expect((await call('GET', '/api/google')).body).toEqual({ back, hasClient: false, count: 0, read: null });
     expect((await call('GET', '/api/contacts')).body).toBe(null);
@@ -99,9 +100,6 @@ describe('signing in with Google', () => {
     expect((await call('GET', '/api/contacts')).body).toEqual({ read: Date.now(), contacts: [{
       name: 'Ana Souza', first: 'Ana', phones: [{ value: '+1 330 555 0142', type: 'Mobile' }], mails: [{ value: 'ana@example.com', type: 'Home' }], birthday: { year: 1990, month: 12, day: 26 },
     }] });
-    expect(statSync(file()).mode & 0o777).toBe(0o600);
-    expect(JSON.parse(readFileSync(file(), 'utf8'))).toEqual({ ...CLIENT, back, key: [...there.lasting][0] });
-    // It is there after a restart too.
     await stop();
     await start();
     expect(await names()).toEqual(['Ana Souza']);
@@ -112,7 +110,7 @@ describe('signing in with Google', () => {
     expect((await comeBack(address)).status).toBe(200);
     const kept = readFileSync(file(), 'utf8');
     const again = await comeBack(address);
-    expect([again.status, again.says]).toEqual([400, 'Google is not connected  This took too long, or it was done already. Start again in the settings.']);
+    expect([again.status, again.says]).toEqual([400, 'That did not work  This took too long, or it was done already. Start again in the settings.']);
     const slow = await agree();
     later(10 * MINUTE + 1);
     expect((await comeBack(slow)).status).toBe(400);
@@ -176,10 +174,17 @@ describe('signing in with Google', () => {
     await call('POST', '/api/google', { id: 'another', secret: 'wrong' });
     // The secret goes only with its own client ID.
     expect((await call('POST', '/api/google', { id: 'another' })).status).toBe(400);
-    await comeBack(await agree('Cancel'));
+    expect((await comeBack(await agree('Cancel'))).says).toBe('Google is connected as before  Google was not allowed to share anything, so nothing has changed.');
     there.isTicked = false;
     await comeBack(await agree());
+    // Neither does one with which the contacts can't be read.
+    Object.assign(there, { isTicked: true, isOn: false });
+    expect((await comeBack(await agree())).says).toMatch(/^Google is connected as before  The People API is off/);
+    there.isOn = true;
     expect(readFileSync(file(), 'utf8')).toBe(kept);
+    expect((await call('GET', '/api/google')).body.problem).toBeUndefined();
+    // Whoever comes without having been asked does not get to know that there is one.
+    expect((await comeBack(`${base}/api/google/back?state=made-up`)).says).toMatch(/^That did not work/);
     expect(await names()).toEqual(['Ana Souza']);
   });
 
@@ -196,11 +201,53 @@ describe('signing in with Google', () => {
     expect((await comeBack(second)).says).toMatch(/The server can’t reach 127\.0\.0\.1:\d+\.$/);
   });
 
+  it('stays off when it is disconnected before the contacts are read', async () => {
+    const connections = () => there.asked.filter((it) => it.includes('/connections')).length;
+    for (const isFirst of [true, false]) {
+      if (!isFirst) await connect();
+      const before = connections();
+      let send = () => {};
+      there.wait = new Promise((done) => { send = done; });
+      const coming = comeBack(await agree());
+      await vi.waitFor(() => expect(connections()).toBe(before + 1));
+      await call('DELETE', '/api/google');
+      send();
+      expect((await coming).says).toBe('Google is not connected  The connection was changed meanwhile. Start again in the settings.');
+      expect([existsSync(file()), await names()]).toEqual([false, undefined]);
+    }
+  });
+
+  it('is not brought back by an older sign-in, once a later one was disconnected', async () => {
+    const [first, second] = [await agree(), await agree()];
+    let send = () => {};
+    const before = there.asked.length;
+    there.wait = new Promise((done) => { send = done; });
+    const coming = comeBack(first);
+    await vi.waitFor(() => expect(there.asked.slice(before).filter((it) => it.includes('/connections'))).toHaveLength(1));
+    await call('DELETE', '/api/google');
+    const also = comeBack(second);
+    await vi.waitFor(() => expect(there.asked.slice(before).filter((it) => it.includes('/connections'))).toHaveLength(2));
+    await call('DELETE', '/api/google');
+    send();
+    expect((await Promise.all([coming, also])).map(({ status }) => status)).toEqual([400, 400]);
+    expect(existsSync(file())).toBe(false);
+    // Of two at the same time, the one that was ready first stays.
+    const [slow, quick] = [await agree(), await agree()];
+    const reads = there.asked.length;
+    there.wait = new Promise((done) => { send = done; });
+    const late = comeBack(slow);
+    await vi.waitFor(() => expect(there.asked.slice(reads).join()).toContain('/connections'));
+    there.wait = Promise.resolve();
+    expect((await comeBack(quick)).status).toBe(200);
+    send();
+    expect((await late).says).toBe('Google is connected as before  The connection was changed meanwhile. Start again in the settings.');
+  });
+
   it('shows no code in the log, also when something breaks', async () => {
     const address = await agree();
     vi.spyOn(Auth.prototype, 'sessions').mockImplementationOnce(() => { throw new Error('Broken'); });
     const { status, says } = await comeBack(address);
-    expect([status, says]).toEqual([400, 'Google is not connected  Something went wrong on the server. Its log has the details.']);
+    expect([status, says]).toEqual([400, 'That did not work  Something went wrong on the server. Its log has the details.']);
     expect(logged.join()).toContain('Broken');
     // Neither does any other address that breaks.
     vi.spyOn(Auth.prototype, 'sessions').mockImplementationOnce(() => { throw new Error('Broken'); });
@@ -235,11 +282,12 @@ describe('the contacts', () => {
     const answer = (status: number, body: string) => () => { there.says = (_, res) => res.writeHead(status, { 'content-type': 'application/json' }).end(body); };
     for (const [breaks, why] of [
       [() => { there.isOn = false; }, 'The People API is off for your project at Google. Turn it on there, and wait a few minutes'],
-      [answer(503, 'Souza'), 'Google answered with error 503'], [answer(429, '{}'), 'Google answered with error 429'], [answer(200, '[]'), 'Google’s answer was not understood'],
+      [answer(503, 'Souza'), 'Google answered with error 503'], [answer(429, '{}'), 'Google answered with error 429'],
+      [() => { there.reason = 'RATE_LIMIT_EXCEEDED'; }, 'Google answered with error 403'], [() => { there.reason = 'ACCESS_TOKEN_SCOPE_INSUFFICIENT'; }, 'Google does not let this key see the contacts. Sign in again'], [answer(200, '[]'), 'Google’s answer was not understood'],
       [() => { there.says = (_, res) => res.destroy(); }, `The server can’t reach ${new URL(there.url).host}`],
       [() => there.lasting.clear(), 'Google does not accept the key any more. Sign in again'],
     ] as const) {
-      Object.assign(there, { isOn: true, says: null });
+      Object.assign(there, { isOn: true, reason: '', says: null });
       breaks();
       later(61 * MINUTE);
       expect(await names(), why).toEqual(['Ana Souza']);
@@ -282,6 +330,16 @@ describe('the contacts', () => {
     ]);
   });
 
+  it('go by the name and the birthday that Google calls the main one', async () => {
+    const primary = { metadata: { primary: true } };
+    there.people = [{
+      names: [{ displayName: 'A. S.', givenName: 'A.' }, { displayName: 'Ana Souza', givenName: 'Ana', ...primary }],
+      birthdays: [{ date: { month: 1, day: 1 } }, { date: { month: 12, day: 26 }, ...primary }], emailAddresses: [{ value: 'old@example.com' }, { value: 'ana@example.com', ...primary }],
+    }];
+    await connect();
+    expect((await call('GET', '/api/contacts')).body.contacts).toMatchObject([{ name: 'Ana Souza', first: 'Ana', birthday: { month: 12, day: 26 }, mails: [{ value: 'ana@example.com' }, { value: 'old@example.com' }] }]);
+  });
+
   it('have their birthdays among the appointments, next to the calendars', async () => {
     there.people = [ANA, person('Li Wei', { birthdays: [{ date: { month: 1, day: 1 } }] })];
     expect(await days()).toEqual({ calendars: [], appointments: [] });
@@ -299,17 +357,82 @@ describe('the contacts', () => {
 });
 
 describe('what is only for the owner', () => {
+  it('is in two files on the disk, and one alone is worth nothing', async () => {
+    await connect();
+    const both = () => [file(), file('google.key')].map((it) => readFileSync(it, 'utf8'));
+    const [first, key] = both();
+    for (const name of [file(), file('google.key')]) expect(statSync(name).mode & 0o777, name).toBe(0o600);
+    for (const secret of [...there.secrets, CLIENT.id]) expect(first! + key, secret).not.toContain(secret);
+    // Written again, not even the same looks the same. That takes no other key.
+    await connect();
+    expect(both()[1]).toBe(key);
+    const starts = [first!, both()[0]!].map((it) => JSON.parse(it).sealed.slice(0, 16));
+    expect(starts[0]).not.toBe(starts[1]);
+    // The key is of 32 bytes, and what it opens is this.
+    const all = Buffer.from(JSON.parse(both()[0]!).sealed, 'base64url');
+    const opened = createDecipheriv('aes-256-gcm', Buffer.from(JSON.parse(key!).key, 'base64url'), all.subarray(0, 12)).setAuthTag(all.subarray(-16)).update(all.subarray(12, -16)).toString();
+    expect(JSON.parse(opened)).toEqual({ ...CLIENT, back: `${base}/api/google/back`, key: [...there.lasting].at(-1) });
+  });
+
+  it('has to be signed in to again when the key on the disk is gone, damaged or another one', async () => {
+    const another = JSON.stringify({ key: randomBytes(32).toString('base64url') });
+    for (const now of [null, '', '{"key":', '{"key":7}', '{"key":"c2hvcnQ"}', another]) {
+      await connect();
+      const old = readFileSync(file(), 'utf8');
+      await stop();
+      if (now === null) rmSync(file('google.key'));
+      else writeFileSync(file('google.key'), now);
+      await start();
+      const { body } = await call('GET', '/api/google');
+      expect(body, String(now)).toEqual({ back: `${base}/api/google/back`, hasClient: false, count: 0, read: null, problem: 'What your server kept for Google can’t be read. Sign in again' });
+      expect([(await call('GET', '/api/contacts')).body, await days()]).toEqual([null, { calendars: [], appointments: [] }]);
+      expect(logged.join()).toContain('sign in with Google again');
+      // That works as the first time does.
+      expect((await connect()).status).toBe(200);
+      expect((await call('GET', '/api/google')).body.problem).toBeUndefined();
+      expect(readFileSync(file(), 'utf8')).not.toBe(old);
+      await stop();
+      await start();
+      expect(await names()).toEqual(['Ana Souza']);
+    }
+  });
+
+  it('is not lost when the disk is full, or breaks', async () => {
+    await connect();
+    const kept = readFileSync(file(), 'utf8');
+    // The key can't be read for a moment, and nothing can be written.
+    const key = readFileSync(file('google.key'));
+    rmSync(file('google.key'));
+    mkdirSync(file('google.json.new'));
+    writeFileSync(join(file('google.json.new'), 'x'), '');
+    expect((await comeBack(await agree('Allow', {}))).status).toBe(400);
+    expect(existsSync(file('google.key'))).toBe(false);
+    writeFileSync(file('google.key'), key);
+    rmSync(file('google.json.new'), { recursive: true });
+    expect(readFileSync(file(), 'utf8')).toBe(kept);
+    // Off is off, also when the files can't be taken away.
+    rmSync(file('google.key'));
+    mkdirSync(file('google.key'));
+    expect((await call('DELETE', '/api/google')).status).toBe(500);
+    expect([(await call('GET', '/api/google')).body.connected, (await call('GET', '/api/contacts')).body]).toEqual([undefined, null]);
+    await vi.waitFor(() => expect(there.lasting.size).toBe(0));
+    rmSync(file('google.key'), { recursive: true });
+  });
+
   it('is gone here and at Google after disconnecting', async () => {
     await connect();
     const { body } = await call('DELETE', '/api/google');
     expect(body).toEqual({ back: `${base}/api/google/back`, hasClient: false, count: 0, read: null });
-    expect([there.lasting.size, existsSync(file())]).toEqual([0, false]);
+    expect([there.lasting.size, existsSync(file()), existsSync(file('google.key'))]).toEqual([0, false, false]);
     expect((await call('GET', '/api/contacts')).body).toBe(null);
     expect(await days()).toEqual({ calendars: [], appointments: [] });
     // Taken back there before, that is fine too.
     await connect();
     there.lasting.clear();
     expect((await call('DELETE', '/api/google')).status).toBe(200);
+    // A client that never got as far can be taken away too.
+    await call('POST', '/api/google', CLIENT);
+    expect((await call('DELETE', '/api/google')).body.hasClient).toBe(false);
     // When Google can't be told, it is off here all the same.
     await connect();
     there.says = (_, res) => res.writeHead(500).end();
@@ -335,7 +458,9 @@ describe('what is only for the owner', () => {
     await connect();
     await names();
     const backup = readFileSync(makeBackup(db)!);
-    for (const secret of [...there.secrets, CLIENT.id, 'Souza', '0142', 'ana@example.com']) expect(backup.includes(secret), secret).toBe(false);
+    const [sealed, key] = [JSON.parse(readFileSync(file(), 'utf8')).sealed, JSON.parse(readFileSync(file('google.key'), 'utf8')).key];
+    expect([sealed.length > 100, key.length]).toEqual([true, 43]);
+    for (const secret of [...there.secrets, CLIENT.id, sealed, key, 'Souza', '0142', 'ana@example.com']) expect(backup.includes(secret), secret).toBe(false);
   });
 
   it('is not for agents, not even that there is any of it', async () => {
@@ -359,11 +484,11 @@ describe('what is only for the owner', () => {
 
   it('is connected again when its file has something else in it', async () => {
     await stop();
-    for (const odd of ['{"id":', '5', '{}', '{"id":"a"}', '{"id":"a","secret":"b","key":7}']) {
+    for (const odd of ['{"sealed":', '5', '{}', '{"sealed":7}', '{"sealed":""}', '{"sealed":"c2hvcnQ"}']) {
       writeFileSync(file(), odd);
       await start();
       expect((await call('GET', '/api/google')).body, odd).toMatchObject({ hasClient: false, count: 0 });
-      expect(logged.at(-1)).toContain('connect Google again. It is damaged');
+      expect(logged.at(-1), odd).toContain('sign in with Google again. It is damaged');
       await stop();
     }
     await start();

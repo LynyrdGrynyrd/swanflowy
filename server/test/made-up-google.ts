@@ -18,6 +18,10 @@ export class MadeUpGoogle {
   /** Whether the People API is on for the project, and whether the owner ticks the contacts. */
   isOn = true;
   isTicked = true;
+  /** Another reason for the People API to say no. */
+  reason = '';
+  /** The contacts are only sent after this. */
+  wait: Promise<void> = Promise.resolve();
   /** What it answers instead, to everything but the owner. */
   says: ((req: IncomingMessage, res: ServerResponse) => void) | null = null;
   asked: string[] = [];
@@ -68,9 +72,17 @@ export class MadeUpGoogle {
       if (lasts) this.lasting.add(refresh_token);
       return say(200, { access_token, expires_in: 3599, ...(lasts && { refresh_token }), scope: this.isTicked ? SCOPE : '', token_type: 'Bearer' });
     }
-    if (url.pathname === '/revoke') return this.lasting.delete(body.get('token')!) ? say(200, {}) : say(400, { error: 'invalid_token' });
+    if (url.pathname === '/revoke') {
+      if (!this.lasting.has(body.get('token')!)) return say(400, { error: 'invalid_token' });
+      // One key stands for all that the owner allowed to any client of the same project.
+      this.lasting.clear();
+      this.#short.clear();
+      return say(200, {});
+    }
     if (url.pathname !== '/v1/people/me/connections') return say(404, {});
+    await this.wait;
     if (!this.#short.has(req.headers.authorization?.replace(/^Bearer /, '') ?? '')) return say(401, { error: { code: 401, status: 'UNAUTHENTICATED' } });
+    if (this.reason) return say(403, { error: { code: 403, status: 'PERMISSION_DENIED', details: [{ reason: this.reason }] } });
     if (!this.isOn) return say(403, { error: { code: 403, status: 'PERMISSION_DENIED', message: 'People API has not been used in project 123', details: [{ reason: 'SERVICE_DISABLED' }] } });
     if (!url.searchParams.get('personFields')) return say(400, { error: { code: 400, status: 'INVALID_ARGUMENT' } });
     const from = Number(url.searchParams.get('pageToken') ?? 0);

@@ -1,5 +1,5 @@
 import { addTo, formatDate, Outline, ROOT } from '@swanflowy/core';
-import { bullet, caretIn, exchange, expect, expectOutline, focusedText, isMac, menu, outlineOf, paste, test, write } from './fixtures.ts';
+import { bullet, caretIn, exchange, expect, expectOutline, focusedText, isMac, menu, outlineOf, paste, synced, test, write } from './fixtures.ts';
 
 test('type an outline with the keyboard only', async ({ app }) => {
   await app.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
@@ -759,4 +759,45 @@ test('at midnight the page begins again, and the writing goes on', async ({ app 
   expect(await place()).toBe(before);
   await app.keyboard.press('Escape');
   await expect(date).toHaveAttribute('data-label', 'Yesterday');
+});
+
+test('a list of suggestions never puts its choice where the text has changed meanwhile', async ({ app, device }) => {
+  await write(app, `
+    Plan #planning
+    Call Bob tomorrow
+  `);
+  const list = app.getByRole('listbox', { name: 'Suggestions' });
+  await synced(app);
+  const other = await device();
+  await caretIn(app, 'Call Bob', 4);
+  await app.keyboard.type(' #pl');
+  await expect(list).toBeVisible();
+  // Another device writes in front of it.
+  await expect.poll(() => outlineOf(other)).toContain('Call #pl Bob tomorrow');
+  await caretIn(other, 'Call #pl', 0);
+  await other.keyboard.type('URGENT ');
+  await expect(bullet(app, 'URGENT Call #pl Bob tomorrow')).toBeVisible();
+  await expect(list).toHaveCount(0);
+  await app.keyboard.press('Tab');
+  await expect.poll(() => outlineOf(app)).toEqual(['Plan #planning', '  URGENT Call #pl Bob tomorrow']);
+
+  await caretIn(app, 'Plan', 4);
+  await app.keyboard.type(' #pl');
+  await expect(list).toBeVisible();
+  await app.keyboard.press('ControlOrMeta+z');
+  await expect(bullet(app, 'Plan #planning')).toBeVisible();
+  await app.keyboard.press('Enter');
+  expect((await outlineOf(app)).join('').replace(/ /g, '')).toBe('Plan#planningURGENTCall#plBobtomorrow');
+});
+
+test('a list of suggestions is over once the caret is somewhere else', async ({ app }) => {
+  await write(app, 'Plan #planning');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('Ask #pl');
+  const list = app.getByRole('listbox', { name: 'Suggestions' });
+  await expect(list).toBeVisible();
+  await caretIn(app, 'Ask', 0);
+  await expect(list).toHaveCount(0);
+  await app.keyboard.press('Enter');
+  expect(await outlineOf(app)).toEqual(['Plan #planning', '', 'Ask #pl']);
 });

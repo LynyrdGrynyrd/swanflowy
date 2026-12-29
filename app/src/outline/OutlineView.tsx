@@ -216,7 +216,7 @@ export function OutlineView() {
           {searchingNow ? <span className="hint">Searching…</span> : <KeepSearch key={query} query={query} root={root} isEmpty={!found?.result.shown.size || !!found.instead} />}
         </div>
       )}
-      {hasContacts && query[0] === '@' && <Later quiet load={() => import('../panels/Person.tsx')}>{({ Person }) => <Person mention={query} />}</Later>}
+      {hasContacts && /^\s*@[\p{L}\p{M}\p{N}_:'’-]+\s*$/u.test(query) && <Later quiet load={() => import('../panels/Person.tsx')}>{({ Person }) => <Person mention={query} />}</Later>}
       {!searchingNow && found?.instead && <p className="hint instead">Nothing matches “{found.query.trim()}”. This is for “{found.instead.trim()}”.</p>}
       {Whole ? <Whole row={null} cid={root} lookOf={lookOf} /> : (
         // A list with levels, and not a tree: in a tree the arrows open and close, here they move the caret.

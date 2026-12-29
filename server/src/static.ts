@@ -46,7 +46,8 @@ export class Static {
       const body = readFileSync(file);
       const type = TYPES[extname(file)] ?? '';
       hit = {
-        mtime, body, zipped: /text|javascript|json|svg/.test(type) ? gzipSync(body) : null,
+        // Once for each file, so it can be made as small as it gets.
+        mtime, body, zipped: /text|javascript|json|svg/.test(type) ? gzipSync(body, { level: 9 }) : null,
         etag: `"${createHash('sha256').update(body).digest('base64url').slice(0, 20)}"`,
       };
       this.read.set(file, hit);

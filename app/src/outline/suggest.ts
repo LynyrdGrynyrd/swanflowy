@@ -15,6 +15,18 @@ import { mirrorInto } from './place.ts';
 import { activeSpot, type Spot } from './spot.ts';
 
 const hide = () => suggest.get().items.length && suggest.set({ items: [] });
+/** The text that the open list was made for. */
+let madeFor = { id: '', field: 'text' as TextField, text: '', at: 0 };
+/**
+ * What is picked goes to a place in that text. When it changes in another way, by an undo or on another device, or the caret
+ * goes somewhere else, the list is over.
+ */
+export function checkSuggest() {
+  if (!suggest.get().items.length) return;
+  const spot = activeSpot();
+  const caret = spot && caretIn(spot.el);
+  if (outline.get(madeFor.id)?.[madeFor.field] !== madeFor.text || (caret && (caret.start !== madeFor.at || caret.end !== madeFor.at))) hide();
+}
 let checkingPaperless: Promise<void> | undefined;
 let contacts: typeof import('../contacts.ts') | undefined;
 
@@ -123,18 +135,25 @@ export function updateSuggest(spot: Spot | null) {
     const counts = countTags('@');
     complete = counts.get(`@${typed}`)! > 1;
     if (!typed.includes(' ')) items.push(...matchingTags(`@${typed}`, counts).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(from, tag) })));
-    if (hasContacts() && /\S$/.test(typed)) {
-      if (contacts) items.push(...contacts.offers(typed, items).map((it) => ({ ...it, pick: put(from, it.label) })));
-      // The first time they come a moment later. The list may have been closed since.
+    if (typed && hasContacts()) {
+      const found = contacts?.offers(typed, items);
+      complete ||= !!found?.isWhole;
+      if (found) items.push(...found.people.map((it) => ({ ...it, pick: put(from, it.label) })));
+      // The first time they come a moment later. The list may be closed by then, and the caret somewhere else.
       else void import('../contacts.ts').then(async (it) => {
-        await it.ready();
         contacts = it;
-        if (suggest.get().items.length === items.length && outline.get(row.cid)?.[field] === text) updateSuggest(activeSpot());
+        if (!await it.ready() || activeSpot()?.el !== el || caretIn(el)?.start !== at || outline.get(row.cid)?.[field] !== text) return;
+        const { items: open, index } = suggest.get();
+        if (items.length ? open !== items : open.length) return;
+        updateSuggest(spot);
+        // What was chosen with the arrows stays so.
+        if (index > 0) suggest.set({ index: suggest.get().items.findIndex((it) => it.label === open[index]!.label) });
       }).catch(() => {});
     }
   }
   if (!items.length) return hide();
   const rect = caretRect(el);
+  madeFor = { id: row.cid, field, text, at };
   suggest.set({ items, index: complete ? -1 : 0, x: rect.left, y: rect.bottom, top: rect.top });
 }
 

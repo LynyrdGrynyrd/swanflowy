@@ -16,16 +16,17 @@ export function mentionOf(name: string): string {
 const keyOf = (name: string) => fold(mentionOf(name)).replace(/^@_?/, '');
 
 /** The contacts with a name that has a part which begins like this: "so" and "ana s" find Ana Souza. Of one name there is one. */
-export function contactsLike(all: readonly Contact[], typed: string, most = 5): Contact[] {
+export function contactsLike(all: readonly Contact[], typed: string): Contact[] {
   const want = keyOf(typed);
   if (!want) return [];
   const found = new Map<string, Contact>();
+  // shortcut: every letter goes through all names, which gets slow from 10,000 contacts on; keep their keys when somebody has as many.
   for (const contact of all) {
     const key = keyOf(contact.name);
     if (`_${key}`.includes(`_${want}`) && !found.has(key)) found.set(key, contact);
   }
   const isFirst = (key: string) => Number(key.startsWith(want));
-  return [...found].sort(([a], [b]) => isFirst(b) - isFirst(a) || (a < b ? -1 : 1)).slice(0, most).map(([, contact]) => contact);
+  return [...found].sort(([a], [b]) => isFirst(b) - isFirst(a) || (a < b ? -1 : 1)).map(([, contact]) => contact);
 }
 
 /** Who a mention is about: everybody with that name, or the only one with that first name. */
