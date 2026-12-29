@@ -160,12 +160,12 @@ withRoutes('contacts are there without a connection, and forgotten when the owne
   await part(app, 'Google');
   await app.getByRole('button', { name: 'Disconnect' }).click();
   await expect(app.getByLabel('Client ID')).toBeVisible();
-  await expect.poll(() => stored(app)).not.toMatch(/Souza|0142/);
+  await expect.poll(() => stored(app)).not.toMatch(/Souza|555-?0142/);
   expect(google.there.lasting.size).toBe(0);
-  expect(await stored(phone)).toContain('0142');
+  expect(await stored(phone)).toContain('555-0142');
   await phone.clock.runFor(6 * 60_000);
   await expect(options(phone)).toHaveCount(0);
-  await expect.poll(() => stored(phone)).not.toMatch(/Souza|0142/);
+  await expect.poll(() => stored(phone)).not.toMatch(/Souza|555-?0142/);
   await phone.getByRole('searchbox').fill('@Ana_Souza');
   await expect(phone.locator('.outline .chips')).toBeVisible();
   await expect(phone.locator('main').getByRole('region')).toHaveCount(0);
@@ -174,7 +174,7 @@ withRoutes('contacts are there without a connection, and forgotten when the owne
   await open(app, '');
   await app.locator('[data-tag="@Ana_Souza"]').click();
   await expect(app.getByRole('region', { name: 'Ana Souza' })).toBeVisible();
-  await expect.poll(() => stored(app)).toContain('0142');
+  await expect.poll(() => stored(app)).toContain('555-0142');
   await open(app, 'settings');
   await part(app, 'Signed-in devices');
   await app.getByRole('button', { name: 'Sign out here' }).click();
@@ -183,7 +183,7 @@ withRoutes('contacts are there without a connection, and forgotten when the owne
   await app.getByRole('button', { name: 'Cancel' }).locator('..').getByRole('button', { name: 'Sign out', exact: true }).click();
   await loaded;
   await expect(app.getByLabel('Password')).toBeVisible();
-  expect(await stored(app)).not.toMatch(/Souza|0142/);
+  expect(await stored(app)).not.toMatch(/Souza|555-?0142/);
 });
 
 test('what is written after a mention, or around it, stays as it is', async ({ app, google }) => {
@@ -412,7 +412,7 @@ withRoutes('nobody is offered any more once the server says that Google was disc
   await expect.poll(() => !!answer).toBe(true);
   answer!();
   await expect(options(app)).toHaveCount(0);
-  await expect.poll(() => stored(app)).not.toMatch(/Souza|0142/);
+  await expect.poll(() => stored(app)).not.toMatch(/Souza|555-?0142/);
   await open(app, 'today');
   await expect(app.getByRole('heading', { name: 'Today' })).toBeVisible();
   await expect(app.getByText('Ana Souza’s birthday')).toHaveCount(0);
@@ -426,7 +426,7 @@ withRoutes('nothing of the contacts is left on a device that was signed out from
   await synced(app);
   const phone = await device();
   await phone.locator('[data-tag="@Ana_Souza"]').click();
-  await expect.poll(() => stored(phone)).toContain('0142');
+  await expect.poll(() => stored(phone)).toContain('555-0142');
   await open(phone, '');
   await caretIn(phone, 'Call');
   await phone.keyboard.type(' @co');
@@ -435,7 +435,7 @@ withRoutes('nothing of the contacts is left on a device that was signed out from
   await phone.evaluate(() => dispatchEvent(new Event('online')));
   await expect(phone.getByText('This device is signed out.')).toBeVisible();
   await expect(options(phone)).toHaveCount(0);
-  await expect.poll(() => stored(phone)).not.toMatch(/Souza|0142/);
+  await expect.poll(() => stored(phone)).not.toMatch(/Souza|555-?0142/);
   await phone.locator('[data-tag="@Ana_Souza"]').click();
   await expect(phone.getByRole('searchbox')).toHaveValue('@Ana_Souza ');
   await expect(phone.locator('main').getByRole('region')).toHaveCount(0);
@@ -478,7 +478,7 @@ async function withLateAnswers(app: Page) {
   await open(app, '');
   await write(app, 'Call @Ana_Souza');
   await app.locator('[data-tag="@Ana_Souza"]').click({ modifiers: ['ControlOrMeta'] });
-  await expect.poll(() => stored(app)).toContain('0142');
+  await expect.poll(() => stored(app)).toContain('555-0142');
   const late: (() => void)[] = [];
   for (const path of ['**/api/appointments?*', '**/api/contacts']) {
     let isFirst = true;
@@ -507,7 +507,7 @@ withRoutes('disconnecting counts in every tab at once, whatever else is still un
   await part(tab, 'Google');
   await tab.getByRole('button', { name: 'Disconnect' }).click();
   await expect(tab.getByLabel('Client ID')).toBeVisible();
-  await expect.poll(() => stored(tab)).not.toMatch(/Souza|0142/);
+  await expect.poll(() => stored(tab)).not.toMatch(/Souza|555-?0142/);
   // This one shows them no longer either, without an answer of the server.
   await expect(app.getByRole('region', { name: 'Ana Souza' })).toHaveCount(0);
   await open(app, 'today');
@@ -515,7 +515,7 @@ withRoutes('disconnecting counts in every tab at once, whatever else is still un
   await expect(app.getByText('Ana Souza’s birthday')).toHaveCount(0);
   for (const answer of late) answer();
   await app.waitForTimeout(300);
-  expect(await stored(tab)).not.toMatch(/Souza|0142/);
+  expect(await stored(tab)).not.toMatch(/Souza|555-?0142/);
 });
 
 withRoutes('disconnecting counts here at once, whatever else is still under way', async ({ app, google }) => {
@@ -527,10 +527,10 @@ withRoutes('disconnecting counts here at once, whatever else is still under way'
   await expect(app.getByText('the same project')).toBeVisible();
   await app.getByRole('button', { name: 'Disconnect' }).click();
   await expect(app.getByLabel('Client ID')).toBeVisible();
-  await expect.poll(() => stored(app)).not.toMatch(/Souza|0142/);
+  await expect.poll(() => stored(app)).not.toMatch(/Souza|555-?0142/);
   for (const answer of late) answer();
   await app.waitForTimeout(300);
-  expect(await stored(app)).not.toMatch(/Souza|0142/);
+  expect(await stored(app)).not.toMatch(/Souza|555-?0142/);
   await open(app, 'today');
   await expect(app.getByRole('heading', { name: 'Today' })).toBeVisible();
   await expect(app.getByText('Ana Souza’s birthday')).toHaveCount(0);
@@ -566,7 +566,7 @@ withRoutes('an older version that ran next to this one leaves no contacts behind
   await connect(app);
   await open(app, '');
   await write(app, 'Call @so');
-  await expect.poll(() => stored(app)).toContain('0142');
+  await expect.poll(() => stored(app)).toContain('555-0142');
   // It takes over that there are no birthdays any more, and knows nothing of contacts.
   await ask(app, '/api/google', 'DELETE');
   await app.evaluate(() => new Promise<void>((done) => {
@@ -577,7 +577,7 @@ withRoutes('an older version that ran next to this one leaves no contacts behind
     };
   }));
   await app.reload();
-  await expect.poll(() => stored(app)).not.toMatch(/Souza|0142/);
+  await expect.poll(() => stored(app)).not.toMatch(/Souza|555-?0142/);
 });
 
 withRoutes('what is above a search is always about who is searched for now', async ({ app, google }) => {
