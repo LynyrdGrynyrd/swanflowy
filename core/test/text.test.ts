@@ -453,4 +453,15 @@ describe('import and export', () => {
     expect([trees[2]!.kind, trees[2]!.text, trees[2]!.note]).toEqual(['quote', 'said', 'by whom']);
     expect(fromText('- > said')[0]).toMatchObject({ text: '> said' });
   });
+  it('takes a copied list back: quotes, also empty ones, but not what only begins like one, or a link like a box', () => {
+    const others = fromText('- [x] > 90% coverage\n- # > 90% coverage\n- [x](https://a.example)\n- [COMPLETE](https://a.example)', false, true);
+    expect(others.map((t) => [t.kind, t.text, !!t.done])).toEqual([
+      ['todo', '> 90% coverage', true], ['h1', '> 90% coverage', false], [undefined, '[x](https://a.example)', false], [undefined, '[COMPLETE](https://a.example)', false],
+    ]);
+    const trees = fromText('- > To be\n- >\n  > only a note\n- [ ] > 90% coverage\n- code\nof two lines\n- after', false, true);
+    expect(trees.map((t) => [t.kind, t.text, t.note])).toEqual([
+      ['quote', 'To be', undefined], ['quote', '', 'only a note'], ['todo', '> 90% coverage', undefined],
+      [undefined, 'code', undefined], [undefined, 'of two lines', undefined], [undefined, 'after', undefined],
+    ]);
+  });
 });

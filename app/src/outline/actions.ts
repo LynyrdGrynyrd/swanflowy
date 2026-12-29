@@ -1,6 +1,6 @@
 import {
   addColumn, blankCell, cellAt, childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, isBlank, moveTo, orderAfter, outdent, remove, removeColumn, restore, ROOT, shift,
-  toggleDone, toText, toTree, unfold, type Draft, type FileRef, type Kind, type Priority, type Row, type TableRow, type TextField, type Tree, type ViewMode,
+  toggleDone, toList, toText, toTree, unfold, type Draft, type FileRef, type Kind, type Priority, type Row, type TableRow, type TextField, type Tree, type ViewMode,
 } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { chooseFiles, storeFile } from '../data/files.ts';
@@ -327,6 +327,9 @@ export function restoreFromTrash(id: string) {
 export function textOf(rows: Row[]): string {
   return toText(outline, ids(outermost(rows)));
 }
+
+/** The same as a list or a table, for documents and mails. */
+export const listOf = (rows: Row[]) => toList(outline, ids(outermost(rows)));
 
 /** Put a parsed tree where the caret is. An empty bullet is replaced. */
 export function pasteTrees(row: Row, trees: Tree[]) {

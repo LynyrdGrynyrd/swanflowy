@@ -61,7 +61,7 @@ export function* preparingOutline(
   o: Outline, name: string, text: string, progress?: (prepared: number, total: number) => void,
 ): Steps<Draft[]> {
   const opml = /<opml[\s>]/i.test(text.slice(0, 2000));
-  const trees = yield* (opml ? readingOpml(text) : readingText(text, true));
+  const trees = yield* (opml ? readingOpml(text) : readingText(text, true, true));
   if (!trees.length) return [];
   const wrapped = [{ text: name, children: trees }];
   const { drafts } = yield* preparingTrees(o, wrapped, ROOT, null, (n, total) => progress?.(n - 1, total - 1));
@@ -172,12 +172,12 @@ export function toText(o: Source, ids: readonly string[]): string {
 export const DASHES = '-*+•◦▪‣–';
 const DASH = new RegExp(`^[${DASHES}](?:[ \\t\\u00a0]+|$)`);
 
-/** Indented or bulleted text to a tree. Blank lines are dropped. With `titled`, a line without a dash is the title of the ones with a dash below it. */
-export function fromText(text: string, titled = false): Tree[] {
-  return finish(readingText(text, titled));
+/** Indented or bulleted text to a tree. Blank lines are dropped. With `titled`, a line without a dash is the title of the ones with a dash below it. With `quotes`, "- > words" is a quote, as toText writes it. */
+export function fromText(text: string, titled = false, quotes = titled): Tree[] {
+  return finish(readingText(text, titled, quotes));
 }
 
-function* readingText(text: string, titled: boolean): Steps<Tree[]> {
+function* readingText(text: string, titled: boolean, quotes: boolean): Steps<Tree[]> {
   const top: Tree[] = [];
   const stack: { indent: number; tree: Tree }[] = [];
   const now = Date.now();
@@ -202,7 +202,7 @@ function* readingText(text: string, titled: boolean): Steps<Tree[]> {
       rest = quote[1]!;
     } else {
       rest = rest.replace(DASH, '');
-      const box = rest.match(/^\[( |x|X|\?|COMPLETE)\] ?/);
+      const box = rest.match(/^\[( |x|X|\?|COMPLETE)\](?!\() ?/);
       if (box) {
         rest = rest.slice(box[0].length);
         if (/[xXE]/.test(box[1]!)) tree.done = now;
@@ -218,8 +218,8 @@ function* readingText(text: string, titled: boolean): Steps<Tree[]> {
         rest = rest.slice(head[0].length);
         tree.kind = `h${head[1]!.length}` as Kind;
       }
-      // As toText writes it. An agent that adds this may mean the character.
-      if (titled && rest.startsWith('> ')) {
+      // An agent that adds this may mean the character, and so does whoever begins a to-do or a heading with it.
+      if (quotes && !box && !head && /^>( |$)/.test(rest)) {
         rest = rest.slice(2);
         tree.kind = 'quote';
       }

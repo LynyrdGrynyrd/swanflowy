@@ -42,7 +42,7 @@ export function attachClipboard({ on, signal }: Area) {
     const isLine = spot.field === 'text' && node.kind !== 'code';
     const opml = data.getData(OPML);
     if (opml && isLine) return pasteTrees(spot.row, fromOpml(opml));
-    if (isLine && html.includes(markOf(text))) return pasteTrees(spot.row, fromText(text));
+    if (isLine && html.includes(markOf(text))) return pasteTrees(spot.row, fromText(text, false, true));
     const isUrl = /^https?:\/\/\S+$/.test(text.trim());
     const copied = isLine && !isUrl ? fromWebPage(html) : null;
     // Part of a line goes into the line.
