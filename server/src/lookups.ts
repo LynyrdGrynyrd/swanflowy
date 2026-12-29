@@ -76,6 +76,7 @@ export class LookUp {
   readonly #app: App;
   readonly #file: string;
   #kept: Kept | null;
+  #changes = 0;
 
   constructor(dir: string, id: LookUpId) {
     this.#name = LOOK_UPS[id];
@@ -95,17 +96,18 @@ export class LookUp {
     if (to === null) return this.#keep(null);
     const { url: typed, key: given } = isObject(to) ? to : {};
     const at = readAddress(typed);
-    const before = this.#kept;
-    const kept = { url: homeOf(at, this.#app.pages), key: readKey(given, at, before) };
+    const before = this.#changes;
+    const kept = { url: homeOf(at, this.#app.pages), key: readKey(given, at, this.#kept) };
     await this.#look(kept, '', 1);
     // What was turned off meanwhile stays off.
-    if (this.#kept !== before) throw new HttpError(409, `${this.#name} was changed somewhere else meanwhile. Try again`);
+    if (this.#changes !== before) throw new HttpError(409, `${this.#name} was changed somewhere else meanwhile. Try again`);
     this.#keep(kept);
   }
 
   #keep(to: Kept | null): void {
     keepSecret(this.#file, to);
     this.#kept = to;
+    this.#changes++;
   }
 
   async find(typed: string): Promise<FoundThing[]> {

@@ -11,7 +11,7 @@ const namesOf = (apps: Iterable<LookUpId>) => [...apps].map((id) => LOOK_UPS[id]
 export async function lookUp({ row, field }: Spot, before: string, words: string, apps: LookUpId[], insert: (link: string) => void) {
   const waiting = new Set(apps);
   const found: Suggestion[] = [];
-  const problems: { app: string; message: string }[] = [];
+  const problems: Partial<Record<LookUpId, string>> = {};
   let items: Suggestion[] = [];
   const show = () => {
     const looking = { label: `Looking in ${namesOf(waiting).join(', ')}…`, pick: show };
@@ -32,7 +32,7 @@ export async function lookUp({ row, field }: Spot, before: string, words: string
     if (suggest.get().items !== items) return;
     if (isOver()) return suggest.set({ items: [] });
     waiting.delete(id);
-    if (answer instanceof Error) problems.push({ app: LOOK_UPS[id], message: answer.message });
+    if (answer instanceof Error) problems[id] = answer.message;
     else {
       found.push(...answer.map(({ title, created, url }) => ({
         label: title, detail: [apps.length > 1 && LOOK_UPS[id], created && describeMoment(parseDate(created).getTime(), false)].filter(Boolean).join('  ·  '), pick: () => insert(link(title, url)),
@@ -40,9 +40,10 @@ export async function lookUp({ row, field }: Spot, before: string, words: string
     }
     show();
     if (waiting.size) return;
+    const failed = apps.filter((id) => problems[id]);
     // What is wrong with all of them, such as no connection, is said once.
-    const isShared = problems.length === apps.length && problems.every((it) => it.message === problems[0]!.message);
-    if (problems.length) return toast(isShared ? problems[0]!.message : problems.map(({ app, message }) => `${app}: ${message}`).join('. '));
+    const isShared = failed.length === apps.length && new Set(Object.values(problems)).size === 1;
+    if (failed.length) return toast(isShared ? problems[id]! : failed.map((id) => `${LOOK_UPS[id]}: ${problems[id]}`).join('. '));
     if (found.length) return;
     const hint = !apps.includes('paperless') || words.includes('*') ? '' : ` ${apps.length > 1 ? 'Paperless' : 'It'} looks for whole words; ${words.split(' ')[0]}* finds what begins like that.`;
     toast(`Nothing for “${words}” in ${new Intl.ListFormat('en', { type: 'disjunction' }).format(namesOf(apps))}.${hint}`);
