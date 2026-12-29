@@ -401,7 +401,7 @@ describe('what is only for the owner', () => {
       else writeFileSync(file('google.key'), now);
       await start();
       const { body } = await call('GET', '/api/google');
-      expect(body, String(now)).toEqual({ back: `${base}/api/google/back`, hasClient: false, count: 0, read: null, problem: 'What your server kept for Google can’t be read. Sign in again' });
+      expect(body, String(now)).toEqual({ back: `${base}/api/google/back`, hasClient: false, count: 0, read: null, may: [], problem: 'What your server kept for Google can’t be read. Sign in again' });
       expect([(await call('GET', '/api/contacts')).body, await days()]).toEqual([null, { calendars: [], appointments: [] }]);
       expect(logged.join()).toContain('sign in with Google again');
       // That works as the first time does.
@@ -446,7 +446,7 @@ describe('what is only for the owner', () => {
   it('is gone here and at Google after disconnecting', async () => {
     await connect();
     const { body } = await call('DELETE', '/api/google');
-    expect(body).toEqual({ back: `${base}/api/google/back`, hasClient: false, count: 0, read: null });
+    expect(body).toEqual({ back: `${base}/api/google/back`, hasClient: false, count: 0, read: null, may: [] });
     expect([there.lasting.size, existsSync(file()), existsSync(file('google.key'))]).toEqual([0, false, false]);
     expect((await call('GET', '/api/contacts')).body).toBe(null);
     expect(await days()).toEqual({ calendars: [], appointments: [] });
