@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  addTo, agenda, captured, datesIn, deadlineIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, isPages, keepDeadline, layout, mirror, moveDue, nearDeadlines, nextDue, nextStep, NOTES, Outline, postpone, readTodo, setDone, splitDue, parseDue, parseInline, parseQuery,
+  addTo, agenda, bareNote, captured, datesIn, deadlineIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, isPages, keepDeadline, layout, mirror, moveDue, nearDeadlines, nextDue, nextStep, NOTES, Outline, postpone, readTodo, setDone, splitDue, parseDue, parseInline, parseQuery,
   isFirst, letGo, purge, readTask, remindersIn, remove, ROOT, schedule, spoken, toClose, toggleDone, toOpml, fromOpml, toText, withDeadline, withDue, withNote, withoutSaved, withWords, type Tree,
 } from '../src/index.ts';
 
@@ -211,7 +211,8 @@ describe('a note that is shown without its dates', () => {
   const type = (note: string, shown: string, typed: string, at = shown.length) => {
     for (const letter of typed) {
       const next = shown.slice(0, at) + letter + shown.slice(at++);
-      [note, shown] = [withNote({ text: 'Pay', note }, shown, next), next];
+      ({ note, shown } = withNote({ text: 'Pay', note }, shown, next));
+      if (shown !== next) at = Math.max(0, at + shown.length - next.length);
     }
     return { note, shown };
   };
@@ -225,15 +226,17 @@ describe('a note that is shown without its dates', () => {
       ['Ask Ana @2027-04-12', 'Ask Ana', 7, '\nDeadline @2027-04-20', '@2027-04-12 Ask Ana\nDeadline @2027-04-20'],
       ['Ask Ana @2027-04-12 every month', 'Ask Ana', 7, '\nDeadline @2027-04-12', 'Ask Ana @2027-04-12 every month\nDeadline @2027-04-12'],
       ['@2027-04-12', '', 0, 'Deadline @2027-04-20', '@2027-04-12\nDeadline @2027-04-20'],
+      ['Ask Ana @2027-04-12 09:00 every week', '\nAsk Ana', 0, ' Deadline @2027-04-20', 'Ask Ana @2027-04-12 09:00 every week\nDeadline @2027-04-20'],
+      ['Deadline @2027-04-15\nAsked @2027-04-08', 'Asked @2027-04-08', 17, '\nDeadline @2027-04-20', 'Deadline @2027-04-20\nAsked @2027-04-08'],
       ['Ask Ana\nDeadline @2027-04-15', 'Ask Ana', 7, '\nDeadline @2027-04-20', 'Ask Ana\nDeadline @2027-04-20'],
     ] as const) expect(type(note, shown, typed, at).note).toBe(result);
     // Above a line that is taken out, and below a line with a date of its own.
     expect(keepDeadline('Ask Ana\nCall Bob', 'Ask Ana\nCall Bob\nDeadline @2027-04-15\nSent @2027-04-08')).toBe('Ask Ana\nCall Bob\nDeadline @2027-04-15');
     expect(type('Ask Ana @2027-04-12\nDeadline @2027-04-15', 'Ask Ana', '\nSent @2027-04-08\nDeadline @2027-04-16').note).toBe('@2027-04-12 Ask Ana\nSent @2027-04-08\nDeadline @2027-04-16');
-    // It goes when it is taken out again, and another date in the note can still be put right.
-    const { note, shown } = type('Asked @2027-04-08', 'Asked @2027-04-08', '\nDeadline @2027-04-20');
-    expect(withNote({ text: 'Pay @2027-04-01', note }, shown, 'Asked @2027-04-0\nDeadline @2027-04-20')).toBe('Asked @2027-04-0\nDeadline @2027-04-20');
-    expect(withNote({ text: 'Pay', note }, shown, 'Asked @2027-04-08')).toBe('Asked @2027-04-08');
+    // It is no longer in the text then, so that a slip in it can't take the other dates along. Several stay there.
+    expect(type('Ask Ana @2027-04-12', 'Ask Ana', '\nDeadline @2027-04-20').shown).toBe('Ask Ana');
+    const two = 'Ask Ana\nDeadline @2027-04-15\nDeadline @2027-04-20';
+    expect([bareNote(two), type(two, two, '!', 7).note]).toEqual([two, two.replace('Ana', 'Ana!')]);
   });
 });
 

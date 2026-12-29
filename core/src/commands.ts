@@ -382,19 +382,22 @@ export function keepDeadline(words: string, note: string): string {
   return isAbove ? `${line}\n${words}` : withDeadline(words, deadline.date);
 }
 
-/** A note that was shown without its deadline and the day to work on it, typed anew. */
-export function withNote(node: Words, shown: string, typed: string): string {
-  const due = workDate(node);
-  const hidden = due?.field === 'note' && due;
-  const own = deadlineIn({ note: typed });
-  const plain = withDeadline(typed, null);
-  let words = withWords(withDeadline(node.note, null), withDeadline(shown, null), plain);
+/** A note without its deadline, which is shown apart. With several of them, they stay in the text. */
+export function bareNote(note: string): string {
+  const rest = withDeadline(note, null);
+  return deadlineIn({ note: rest }) ? note : rest;
+}
+
+/** A note that was shown without its deadline and the day to work on it, typed anew. A deadline that is typed is not shown either. */
+export function withNote(node: Words, shown: string, typed: string): { note: string; shown: string } {
+  const own = deadlineIn({ note: typed.trimStart() });
+  const plain = own ? bareNote(typed.trimStart()) : typed;
+  let words = withWords(bareNote(node.note), shown, plain);
   // Behind the word "Deadline", the date that was not shown would become one.
-  const wrong = !deadlineIn({ note: plain }) && deadlineIn({ note: words });
+  const wrong = !deadlineIn({ note: plain.trim() }) && deadlineIn({ note: words });
   if (wrong) words = `@${wrong.date} ${plain}`;
-  if (own) return hidden ? withDeadline(words, own.date) : keepDeadline(words, typed);
-  // One that was typed goes when it is taken out again.
-  return deadlineIn({ note: shown }) ? words : keepDeadline(words, node.note);
+  const note = keepDeadline(words, node.note);
+  return { note: own && !deadlineIn({ note: plain }) ? withDeadline(note, own.date) : note, shown: plain };
 }
 
 /** The day to work on something can change without moving its deadline. */
