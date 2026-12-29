@@ -22,7 +22,7 @@ export function Person({ mention }: { mention: string }) {
 
 /** The number for the phone, which dials an extension after a pause. Nothing for one with words in it, such as 1-800-FLOWERS, or other digits. */
 function dial(value: string) {
-  const [, number = '', extension] = value.toLowerCase().match(/^((?:\d|[^\p{L}\p{N}])*?)(?:(?:extension|ext|x)\W*(\d+)\W*)?$/u) ?? [];
+  const [, number = '', extension] = value.toLowerCase().match(/^((?:\d|[^\p{L}\p{N}])*?)(?:(?:extension|ext|x)[^\p{L}\p{N}]*(\d+)[^\p{L}\p{N}]*)?$/u) ?? [];
   const digits = number.replace(/[^\d+*#,;]/g, '');
   return digits ? `tel:${digits}${extension ? `,${extension}` : ''}` : undefined;
 }

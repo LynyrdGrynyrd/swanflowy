@@ -26,11 +26,20 @@ export const era = () => saved('forgotten');
 /** Google was disconnected, here or on another device. */
 export function forgetContacts() {
   save('forgotten', String(Date.now()));
+  forgetHere();
+  void disk.changeMeta('contacts', () => undefined).catch(() => {});
+  void disk.changeMeta<Appointments>('appointments', withoutBirthdays).catch(() => {});
+}
+
+/** What this tab has in its memory. */
+function forgetHere() {
   // The list that is open may show some of them.
   if (known.get().contacts) suggest.set({ items: [] });
-  known.set({ contacts: undefined });
-  void disk.changeMeta('contacts', () => undefined).catch(() => {});
+  known.set({ contacts: undefined, last: withoutBirthdays(known.get().last) });
 }
+
+const withoutBirthdays = <T extends Appointments | null | undefined>(last: T) =>
+  last && { calendars: last.calendars.filter((c) => c.id !== BIRTHDAYS), appointments: last.appointments.filter((a) => a.calendar !== BIRTHDAYS) };
 
 export function keep(last: Appointments | null) {
   known.set({ last });
@@ -61,6 +70,8 @@ export async function askForAppointments() {
 }
 
 export async function startAppointments() {
+  // Another tab says it this way.
+  addEventListener('storage', ({ key }) => { if (key === 'swanflowy.forgotten') forgetHere(); });
   known.set({ last: (await disk.getMeta<Appointments>('appointments')) ?? null });
   const look = () => {
     if (connected() && document.visibilityState === 'visible' && Date.now() - asked > OFTEN) void askForAppointments();

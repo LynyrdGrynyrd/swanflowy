@@ -218,14 +218,14 @@ describe('signing in with Google', () => {
   });
 
   it('is not brought back by an older sign-in, once a later one was disconnected', async () => {
-    const [first, second] = [await agree(), await agree()];
+    const first = await agree();
     let send = () => {};
     const before = there.asked.length;
     there.wait = new Promise((done) => { send = done; });
     const coming = comeBack(first);
     await vi.waitFor(() => expect(there.asked.slice(before).filter((it) => it.includes('/connections'))).toHaveLength(1));
     await call('DELETE', '/api/google');
-    const also = comeBack(second);
+    const also = comeBack(await agree());
     await vi.waitFor(() => expect(there.asked.slice(before).filter((it) => it.includes('/connections'))).toHaveLength(2));
     await call('DELETE', '/api/google');
     send();
@@ -241,6 +241,21 @@ describe('signing in with Google', () => {
     expect((await comeBack(quick)).status).toBe(200);
     send();
     expect((await late).says).toBe('Google is connected as before  The connection was changed meanwhile. Start again in the settings.');
+  });
+
+  it('does not connect with a sign-in that was begun before the connection was ended, or changed', async () => {
+    await connect();
+    const begun = await agree();
+    await call('DELETE', '/api/google');
+    const { length } = there.asked;
+    expect((await comeBack(begun)).says).toBe('Google is not connected  The connection was changed meanwhile. Start again in the settings.');
+    // Google was not even asked for another key.
+    expect([existsSync(file()), there.asked.length]).toEqual([false, length]);
+    const [first, second] = [await agree(), await agree()];
+    expect((await comeBack(second)).status).toBe(200);
+    const kept = readFileSync(file(), 'utf8');
+    expect((await comeBack(first)).says).toMatch(/^Google is connected as before  The connection was changed meanwhile/);
+    expect(readFileSync(file(), 'utf8')).toBe(kept);
   });
 
   it('shows no code in the log, also when something breaks', async () => {
@@ -417,6 +432,13 @@ describe('what is only for the owner', () => {
     expect([(await call('GET', '/api/google')).body.connected, (await call('GET', '/api/contacts')).body]).toEqual([undefined, null]);
     await vi.waitFor(() => expect(there.lasting.size).toBe(0));
     rmSync(file('google.key'), { recursive: true });
+    // What can be taken away is, whichever of the two that is.
+    await connect();
+    rmSync(file());
+    mkdirSync(file());
+    expect((await call('DELETE', '/api/google')).status).toBe(500);
+    expect(existsSync(file('google.key'))).toBe(false);
+    rmSync(file(), { recursive: true });
   });
 
   it('is gone here and at Google after disconnecting', async () => {

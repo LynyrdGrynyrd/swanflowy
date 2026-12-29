@@ -29,6 +29,9 @@ interface Client { id: string; secret: string }
 /** With the key once the owner has signed in, and the address that Google sent them back to. */
 interface Kept extends Client { key?: string; back?: string }
 
+/** A sign-in that is under way. */
+interface Begun extends Client { back: string; verifier: string; session: string; turn: number }
+
 /** What is known of the contacts since the server started. */
 interface Known { contacts: Contact[]; read: number | null; tried: number; problem?: string; reading?: Promise<void> }
 const nothing = (): Known => ({ contacts: [], read: null, tried: 0 });
@@ -47,10 +50,10 @@ export class Google {
   #key: Buffer | null = null;
   #kept: Kept | null = null;
   #known = nothing();
-  /** Goes up whenever the connection changes. */
+  /** Goes up whenever the connection changes. A sign-in that was begun before that is worth nothing. */
   #turn = 0;
   /** The sign-ins that are under way, by what Google brings back. */
-  readonly #asked = new Once<Client & { back: string; verifier: string; session: string }>(TIME);
+  readonly #asked = new Once<Begun>(TIME);
 
   constructor(dir: string, at: GoogleOptions = GOOGLE) {
     this.#file = join(dir, 'google.json');
@@ -83,7 +86,7 @@ export class Google {
     }
     keepSecret(this.#file, { sealed: seal(kept, this.#key) });
     [this.#kept, this.#known] = [kept, known];
-    this.#turn++;
+    if (kept.key) this.#turn++;
   }
 
   /** Where the owner says yes at Google. An empty field stands for what is there already. */
@@ -95,7 +98,7 @@ export class Google {
     if (!this.#kept?.key) this.#keep({ id, secret });
     const verifier = randomBytes(32).toString('base64url');
     const asked = {
-      client_id: id, redirect_uri: back, response_type: 'code', scope: SCOPE, state: this.#asked.give({ id, secret, back, verifier, session }),
+      client_id: id, redirect_uri: back, response_type: 'code', scope: SCOPE, state: this.#asked.give({ id, secret, back, verifier, session, turn: this.#turn }),
       code_challenge: challengeOf(verifier), code_challenge_method: 'S256',
       // Only with both is there a key that lasts, also the second time.
       access_type: 'offline', prompt: 'consent',
@@ -130,8 +133,9 @@ export class Google {
     page(res, status, `<h1>${title}</h1><p>${esc(text.replace(/\.?$/, '.'))}</p><a class="button" href="/#/settings">Back to Swanflowy</a>`);
   }
 
-  async #finish({ id, secret, back, verifier }: Client & { back: string; verifier: string }, code: string | null): Promise<Known> {
-    const turn = this.#turn;
+  async #finish({ id, secret, back, verifier, turn }: Begun, code: string | null): Promise<Known> {
+    const check = () => { if (this.#turn !== turn) throw new HttpError(409, 'The connection was changed meanwhile. Start again in the settings.'); };
+    check();
     if (!code) throw new HttpError(400, 'Google was not allowed to share anything, so nothing has changed.');
     const { refresh_token: key, scope } = await this.#askForKey({ id, secret }, { grant_type: 'authorization_code', code, redirect_uri: back, code_verifier: verifier }, 'That took too long. Start again in the settings');
     // What is asked for can be unticked there.
@@ -140,7 +144,7 @@ export class Google {
     const kept = { id, secret, back, key: textOf(key) };
     const known = nothing();
     await this.#read(kept, known);
-    if (this.#turn !== turn) throw new HttpError(409, 'The connection was changed meanwhile. Start again in the settings.');
+    check();
     // What there was stays until this one works. The new key is not taken back at Google: that would take the old one along.
     if (this.#kept?.key && known.problem) throw new HttpError(424, known.problem);
     this.#keep(kept, known);
@@ -154,7 +158,12 @@ export class Google {
     this.#turn++;
     // Google is told also when the files can't be removed.
     const told = key && askService(`${this.#at.keys}/revoke`, {}, { body: new URLSearchParams({ token: key }) }).catch(() => ({ status: 0, answer: null }));
-    for (const file of [this.#file, this.#keyFile]) keepSecret(file, null);
+    // One alone is worth nothing, so the second goes also when the first can't.
+    try {
+      keepSecret(this.#file, null);
+    } finally {
+      keepSecret(this.#keyFile, null);
+    }
     if (!told) return;
     const { status, answer } = await told;
     // It may have been taken back there before.

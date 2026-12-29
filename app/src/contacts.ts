@@ -1,5 +1,5 @@
 import { contactsLike, fold, mentionOf, type Contact, type Contacts } from '@swanflowy/core';
-import { askForAppointments, era, forgetContacts, known } from './appointments.ts';
+import { era, forgetContacts, known } from './appointments.ts';
 import { api, disk } from './data/engine.ts';
 
 // This is loaded when somebody is mentioned for the first time. Whether there are contacts at all, appointments.ts knows.
@@ -21,11 +21,7 @@ async function ask() {
     const next = await server.json<Contacts>('/api/contacts', { timeout: 60_000 });
     // A server that could not read them since it started does not know them. What is known here still counts.
     if (server !== api || now.era !== era() || next?.read === null) return;
-    if (!next) {
-      forgetContacts();
-      // The birthdays go too.
-      return void askForAppointments();
-    }
+    if (!next) return forgetContacts();
     known.set({ contacts: next.contacts });
     await disk.changeMeta('contacts', () => next.contacts);
   } catch { /* the same without a connection */ }

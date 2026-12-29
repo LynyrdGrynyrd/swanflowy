@@ -1,5 +1,5 @@
-import { BIRTHDAYS, describeMoment, type GoogleSettings } from '@swanflowy/core';
-import { askForAppointments, keep, known } from '../appointments.ts';
+import { describeMoment, type GoogleSettings } from '@swanflowy/core';
+import { askForAppointments, forgetContacts } from '../appointments.ts';
 import { isNative } from '../data/api.ts';
 import { api } from '../data/engine.ts';
 import { fail, toast } from '../ui.ts';
@@ -16,8 +16,7 @@ const signIn = async (client: Record<string, string>) => {
 
 /** After disconnecting. What the server has now is only known when it answers. */
 function forget() {
-  const { last } = known.get();
-  if (last) keep({ calendars: last.calendars.filter((c) => c.id !== BIRTHDAYS), appointments: last.appointments.filter((a) => a.calendar !== BIRTHDAYS) });
+  forgetContacts();
   void askForAppointments();
 }
 

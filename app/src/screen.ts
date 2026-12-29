@@ -16,7 +16,7 @@ export interface Suggestion {
   pick: () => void;
 }
 /** The little list that appears while typing # @ / [[ or ((. */
-export const suggest = createStore({ items: [] as Suggestion[], index: 0, x: 0, y: 0, top: 0 });
+export const suggest = createStore({ items: [] as Suggestion[], index: 0, chosen: false, x: 0, y: 0, top: 0 });
 
 /** Bullets checked off a moment ago: shown a little longer, so that they do not vanish under the finger. */
 export const linger = new Set<string>();
