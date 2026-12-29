@@ -138,6 +138,7 @@ export async function openEngine(onEdit: () => void): Promise<void> {
       if (data.readDisk) await readMissedEdits().catch(() => {});
       if (data.ops.length) outline.importPending(data.ops);
       outline.noteConfirmedElsewhere(data.confirmed);
+      disk.forget(data.confirmed);
       // With nothing in it, it says that another tab waits for this one.
       if (data.confirmed.length || !data.ops.length) schedule();
     };
