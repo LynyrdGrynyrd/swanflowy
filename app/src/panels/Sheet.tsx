@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { CalendarDays, CornerDownRight, Trash2, X } from 'lucide-react';
-import { deadlineIn, deadlineInWords, describeDue, joinDue, keepDeadline, oneLine, withDeadline, withDue, withWords, workDate, type Node, type Row, type TextField } from '@swanflowy/core';
+import { deadlineIn, deadlineInWords, describeDue, joinDue, oneLine, withDeadline, withDue, withNote, withWords, workDate, type Node, type Row, type TextField } from '@swanflowy/core';
 import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, toggleDoneRows } from '../outline/actions.ts';
@@ -90,13 +90,7 @@ function Words({ node, field, label }: { node: Node; field: TextField; label: st
     const v = field === 'text' ? oneLine(typed) : typed;
     setText(v);
     const now = outline.get(node.id)!;
-    const isNote = field === 'note';
-    // A deadline that was typed here goes when it is taken out here.
-    const whole = (words: string) => (isNote && !deadlineIn({ note: text }) ? keepDeadline(words, now.note) : words);
-    let next = whole(withWords(isNote ? withDeadline(now.note, null) : now.text, text, v));
-    // The day to work on it, which is not shown, goes to the front when it would get into the line of a deadline, or below it.
-    const due = workDate(now);
-    if (isNote && due?.field === 'note' && workDate({ text: '', note: next })?.date !== due.date) next = whole(`@${joinDue(due.date, due.repeat)} ${v}`);
+    const next = field === 'note' ? withNote(now, text, v) : withWords(now.text, text, v);
     if (next !== now[field]) outline.run([{ t: 'text', id: node.id, f: field, base: now[field], v: next }], { typing: true });
     setSeen(outline.get(node.id)![field]);
   };
