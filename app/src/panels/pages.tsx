@@ -64,7 +64,7 @@ const Entry = memo(function Entry({ node, when, repeat, detail, path, done = fal
       <button className="what" onClick={() => (isIdea ? openBullet(node.id) : ui.set({ sheet: node.id }))}>
         {/* An idea has the first line of its note below. */}
         <span>{title}{!isIdea && titleOf(withDeadline(node.note, null)) && <i>&nbsp;<StickyNote size={13} aria-label="Has a note" /></i>}</span>
-        {small && <small>{small}</small>}
+        {small && <small className={deadline ? 'whole' : undefined}>{small}</small>}
       </button>
       {isOpen && (
         <button className="when" title={repeat ? describeRepeat(repeat) : deadline ? 'Schedule work' : 'Change the date'} aria-label={[deadline ? `Work date for ${title}` : `Date of ${title}`, when].filter(Boolean).join(': ')} onClick={() => addDate(rowOf(node.id)!)}>

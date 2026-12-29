@@ -159,8 +159,8 @@ function Box({ request }: { request: CaptureRequest }) {
         />
         {(found.length > 0 || (usesToday && !added) || files.length > 0) && (
           <div className="chips" onClick={() => field.current?.focus()}>
-            {found.map((f) => (
-              <button key={f.phrase} type="button" className={f.priority ? `p${f.priority}` : ''} title={`Keep “${f.phrase}” as text`} onClick={() => update({ keep: [...keep, f.phrase] })}>
+            {found.map((f, i) => (
+              <button key={i} type="button" className={f.priority ? `p${f.priority}` : ''} title={`Keep “${f.phrase}” as text`} onClick={() => update({ keep: [...keep, f.phrase] })}>
                 {inWords(f)}<X size={13} />
               </button>
             ))}

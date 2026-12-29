@@ -696,7 +696,7 @@ kbd { font: inherit; }
 .entry .what label { display: inline-flex; align-items: center; gap: 7px; margin-top: 4px; font-size: 14px; }
 .entry .what label input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .entry .what small { display: block; color: var(--soft); font-size: 13px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
-.part .entry .what small { white-space: pre-wrap; }
+:is(.part .entry .what small, .entry .what small.whole) { white-space: pre-wrap; }
 @media (max-width: 540px) {
   .trash .entry { row-gap: 8px; padding-block: 12px; }
   .trash .entry .what { flex-basis: 100%; }

@@ -213,14 +213,21 @@ function findDeadline(input: string, now: Date, keep: readonly string[]) {
   return null;
 }
 
-/** The text without a phrase, and without the brackets or the comma that belonged to it. */
+/** The text without a phrase, and without the brackets, the comma or the dash that belonged to it. "-5°C" and "A-" keep theirs. */
 function without(text: string, from: number, to: number): string {
   let [before, after] = [text.slice(0, from).trimEnd(), text.slice(to).trimStart()];
   if (before.endsWith('(') && after.startsWith(')')) [before, after] = [before.slice(0, -1).trimEnd(), after.slice(1).trimStart()];
-  if (!before) return capital(after.replace(/^[\s.,;:–—-]+/, ''));
-  if (!after) return before.replace(/[\s,;:–—-]+$/, '');
-  if (/[,;:]$/.test(before)) after = after.replace(/^[,;:]\s*/, '');
-  return `${before}${/^[.,;:!?)]/.test(after) ? '' : ' '}${after}`;
+  if (!before || /[,;:(]$| [–—-]$/.test(before)) after = after.replace(/^(?:[\s.,;:]|[–—-](?=\s))+/, '');
+  if (!after || after.startsWith(')')) before = before.replace(/(?:[\s,;:]|(?<=\s)[–—-])+$/, '');
+  if (!before) return capital(after);
+  return `${before}${!after || before.endsWith('(') || /^[.,;:!?)]/.test(after) ? '' : ' '}${after}`;
+}
+
+/** Whether it is a part of these words where they stand: with "deadline next friday" left as text, another "friday" is still a date. */
+function isIn(words: string, text: string, from: number, to: number): boolean {
+  const [all, some] = [text.toLowerCase(), words.toLowerCase()];
+  for (let at = all.indexOf(some); at >= 0; at = all.indexOf(some, at + 1)) if (at <= from && to <= at + some.length) return true;
+  return false;
 }
 
 function findDue(text: string, now: Date, keep: readonly string[]) {
@@ -232,7 +239,7 @@ function findDue(text: string, now: Date, keep: readonly string[]) {
       const bare = phrase.toLowerCase().replace(/^(?:due |by |on |due by |due on )/, '');
       if (!bare || FRACTION.test(text.slice(from)) || (DOUBTFUL.test(bare) && !/^\d{1,2} ?[ap]m$/.test(bare) && !(phrase !== bare && /^sat|^sun|\/|th|st|nd|rd/.test(bare)))) continue;
       const due = parseDue(bare, now);
-      if (due && !keep.some((k) => k.includes(phrase))) return { from, to: from + phrase.length, phrase, due };
+      if (due && !keep.some((k) => isIn(k, text, from, from + phrase.length))) return { from, to: from + phrase.length, phrase, due };
     }
   }
   return null;

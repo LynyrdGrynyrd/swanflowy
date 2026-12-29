@@ -2,6 +2,8 @@ import { diff3Merge, diffComm } from 'node-diff3';
 
 // Not the pattern for dates in a text: that wants "09:00", and a "9:00" typed by hand has to stay in one piece as well.
 const DATE = /^@\d{4}-\d{2}-\d{2}(?: \d{1,2}:\d{2})?$/;
+/** Next to other words it would no longer be a deadline. */
+const DEADLINE = /^\n?Deadline @\d{4}-\d{2}-\d{2}$/;
 /** A tag with a number, as in the journal: "#coffee:2". */
 const COUNTED = /^(#[\p{L}\p{N}_-]+):(\d+(?:\.\d+)?)$/u;
 /** A date is one word: half of one and half of another would be a day that nobody chose. So is a tag with its number. */
@@ -30,8 +32,9 @@ function around(old: string[], added: string[], changed: string[]): string[] | n
  * so nothing that was typed can disappear. Of two dates the later one stays:
  * a repeating task that was completed on two devices moves on once. Of two numbers for one tag the higher one stays.
  * When one has all that the other one wrote there and more, it stays alone: it was written on top of that, as in a second tab.
+ * With `hasLines`, a deadline keeps its line below what the other one wrote.
  */
-export function merge3(base: string, current: string, incoming: string): string {
+export function merge3(base: string, current: string, incoming: string, hasLines = false): string {
   if (current === base || current === incoming) return incoming;
   if (incoming === base) return current;
   let out = '';
@@ -42,8 +45,14 @@ export function merge3(base: string, current: string, incoming: string): string 
     }
     const a = part.conflict.a.join('');
     const b = part.conflict.b.join('');
-    if (DATE.test(a) && DATE.test(b)) {
+    const [isLine, isLineToo] = [hasLines && DEADLINE.test(a), hasLines && DEADLINE.test(b)];
+    if ((DATE.test(a) && DATE.test(b)) || (isLine && isLineToo)) {
       out += a > b ? a : b;
+      continue;
+    }
+    if (a && b && (isLine || isLineToo)) {
+      const [rest, line] = isLine ? [b, a] : [a, b];
+      out += `${rest.trimEnd()}\n${line.trimStart()}`;
       continue;
     }
     const [x, y] = [a.match(COUNTED), b.match(COUNTED)];

@@ -267,7 +267,7 @@ test('a deadline is typed next to the day to work on it, and shows on Today in t
 
 test('the date box sets, changes and removes a deadline without the day to work on it', async ({ app }) => {
   await write(app, 'First');
-  await paste(app, `\n- [ ] Pay the taxes\n- [ ] Call Ana @${day(3)}\n- Milk`);
+  await paste(app, `\n- [ ] Pay the taxes\n- [ ] Call Ana @${day(3)}\n- Milk\n- [ ] Dentist (@${day(2)}), call`);
   const dates = app.getByRole('dialog', { name: 'Date' });
   const deadline = dates.getByLabel('Deadline', { exact: true });
   const [save, status] = [dates.getByRole('button', { name: 'Save' }), dates.getByRole('status')];
@@ -281,7 +281,8 @@ test('the date box sets, changes and removes a deadline without the day to work 
     First
     Pay the taxes | Deadline @${day(6)}
     Call Ana @${day(3)}
-    Milk`);
+    Milk
+    Dentist (@${day(2)}), call`);
   // Both at once are one step for Undo.
   await menu(app, 'Call Ana', 'Date or reminder…');
   await deadline.fill(day(8));
@@ -307,6 +308,11 @@ test('the date box sets, changes and removes a deadline without the day to work 
   await expect(status).toHaveText('No deadline');
   await save.click();
   await expect.poll(async () => (await outlineOf(app))[1]).toBe('Pay the taxes');
+  // The words around the other date stay as they are.
+  await menu(app, 'Dentist', 'Date or reminder…');
+  await deadline.fill(day(4));
+  await save.click();
+  await expect.poll(async () => (await outlineOf(app)).at(-1)).toBe(`Dentist (@${day(2)}), call | Deadline @${day(4)}`);
   // Only a to-do can have one.
   await menu(app, 'Milk', 'Date or reminder…');
   await expect(status).toBeVisible();
@@ -328,7 +334,50 @@ test('on a small phone the deadline comes into sight, Save stays there, and a lo
   await phone.evaluate(() => { location.hash = '#/today'; });
   const middle = async (name: string) => { const b = (await phone.getByRole('button', { name }).boundingBox())!; return b.y + b.height / 2; };
   await expect(phone.getByText('Deadline tomorrow')).toBeVisible();
+  expect(await phone.locator('.entry small').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(Math.abs(await middle('Actions for Order the cake') - await middle('Work date for Order the cake'))).toBeLessThan(3);
+});
+
+test('a deadline survives what is written in the note next to it, also on another device', async ({ app, device }) => {
+  await write(app, 'First');
+  await paste(app, `\n- [ ] Pay the taxes @${day()}\n  > Ask Ana`);
+  await synced(app);
+  await caretIn(app, 'Pay the taxes');
+  const heard = () => app.evaluate(() => document.getElementById(document.activeElement!.getAttribute('aria-describedby') ?? '')?.textContent);
+  await expect.poll(heard).toBe('To-do, Today');
+  await app.evaluate(() => { location.hash = '#/today'; });
+  await app.locator('.entry .what').click();
+  const [note, dates] = [sheet(app).getByRole('textbox', { name: 'Note' }), app.getByRole('dialog', { name: 'Date' })];
+  const deadline = dates.getByLabel('Deadline', { exact: true });
+  const set = async (n: number) => {
+    await sheet(app).getByRole('button', { name: 'Today' }).click();
+    await deadline.fill(day(n));
+    await dates.getByRole('button', { name: 'Save' }).click();
+    await expect(note).toHaveValue(`Ask Ana\nDeadline @${day(n)}`);
+  };
+  await set(1);
+  await set(2);
+  await note.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0));
+  await note.pressSequentially('Do ');
+  await expect(note).toHaveValue(`Do Ask Ana\nDeadline @${day(2)}`);
+  await synced(app);
+
+  // While the box is open here, another device chooses an earlier one. The later one stays, as with any two dates.
+  await sheet(app).getByRole('button', { name: 'Today' }).click();
+  await deadline.fill(day(4));
+  const other = await device();
+  await bullet(other, 'Pay the taxes').locator('.note .date').click();
+  await other.getByLabel('Deadline', { exact: true }).fill(day(3));
+  await other.keyboard.press('Enter');
+  await synced(other);
+  await expect(note).toHaveValue(`Do Ask Ana\nDeadline @${day(3)}`);
+  await dates.getByRole('button', { name: 'Save' }).click();
+  await app.keyboard.press('Escape');
+  await expect(app.locator('.entry .what')).toHaveText(/Deadline /);
+  await app.evaluate(() => { location.hash = '#/'; });
+  await expect.poll(async () => (await outlineOf(app))[1]).toBe(`Pay the taxes @${day()} | Do Ask Ana\nDeadline @${day(4)}`);
+  await caretIn(app, 'Pay the taxes');
+  expect(await heard()).toMatch(/^To-do, Today, Deadline /);
 });
 
 test('steps of what is planned are not to-dos without a date, but those of what has passed are', async ({ app }) => {

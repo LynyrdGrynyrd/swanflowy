@@ -89,7 +89,7 @@ export function applyToRow(row: Node | undefined, op: Op): Node | undefined {
       return { ...row, [op.f]: op.v, updated: touches, st: stamped(row, op.f, op.ts) };
     }
     case 'text': {
-      const merged = merge3(op.base, row[op.f], op.v);
+      const merged = merge3(op.base, row[op.f], op.v, op.f === 'note');
       return merged === row[op.f] ? row : { ...row, [op.f]: merged, updated: contentChanged(row, op.ts) };
     }
     case 'move':
@@ -352,7 +352,7 @@ function placed(store: Store, row: Node, next: Node): Node {
 function merged(base: Content, ours: Content, theirs: Content): Pick<Node, 'text' | 'note' | 'files'> {
   const text = (f: 'text' | 'note') => {
     const common = compareTexts(ours[f], theirs[f]).map((part) => (part.gone ? '' : part.text)).join('');
-    return merge3(base[f] || common, ours[f], theirs[f]);
+    return merge3(base[f] || common, ours[f], theirs[f], f === 'note');
   };
   const has = (files: FileRef[], { id }: FileRef) => files.some((f) => f.id === id);
   const files = [

@@ -263,6 +263,9 @@ export function DatePicker() {
 
 function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>['datePicker']> }) {
   const now = new Date();
+  const row = useRowOf(target.key, () => ui.set({ datePicker: null }));
+  /** As it was when the box opened. What another device writes meanwhile is merged with the change. */
+  const [note] = useState(() => (row ? outline.get(row.cid)!.note : ''));
   const [value, setValue] = useState(target.date ?? formatDate(now));
   const [repeat, setRepeat] = useState(target.repeat ?? '');
   const [typed, setTyped] = useState('');
@@ -272,7 +275,6 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   const [month, setMonth] = useState(() => { const d = parseDate(value); return new Date(d.getFullYear(), d.getMonth(), 1); });
   /** The day in the grid that Tab stops at. The arrow keys go on from there. */
   const [at, setAt] = useState(splitDue(value).day);
-  const row = useRowOf(target.key, () => ui.set({ datePicker: null }));
   if (!row) return null;
   const focus = { id: row.id, key: row.key, field: target.field, at: target.end };
   const close = () => {
@@ -298,7 +300,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   };
   const due = dueOn(value);
   const ids = target.ids;
-  const { kind, note } = outline.get(row.cid)!;
+  const { kind } = outline.get(row.cid)!;
   const details = note.split('\n').filter((s) => /^Takes \d+ \w+$/.test(s)).join(' · ');
   const before = deadlineIn({ text: '', note })?.date ?? '';
   const deadline = end ?? before;
@@ -311,7 +313,9 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   const work = guess ?? (chosen || !(changed || target.atDeadline) ? due : null);
   const inWords = (v: string | null) => [v && describeDue(v, now), (changed || !v) && (deadline ? deadlineInWords(deadline, now) : 'No deadline')].filter(Boolean).join(' · ');
   const apply = (v: string | null) => {
-    if (!v && !changed) return close();
+    /** Without a new day only the deadline changes, and the "@" that opened the box goes. */
+    const isMoved = v ? v !== (target.date && joinDue(target.date, target.repeat)) : target.end > target.start;
+    if (!isMoved && !changed) return close();
     ui.set({ datePicker: null });
     if (ids && v) {
       const drafts = ids.flatMap((id) => {
@@ -324,7 +328,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
     }
     const text = target.seen;
     const lead = target.start > 0 && !/\s$/.test(text.slice(0, target.start)) ? ' ' : '';
-    if (!(v ? replaceText(row, target.field, target.start, target.end, `${lead}@${v}`, { text, ...both }) : run(newDeadline, focus))) return;
+    if (!(isMoved ? replaceText(row, target.field, target.start, target.end, v ? `${lead}@${v}` : '', { spaced: !!v, text, ...both }) : run(newDeadline, focus))) return;
     // On the other pages the bullet may go out of sight.
     if (ui.get().page !== 'outline') toast(inWords(v), { label: 'Undo', run: undo });
     else say(inWords(v));
@@ -353,7 +357,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
       <div className="dialog dates" role="dialog" aria-label="Date"><form onSubmit={(e) => { e.preventDefault(); apply(work); }}>
         {ids ? <p>Schedule {ids.length} open {ids.length === 1 ? 'to-do' : 'to-dos'}. Times and repeats stay the same.</p> : details && <p>{details}</p>}
         {!ids && <input autoFocus={!target.atDeadline && !matchMedia('(pointer: coarse)').matches} placeholder="tomorrow 5pm, every fri, 3 jan…" value={typed} aria-label="Type a date"
-          onChange={(e) => { setTyped(e.target.value); const v = parseDue(e.target.value, now); if (v) show(v); }} />}
+          onChange={(e) => { setTyped(e.target.value); const v = parseDue(e.target.value, now); if (v) show(v); else if (!e.target.value) setChosen(!!target.date); }} />}
         <div className="soon">
           {soon.map(([name, date]) => (
             <button type="button" key={name} aria-pressed={!!target.date && date === day} onClick={(e) => e.currentTarget.form!.reportValidity() && apply(dueOn(joinDue(date, time)))}>

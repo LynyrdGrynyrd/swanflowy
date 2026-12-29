@@ -332,23 +332,22 @@ export function moveDue(due: string, to: string): string {
 }
 
 /**
- * The deadline of what repeats, when it goes from one time to another. It stays as far behind the time that was planned, also
- * when that one was put off: "rent on the 1st, by the 5th" is that every month. One that is still ahead of the next time stays,
- * such as "every day" with a deadline on Friday. Taken back, it is the same the other way around.
- * shortcut: from the 31st it goes to the 28th in February and stays there, which is too early and never too late. To know
- * better, the note would have to say which day it was.
+ * The deadline of what repeats, when that goes to its next time, or `back` to the one before. It stays as far behind its
+ * time, also when the work was moved: "rent on the 1st, by the 5th" is that every month. One that is not over by the next
+ * time stays, such as "every day" with a deadline on Friday.
+ * shortcut: the note does not say what it was before. From the 31st it goes to the 28th in February and stays there, and
+ * back from a last time that was within the deadline, it is one time too early. Both are never too late, and Undo is exact.
  */
-export function moveDeadline(deadline: string, due: string, to: string): string {
+export function moveDeadline(deadline: string, due: string, to: string, back = false): string {
   const { day, repeat } = splitDue(due);
   const next = splitDue(to).day;
   const read = repeat ? readRule(repeat) : null;
-  if (!read || (next > day && next <= deadline)) return deadline;
+  if (!read || (!back && next <= deadline)) return deadline;
   const { rule, fromDone } = read;
   const counts = 'unit' in rule && rule.unit !== 'weekday' ? rule : null;
   const start = parseDate(counts?.from ?? day);
   /** The last time that is not after this day. */
-  const planned = (d: Date) => {
-    if (fromDone) return d;
+  const lastBy = (d: Date) => {
     if (!counts) {
       while (!fits(rule, d)) d = addDays(d, -1);
       return d;
@@ -358,10 +357,15 @@ export function moveDeadline(deadline: string, due: string, to: string): string 
     while (nthDay(counts, start, n + 1) <= d) n++;
     return nthDay(counts, start, n);
   };
-  const [a, b, old] = [planned(parseDate(day)), planned(parseDate(next)), parseDate(deadline)];
+  const old = parseDate(deadline);
+  // Counted from when it was done, there are no fixed times.
+  const from = fromDone ? parseDate(day) : lastBy(back ? parseDate(day) : old);
+  const time = fromDone || !back ? parseDate(next) : lastBy(addDays(from, -1));
   const isMonthly = !fromDone && ((counts && /month|year/.test(counts.unit)) || ('dayOfMonth' in rule && rule.dayOfMonth > 0));
-  const moved = formatDate(isMonthly ? addMonths(old, 12 * (b.getFullYear() - a.getFullYear()) + b.getMonth() - a.getMonth()) : addDays(old, Math.round((b.getTime() - a.getTime()) / DAY)));
-  if (next <= day) return moved < day ? moved : deadline;
+  const moved = formatDate(isMonthly
+    ? addMonths(old, 12 * (time.getFullYear() - from.getFullYear()) + time.getMonth() - from.getMonth())
+    : addDays(old, Math.round((time.getTime() - from.getTime()) / DAY)));
+  if (back) return moved < day ? moved : deadline;
   // In a short month it could end up before the work.
   return moved < next ? next : moved;
 }

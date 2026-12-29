@@ -298,7 +298,7 @@ export function setDone(o: Outline, ids: readonly string[], done: boolean, now =
     const log = logOf(o, id);
     const inside = done ? [...o.walk(id)].filter((n) => n.done !== null && !(log && o.isInside(n.id, log))) : [];
     again.set(id, [
-      ...toNext(node, next), { t: 'set', id, f: 'lastDone', v: done ? at : null }, ...inside.map((n): Draft => ({ t: 'set', id: n.id, f: 'done', v: null })),
+      ...toNext(node, next, !done), { t: 'set', id, f: 'lastDone', v: done ? at : null }, ...inside.map((n): Draft => ({ t: 'set', id: n.id, f: 'done', v: null })),
       ...(log ? writeLog(o, log, formatDate(now), done) : []),
     ]);
   }
@@ -360,9 +360,12 @@ export const deadlineIn = (node: Words): Due | undefined =>
 
 /** The note with another deadline, or (null) without one. */
 export function withDeadline(note: string, day: string | null): string {
-  if (!day) return note.split('\n').filter((line) => !/^Deadline @\d{4}-\d\d-\d\d$/.test(line)).join('\n');
   const now = deadlineIn({ text: '', note });
-  return now ? `${note.slice(0, now.start)}@${day}${note.slice(now.end)}` : `${note && `${note.trimEnd()}\n`}Deadline @${day}`;
+  if (!now) return day ? [note.trimEnd(), `Deadline @${day}`].filter(Boolean).join('\n') : note;
+  if (day) return `${note.slice(0, now.start)}@${day}${note.slice(now.end)}`;
+  // The line goes with one of the line breaks around it.
+  const start = note.lastIndexOf('\n', now.start);
+  return start < 0 ? note.slice(now.end + 1) : note.slice(0, start) + note.slice(now.end);
 }
 
 /** The day to work on something can change without moving its deadline. */
@@ -377,13 +380,14 @@ export function redate(node: Node, due: string | null): Extract<Draft, { t: 'tex
   return { t: 'text', id: node.id, f: field, base: node[field], v };
 }
 
-/** To another time of what repeats. Its deadline goes along. */
-export function toNext(node: Node, next: string): Draft[] {
+/** To another time of what repeats, or `back` to the last one. Its deadline goes along. */
+export function toNext(node: Node, next: string, back = false): Draft[] {
   const draft = redate(node, next);
   const [due, deadline] = [workDate(node), deadlineIn(node)];
   if (!due || !deadline) return [draft];
   const words = { note: node.note, [draft.f]: draft.v };
-  const v = withDeadline(words.note, moveDeadline(deadline.date, joinDue(due.date, due.repeat), next));
+  const v = withDeadline(words.note, moveDeadline(deadline.date, joinDue(due.date, due.repeat), next, back));
+  if (v === words.note) return [draft];
   return draft.f === 'note' ? [{ ...draft, v }] : [draft, { t: 'text', id: node.id, f: 'note', base: node.note, v }];
 }
 

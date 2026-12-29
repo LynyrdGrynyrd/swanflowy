@@ -395,6 +395,31 @@ describe('sync', () => {
     expect(merge3(base, two, one)).toBe(merged);
   });
 
+  it('keeps a deadline on its own line, whatever another device writes in the note', () => {
+    for (const [base, line, words, merged] of [
+      ['', 'Deadline @2026-12-25', 'Call Ana', 'Call Ana\nDeadline @2026-12-25'],
+      ['Ask Ana', 'Ask Ana\nDeadline @2026-12-25', 'Ask Ana!', 'Ask Ana!\nDeadline @2026-12-25'],
+      ['Ask Ana', 'Ask Ana\nDeadline @2026-12-25', 'Ask Ana and Bob\nor Tom', 'Ask Ana and Bob\nor Tom\nDeadline @2026-12-25'],
+      // Like two dates: the later one.
+      ['', 'Deadline @2026-12-25', 'Deadline @2026-12-27', 'Deadline @2026-12-27'],
+      ['Ask Ana', 'Ask Ana\nDeadline @2026-12-25', 'Ask Ana\nDeadline @2026-12-27', 'Ask Ana\nDeadline @2026-12-27'],
+    ] as const) {
+      const { a, b } = pair();
+      const id = add(a, 'Pay');
+      const note = (d: typeof a, v: string) => d.outline.run([{ t: 'text', id, f: 'note', base: d.outline.get(id)!.note, v }]);
+      note(a, base);
+      settle(a, b);
+      for (const [one, two] of [[line, words], [words, line]] as const) {
+        note(a, one);
+        note(b, two);
+        settle(a, b);
+        for (const d of [a, b]) expect(d.outline.get(id)!.note).toBe(merged);
+        note(a, base);
+        settle(a, b);
+      }
+    }
+  });
+
   it('does not make loops when two devices move bullets into each other', () => {
     const { a, b } = pair();
     const x = add(a, 'x');
