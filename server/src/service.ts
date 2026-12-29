@@ -8,14 +8,15 @@ const MOST = 20 * 1024 * 1024;
 /** Where a service of the owner is. The address that was typed may be copied from one of its pages. */
 export const homeOf = ({ origin, pathname }: URL, pages: RegExp): string => (origin + pathname).replace(pages, '').replace(/\/+$/, '');
 
-/** What such a service answers; null when that can't be read. A key among the headers is for nobody else, so it follows nowhere. */
-export async function askService(address: string, headers: Record<string, string>, { body, signal }: { body?: object; signal?: AbortSignal } = {}): Promise<{ status: number; answer: unknown }> {
+/** What such a service answers; null when that can't be read. A key among the headers is for nobody else, so it follows nowhere. The body goes as JSON, or as a form. */
+export async function askService(address: string, headers: Record<string, string>, { body, signal }: { body?: object | URLSearchParams; signal?: AbortSignal } = {}): Promise<{ status: number; answer: unknown }> {
   const { host } = new URL(address);
   const wrong = (why: string) => () => { throw new HttpError(424, why); };
   const until = AbortSignal.timeout(PATIENCE);
+  const isForm = body instanceof URLSearchParams;
   const { response } = await open(address, {
-    headers: { 'User-Agent': 'node', Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
-    body: body && Buffer.from(JSON.stringify(body)), signal: signal ? AbortSignal.any([signal, until]) : until, chosen: true, follow: false,
+    headers: { 'User-Agent': 'node', Accept: 'application/json', ...(body ? { 'Content-Type': isForm ? 'application/x-www-form-urlencoded' : 'application/json' } : {}), ...headers },
+    body: body && Buffer.from(isForm ? body.toString() : JSON.stringify(body)), signal: signal ? AbortSignal.any([signal, until]) : until, chosen: true, follow: false,
   }).catch(wrong(`The server can’t reach ${host}`));
   const file = await fileIn(response, MOST).catch(wrong(`The answer from ${host} broke off`));
   const { statusCode: status = 0 } = response;

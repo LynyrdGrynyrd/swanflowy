@@ -112,6 +112,8 @@ const EXPECTED = /Failed to load resource|ERR_|^Fetch API cannot load \S+( due t
 const LEFT = /^Fetch API cannot load \S+ due to access control checks\.\n/;
 /** The same in Firefox, for a font. The number says that it was stopped. */
 const LEFT_FONT = /downloadable font: download failed .* status=2152398850 /;
+/** Firefox asks each page for an icon. Those that the server writes itself have none, and may not load anything. */
+const NO_ICON = /blocked the loading of a resource \(img-src\) at \S+\/favicon\.ico/;
 
 interface Fixtures {
   webkitProfile: 'private' | 'files' | 'routes';
@@ -162,7 +164,7 @@ export const test = base.extend<Fixtures>({
       ready = true;
       const page = context.pages()[0] ?? await context.newPage();
       page.on('pageerror', (e) => { if (!LEFT.test(String(e.stack))) problems.push(String(e.stack)); });
-      page.on('console', (m) => { if (m.type() === 'error' && !EXPECTED.test(m.text()) && !LEFT_FONT.test(m.text())) problems.push(m.text()); });
+      page.on('console', (m) => { if (m.type() === 'error' && !EXPECTED.test(m.text()) && !LEFT_FONT.test(m.text()) && !NO_ICON.test(m.text())) problems.push(m.text()); });
       // Without an address a phone starts on Today.
       await page.goto(`${server.url}/#/`);
       await page.waitForSelector('.outline');
@@ -297,7 +299,7 @@ export async function processorTime(page: Page, ...acts: (() => Promise<unknown>
 export async function part(page: Page, title: string) {
   const heading = (name: string) => page.locator('.part > summary').getByRole('heading', { name, exact: true });
   await heading('Other services').or(heading('Copy and export')).first().waitFor();
-  if (['Calendars', 'Weather', 'Links', 'Voice notes', 'LubeLogger', 'Paperless'].includes(title) && !(await heading('Voice notes').isVisible())) await heading('Other services').click();
+  if (['Calendars', 'Google', 'Weather', 'Links', 'Voice notes', 'LubeLogger', 'Paperless'].includes(title) && !(await heading('Voice notes').isVisible())) await heading('Other services').click();
   await heading(title).click();
 }
 

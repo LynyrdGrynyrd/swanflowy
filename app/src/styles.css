@@ -140,6 +140,8 @@ span.player { display: flex; align-items: center; flex: none; }
 .outline > :not(.rows, .board, .add-row) { margin-left: calc(6px - var(--gutter)); }
 .outline > .board { margin-left: calc(2px - var(--gutter)); }
 .outline > .chips { margin-bottom: 8px; }
+.outline > section { margin-block: 14px; }
+.outline > section p { margin: 0 0 6px; }
 .row { position: relative; }
 /* content-visibility clips, and the toggle sits left of the row, so rows start in the gutter. */
 .rows { margin-left: calc(-1 * (var(--gutter) + var(--reach))); }
@@ -529,8 +531,8 @@ button.danger { background: var(--danger); color: var(--bg); }
 :is(.goal, .stack label) select { padding: 9px 8px; border: 1px solid var(--faint); border-radius: 9px; background: var(--bg); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .capture .chips { padding: 2px 18px 8px; }
-.chips button { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 10px; border-radius: 20px; background: var(--panel); color: var(--flag, var(--accent)); font-size: 14px; font-weight: 550; overflow-wrap: anywhere; text-align: left; }
-.chips button:hover { background: var(--hover); }
+.chips :is(button, a) { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 10px; border-radius: 20px; background: var(--panel); color: var(--flag, var(--accent)); font-size: 14px; font-weight: 550; overflow-wrap: anywhere; text-align: left; }
+.chips :is(button, a):hover { background: var(--hover); }
 .chips button[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
 .chips svg { flex: none; }
 .chips form { display: flex; gap: 6px; }
@@ -1010,7 +1012,7 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
   .faces button { min-width: 48px; min-height: 48px; }
   .entry .when { min-width: 44px; justify-content: flex-end; }
   :is(.start, .jot, .add, .grid button, .keep button, .kinds button, .trail > .home, .time select, .time input, .actions > button, .buttons > button, .choices > button) { min-height: 44px; }
-  .chips button { min-height: 40px; padding-inline: 14px; }
+  .chips :is(button, a) { min-height: 40px; padding-inline: 14px; }
   .planning a { min-width: 44px; padding-block: 11px; }
   .appointments a.block { margin-block: -10px; padding-block: 10px; }
   .appointments li:has(.block) { padding-block: 10px; }

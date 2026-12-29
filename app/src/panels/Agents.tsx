@@ -159,7 +159,7 @@ export function Agents() {
   );
 }
 
-function Copy({ label, text }: { label: string; text: string }) {
+export function Copy({ label, text }: { label: string; text: string }) {
   const [done, setDone] = useState(false);
   const copy = async () => {
     try {

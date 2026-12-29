@@ -31,6 +31,7 @@ If your phone holds the only copy, [save a backup somewhere else](#android).
 - From *Home*, Quick add sends to-dos to *Inbox*, notes to *Notes* and ideas and [links](docs/guide.md#links) to *Ideas*.
   Turn [voice notes](docs/guide.md#voice-notes) into text.
 - Collapse, drag and undo in the outline. Search as you type, even with a typo, or follow a `#tag`.
+- Mention people from your [Google contacts](docs/guide.md#google-contacts) with `@`, and see their birthdays.
 - Keep [goals, values and moments](docs/guide.md#goals-values-and-moments), track [fill-ups](docs/guide.md#fill-ups)
   or write on a [private page](docs/guide.md#the-private-page-and-pages-to-give-away) that agents can’t see.
 - Connect [agents](#agents) through MCP or the web API. Choose what each agent can do and undo its changes.
@@ -250,8 +251,8 @@ on the lock screen. Without a screen lock on the phone, this lock is off too.
 Every night the server writes the outline to `data/backups`, both as a database and as OPML, and checks that all of it is
 there. It keeps the last 14 days and the first backup of each of the last 12 months. Attachments are in `data/files`, and
 stay there for 400 days after the last bullet that used them is gone. **In no backup** are the settings in `.env`, the
-addresses of your calendars, and the keys for voice notes, LubeLogger and Paperless. After a restore on a new server, open
-Swanflowy once in each browser that reminds you.
+addresses of your calendars, and the keys for Google, voice notes, LubeLogger and Paperless. After a restore on a new server,
+open Swanflowy once in each browser that reminds you.
 
 That is all on one disk. **Give the server a second folder on another disk.** Make it first, for nobody but the
 owner that `.env` has as `OWNER`. Then set `BACKUP_FOLDER` in `.env`, and run the installer again:

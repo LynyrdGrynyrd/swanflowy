@@ -2,6 +2,7 @@ import { Plus } from 'lucide-react';
 import {
   addTo, describeDue, describeMoment, findBullets, fold, link, nodeLink, NOTES, parseDate, parseDue, PRIVATE, splitDue, tagsIn, type Node, type Row, type TextField,
 } from '@swanflowy/core';
+import { hasContacts } from '../appointments.ts';
 import { outline } from '../data/engine.ts';
 import { askForPaperless, findDocuments, hasPaperless } from '../paperless.ts';
 import { run, suggest, type Suggestion } from '../screen.ts';
@@ -15,6 +16,7 @@ import { activeSpot, type Spot } from './spot.ts';
 
 const hide = () => suggest.get().items.length && suggest.set({ items: [] });
 let checkingPaperless: Promise<void> | undefined;
+let contacts: typeof import('../contacts.ts') | undefined;
 
 /** The commands besides those of the strips that leave the caret where it is and show what they did only to the eye. */
 const QUIET = ['star', 'board', 'table', 'expand', 'collapse'];
@@ -121,6 +123,15 @@ export function updateSuggest(spot: Spot | null) {
     const counts = countTags('@');
     complete = counts.get(`@${typed}`)! > 1;
     if (!typed.includes(' ')) items.push(...matchingTags(`@${typed}`, counts).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(from, tag) })));
+    if (hasContacts() && /\S$/.test(typed)) {
+      if (contacts) items.push(...contacts.offers(typed, items).map((it) => ({ ...it, pick: put(from, it.label) })));
+      // The first time they come a moment later. The list may have been closed since.
+      else void import('../contacts.ts').then(async (it) => {
+        await it.ready();
+        contacts = it;
+        if (suggest.get().items.length === items.length && outline.get(row.cid)?.[field] === text) updateSuggest(activeSpot());
+      }).catch(() => {});
+    }
   }
   if (!items.length) return hide();
   const rect = caretRect(el);

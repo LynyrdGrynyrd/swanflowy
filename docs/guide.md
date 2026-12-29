@@ -272,6 +272,30 @@ The server asks for a calendar again when it is older than 15 minutes and you ha
 there also depends on the provider. Each device keeps the last answer, for when there is no connection. A rule for
 repeating that hardly any calendar app makes, such as "in week 20 of every year", shows only the first time.
 
+## Google contacts
+
+Connect Google under *Settings → Other services → Google*, and Swanflowy knows the people in your address book there:
+
+- Type `@` and a part of a name, and choose who you mean. It stays a tag, such as `@Ana_Souza`.
+- Click that tag. Above everything that mentions Ana are the phone number, the email address and the birthday. Tap a number to call it.
+- Birthdays are among your appointments, on *Today* and in *Upcoming*, and one of February 29 is on the 28th in other years.
+
+Google only sends you back to an address that begins with `https`, so [set that up first](../README.md#reach-it-with-https), and
+use a computer. You make a *client* at Google that belongs to you. It costs nothing, and nobody has to review it:
+
+1. Open Google's page for [a client in personal mode](https://console.cloud.google.com/auth/overview/personal), with the account
+   that has your contacts. Only this account can sign in with it. At work or school, an administrator may have to allow it.
+2. Choose *Web application*. Under *Authorized redirect URIs*, enter the address that the settings of Swanflowy show, accept the
+   terms, and continue. Google shows the client ID and the client secret. It shows the whole secret only this once.
+3. [Turn on the People API](https://console.cloud.google.com/apis/library/people.googleapis.com) for the same project. That is
+   Google's name for the way to your contacts.
+4. Enter both in the settings of Swanflowy, and sign in.
+
+Swanflowy may only read your contacts, not change them. It reads them again when they are older than an hour and you have the app
+open. The server keeps the key in `data/google.json`, which only the server can read and which is not part of the nightly backups.
+It has the contacts in its memory only. Each device keeps them for when there is no connection, until you sign out there or
+disconnect Google. Agents see neither the key, nor the contacts, nor the birthdays: only the name that you wrote.
+
 ## Voice notes
 
 The microphone in quick add turns speech into text, and dates in what you say are understood as if you had typed them.

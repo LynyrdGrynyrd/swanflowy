@@ -1,4 +1,4 @@
-import { addDays, DAYS_AHEAD, formatDate, type Appointments } from '@swanflowy/core';
+import { addDays, BIRTHDAYS, DAYS_AHEAD, formatDate, type Appointments } from '@swanflowy/core';
 import { ApiError } from './data/api.ts';
 import { api, connected, disk, onSynced, sync } from './data/engine.ts';
 import { createStore, useStore } from './store.ts';
@@ -9,9 +9,17 @@ const OFTEN = 5 * 60_000;
 const store = createStore<{ last: Appointments | null }>({ last: null });
 export const useAppointments = () => useStore(store, (s) => s.last);
 
+/** Whether the server knows the owner's contacts. It has their birthdays then. */
+const knowsContacts = ({ last }: { last: Appointments | null }) => !!last?.calendars.some((c) => c.id === BIRTHDAYS);
+export const hasContacts = () => knowsContacts(store.get());
+export const useHasContacts = () => useStore(store, knowsContacts);
+
 function keep(last: Appointments | null) {
+  const had = hasContacts();
   store.set({ last });
   void disk.setMeta('appointments', last ?? undefined).catch(() => {});
+  // Google was disconnected, here or on another device.
+  if (had && !hasContacts()) void disk.setMeta('contacts', undefined).catch(() => {});
 }
 
 let asked = 0;

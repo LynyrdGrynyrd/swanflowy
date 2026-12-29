@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
-import { addressesIn, appointmentsOn, dateInside, DAY, describeTime, formatDate, isPlan, nodeLink, type Shown } from '@swanflowy/core';
+import { addressesIn, appointmentsOn, BIRTHDAYS, dateInside, DAY, describeTime, formatDate, isPlan, nodeLink, type Shown } from '@swanflowy/core';
 import { linkProps, openSettings } from '../address.ts';
 import { useAppointments } from '../appointments.ts';
 
@@ -74,7 +74,7 @@ export function AppointmentsToday({ day, shown, task }: { day: string; shown: Sh
     <>
       {isFolded && <button className="earlier" onClick={() => showAll(true)}>{over.length} earlier</button>}
       <AppointmentList day={day} task={task} shown={isFolded ? shown.filter((a) => !over.includes(a)) : shown} now={now} />
-      {lost.length > 0 && <p className="hint">{lost.map((c) => c.name).join(' and ')} can’t be read, so there may be more. <button onClick={() => openSettings('Calendars')}>See why</button></p>}
+      {lost.length > 0 && <p className="hint">{lost.map((c) => c.name).join(' and ')} can’t be read, so there may be more. <button onClick={() => openSettings(lost.every((c) => c.id === BIRTHDAYS) ? 'Google' : 'Calendars')}>See why</button></p>}
     </>
   );
 }
