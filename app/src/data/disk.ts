@@ -49,6 +49,8 @@ export class Disk {
   /** Edits on their way to the database. */
   private unsaved = new Map<string, Pending>();
   private readonly page = newId();
+  /** Those among them that this page left behind the last time. */
+  private kept: string[] = [];
   /** Something was not written. After that single changes are no use any more, only everything. */
   private behind = false;
   private again = false;
@@ -67,11 +69,18 @@ export class Disk {
   static async open(): Promise<Disk> {
     const disk = new Disk();
     await disk.connect();
-    const leaving = () => { if (!disk.stopped && disk.unsaved.size) leave(disk.page, [...disk.unsaved.values()]); };
-    addEventListener('pagehide', leaving);
+    addEventListener('pagehide', () => disk.leave());
     // A phone can end an app or a tab that is out of sight without another word.
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leaving(); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') disk.leave(); });
     return disk;
+  }
+
+  private leave(): void {
+    if (this.stopped) return;
+    // What is gone from there since then, another page has stored or sent. Behind the Back button this one does not hear of it.
+    const still = new Set(left().map((p) => p.op.op));
+    for (const id of this.kept) if (!still.has(id)) this.unsaved.delete(id);
+    if (this.unsaved.size && leave(this.page, [...this.unsaved.values()])) this.kept = [...this.unsaved.keys()];
   }
 
   private connect(): Promise<IDBPDatabase<Schema>> {

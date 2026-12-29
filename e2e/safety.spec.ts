@@ -810,6 +810,11 @@ withRoutes('a page that comes back with the Back button and the one that took it
   await caretIn(next, 'Milk', 0);
   await next.keyboard.type('Oat ');
   await expectOutline(other, 'Known\nOat Milk');
+  // It comes back, and goes away again before it can hear that the other one has seen to its words.
+  await expect.poll(() => left(app)).toBe(0);
+  await show('visible');
+  await show('hidden');
+  expect(await left(app)).toBe(0);
   await app.evaluate(() => {
     sessionStorage.release = '1';
     dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));

@@ -28,7 +28,10 @@ function put(key: string, edits: Pending[]) {
   try {
     if (edits.length) localStorage.setItem(key, JSON.stringify(edits));
     else localStorage.removeItem(key);
-  } catch { /* too much for it, or not allowed */ }
+    return true;
+  } catch {
+    return false; // Too much for it, or not allowed.
+  }
 }
 
 export const leave = (page: string, edits: Pending[]) => put(LEFT + page, edits);
