@@ -309,8 +309,8 @@ the day and the time come from the bullet, and you can change them before you ad
 in the time zone of your device. After that, the two are separate: a change to one does not change the other. If the date of
 the bullet repeats, the event still happens only once.
 
-The event is on *Today* and in *Upcoming* at once. After a day, or when the server starts again, it is only there if
-Swanflowy also [reads this calendar](#calendars) by its secret address. If Swanflowy can't tell whether it worked, choose
+The event is on *Today* and in *Upcoming* at once. After a day, when the server starts again, or when you sign in with
+Google again, it is only there if Swanflowy also [reads this calendar](#calendars) by its secret address. If Swanflowy can't tell whether it worked, choose
 *Add* again. As long as you don't reload the page in between, this makes no second event.
 
 Google has no permission just for adding. The one that Swanflowy asks for also covers seeing, changing and deleting events in
