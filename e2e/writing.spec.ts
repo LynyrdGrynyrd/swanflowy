@@ -780,6 +780,12 @@ test('what is cut and pasted over some of its own words elsewhere loses none of 
   for (let i = 0; i < 5; i++) await app.keyboard.press('Shift+ArrowLeft');
   await app.keyboard.press('ControlOrMeta+v');
   await expectOutline(app, 'first\nBlue\nsecond\n~ Blue\nBlue stone');
+  await app.keyboard.press('ControlOrMeta+z');
+  await expectOutline(app, 'first\nBlue stone\nsecond\n~ Blue stone');
+  // Without a selection no word is touched, and it goes below.
+  await app.keyboard.press('End');
+  await app.keyboard.press('ControlOrMeta+v');
+  await expectOutline(app, 'first\n~ Blue stone\nsecond\n~ Blue stone\nBlue stone');
 });
 
 test('lines that are pasted into the middle of a card become the next cards', async ({ app }) => {

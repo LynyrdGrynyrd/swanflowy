@@ -269,7 +269,7 @@ export function removeRows(selected: Row[], focus?: Row, at: 'end' | 0 = 'end') 
 }
 
 /** What was cut `at` that time is brought back, unless its words are edited in the same step. */
-function tryInsert(trees: Tree[], parent: string, after: string | null, at = 0, edited = '') {
+function tryInsert(trees: Tree[], parent: string, after: string | null, at = 0, edited?: string) {
   try {
     return (at && bringBack(outline, trees, parent, after, at, edited)) || insertTrees(outline, trees, parent, after);
   } catch (error) {
@@ -362,13 +362,14 @@ export function pasteTrees(row: Row, trees: Tree[], caret: { start: number; end:
   // In the trash, or where it is mirrored, it still has its words. One that has to stay keeps them when none would be left.
   if (replace || !text.trim()) text = node.text;
   const first: Draft[] = text === node.text ? [] : [{ t: 'text', id: row.cid, f: 'text', base: node.text, v: text }];
-  if (place) return pasteRows(place, trees, first, cutAt, row.cid);
+  const edited = first.length || replace ? row.cid : undefined;
+  if (place) return pasteRows(place, trees, first, cutAt, edited);
   const rest: Tree[] = isSplit && !above ? [{ text: behind.trimStart(), kind: node.kind === 'todo' ? 'todo' : 'bullet', children: [] }] : [];
   // The rest of a card is the next one, as with Enter.
   const inside = !above && (isTitle(row) || (row.open && row.view === 'list' && !(isSplit && isCard(row))));
   const parent = inside ? row.cid : parentId(row);
   const siblings = outline.children(parent);
-  const inserted = tryInsert([...trees, ...rest], parent, inside ? null : above ? siblings[siblings.indexOf(row.id) - 1] ?? null : row.id, cutAt, row.cid);
+  const inserted = tryInsert([...trees, ...rest], parent, inside ? null : above ? siblings[siblings.indexOf(row.id) - 1] ?? null : row.id, cutAt, edited);
   if (!inserted) return;
   const { drafts, ids: made } = inserted;
   if (replace) drafts.push(...remove(outline, [row.id], true));
@@ -376,7 +377,7 @@ export function pasteTrees(row: Row, trees: Tree[], caret: { start: number; end:
 }
 
 /** In a table, each line becomes a row, and another table gives the rows it has, below its title. */
-function pasteRows({ rows, at }: Place, trees: Tree[], first: Draft[], cutAt: number | undefined, edited: string) {
+function pasteRows({ rows, at }: Place, trees: Tree[], first: Draft[], cutAt?: number, edited?: string) {
   const line = rows[at]!;
   const inserted = tryInsert(trees.flatMap((t) => {
     if (t.view !== 'table') return [t];
