@@ -376,7 +376,7 @@ export function keepDeadline(words: string, note: string): string {
   const line = `Deadline @${deadline.date}`;
   const above = note.slice(0, deadline.start - 'Deadline '.length);
   const below = note.slice(deadline.end).replace(/^ *\n?/, '');
-  if (below && words.startsWith(above)) return [above + line, words.slice(above.length)].filter(Boolean).join('\n');
+  if (below && `${words}\n`.startsWith(above)) return [above + line, words.slice(above.length)].filter(Boolean).join('\n');
   if (below && `\n${words}`.endsWith(`\n${below}`)) return `${words.slice(0, words.length - below.length)}${line}\n${below}`;
   const isAbove = words && !workDate({ text: '', note }) && dueIn({ text: '', note: below });
   return isAbove ? `${line}\n${words}` : withDeadline(words, deadline.date);
@@ -389,8 +389,9 @@ export function withNote(node: Words, shown: string, typed: string): string {
   const own = deadlineIn({ note: typed });
   const plain = withDeadline(typed, null);
   let words = withWords(withDeadline(node.note, null), withDeadline(shown, null), plain);
-  // Behind the word "Deadline", the day to work on it would become one.
-  if (hidden && deadlineIn({ note: words })) words = `@${joinDue(hidden.date, hidden.repeat)} ${plain}`;
+  // Behind the word "Deadline", the date that was not shown would become one.
+  const wrong = !deadlineIn({ note: plain }) && deadlineIn({ note: words });
+  if (wrong) words = `@${wrong.date} ${plain}`;
   if (own) return hidden ? withDeadline(words, own.date) : keepDeadline(words, typed);
   // One that was typed goes when it is taken out again.
   return deadlineIn({ note: shown }) ? words : keepDeadline(words, node.note);
