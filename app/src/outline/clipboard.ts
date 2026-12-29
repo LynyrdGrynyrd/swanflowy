@@ -10,8 +10,6 @@ import { removeSelected } from './shortcuts.ts';
 import { fromWebPage } from './webpage.ts';
 
 const OPML = 'text/x-opml';
-/** Tells what was cut from a copy. */
-const CUT = '<body cut="true">';
 
 /** Copy, cut and paste, and files that are dropped. */
 export function attachClipboard({ root, on, signal }: Area) {
@@ -24,9 +22,14 @@ export function attachClipboard({ root, on, signal }: Area) {
     e.clipboardData?.setData('text/html', toList(outline, rows.map((r) => r.id)));
     // For pasting here: with attachments and all. A copy does not go into the sidebar once more.
     const opml = toOpml(outline, rows.map((r) => r.id));
-    e.clipboardData?.setData(OPML, e.type === 'cut' ? opml.replace('<body>', CUT) : opml.replaceAll(' _starred="true"', ''));
-    if (e.type === 'cut') removeSelected(root, rows);
-    else toast(`Copied ${rows.length} bullet${rows.length > 1 ? 's' : ''}`, undefined, 2000);
+    if (e.type === 'cut') {
+      removeSelected(root, rows);
+      // By that time, pasting finds what went into the trash just now.
+      e.clipboardData?.setData(OPML, opml.replace('<body>', `<body cut="${outline.trash(true)[0]?.deleted}">`));
+      return;
+    }
+    e.clipboardData?.setData(OPML, opml.replaceAll(' _starred="true"', ''));
+    toast(`Copied ${rows.length} bullet${rows.length > 1 ? 's' : ''}`, undefined, 2000);
   };
   document.addEventListener('copy', copy, { signal });
   document.addEventListener('cut', copy, { signal });
@@ -45,7 +48,7 @@ export function attachClipboard({ root, on, signal }: Area) {
     const isLine = spot.field === 'text' && node.kind !== 'code';
     const opml = data.getData(OPML);
     const caret = caretIn(spot.el);
-    if (opml && isLine) return pasteTrees(spot.row, fromOpml(opml), caret, opml.includes(CUT));
+    if (opml && isLine) return pasteTrees(spot.row, fromOpml(opml), caret, Number(opml.match(/<body cut="(\d+)"/)?.[1]));
     if (isLine && html.includes(markOf(text))) return pasteTrees(spot.row, fromText(text, false, true), caret);
     const isUrl = /^https?:\/\/\S+$/.test(text.trim());
     const copied = isLine && !isUrl ? fromWebPage(html) : null;

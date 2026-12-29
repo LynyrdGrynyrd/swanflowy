@@ -458,30 +458,31 @@ export function* preparingTrees(
 }
 
 /**
- * What was cut goes to another place, as `trees` says it was. They are the same bullets, so links and mirrors still lead to them. One
- * that lives on where a mirror of it was (see `remove`) comes back too. Null when that can't be: one was pasted already, has changed
- * since, would go into itself, or is `over`, which is being edited.
+ * What was cut `at` that time goes to another place. They are the same bullets, so links and mirrors still lead to them. One that lives
+ * on where a mirror of it was (see `remove`) comes back too. Null when that can't be: one was brought back already, would go into
+ * itself, or is `edited` in the same step.
  */
-export function bringBack(o: Outline, trees: Tree[], parent: string, after: string | null, over?: string): { drafts: Draft[]; ids: string[] } | null {
+export function bringBack(o: Outline, trees: Tree[], parent: string, after: string | null, at: number, edited?: string): { drafts: Draft[]; ids: string[] } | null {
   const drafts: Draft[] = [];
   const trash = o.trash(true);
   /** With an order it comes from somewhere else, and without one it is in its place already. */
-  const bring = ({ ref, text, note, children }: Tree, to: string, order: string | null): boolean => {
-    const [id, node, shown] = [ref!, o.get(ref!), o.content(ref!)];
-    if (!node || shown?.text !== text || shown?.note !== note) return false;
-    if (order !== null) {
-      const left = node.deleted !== null ? node : trash.find((n) => n.mirrorOf === id && n.parent === node.parent && n.order === node.order);
-      if (!left || id === over || !canMove(o, [id], parent)) return false;
+  const bring = ({ ref, children }: Tree, to: string, order: string | null): boolean => {
+    const id = ref!;
+    const node = o.get(id);
+    if (!node || o.contentId(id) === edited) return false;
+    if (order) {
+      const left = node.deleted ? node : !o.isDeleted(id) && trash.find((n) => n.mirrorOf === id && n.parent === node.parent && n.order === node.order);
+      if (!left || left.deleted !== at || !canMove(o, [id], parent)) return false;
       // It moves while it is still deleted, see `restore`.
       drafts.push({ t: 'move', id, parent: to, order }, { t: 'set', id: left.id, f: 'deleted', v: null });
     }
-    const own = children.map((child) => o.get(child.ref!)).map((n) => (n?.parent === id && n.deleted === null ? n.order : null));
+    const own = children.map((child) => o.get(child.ref!)).map((n) => (n?.parent === id ? n.order : null));
     let last: string | null = null;
     return children.every((child, i) => {
-      const next = own.slice(i).find((x) => x !== null) ?? null;
-      if (last !== null && next !== null && last >= next) return false;
+      const next = own.slice(i).find(Boolean) ?? null;
+      if (last && next && last >= next) return false;
       last = own[i] ?? orderBetween(last, next);
-      return bring(child, id, own[i] === null ? last : null);
+      return bring(child, id, own[i] ? null : last);
     });
   };
   const orders = ordersAt(o, parent, after, trees.length, undefined, drafts);

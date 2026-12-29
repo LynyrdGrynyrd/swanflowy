@@ -12,7 +12,7 @@ class Device {
   disk = { rows: new Map<string, Node>(), ops: new Map<string, Pending>(), cursor: 0, epoch: null as string | null };
   now: () => number;
   server: MemoryServer;
-  clipboard: Tree[] = [];
+  clipboard = { trees: [] as Tree[], at: 0 };
   constructor(server: MemoryServer, now: () => number) {
     this.server = server;
     this.now = now;
@@ -111,14 +111,16 @@ function act(d: Device, { what, a, b }: { what: string; a: number; b: number }, 
     case 'delete': if (pick) o.run(remove(o, [pick.id])); break;
     case 'cut': {
       if (!pick) break;
-      d.clipboard = fromOpml(toOpml(o, [pick.id]));
+      const trees = fromOpml(toOpml(o, [pick.id]));
       o.run(remove(o, [pick.id]));
+      d.clipboard = { trees, at: o.trash(true)[0]!.deleted! };
       break;
     }
     case 'paste': {
       if (other?.mirrorOf) break;
       const to = other?.id ?? ROOT;
-      const drafts = (bringBack(o, d.clipboard, to, null) ?? insertTrees(o, d.clipboard, to, null)).drafts;
+      const { trees, at } = d.clipboard;
+      const { drafts } = bringBack(o, trees, to, null, at) ?? insertTrees(o, trees, to, null);
       if (all.length < 200) o.run(drafts);
       break;
     }

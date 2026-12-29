@@ -761,6 +761,51 @@ test('a bullet that is cut and pasted is still the same one: links to it, mirror
   await expect.poll(async () => (await outlineOf(app)).filter((l) => l.includes('in it'))).toEqual(['  in it']);
 });
 
+test('what is cut and pasted over some of its own words elsewhere loses none of them', async ({ app }) => {
+  await write(app, 'Blue stone\nfirst\nsecond');
+  for (const name of ['first', 'second']) {
+    await caretIn(app, name);
+    await app.keyboard.press('Enter');
+    await app.keyboard.type('((Blue');
+    await app.keyboard.press('Enter');
+  }
+  await expectOutline(app, 'Blue stone\nfirst\n~ Blue stone\nsecond\n~ Blue stone');
+  await caretIn(app, 'Blue stone');
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('ControlOrMeta+x');
+  await expectOutline(app, 'first\nBlue stone\nsecond\n~ Blue stone');
+  await caretIn(app, 'second');
+  await app.keyboard.press('ArrowDown');
+  await app.keyboard.press('End');
+  for (let i = 0; i < 5; i++) await app.keyboard.press('Shift+ArrowLeft');
+  await app.keyboard.press('ControlOrMeta+v');
+  await expectOutline(app, 'first\nBlue\nsecond\n~ Blue\nBlue stone');
+});
+
+test('lines that are pasted into the middle of a card become the next cards', async ({ app }) => {
+  await write(app, `
+    Board
+      Column
+        Left middle right
+          inside
+  `);
+  await menu(app, 'Board', 'Show as board');
+  await caretIn(app, 'Left', 5);
+  for (let i = 0; i < 6; i++) await app.keyboard.press('Shift+ArrowRight');
+  await paste(app, 'AAA\nBBB');
+  await expect(app.locator('.card > .line .text, .card .line .text').first()).toHaveText('Left');
+  await menu(app, 'Board', 'Show as list');
+  await expectOutline(app, `
+    Board
+      Column
+        Left
+          inside
+        AAA
+        BBB
+        right
+  `);
+});
+
 test('a real copy from a web page keeps its lists and links', async ({ app }) => {
   await write(app, 'Reading');
   const page = await app.context().newPage();

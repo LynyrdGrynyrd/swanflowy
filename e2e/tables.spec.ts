@@ -189,6 +189,22 @@ test('columns come and go, and a cell that is deleted leaves its place', async (
   await expectOutline(app, 'Or the market');
 });
 
+test('joining two cells on the page of their row leaves the others in their columns', async ({ app }) => {
+  await food(app);
+  await menu(app, 'Where', 'Add column');
+  await app.keyboard.type('Open');
+  await caretIn(app, 'Bakery');
+  await press(app, 'Tab');
+  await app.keyboard.type('Late');
+  await bullet(app, 'Bread').locator('> .line .bullet').click();
+  await expect(app.locator('.title .text')).toHaveText('Bread');
+  await caretIn(app, '3');
+  await press(app, 'Delete');
+  await expect.poll(() => focusedText(app)).toBe('3|Bakery');
+  await app.goBack();
+  await expectCells(app, 'What, Price, Where, Open', 'Bread, 3Bakery, , Late', 'Milk, 2, ·, ·');
+});
+
 test('an empty row between two others', async ({ app }) => {
   await food(app);
   await menu(app, 'Bakery', 'Add row');

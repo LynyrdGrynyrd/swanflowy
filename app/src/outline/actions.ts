@@ -1,5 +1,5 @@
 import {
-  addColumn, blankCell, bringBack, cellAt, childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, isBlank, moveTo, oneLine, orderAfter, outdent, remove, removeColumn, restore, ROOT, shift,
+  addColumn, blankCell, bringBack, canMove, cellAt, childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, isBlank, moveTo, oneLine, orderAfter, outdent, remove, removeColumn, restore, ROOT, shift,
   toggleDone, toList, toText, toTree, unfold, type Draft, type FileRef, type Kind, type Priority, type Row, type TableRow, type TextField, type Tree, type ViewMode,
 } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
@@ -100,10 +100,13 @@ export function joinUp(row: Row, above: Row | undefined, forward = false): boole
   const drafts: Draft[] = [{ t: 'text', id: above.cid, f: 'text', base: target.text, v: target.text + (target.kind === 'code' ? node.text : oneLine(node.text)) }];
   if (node.note) drafts.push({ t: 'text', id: above.cid, f: 'note', base: target.note, v: [target.note, node.note].filter(Boolean).join('\n') });
   for (const file of node.files) drafts.push({ t: 'file+', id: above.cid, file });
+  // A mirror of the one above can't go into it.
+  if (!canMove(outline, kids, above.cid)) return false;
   drafts.push(...moveTo(outline, kids, above.cid, null));
   if (kids.length && node.collapsed !== target.collapsed) drafts.push({ t: 'set', id: above.id, f: 'collapsed', v: node.collapsed });
-  // Nothing is left in it. `remove` would still see what has just moved, and take that to where it is mirrored.
-  drafts.push({ t: 'text', id: row.cid, f: 'text', base: node.text, v: '' }, { t: 'set', id: row.id, f: 'deleted', v: Date.now() });
+  drafts.push({ t: 'text', id: row.cid, f: 'text', base: node.text, v: '' });
+  // `remove` would still see what has just moved, and take that to where it is mirrored.
+  drafts.push(...(kids.length ? [{ t: 'set', id: row.id, f: 'deleted', v: Date.now() } as const] : remove(outline, [row.id])));
   return run(drafts, { id: above.id, key: above.key, at: target.text.length });
 }
 
@@ -265,10 +268,10 @@ export function removeRows(selected: Row[], focus?: Row, at: 'end' | 0 = 'end') 
   if (count > 1 || rows.some(({ cid }) => !isBlank(outline.get(cid)!))) toast(count > 1 ? `Deleted ${count} bullets` : 'Deleted', { label: 'Undo', run: undo });
 }
 
-/** What was cut is brought back, but not the one that it is pasted `over`. */
-function tryInsert(trees: Tree[], parent: string, after: string | null, over: string | false = false) {
+/** What was cut `at` that time is brought back, unless its words are edited in the same step. */
+function tryInsert(trees: Tree[], parent: string, after: string | null, at = 0, edited = '') {
   try {
-    return (over && bringBack(outline, trees, parent, after, over)) || insertTrees(outline, trees, parent, after);
+    return (at && bringBack(outline, trees, parent, after, at, edited)) || insertTrees(outline, trees, parent, after);
   } catch (error) {
     fail(error);
   }
@@ -345,7 +348,7 @@ export const listOf = (rows: Row[]) => toList(outline, ids(outermost(rows)));
  * Puts a parsed tree where the caret is. An empty bullet is replaced, and so are the selected words: as with Enter, what is behind
  * them goes on below. What was cut comes back from the trash, if it is still there.
  */
-export function pasteTrees(row: Row, trees: Tree[], caret: { start: number; end: number } | null, isCut = false) {
+export function pasteTrees(row: Row, trees: Tree[], caret: { start: number; end: number } | null, cutAt?: number) {
   if (!trees.length) return;
   const node = nodeOf(row);
   const place = placeOf(row);
@@ -359,12 +362,13 @@ export function pasteTrees(row: Row, trees: Tree[], caret: { start: number; end:
   // In the trash, or where it is mirrored, it still has its words. One that has to stay keeps them when none would be left.
   if (replace || !text.trim()) text = node.text;
   const first: Draft[] = text === node.text ? [] : [{ t: 'text', id: row.cid, f: 'text', base: node.text, v: text }];
-  if (place) return pasteRows(place, trees, first, isCut);
+  if (place) return pasteRows(place, trees, first, cutAt, row.cid);
   const rest: Tree[] = isSplit && !above ? [{ text: behind.trimStart(), kind: node.kind === 'todo' ? 'todo' : 'bullet', children: [] }] : [];
-  const inside = !above && (isTitle(row) || (row.open && row.view === 'list'));
+  // The rest of a card is the next one, as with Enter.
+  const inside = !above && (isTitle(row) || (row.open && row.view === 'list' && !(isSplit && isCard(row))));
   const parent = inside ? row.cid : parentId(row);
   const siblings = outline.children(parent);
-  const inserted = tryInsert([...trees, ...rest], parent, inside ? null : above ? siblings[siblings.indexOf(row.id) - 1] ?? null : row.id, isCut && row.id);
+  const inserted = tryInsert([...trees, ...rest], parent, inside ? null : above ? siblings[siblings.indexOf(row.id) - 1] ?? null : row.id, cutAt, row.cid);
   if (!inserted) return;
   const { drafts, ids: made } = inserted;
   if (replace) drafts.push(...remove(outline, [row.id], true));
@@ -372,13 +376,13 @@ export function pasteTrees(row: Row, trees: Tree[], caret: { start: number; end:
 }
 
 /** In a table, each line becomes a row, and another table gives the rows it has, below its title. */
-function pasteRows({ rows, at }: Place, trees: Tree[], first: Draft[], isCut: boolean) {
+function pasteRows({ rows, at }: Place, trees: Tree[], first: Draft[], cutAt: number | undefined, edited: string) {
   const line = rows[at]!;
   const inserted = tryInsert(trees.flatMap((t) => {
     if (t.view !== 'table') return [t];
     const isBare = !t.text && !t.note && !t.files?.length && t.children.length > 0;
     return isBare ? t.children : [{ ...t, view: 'list' as const, children: [] }, ...t.children];
-  }), parentId(line.row), line.row.id, isCut && trees.every((t) => t.view !== 'table') && line.row.id);
+  }), parentId(line.row), line.row.id, trees.some((t) => t.view === 'table') ? 0 : cutAt, edited);
   if (!inserted) return;
   const { drafts, ids: made } = inserted;
   if (isBlankRow(line)) drafts.push(...remove(outline, [line.row.id]));

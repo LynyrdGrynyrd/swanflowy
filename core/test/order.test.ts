@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { blankNode, bringBack, fromOpml, fromText, insertTrees, isOrder, mirror, moveTo, orderAfter, outdent, Outline, purge, readOp, remove, restore, ROOT, shift, toCopy, toOpml, toText } from '../src/index.ts';
 import { MemoryServer, settle } from './memory-server.ts';
 
@@ -13,6 +13,8 @@ const names = (o: Outline) => o.children(ROOT).map((id) => o.get(id)!.text).join
 const insert = (o: Outline, after: string, text: string) => insertTrees(o, [...text].map((text) => ({ text, children: [] })), ROOT, after);
 
 describe('cutting and pasting', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
   /** Cuts, then pastes at the end of a list, or says that only new ones are possible. */
   function plan(text: string) {
     const o = new Outline();
@@ -20,9 +22,12 @@ describe('cutting and pasting', () => {
     const find = (name: string) => [...o.walk()].find((n) => n.text === name)!.id;
     const cut = (...ids: string[]) => {
       const trees = fromOpml(toOpml(o, ids));
+      vi.advanceTimersByTime(10);
       o.run(remove(o, ids));
-      return (to: string, over?: string) => {
-        const back = bringBack(o, trees, to, o.children(to).at(-1) ?? null, over);
+      const at = Date.now();
+      vi.advanceTimersByTime(10);
+      return (to: string, edited?: string) => {
+        const back = bringBack(o, trees, to, o.children(to).at(-1) ?? null, at, edited);
         if (back) o.run(back.drafts);
         return back?.ids ?? null;
       };
@@ -69,7 +74,7 @@ describe('cutting and pasting', () => {
     expect(pasteTo(ROOT)).toBeNull();
   });
 
-  it('does not when they have changed since, or are pasted over themselves', () => {
+  it('does not after they were deleted once more, nor while their words are edited', () => {
     const { o, find, cut, shown } = plan(HOME);
     const [trip, coat, home] = [find('Trip'), find('Coat'), find('Home')];
     const pasteTo = cut(trip);
@@ -77,15 +82,17 @@ describe('cutting and pasting', () => {
     o.run([{ t: 'text', id: coat, f: 'text', base: 'Coat', v: 'Raincoat' }]);
     o.run(remove(o, [trip]));
     expect(pasteTo(home)).toBeNull();
+    for (let i = 0; i < 4; i++) o.undo();
+    expect(shown()).toBe(HOME);
+    o.run(mirror(o, coat, home, null).drafts);
+    const before = shown();
+    expect(cut(trip)(ROOT, coat)).toBeNull();
     o.undo();
-    o.undo();
-    // One that was deleted in it is there again.
-    o.run(remove(o, [coat]));
-    o.run(remove(o, [trip]));
-    expect(pasteTo(ROOT)).toEqual([trip]);
-    expect(shown()).toBe('- Home\n- Trip\n  - Pack\n    - Coat\n  - Pay\n  - Hotel');
-    o.run(mirror(o, trip, home, null).drafts);
-    expect(cut(trip)(home, trip)).toBeNull();
+    expect(shown()).toBe(before);
+    // Nor from a list that is deleted by now.
+    const last = cut(coat);
+    o.run(remove(o, [home]));
+    expect(last(trip)).toBeNull();
   });
 
   it('puts them where they are pasted also when they shared their position with another', () => {
@@ -95,7 +102,7 @@ describe('cutting and pasting', () => {
     // This gives the other one a position of its own.
     o.run(insert(o, 'L', 'C').drafts);
     o.run(insert(o, 'B', 'D').drafts);
-    o.run(bringBack(o, trees, 'R', null)!.drafts);
+    o.run(bringBack(o, trees, 'R', null, o.get('A')!.deleted!)!.drafts);
     expect([names(o), o.children('R')]).toEqual(['LCBDR', ['A']]);
   });
 
