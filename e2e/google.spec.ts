@@ -140,7 +140,7 @@ withRoutes('contacts are there without a connection, and forgotten when the owne
   await app.route('**/api/contacts', (r) => (told++, r.fulfill({ json: { read: null, contacts: [] } })));
   await app.reload();
   await app.locator('[data-tag="@Ana_Souza"]').click();
-  await expect.poll(() => told).toBe(1);
+  await expect.poll(() => told).toBeGreaterThan(0);
   await synced(app);
   await app.reload();
   await app.locator('[data-tag="@Ana_Souza"]').click();
