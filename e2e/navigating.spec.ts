@@ -295,7 +295,7 @@ test('a mirror whose original is in the trash only shows it, until that is resto
   await mirror.locator('.more').click();
   await expect(actions).toHaveText(['Move to…', 'More…', 'Delete']);
   await inMenu(app, 'More…').click();
-  await expect(actions).toHaveText(['Move to…', 'Copy as text', 'Delete']);
+  await expect(actions).toHaveText(['Move to…', 'Copy', 'Delete']);
   await expect(app.getByRole('menu').getByRole('group')).toHaveCount(0);
   await app.keyboard.press('Escape');
 

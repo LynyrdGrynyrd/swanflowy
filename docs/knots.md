@@ -343,8 +343,8 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
   often nothing, and has no levels when it is copied. Safari goes on selecting words during a drag across bullets. It then
   put the caret in one, which ended the selection.
 - Copied bullets are also on the clipboard as a list in HTML, for documents and mails. It says to which plain
-  text it belongs, so that pasting both into an outline takes the text, which has the to-dos, dates and notes. *Copy as text* in the
-  menu stays plain.
+  text it belongs, so that pasting both into an outline takes the text, which has the to-dos, dates and notes. *Copy* in the
+  menu gives both too, but no attachments: a page may only write text, HTML and pictures by itself, while `Ctrl+C` adds the outline.
 
 ## Tables (starting from `90f79a8`, which is 0.20.0)
 

@@ -418,7 +418,7 @@ test('with a box open, keys are for the box and not for the bullets selected beh
   await expect.poll(async () => (await outlineOf(app)).map((l) => l.replace('> ', ''))).toEqual(['A', 'B', 'C']);
 });
 
-test('copy bullets and paste them elsewhere', async ({ app }) => {
+for (const way of ['keys', 'menu']) test(`copy bullets with the ${way} and paste them elsewhere`, async ({ app }) => {
   await write(app, `
     A
       A1
@@ -427,7 +427,12 @@ test('copy bullets and paste them elsewhere', async ({ app }) => {
   `);
   await caretIn(app, 'A');
   await app.keyboard.press('Escape');
-  await app.keyboard.press('ControlOrMeta+c');
+  if (way === 'keys') await app.keyboard.press('ControlOrMeta+c');
+  else {
+    // For what is selected, it is there at first sight.
+    await bullet(app, 'A').locator('> .line .more').click();
+    await app.getByRole('menuitem', { name: 'Copy' }).click();
+  }
   await expect(app.locator('.toast')).toContainText('Copied');
   await app.keyboard.press('Escape');
   await caretIn(app, 'B');

@@ -146,39 +146,43 @@ test('an update keeps an offline edit, its file and a draft that belongs only to
   await expect(dialog.getByRole('textbox')).toHaveValue('Just on this phone');
 });
 
-test('a table waits for a server that knows it, and is still there when the owner goes back to the last version', async ({ server, device, older }) => {
-  const update = async (what: Partial<typeof server.builtIn>) => {
-    await server.stop();
-    Object.assign(server.builtIn, what);
-    await server.start();
-  };
-  await update({ app: HERE });
-  const laptop = await device();
-  await write(laptop, 'Prices');
-  await laptop.keyboard.type(' /table');
-  await laptop.keyboard.press('Enter');
-  await laptop.keyboard.type('Bread');
-  await expect(laptop.locator('.sync')).toHaveAttribute('aria-label', /server still runs version/);
-  await update({ server: HERE });
-  await laptop.reload();
-  await synced(laptop);
-  await expect(laptop.locator('.cell .text').first()).toHaveText('Bread');
+test.describe('tables', () => {
+  test.use({ age: 2 });
 
-  const command = (folder: string, ...what: string[]) =>
-    execFileSync(process.execPath, [join(folder, 'server/dist/server.js'), ...what], { encoding: 'utf8', env: { ...process.env, DATA_DIR: server.dir } });
-  const backup = command(HERE, 'backup').match(/Wrote (.+)/)![1]!;
-  expect(command(older[0]!, 'check-backup', backup)).toContain('All passed');
-  await update({ server: older[0]!, app: older[0]! });
-  const phone = await device();
-  await expect.poll(() => outlineOf(phone)).toEqual(expect.arrayContaining(['Prices', '  Bread']));
-  await caretIn(phone, 'Bread');
-  await phone.keyboard.type(' and milk');
-  await synced(phone);
-  await update({ server: HERE, app: HERE });
-  await expect(async () => {
+  test('a table waits for a server that knows it, and is still there when the owner goes back to a version without tables', async ({ server, device, older }) => {
+    const update = async (what: Partial<typeof server.builtIn>) => {
+      await server.stop();
+      Object.assign(server.builtIn, what);
+      await server.start();
+    };
+    await update({ app: HERE });
+    const laptop = await device();
+    await write(laptop, 'Prices');
+    await laptop.keyboard.type(' /table');
+    await laptop.keyboard.press('Enter');
+    await laptop.keyboard.type('Bread');
+    await expect(laptop.locator('.sync')).toHaveAttribute('aria-label', /server still runs version/);
+    await update({ server: HERE });
     await laptop.reload();
-    await expect(laptop.locator('.cell .text').first()).toHaveText('Bread and milk', { timeout: 3000 });
-  }).toPass();
+    await synced(laptop);
+    await expect(laptop.locator('.cell .text').first()).toHaveText('Bread');
+
+    const command = (folder: string, ...what: string[]) =>
+      execFileSync(process.execPath, [join(folder, 'server/dist/server.js'), ...what], { encoding: 'utf8', env: { ...process.env, DATA_DIR: server.dir } });
+    const backup = command(HERE, 'backup').match(/Wrote (.+)/)![1]!;
+    expect(command(older[2]!, 'check-backup', backup)).toContain('All passed');
+    await update({ server: older[2]!, app: older[2]! });
+    const phone = await device();
+    await expect.poll(() => outlineOf(phone)).toEqual(expect.arrayContaining(['Prices', '  Bread']));
+    await caretIn(phone, 'Bread');
+    await phone.keyboard.type(' and milk');
+    await synced(phone);
+    await update({ server: HERE, app: HERE });
+    await expect(async () => {
+      await laptop.reload();
+      await expect(laptop.locator('.cell .text').first()).toHaveText('Bread and milk', { timeout: 3000 });
+    }).toPass();
+  });
 });
 
 for (const [age, name] of ['the last version that is out', 'a much older version'].entries()) {
@@ -245,10 +249,10 @@ for (const [age, name] of ['the last version that is out', 'a much older version
       await phone.keyboard.type(' again');
       await caretIn(phone, 'A quote');
       await phone.keyboard.type(', read on the phone');
-      // A table is a list there, and stays a table.
+      // For an old version a table is a list. It stays a table.
       await caretIn(phone, 'Three');
       await phone.keyboard.type(' euros');
-      expect(await outlineOf(phone)).toEqual(expect.arrayContaining(['Prices', '  Bread', '    Three euros']));
+      if (age) expect(await outlineOf(phone)).toEqual(expect.arrayContaining(['Prices', '  Bread', '    Three euros']));
       await synced(phone);
       const expected = [
         'Trip', '  Tickets', '  New Passport and visa', '  From the phone, offline', 'Work', '  Call Ana again', 'Old list', 'From the laptop', 'Prices',

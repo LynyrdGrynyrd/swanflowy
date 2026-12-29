@@ -208,7 +208,7 @@ test('trends and goals: by the week and the month, in a row, and how it is going
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('a notebook: a bullet in the notes that is in the menu, and takes notes', async ({ app }) => {
+test('a notebook: a bullet in the notes that takes notes, and is in the menu with a star', async ({ app }) => {
   await go(app, '#/notes');
   // The first notes need none.
   await expect(app.getByRole('button', { name: 'Start writing' })).toBeVisible();
@@ -223,7 +223,7 @@ test('a notebook: a bullet in the notes that is in the menu, and takes notes', a
   await app.keyboard.type('From Ana');
   await expectOutline(app, 'From Ana');
   await expect(app.locator('.trail')).toContainText('Notes');
-  await expect(inMenu(app, 'Recipes')).toBeVisible();
+  await expect(inMenu(app, 'Recipes')).toHaveCount(0);
   await app.keyboard.press('ControlOrMeta+j');
   await expect(box(app)).toContainText('Goes to Recipes');
   await app.keyboard.type('Pancakes\n3 eggs, *milk*');
@@ -233,6 +233,10 @@ test('a notebook: a bullet in the notes that is in the menu, and takes notes', a
     From Ana
     + Pancakes`);
   await expect(app.locator('.first-line')).toHaveText('3 eggs, milk');
+  await app.locator('.title .more').click();
+  await app.getByRole('menuitem', { name: 'More…' }).click();
+  await app.getByRole('menuitem', { name: 'Star' }).click();
+  await expect(inMenu(app, 'Recipes')).toBeVisible();
   // The star comes off at first sight, and the notebook stays.
   await app.locator('.title .more').click();
   await app.getByRole('menuitem', { name: 'Unstar' }).click();

@@ -315,7 +315,7 @@ export function PickBar() {
     <div className="toolbar" role="toolbar" aria-label="Selected bullets">
       {button('Stop selecting', <X size={20} />, () => ui.set(UNSELECTED))}
       <span role="status">{count} selected</span>
-      {['move', 'done', 'delete'].map((id) => commands.find((c) => c.id === id)).map((c) => c && button(c.label, <c.icon size={20} />, () => c.run(rows)))}
+      {['move', 'done', 'copy', 'delete'].map((id) => commands.find((c) => c.id === id)).map((c) => c && button(c.label, <c.icon size={20} />, () => c.run(rows)))}
       {count > 0 && button('More', <MoreVertical size={20} />, () => openMenu(rows[0]!.key))}
     </div>
   );

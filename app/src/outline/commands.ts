@@ -13,7 +13,7 @@ import { ADDED } from '../places.ts';
 import { focusLater, isTitle, outermost, placeOf, run } from '../screen.ts';
 import { fail, toast, ui } from '../ui.ts';
 import {
-  deleteColumn, duplicateRows, insertColumn, isBroken, pickFiles, removeRows, setKind, setPriority, showAs, textOf, toggleDoneRows, toggleStar, undo,
+  deleteColumn, duplicateRows, insertColumn, isBroken, listOf, pickFiles, removeRows, setKind, setPriority, showAs, textOf, toggleDoneRows, toggleStar, undo,
 } from './actions.ts';
 import { setQuiet } from './motion.ts';
 import { labelOf } from './names.ts';
@@ -40,8 +40,8 @@ const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board'
 /** What is left to do with a mirror whose original is in the trash. The row itself offers to restore that. */
 const FOR_BROKEN = new Set(['several', 'move', 'copy', 'delete']);
 
-/** What the menu of a bullet shows at first, in this order; `share` only on its own page. *More…* shows everything. */
-export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'music', 'star', 'column', 'no-column', 'several', 'move', 'year', 'quiet', 'share', 'more', 'delete'];
+/** What the menu of a bullet shows at first, in this order; `share` only on its own page, and `copy` when it is selected. *More…* shows everything. */
+export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'music', 'star', 'column', 'no-column', 'several', 'move', 'copy', 'year', 'quiet', 'share', 'more', 'delete'];
 
 const KINDS: [Kind, string, LucideIcon, string][] = [
   ['bullet', 'Plain bullet', Dot, 'text normal'], ['todo', 'To-do', SquareCheck, 'todo checkbox task'], ['idea', 'Idea', Lightbulb, 'interesting someday maybe'],
@@ -104,12 +104,12 @@ export function commandsFor(rows: Row[]): Command[] {
     // A mouse drags across bullets to select them.
     one && !title && !ui.get().picked && matchMedia('(pointer: coarse)').matches && { id: 'several', icon: ListChecks, group: 3, label: 'Select several', words: 'mark choose', run: () => pick(row) },
     canGo && { id: 'move', icon: CornerDownRight, group: 3, label: 'Move to…', keys: title ? undefined : `${MOD}${SHIFT}M`, run: () => ui.set({ picker: { mode: 'move', ids } }) },
+    { id: 'copy', icon: ClipboardCopy, group: 3, label: 'Copy', words: 'export clipboard text list', keys: ui.get().selection ? `${MOD}C` : undefined, run: (r) => write(textOf(r), 'Copied', listOf(r)) },
     { id: 'mirror', icon: Diamond, group: 3, label: 'Mirror to…', words: 'reference copy', run: () => ui.set({ picker: { mode: 'mirror', ids } }) },
     // The copies go below the last one, which is no place for those from elsewhere.
     !title && together && { id: 'duplicate', icon: Copy, group: 3, label: 'Duplicate', words: 'copy', keys: `${MOD}D`, run: duplicateRows },
     one && YEARLY.includes(row.cid) && yearToEnd(outline, row.cid) !== null && { id: 'year', icon: CalendarPlus, group: 3, label: 'Start a new year', words: 'again', run: () => ui.set({ newYear: row.cid }) },
     one && { id: 'link', icon: Link, group: 3, label: 'Copy link', words: 'url reference', run: () => copyLink(row) },
-    { id: 'copy', icon: ClipboardCopy, group: 3, label: 'Copy as text', words: 'export clipboard', run: (r) => write(textOf(r), 'Copied') },
     one && { id: 'share', icon: Share2, group: 3, label: 'Share as a file', words: 'export html web page send print pdf zip photos', run: () => void share(row.cid) },
     one && connected() && { id: 'history', icon: History, group: 3, label: 'History…', words: 'versions earlier restore', run: () => ui.set({ history: row.key }) },
     canDelete && { id: 'delete', icon: Trash2, group: 4, label: 'Delete', words: 'remove trash', keys: title ? undefined : `${MOD}${SHIFT}⌫`, run: title ? () => removeOpened(row) : (r) => removeRows(r) },
@@ -188,9 +188,12 @@ async function copyLink(row: Row) {
   await write(link(labelOf(row.cid), nodeLink(row.cid)), 'Link copied. Paste it into any bullet.');
 }
 
-export async function write(text: string, message: string) {
+/** Puts it on the clipboard, for documents and mails also as `html`. */
+export async function write(text: string, message: string, html?: string) {
+  const asBoth = async () => navigator.clipboard.write([new ClipboardItem({ 'text/plain': text, 'text/html': html! })]);
   try {
-    await navigator.clipboard.writeText(text);
+    // Where only text can be written, that is better than nothing.
+    await (html ? asBoth().catch(() => navigator.clipboard.writeText(text)) : navigator.clipboard.writeText(text));
     toast(message, undefined, 2500);
   } catch {
     toast('The browser did not allow copying');
