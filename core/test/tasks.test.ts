@@ -250,6 +250,10 @@ describe('a note that is shown without its dates', () => {
     // Several stay in the text, as words like any others.
     const two = 'Ask Ana @2027-04-12\nDeadline @2027-04-15\nDeadline @2027-04-20';
     expect(type(two, 'Ask Ana\nDeadline @2027-04-15\nDeadline @2027-04-20', '!', 7).note).toBe(two.replace('Ana', 'Ana!').replace('!', '! ').replace('!  ', '! '));
+    const above = 'Prep @2027-04-12\nDeadline @2027-04-15\nDeadline @2027-05-01';
+    expect(withNote({ text: 'Pay', note: above }, 'Prep\nDeadline @2027-04-15\nDeadline @2027-05-01', 'Deadline\nDeadline @2027-04-15\nDeadline @2027-05-01')).toBe('@2027-04-12\nDeadline\nDeadline @2027-04-15\nDeadline @2027-05-01');
+    // Where nothing is hidden, what is typed is all there is, also when another device changed it just then.
+    expect(withNote({ text: 'Pay', note: 'Deadline @2027-04-15\nEmail Ana @2027-04-01' }, 'Call Ana @2027-04-01', 'Call Ana')).toBe('Deadline @2027-04-15\nCall Ana');
     // A slip in one that was typed, put right again, leaves the day to work on it with its time and repeat.
     const weekly = type('Ask Ana @2027-04-12 09:00 every week', '\nAsk Ana', 'Deadline @2027-04-20', 0);
     for (const slip of [' Deadline @2027-04-20\nAsk Ana', 'Deadlin @2027-04-20\nAsk Ana', 'Deadline @2027-04-2\nAsk Ana']) {

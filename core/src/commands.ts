@@ -393,11 +393,11 @@ export function withNote(node: Words, shown: string, typed: string): string {
   const [was, before, plain] = [bareNote(node.note), bareNote(shown), bareNote(typed)];
   const due = workDate(node);
   const hidden = due?.field === 'note' && was.trim() !== before.trim() ? due : undefined;
-  if (deadlineIn({ note: was }) || deadlineIn({ note: plain })) return withWords(node.note, shown, typed, hidden);
+  const several = deadlineIn({ note: was }) || deadlineIn({ note: plain });
   // One that was typed goes when it is taken out again.
-  const deadline = deadlineIn({ note: typed }) ?? (deadlineIn({ note: shown }) ? undefined : deadlineIn(node));
+  const deadline = several ? undefined : deadlineIn({ note: typed }) ?? (deadlineIn({ note: shown }) ? undefined : deadlineIn(node));
   const join = (words: string) => (deadline ? withDeadline(keepDeadline(words, node.note), deadline.date) : words);
-  if (!hidden) return join(withWords(was, before, plain));
+  if (!hidden) return join(plain);
   // The day to work on it stays at the end of its line when others are written below.
   const date = `@${dueText(hidden)}`;
   const start = was.slice(0, hidden.start).trimEnd();
@@ -405,7 +405,7 @@ export function withNote(node: Words, shown: string, typed: string): string {
   const words = isBelow ? was.slice(0, hidden.start) + date + plain.slice(start.length) : withWords(was, before, plain, hidden);
   // Another date, or the word "Deadline", can get in front of it. Then it goes to the front, in a line of its own: a time
   // behind it would make a reminder of it.
-  const isKept = dueText(workDate({ text: node.text, note: words })) === dueText(hidden) && !deadlineIn({ note: words });
+  const isKept = dueText(workDate({ text: node.text, note: words })) === dueText(hidden) && (several || !deadlineIn({ note: words }));
   return join(isKept ? words : `${date}\n${plain}`);
 }
 const dueText = (due: Due | null) => due && joinDue(due.date, due.repeat);
