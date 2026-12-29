@@ -257,8 +257,8 @@ document, a recipe or a thing goes to the address that you entered, so take the 
 to a bookmark goes to the page itself.
 
 Paperless finds whole words, in the title and in what the document says. `insur*` finds all that begin like that.
-Homebox and Linkding find parts of words as it is. So does Mealie, unless it keeps its recipes in PostgreSQL: then it looks for
-words that are much alike.
+Homebox and Linkding, the way they are usually set up, find parts of words as it is. So does Mealie, unless it keeps its
+recipes in PostgreSQL: then it looks for words that are much alike.
 
 | | Where the key is made |
 |---|---|

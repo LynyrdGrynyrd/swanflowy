@@ -103,10 +103,11 @@ export function updateSuggest(spot: Spot | null) {
         }];
       };
       items = withFind();
-      // The answer can come after the last letter, and say something else than last time. Only change the list that is still open.
+      // The answer can come after the last letter, and say something else than last time. Only change the list that is still open,
+      // and take nothing away: Enter would then do something else than what was chosen.
       void checkingLookUps?.then(() => {
         const now = withFind();
-        if (suggest.get().items === shown && now.at(-1)?.detail !== items.at(-1)?.detail) suggest.set({ items: now, index: Math.min(suggest.get().index, now.length - 1) });
+        if (suggest.get().items === shown && now !== rest && now.at(-1)!.detail !== items.at(-1)?.detail) suggest.set({ items: now });
       });
     }
   } else if ((m = before.match(/(?:^|[\s(])(#[\p{L}\p{N}_:-]*)$/u))) {

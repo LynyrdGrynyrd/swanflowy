@@ -352,9 +352,15 @@ test('with a server that knows nothing of Paperless, there is no such part and n
   await app.keyboard.type(' [[insurance');
   await expect(suggestions(app)).toHaveText(['New page “insurance”Notes', 'Find “insurance”in Paperless']);
   await app.keyboard.press('ArrowUp');
+  // What was chosen does not become something else under the finger.
+  const told = app.waitForResponse('**/api/services');
   release();
-  await expect(suggestions(app)).toHaveText(['New page “insurance”Notes']);
-  await expect(suggestions(app)).toHaveAttribute('aria-selected', 'true');
+  await told;
+  await app.keyboard.press('Enter');
+  await expect(app.locator('.toast')).toHaveText('Paperless is not set up yet. Add it in the settings.');
+  await expectOutline(app, 'Pay [[insurance');
+  await app.keyboard.type('s');
+  await expect(suggestions(app)).toHaveText(['New page “insurances”Notes']);
   await app.goto(`${server.url}/#/settings`);
   await part(app, 'Voice notes');
   await expect(app.getByRole('heading', { name: 'Links' })).toBeVisible();
