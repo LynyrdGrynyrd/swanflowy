@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { addTo, blankNode, checkIn, GOALS, IDEAS, INBOX, insertTrees, KINDS, MOMENTS, NOTES, Outline, PRIVATE, ROOT, SYNC_VERSION, VALUES, type Node } from '@swanflowy/core';
 import { makeZip } from '../app/test/make-zip.ts';
+import { CLIENT, person } from '../server/test/made-up-google.ts';
 import { attach, bullet, caretIn, choose, confirmCopy, exchange, expect, HERE, outlineOf, part, synced, test as base, TestServer, write } from './fixtures.ts';
+import { withGoogle } from './made-up-google.ts';
 
 // Phones keep their app until they are updated, and one that was offline for weeks still has edits from then.
 
@@ -144,6 +146,54 @@ test('an update keeps an offline edit, its file and a draft that belongs only to
   await phone.keyboard.press('ControlOrMeta+j');
   await dialog.getByRole('button', { name: 'Continue draft' }).click();
   await expect(dialog.getByRole('textbox')).toHaveValue('Just on this phone');
+});
+
+test.describe('Google', () => {
+  test.use({ age: 2 });
+
+  test('with a server from before it, the settings have no place for it', async ({ server, device }) => {
+    await server.stop();
+    server.builtIn.app = HERE;
+    await server.start();
+    const laptop = await device();
+    const asked = laptop.waitForResponse('**/api/google');
+    await laptop.goto(server.url + '/#/settings');
+    await part(laptop, 'Calendars');
+    expect((await asked).status()).toBe(404);
+    await expect(laptop.getByRole('heading', { name: 'Google' })).toHaveCount(0);
+  });
+
+  const withOldApp = test.extend({
+    server: async ({ older }, use, info) => {
+      info.skip(!older.length, 'The older versions could not be built');
+      const today = new Date();
+      await withGoogle(async (server, there) => {
+        there.people = [person('Ana Souza', { birthdays: [{ date: { month: today.getMonth() + 1, day: today.getDate() } }] })];
+        await use(server);
+      }, older[2]);
+    },
+  });
+  withOldApp('an app from before it shows the birthdays among the appointments, and what was just added to the calendar', async ({ device }) => {
+    const phone = await device();
+    await phone.evaluate(async (client) => {
+      const headers = { 'x-swanflowy': '1', 'content-type': 'application/json' };
+      const { address } = await (await fetch('/api/google', { method: 'POST', headers, body: JSON.stringify(client) })).json();
+      location.href = address;
+    }, CLIENT);
+    await phone.getByRole('link', { name: 'Allow' }).click();
+    await phone.getByRole('link', { name: 'Back to Swanflowy' }).click();
+    await expect(phone.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+    await expect(phone.getByRole('heading', { name: 'Google' })).toHaveCount(0);
+    // As a newer app does it on another device.
+    const status = await phone.evaluate(async (at) => (await fetch('/api/google/events', {
+      method: 'POST', headers: { 'x-swanflowy': '1', 'content-type': 'application/json' }, body: JSON.stringify({ id: 'a1'.repeat(16), title: 'Dentist', start: at, end: at + 60_000, zone: 'UTC' }),
+    })).status, Date.now());
+    expect(status).toBe(200);
+    await phone.reload();
+    await phone.evaluate(() => { location.hash = '#/today'; });
+    await expect(phone.getByRole('list', { name: 'Appointments' })).toContainText('Ana Souza’s birthday');
+    await expect(phone.getByRole('list', { name: 'Appointments' })).toContainText('Dentist');
+  });
 });
 
 test.describe('tables', () => {

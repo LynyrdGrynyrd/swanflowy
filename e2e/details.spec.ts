@@ -171,7 +171,7 @@ test('settings: nothing moves when the server answers, also with large text', as
   for (const large of [false, true]) {
     const waiting = new Promise<void>((done) => { answer = done; });
     await phone.unrouteAll();
-    for (const path of ['services', 'backups', 'passkeys']) await phone.route(`**/api/${path}`, (r) => waiting.then(() => r.continue()));
+    for (const path of ['services', 'google', 'backups', 'passkeys']) await phone.route(`**/api/${path}`, (r) => waiting.then(() => r.continue()));
     await phone.route('**/api/calendars', (r) => waiting.then(() => r.fulfill({ json: names.map((name) => ({ id: name, name, host: 'example.com', read: 1 })) })));
     await phone.evaluate(() => { location.hash = '#/today'; });
     if (large) await bigText(phone);
@@ -184,7 +184,7 @@ test('settings: nothing moves when the server answers, also with large text', as
     await expect(values.filter({ hasText: /./ })).toHaveText([...deviceSettings, 'Calendars, weather, voice…']);
     const before = await rows();
     answer();
-    await expect(values).toHaveText([...deviceSettings, 'On one disk', 'Calendars, weather, voice…', names.join(', '), 'Off', 'On', 'Off', 'Off', 'Password']);
+    await expect(values).toHaveText([...deviceSettings, 'On one disk', 'Calendars, weather, voice…', names.join(', '), 'Off', 'Off', 'On', 'Off', 'Off', 'Password']);
     expect(await rows()).toEqual(before);
   }
   expect(await phone.locator('.settings').getByRole('heading', { level: 2 }).allTextContents()).toEqual(['This device', 'Your data', 'Who can get in']);

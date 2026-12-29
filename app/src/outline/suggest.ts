@@ -2,6 +2,7 @@ import { Plus } from 'lucide-react';
 import {
   addTo, describeDue, describeMoment, findBullets, fold, link, nodeLink, NOTES, parseDate, parseDue, PRIVATE, splitDue, tagsIn, type Node, type Row, type TextField,
 } from '@swanflowy/core';
+import { hasContacts } from '../appointments.ts';
 import { outline } from '../data/engine.ts';
 import { askForPaperless, findDocuments, hasPaperless } from '../paperless.ts';
 import { run, suggest, type Suggestion } from '../screen.ts';
@@ -14,7 +15,21 @@ import { mirrorInto } from './place.ts';
 import { activeSpot, type Spot } from './spot.ts';
 
 const hide = () => suggest.get().items.length && suggest.set({ items: [] });
+/** The text that the open list was made for. */
+let madeFor = { key: '', id: '', field: 'text' as TextField, text: '', at: 0 };
+/**
+ * What is picked goes to a place in that text. When it changes in another way, by an undo or on another device, or the caret
+ * goes somewhere else, the list is over.
+ */
+export function checkSuggest() {
+  if (!suggest.get().items.length) return;
+  const spot = activeSpot();
+  const caret = spot && caretIn(spot.el);
+  const isElsewhere = caret && (spot.row.key !== madeFor.key || spot.field !== madeFor.field || caret.start !== madeFor.at || caret.end !== madeFor.at);
+  if (isElsewhere || outline.get(madeFor.id)?.[madeFor.field] !== madeFor.text) hide();
+}
 let checkingPaperless: Promise<void> | undefined;
+let contacts: typeof import('../contacts.ts') | undefined;
 
 /** The commands besides those of the strips that leave the caret where it is and show what they did only to the eye. */
 const QUIET = ['star', 'board', 'table', 'expand', 'collapse'];
@@ -50,6 +65,8 @@ export function updateSuggest(spot: Spot | null) {
   const at = caret.start;
   const put = (from: number, insert: string) => () => replaceText(row, field, from, at, insert);
   let items: Suggestion[] = [];
+  /** What the list has in it after this. */
+  let shown: Suggestion[];
   let m: RegExpMatchArray | null;
   // After a tag that is already complete, Enter starts a new bullet; it must not pick a longer tag.
   let complete = false;
@@ -121,10 +138,29 @@ export function updateSuggest(spot: Spot | null) {
     const counts = countTags('@');
     complete = counts.get(`@${typed}`)! > 1;
     if (!typed.includes(' ')) items.push(...matchingTags(`@${typed}`, counts).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(from, tag) })));
+    if (typed && hasContacts()) {
+      const found = contacts?.offers(typed, items);
+      const toItem = (it: { label: string; detail?: string }): Suggestion => ({ ...it, isPerson: true, pick: put(from, it.label) });
+      complete ||= !!found?.isWhole;
+      if (found) items.push(...found.people.map(toItem));
+      // The first time they come a moment later. The list may be closed or another one by then, and the caret somewhere else.
+      else void import('../contacts.ts').then(async (it) => {
+        contacts = it;
+        if (!await it.ready() || activeSpot()?.el !== el || caretIn(el)?.start !== at || outline.get(row.cid)?.[field] !== text) return;
+        const { items: open, chosen } = suggest.get();
+        if (open !== shown) return;
+        // What was chosen with the arrows stays where it is, and they come below it.
+        if (chosen && open.length) suggest.set({ items: [...open, ...it.offers(typed, open)!.people.map(toItem)] });
+        else updateSuggest(spot);
+      }).catch(() => {});
+    }
   }
-  if (!items.length) return hide();
-  const rect = caretRect(el);
-  suggest.set({ items, index: complete ? -1 : 0, x: rect.left, y: rect.bottom, top: rect.top });
+  if (items.length) {
+    const rect = caretRect(el);
+    madeFor = { key: row.key, id: row.cid, field, text, at };
+    suggest.set({ items, index: complete ? -1 : 0, chosen: false, x: rect.left, y: rect.bottom, top: rect.top });
+  } else hide();
+  shown = suggest.get().items;
 }
 
 /** Fills the list with what Paperless finds, unless somebody closed it or went on typing meanwhile. */
@@ -165,8 +201,8 @@ export function pointTo(index: number): (() => void) | undefined {
 export function suggestKey(key: string): boolean {
   const { items, index } = suggest.get();
   if (!items.length) return false;
-  if (key === 'ArrowDown') suggest.set({ index: (index + 1) % items.length });
-  else if (key === 'ArrowUp') suggest.set({ index: index <= 0 ? items.length - 1 : index - 1 });
+  if (key === 'ArrowDown') suggest.set({ index: (index + 1) % items.length, chosen: true });
+  else if (key === 'ArrowUp') suggest.set({ index: index <= 0 ? items.length - 1 : index - 1, chosen: true });
   else if (key === 'Enter' && index < 0) {
     hide();
     return false;

@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, SquareCheck } from 'lucide-react';
 import { isMoments, layout, linkMention, mentioning, parseQuery, respelling, ROOT, searching, YEARLY, type Node, type Query, type Row, type SearchResult, type Steps } from '@swanflowy/core';
 import { reveal, searchIn } from '../address.ts';
+import { useHasContacts } from '../appointments.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
 import { FIXED } from '../places.ts';
@@ -11,6 +12,7 @@ import { AboutHeadings } from '../panels/AddPage.tsx';
 import { AboutPage } from '../panels/AboutPage.tsx';
 import { DraftReminder } from '../panels/DraftRecovery.tsx';
 import { KeepSearch } from '../panels/KeepSearch.tsx';
+import { Later } from '../panels/Part.tsx';
 import { useStore } from '../store.ts';
 import { said, say, setPreference, ui, UNSELECTED } from '../ui.ts';
 import { isCovered } from '../Veil.tsx';
@@ -68,6 +70,7 @@ export function OutlineView() {
   const root = useStore(ui, (s) => s.root);
   const query = useStore(ui, (s) => s.query);
   const from = useStore(ui, (s) => s.from);
+  const hasContacts = useHasContacts();
   const showDone = useStore(ui, (s) => s.showDone);
   const selection = useStore(ui, (s) => s.selection);
   const picked = useStore(ui, (s) => s.picked);
@@ -213,6 +216,7 @@ export function OutlineView() {
           {searchingNow ? <span className="hint">Searching…</span> : <KeepSearch key={query} query={query} root={root} isEmpty={!found?.result.shown.size || !!found.instead} />}
         </div>
       )}
+      {hasContacts && /^\s*@[\p{L}\p{M}\p{N}_:'’-]+\s*$/u.test(query) && <Later quiet load={() => import('../panels/Person.tsx')}>{({ Person }) => <Person mention={query} />}</Later>}
       {!searchingNow && found?.instead && <p className="hint instead">Nothing matches “{found.query.trim()}”. This is for “{found.instead.trim()}”.</p>}
       {Whole ? <Whole row={null} cid={root} lookOf={lookOf} /> : (
         // A list with levels, and not a tree: in a tree the arrows open and close, here they move the caret.

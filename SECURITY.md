@@ -19,7 +19,10 @@ Swanflowy keeps the outline of one person on their own server.
 
 **It does not protect against**
 
-- somebody who can read the server's disk, a backup or a saved copy. None of them is encrypted.
+- somebody who can read the server's disk, a backup or a saved copy. None of them is encrypted. The disk also has the
+  keys to what you connected. Only what opens your contacts and your calendar at Google is encrypted there, and its
+  key is in the same folder: somebody with just one of the files `data/google.json` and `data/google.key` can do
+  nothing with it, somebody with the whole `data` folder can.
 - somebody at a device that is signed in and unlocked. In the Android app, *Settings → Lock* asks for a
   fingerprint, a face or a PIN.
 - listening in on plain `http://`. [Use HTTPS](README.md#reach-it-with-https).

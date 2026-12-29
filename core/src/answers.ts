@@ -242,7 +242,57 @@ export interface Appointment {
 export interface Appointments {
   calendars: CalendarList;
   appointments: Appointment[];
+  /** Whether events can be added to the owner's Google Calendar. False when they did not allow that there; missing without Google, and from a server before version 0.23. */
+  adds?: boolean;
 }
+
+/**
+ * How the sign-in with Google is. POST /api/google with `{ id, secret }` answers with the `{ address }` at Google that goes on
+ * with it; DELETE ends it. The secret and the key never come back.
+ */
+export interface GoogleSettings {
+  /** Where Google has to send the owner back to, when it is set up from the address that is open. */
+  back: string;
+  /** The same of the last time that it worked; missing when it is not connected. */
+  connected?: string;
+  /** Whether there is a client ID with its secret. */
+  hasClient: boolean;
+  /** How many contacts there are, and when they were read last; null when they were not since the server started. */
+  count: number;
+  read: number | null;
+  problem?: string;
+  /** What the owner allowed at Google: nothing while it is not connected. Missing from a server before version 0.23, which knows only contacts. */
+  may?: GoogleMay[];
+}
+/** What Swanflowy may do at Google: read the contacts, add events to the calendar. */
+export type GoogleMay = 'contacts' | 'events';
+
+/** POST /api/google/events: adds an event to the owner's main calendar there. */
+export interface NewEvent {
+  /** Made on the device: 32 of 0-9 and a-f. Asking again with the same one makes no second event, but changes the first to what is asked for then. */
+  id: string;
+  title: string;
+  /** Moments or days, as in an appointment. */
+  start: number | string;
+  end: number | string;
+  /** The time zone of the device, such as "America/New_York". */
+  zone: string;
+}
+
+/** Somebody in the owner's address book. */
+export interface Contact {
+  name: string;
+  /** The first name, when that is known apart. It can be two words. */
+  first?: string;
+  phones: Reach[];
+  mails: Reach[];
+  /** Without the year when nobody told it. */
+  birthday?: { year?: number; month: number; day: number };
+}
+/** A number or an address, and what for, such as "Work". */
+export interface Reach { value: string; type: string }
+/** GET /api/contacts: null without Google. When `read` is null, the server could not read them since it started, and does not know them. */
+export type Contacts = { read: number | null; contacts: Contact[] } | null;
 
 /** "Done" on a notification, while the app was closed. */
 export interface Answered {

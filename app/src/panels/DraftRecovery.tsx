@@ -5,12 +5,6 @@ import { localDrafts } from '../data/engine.ts';
 import { useStore } from '../store.ts';
 import { captureKey, fail, openCapture, toast, ui } from '../ui.ts';
 import { useDraftWarning } from '../Veil.tsx';
-import { Part } from './Part.tsx';
-
-export function DraftRecovery() {
-  const on = useStore(localDrafts.state, (s) => !!s.session);
-  return <Part title="Draft recovery" now={on ? 'On' : 'Off'}>{() => <Options on={on} />}</Part>;
-}
 
 /** Starting a bullet does not recover a Quick add draft. Show the way back without revealing its words. */
 export function DraftReminder() {
@@ -32,62 +26,6 @@ export function DraftReminder() {
     return () => { live = false; removeEventListener('focus', refresh); };
   }, [session, open]);
   return session && available === session ? <button className="jot" onClick={() => openCapture()}>Open draft in Quick add</button> : null;
-}
-
-function Options({ on }: { on: boolean }) {
-  const action = useRef<HTMLButtonElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [sure, setSure] = useState(false);
-  const [items, setItems] = useState<Draft[]>([]);
-  useEffect(() => {
-    if (!on) {
-      setSure(false);
-      setItems([]);
-      return;
-    }
-    let live = true;
-    const refresh = () => void localDrafts.available().then((items) => { if (live) setItems(items); }, fail);
-    refresh();
-    addEventListener('focus', refresh);
-    return () => {
-      live = false;
-      removeEventListener('focus', refresh);
-    };
-  }, [on, sure]);
-  const toggle = async () => {
-    if (on) action.current?.focus();
-    setBusy(true);
-    try {
-      await localDrafts.enable(!on);
-    } catch (error) {
-      fail(error);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <>
-      <p id="draft-storage">Keep unfinished text from Quick add and Three for tomorrow on this device. Reopen the same box to continue.
-        Drafts stay on this device and are left out of backups. Choose attachments again after a restart.</p>
-      <p id="draft-privacy">Anyone using this app here can read these drafts. Signing out or turning this off removes the saved drafts.</p>
-      {on && items.length > 0 && <details>
-        <summary>Read saved drafts ({items.length})</summary>
-        {items.map((d) => <div key={d.id} className="draft-copy">
-          <small>{d.key.startsWith('tomorrow:') ? 'Three for tomorrow' : 'Quick add'} · {describeMoment(d.at, false)}</small>
-          <p>{d.text}</p>
-        </div>)}
-      </details>}
-      {on && sure && <p role="alert" id="draft-delete">Delete all saved drafts on this device? Open tabs still remember their own text until they close.</p>}
-      <div className="buttons">
-        {/* A second press of Enter cancels. Deleting takes a separate move. */}
-        <button ref={action} aria-disabled={busy} aria-describedby={on ? undefined : 'draft-storage draft-privacy'}
-          onClick={() => !busy && (on ? setSure(!sure) : void toggle())}>
-          {!on ? 'Keep drafts on this device' : sure ? 'Cancel' : 'Turn off draft recovery'}
-        </button>
-        {on && sure && <button disabled={busy} aria-describedby="draft-delete" onClick={() => void toggle()}>Delete drafts and turn off</button>}
-      </div>
-    </>
-  );
 }
 
 /** Wait for a pause in typing before announcing a date or a saved draft. */

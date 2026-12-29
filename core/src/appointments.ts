@@ -5,6 +5,11 @@ import type { AgendaDay } from './tasks.ts';
 /** For how many days ahead Upcoming has them. */
 export const DAYS_AHEAD = 28;
 
+/** The calendar with the birthdays of the owner's contacts. */
+export const BIRTHDAYS = 'birthdays';
+/** Stands for the main calendar at Google, as long as only the server knows of an event that was just added there. */
+export const JUST_ADDED = 'just-added';
+
 /** An appointment as it is on one day, where this device is. */
 export interface Shown extends Appointment {
   /** Present only for a linked time block in the local plan. */

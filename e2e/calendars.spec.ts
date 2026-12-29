@@ -80,10 +80,10 @@ test('Today says when a calendar could not be read for long, and then something 
   await expect(app).toHaveURL(/#\/settings/);
 });
 
-test('a server that knows nothing of calendars and passkeys has no place for them', async ({ device }) => {
+test('a server that knows nothing of calendars, Google and passkeys has no place for them', async ({ device }) => {
   const phone = await device(devices['Pixel 7']);
   const asked: string[] = [];
-  for (const path of ['calendars', 'appointments?*']) await phone.route(`**/api/${path}`, (r) => (asked.push(r.request().url()), r.fulfill({ status: 404, json: { error: 'Not found' } })));
+  for (const path of ['calendars', 'google', 'appointments?*']) await phone.route(`**/api/${path}`, (r) => (asked.push(r.request().url()), r.fulfill({ status: 404, json: { error: 'Not found' } })));
   await phone.route('**/api/passkeys', (r) => r.fulfill({ status: 404, json: { error: 'Not found' } }));
   await phone.reload();
   await open(phone, 'settings');
@@ -92,8 +92,8 @@ test('a server that knows nothing of calendars and passkeys has no place for the
   await expect(phone.getByRole('button', { name: 'Change password' })).toBeVisible();
   await expect(phone.getByText('passkey')).toHaveCount(0);
   await synced(phone);
-  await expect.poll(() => asked.length).toBeGreaterThan(1);
-  await expect(phone.getByRole('heading', { name: 'Calendars' })).toHaveCount(0);
+  await expect.poll(() => asked.length).toBeGreaterThan(2);
+  for (const name of ['Calendars', 'Google']) await expect(phone.getByRole('heading', { name })).toHaveCount(0);
   // The next time it knows, also before the server has answered.
   await phone.route('**/api/calendars', () => {});
   await phone.reload();

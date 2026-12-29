@@ -72,6 +72,10 @@ for (const [size, options] of Object.entries({ phone: devices['Pixel 7'], wide: 
   test(`everything has a name, a role and enough contrast: ${size}`, async ({ device, server }) => {
     test.slow();
     const page = await device({ ...options, reducedMotion: 'reduce' });
+    // Somebody from the address book is above the search for a mention.
+    await page.route('**/api/appointments?*', (r) => r.fulfill({ json: { calendars: [{ id: 'birthdays', name: 'Birthdays', host: 'google.com', read: 1 }], appointments: [], adds: true } }));
+    await page.route('**/api/contacts', (r) => r.fulfill({ json: { read: 1, contacts: [{ name: 'Ana Souza', first: 'Ana', phones: [{ value: '330 555 0142', type: 'Mobile' }], mails: [{ value: 'ana@example.com', type: '' }], birthday: { month: 6, day: 12 } }] } }));
+    await page.reload();
     await page.clock.setFixedTime(new Date(`${TODAY}T17:30:00`));
     await fill(page, server);
     await page.evaluate(source);
@@ -129,6 +133,9 @@ for (const [size, options] of Object.entries({ phone: devices['Pixel 7'], wide: 
     }
     await expect(inMenu(page, 'Priority 1')).toBeVisible();
     await see('The menu of a bullet');
+    await inMenu(page, 'Add to Google Calendar…').click();
+    await expect(page.getByRole('dialog', { name: 'Add to Google Calendar' }).getByLabel('Title')).toBeFocused();
+    await see('An event');
     await page.keyboard.press('Escape');
     await caretIn(page, 'Call Ana');
     await page.keyboard.type(' /');
@@ -136,10 +143,15 @@ for (const [size, options] of Object.entries({ phone: devices['Pixel 7'], wide: 
     await see('The suggestions');
     await page.keyboard.press('Escape');
 
+    await go(page, '#/');
+    await page.locator('[data-tag="@ana"]').click();
+    await expect(page.getByRole('region', { name: 'Ana Souza' })).toBeVisible();
+    await see('Somebody who is mentioned');
+
     await go(page, '#/settings');
     // These come in when the server has answered.
     await part(page, 'Other services');
-    for (const name of ['Links', 'Weather', 'Calendars', 'Voice notes', 'Signing in']) await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    for (const name of ['Links', 'Weather', 'Calendars', 'Google', 'Voice notes', 'Signing in']) await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
     // Without the name, more than one of those to import with can be open.
     await page.locator('details').evaluateAll((all: HTMLDetailsElement[]) => { for (const it of all) Object.assign(it, { name: '', open: true }); });
     await see('Settings');
