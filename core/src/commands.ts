@@ -360,10 +360,9 @@ export const deadlineIn = (node: Words): Due | undefined =>
 
 /** The note with another deadline, or (null) without one. */
 export function withDeadline(note: string, day: string | null): string {
+  if (!day) return note.split('\n').filter((line) => !/^Deadline @\d{4}-\d\d-\d\d$/.test(line)).join('\n');
   const now = deadlineIn({ text: '', note });
-  if (!now) return day ? `${note && `${note.trimEnd()}\n`}Deadline @${day}` : note;
-  if (day) return `${note.slice(0, now.start)}@${day}${note.slice(now.end)}`;
-  return [note.slice(0, note.lastIndexOf('\n', now.start) + 1).slice(0, -1), note.slice(now.end + 1)].filter(Boolean).join('\n');
+  return now ? `${note.slice(0, now.start)}@${day}${note.slice(now.end)}` : `${note && `${note.trimEnd()}\n`}Deadline @${day}`;
 }
 
 /** The day to work on something can change without moving its deadline. */

@@ -294,6 +294,10 @@ test('the date box sets, changes and removes a deadline without the day to work 
   // A click on the deadline itself opens the same box, and starts there.
   await bullet(app, 'Pay the taxes').locator('.note .date').click();
   await expect(deadline).toBeFocused();
+  await expect(status).toHaveText(/^Deadline /);
+  await save.click();
+  await expect.poll(async () => (await outlineOf(app))[1]).toBe(`Pay the taxes | Deadline @${day(6)}`);
+  await bullet(app, 'Pay the taxes').locator('.note .date').click();
   await deadline.fill(day(7));
   await app.keyboard.press('Enter');
   await expect.poll(async () => (await outlineOf(app))[1]).toBe(`Pay the taxes | Deadline @${day(7)}`);
@@ -307,6 +311,24 @@ test('the date box sets, changes and removes a deadline without the day to work 
   await menu(app, 'Milk', 'Date or reminder…');
   await expect(status).toBeVisible();
   await expect(deadline).toHaveCount(0);
+});
+
+test('on a small phone the deadline comes into sight, Save stays there, and a long date leaves room for the menu', async ({ device }) => {
+  const phone = await device({ ...devices['Pixel 7'], viewport: { width: 360, height: 600 } });
+  await write(phone, 'First');
+  // In another year, so that the date is written in full.
+  await paste(phone, `\n- [ ] Order the cake @2035-12-30\n  > Deadline @${day(1)}`);
+  const dates = phone.getByRole('dialog', { name: 'Date' });
+  await bullet(phone, 'Order the cake').locator('.date').first().tap();
+  await expect(dates.getByRole('button', { name: 'Save' })).toBeInViewport({ ratio: 1 });
+  await dates.getByRole('button', { name: 'Cancel' }).tap();
+  await bullet(phone, 'Order the cake').locator('.note .date').tap();
+  await expect(dates.getByLabel('Deadline', { exact: true })).toBeInViewport({ ratio: 1 });
+  await dates.getByRole('button', { name: 'Cancel' }).tap();
+  await phone.evaluate(() => { location.hash = '#/today'; });
+  const middle = async (name: string) => { const b = (await phone.getByRole('button', { name }).boundingBox())!; return b.y + b.height / 2; };
+  await expect(phone.getByText('Deadline tomorrow')).toBeVisible();
+  expect(Math.abs(await middle('Actions for Order the cake') - await middle('Work date for Order the cake'))).toBeLessThan(3);
 });
 
 test('steps of what is planned are not to-dos without a date, but those of what has passed are', async ({ app }) => {

@@ -308,9 +308,10 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   const newDeadline: Draft[] = changed ? [{ t: 'text', id: row.cid, f: 'note', base: note, v: withIt(note) }] : [];
   const both = !changed ? {} : target.field === 'note' ? { also: withIt } : { first: newDeadline };
   const guess = parseDue(typed, now);
-  const work = guess ?? (chosen || !changed ? due : null);
-  const inWords = (v: string | null) => [v && describeDue(v, now), changed && (deadline ? deadlineInWords(deadline, now) : 'No deadline')].filter(Boolean).join(' · ');
+  const work = guess ?? (chosen || !(changed || target.atDeadline) ? due : null);
+  const inWords = (v: string | null) => [v && describeDue(v, now), (changed || !v) && (deadline ? deadlineInWords(deadline, now) : 'No deadline')].filter(Boolean).join(' · ');
   const apply = (v: string | null) => {
+    if (!v && !changed) return close();
     ui.set({ datePicker: null });
     if (ids && v) {
       const drafts = ids.flatMap((id) => {

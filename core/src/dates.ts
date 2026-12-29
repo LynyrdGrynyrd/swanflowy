@@ -334,7 +334,9 @@ export function moveDue(due: string, to: string): string {
 /**
  * The deadline of what repeats, when it goes from one time to another. It stays as far behind the time that was planned, also
  * when that one was put off: "rent on the 1st, by the 5th" is that every month. One that is still ahead of the next time stays,
- * such as "every day" with a deadline on Friday.
+ * such as "every day" with a deadline on Friday. Taken back, it is the same the other way around.
+ * shortcut: from the 31st it goes to the 28th in February and stays there, which is too early and never too late. To know
+ * better, the note would have to say which day it was.
  */
 export function moveDeadline(deadline: string, due: string, to: string): string {
   const { day, repeat } = splitDue(due);
@@ -344,16 +346,24 @@ export function moveDeadline(deadline: string, due: string, to: string): string 
   const { rule, fromDone } = read;
   const counts = 'unit' in rule && rule.unit !== 'weekday' ? rule : null;
   const start = parseDate(counts?.from ?? day);
-  const isTime = (d: Date) => fromDone || (counts ? nextDay(counts, start, addDays(d, -1)).getTime() === d.getTime() : fits(rule, d));
+  /** The last time that is not after this day. */
   const planned = (d: Date) => {
-    while (!isTime(d)) d = addDays(d, -1);
-    return d;
+    if (fromDone) return d;
+    if (!counts) {
+      while (!fits(rule, d)) d = addDays(d, -1);
+      return d;
+    }
+    let n = 0;
+    while (nthDay(counts, start, n) > d) n--;
+    while (nthDay(counts, start, n + 1) <= d) n++;
+    return nthDay(counts, start, n);
   };
   const [a, b, old] = [planned(parseDate(day)), planned(parseDate(next)), parseDate(deadline)];
   const isMonthly = !fromDone && ((counts && /month|year/.test(counts.unit)) || ('dayOfMonth' in rule && rule.dayOfMonth > 0));
   const moved = formatDate(isMonthly ? addMonths(old, 12 * (b.getFullYear() - a.getFullYear()) + b.getMonth() - a.getMonth()) : addDays(old, Math.round((b.getTime() - a.getTime()) / DAY)));
+  if (next <= day) return moved < day ? moved : deadline;
   // In a short month it could end up before the work.
-  return next > day && moved < next ? next : moved;
+  return moved < next ? next : moved;
 }
 
 const ORDINALS: Record<string, string> = { first: '1st', second: '2nd', third: '3rd', fourth: '4th', fifth: '5th' };

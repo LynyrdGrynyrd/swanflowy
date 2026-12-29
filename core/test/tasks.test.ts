@@ -157,6 +157,12 @@ describe('a deadline next to the day to work on it', () => {
       o.run(setDone(o, [id], true, now, now.getTime()));
       o.run(setDone(o, [id], false, now));
     })).toEqual(['2027-01-05', '2027-01-15']);
+    // One that stayed, because it was still ahead, also stays when that is taken back.
+    expect(next('Pay @2027-01-04 every day', '2027-01-08', '2027-01-04', (o, id, now) => {
+      o.run(setDone(o, [id], true, now, now.getTime()));
+      expect(deadlineIn(o.get(id)!)!.date).toBe('2027-01-08');
+      o.run(setDone(o, [id], false, now));
+    })).toEqual(['2027-01-04', '2027-01-08']);
   });
 });
 
