@@ -1,9 +1,10 @@
-import type { Row } from '@swanflowy/core';
+import { deadlineIn, type Row } from '@swanflowy/core';
 import { isForBrowser, openBullet, setQuery } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { focusLater, isTitle, placeOf, selectedRows, TITLE } from '../screen.ts';
 import { ui } from '../ui.ts';
 import { dateAt, isBroken, restoreFromTrash, toggleCollapsed, toggleDoneRows } from './actions.ts';
+import { addDate } from './commands.ts';
 import { startDrag } from './drag.ts';
 import { openLink } from './links.ts';
 import { activeSpot, pick, rowAt, selectBetween, spotOf, type Area } from './spot.ts';
@@ -143,9 +144,11 @@ export function attachPointer({ root, on, signal }: Area) {
       const range = document.createRange();
       range.setStart(spot.el, 0);
       range.setEndBefore(date);
-      const seen = outline.get(row.cid)![spot.field];
+      const node = outline.get(row.cid)!;
+      const seen = node[spot.field];
       const found = dateAt(seen, range.toString().length + 1);
-      if (found) ui.set({ datePicker: { key: row.key, field: spot.field, seen, ...found } });
+      if (found && spot.field === 'note' && found.start === deadlineIn(node)?.start) addDate(row, undefined, true);
+      else if (found) ui.set({ datePicker: { key: row.key, field: spot.field, seen, ...found } });
     }
   });
 }

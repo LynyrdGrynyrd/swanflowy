@@ -154,6 +154,15 @@ describe('the three for tomorrow', () => {
     }
   });
 
+  it('are as they were with a deadline too', () => {
+    const { run, find } = outline('- [ ] Taxes\n  > Deadline @2026-06-20');
+    const before = find('Taxes');
+    run((n) => putFirst(n, NOW), 'Taxes');
+    expect(find('Taxes')).toMatchObject({ text: 'Taxes @2026-06-12', note: before.note });
+    run((n) => takeBack(n, before), 'Taxes');
+    expect(find('Taxes')).toMatchObject({ text: 'Taxes', note: before.note });
+  });
+
   it('can be new, with a time, whatever other day the words are about', () => {
     const text = (typed: string) => newFirst(typed, NOW).text;
     expect(newFirst('Bake a cake', NOW)).toMatchObject({ kind: 'todo', priority: 1, text: 'Bake a cake @2026-06-12' });
@@ -188,7 +197,7 @@ describe('the evening', () => {
     const { o, write, find, important } = outline('- [ ] Call Ana @2026-06-11\n- [ ] Slides @2026-06-12\n- [ ] Stretch @2026-06-12 every day');
     write(INBOX, '- A thought');
     important('Stretch');
-    o.run([letGo(find('Call Ana'), NOW)]);
+    o.run(letGo(find('Call Ana'), NOW));
     expect(isEvening(o, NOW)).toBe(true);
     o.run(putFirst(find('Slides'), NOW));
     expect(isEvening(o, NOW)).toBe(false);

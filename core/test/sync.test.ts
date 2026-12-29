@@ -395,6 +395,50 @@ describe('sync', () => {
     expect(merge3(base, two, one)).toBe(merged);
   });
 
+  it('keeps a deadline on its own line, whatever another device writes in the note', () => {
+    for (const [base, line, words, merged] of [
+      ['', 'Deadline @2026-12-25', 'Call Ana', 'Call Ana\nDeadline @2026-12-25'],
+      ['Ask Ana', 'Ask Ana\nDeadline @2026-12-25', 'Ask Ana!', 'Ask Ana!\nDeadline @2026-12-25'],
+      ['Ask Ana', 'Ask Ana\nDeadline @2026-12-25', 'Ask Ana and Bob\nor Tom', 'Ask Ana and Bob\nor Tom\nDeadline @2026-12-25'],
+      // Like two dates: the later one.
+      ['', 'Deadline @2026-12-25', 'Deadline @2026-12-27', 'Deadline @2026-12-27'],
+      ['Ask Ana', 'Ask Ana\nDeadline @2026-12-25', 'Ask Ana\nDeadline @2026-12-27', 'Ask Ana\nDeadline @2026-12-27'],
+      ['Work @2026-12-23', 'Work @2026-12-23\nDeadline @2026-12-28', 'Work @2026-12-24\nDeadline @2026-12-26', 'Work @2026-12-24\nDeadline @2026-12-28'],
+      ['Ask Ana\nDeadline @2026-12-25', 'Ask Ana', 'Ask Ana\nDeadline @2026-12-25\nCall Bob', 'Ask Ana\nCall Bob'],
+      ['Ask Ana\nDeadline @2026-12-25', 'Ask Ana', 'Ask Ana\nDeadline @2026-12-27', 'Ask Ana\nDeadline @2026-12-27'],
+      ['Deadline @2026-12-24', '\nDeadline @2026-12-24', 'Deadline @2026-12-25', '\nDeadline @2026-12-25'],
+      // In its place, or the other date would become the day to work on it.
+      ['Deadline @2026-12-24\nAsked @2026-12-20', 'Deadline @2026-12-25\nAsked @2026-12-20', 'Deadline @2026-12-26\nAsked @2026-12-20', 'Deadline @2026-12-26\nAsked @2026-12-20'],
+      ['Deadline @2026-12-24\nAsked @2026-12-20', 'Deadline @2026-12-25\nAsked @2026-12-20', 'Deadline @2026-12-24\nAsked Ana @2026-12-20', 'Deadline @2026-12-25\nAsked Ana @2026-12-20'],
+      ['Deadline @2026-12-24\nAsked @2026-12-20', 'Asked @2026-12-20', 'Deadline @2026-12-26\nAsked @2026-12-20', 'Deadline @2026-12-26\nAsked @2026-12-20'],
+      ['Deadline @2026-12-24\nAsked @2026-12-20', 'Deadline @2026-12-24\nAsked Ana @2026-12-20', 'Deadline @2026-12-24\nAsked @2026-12-20\nCall Bob', 'Deadline @2026-12-24\nAsked Ana @2026-12-20\nCall Bob'],
+    ] as const) {
+      const { a, b } = pair();
+      const id = add(a, 'Pay');
+      const note = (d: typeof a, v: string) => d.outline.run([{ t: 'text', id, f: 'note', base: d.outline.get(id)!.note, v }]);
+      note(a, base);
+      settle(a, b);
+      for (const [one, two] of [[line, words], [words, line]] as const) {
+        note(a, one);
+        note(b, two);
+        settle(a, b);
+        for (const d of [a, b]) expect(d.outline.get(id)!.note).toBe(merged);
+        note(a, base);
+        settle(a, b);
+      }
+    }
+    // One Undo takes a deadline back, and leaves what came below it meanwhile.
+    const { a, b } = pair();
+    const id = add(a, 'Pay');
+    a.outline.run([{ t: 'text', id, f: 'note', base: '', v: 'Deadline @2026-12-25' }]);
+    settle(a, b);
+    b.outline.run([{ t: 'text', id, f: 'note', base: 'Deadline @2026-12-25', v: 'Deadline @2026-12-25\nCall Ana' }]);
+    settle(a, b);
+    a.outline.undo();
+    settle(a, b);
+    for (const d of [a, b]) expect(d.outline.get(id)!.note).toBe('Call Ana');
+  });
+
   it('does not make loops when two devices move bullets into each other', () => {
     const { a, b } = pair();
     const x = add(a, 'x');

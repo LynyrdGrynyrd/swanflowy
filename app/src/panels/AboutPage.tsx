@@ -1,6 +1,6 @@
 import { CreditCard, Fuel, PenLine } from 'lucide-react';
 import { cardColumn, dayPlanned, formatDate, GOALS, isCar, isDay, isMoments, NOTES, thisWeekIn } from '@swanflowy/core';
-import { outline } from '../data/engine.ts';
+import { outline, useOutlineVersion } from '../data/engine.ts';
 import { CheckLine, Questions } from '../journal/CheckLine.tsx';
 import { Tracked } from '../journal/Tracked.tsx';
 import { nameOf } from '../outline/names.ts';
@@ -8,6 +8,16 @@ import { isOff, setOff } from './OneThing.tsx';
 import { openCapture, ui } from '../ui.ts';
 import { NewNotebook } from './NewNotebook.tsx';
 import { AroundPlan, Planning } from './Planning.tsx';
+
+/** One of yours and one of the two of you, each with a place to write. Both can be renamed or deleted. */
+export const HEADINGS = ['Mine', 'Ours'];
+
+/** Says why they are there, until something is written. */
+export function AboutHeadings({ id }: { id: string }) {
+  useOutlineVersion();
+  const words = [...outline.walk(id)].flatMap((n) => n.text || []);
+  return words.join() === HEADINGS.join() && <p className="empty"><i>Mine</i> is for you alone, <i>Ours</i> for you and someone close to you.</p>;
+}
 
 /** Below the title of an opened bullet, when that is more than a list: a day, its plan, the goals, the notes, a car, a page for plans or for cards, or moments with someone. */
 export function AboutPage({ id }: { id: string }) {

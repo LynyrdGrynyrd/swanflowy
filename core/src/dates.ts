@@ -196,6 +196,8 @@ export function describeDate(value: string, now = new Date(), locale?: string): 
 export const dateInside = (value: string, now?: Date, locale?: string) =>
   describeDate(value, now, locale).replace(/^(Today|Tomorrow|Yesterday)\b/, (day) => day.toLowerCase());
 
+export const deadlineInWords = (day: string, now?: Date) => `Deadline ${dateInside(day, now)}`;
+
 /** For a text: "Fri, Dec 25, 2026", also on that day. These are only words. With an @ it would be due then. */
 export const dayInWords = (day: string) => describeDate(day, new Date(0), 'en-US');
 
@@ -327,6 +329,47 @@ export function moveDue(due: string, to: string): string {
   const read = repeat ? readRule(repeat) : null;
   if (!repeat || !read || read.fromDone || !('unit' in read.rule) || read.rule.unit === 'weekday') return joinDue(to, repeat);
   return joinDue(to, repeatAt(repeat, parseDate(dayOf(to)), parseDate(read.rule.from ?? day)));
+}
+
+/**
+ * The deadline of what repeats, when that goes to its next time, or `back` to the one before. It stays as far behind its
+ * time, also when the work was moved: "rent on the 1st, by the 5th" is that every month. One that is not over by the next
+ * time stays, such as "every day" with a deadline on Friday.
+ * shortcut: the note does not say what it was before. From the 31st it goes to the 28th in February and stays there. Going
+ * back, it is one time too early if the next time was still within the deadline, and without fixed times it is as far behind
+ * today as it was behind its day. Undo is exact.
+ */
+export function moveDeadline(deadline: string, due: string, to: string, back = false): string {
+  const { day, repeat } = splitDue(due);
+  const next = splitDue(to).day;
+  const read = repeat ? readRule(repeat) : null;
+  if (!read || (!back && next <= deadline)) return deadline;
+  const { rule } = read;
+  // Counted from when it was done, or in weekdays, there are no fixed times.
+  const isFree = read.fromDone || ('unit' in rule && rule.unit === 'weekday' && rule.every > 1);
+  const counts = 'unit' in rule && rule.unit !== 'weekday' ? rule : null;
+  const start = parseDate(counts?.from ?? day);
+  /** The last time that is not after this day. */
+  const lastBy = (d: Date) => {
+    if (!counts) {
+      while (!fits(rule, d)) d = addDays(d, -1);
+      return d;
+    }
+    let n = 0;
+    while (nthDay(counts, start, n) > d) n--;
+    while (nthDay(counts, start, n + 1) <= d) n++;
+    return nthDay(counts, start, n);
+  };
+  const old = parseDate(deadline);
+  const from = isFree ? parseDate(day) : lastBy(back ? parseDate(day) : old);
+  const time = isFree || !back ? parseDate(next) : lastBy(addDays(from, -1));
+  const isMonthly = !isFree && ((counts && /month|year/.test(counts.unit)) || ('dayOfMonth' in rule && rule.dayOfMonth > 0));
+  const moved = formatDate(isMonthly
+    ? addMonths(old, 12 * (time.getFullYear() - from.getFullYear()) + time.getMonth() - from.getMonth())
+    : addDays(old, Math.round((time.getTime() - from.getTime()) / DAY)));
+  if (back) return moved < day ? moved : deadline;
+  // In a short month it could end up before the work.
+  return moved < next ? next : moved;
 }
 
 const ORDINALS: Record<string, string> = { first: '1st', second: '2nd', third: '3rd', fourth: '4th', fifth: '5th' };

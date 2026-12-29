@@ -61,7 +61,22 @@ function Open({ row }: { row: Row }) {
 function Words({ node, field, label }: { node: Node; field: TextField; label: string }) {
   const el = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(() => wordsOf(node, field));
+  /** It can also change from elsewhere, such as a deadline from the box for the date. */
+  const [seen, setSeen] = useState(node[field]);
+  const caret = useRef<[number, number]>(null);
+  if (node[field] !== seen) {
+    const next = wordsOf(node, field);
+    // Where it was, counted from the end when the change is in front of it.
+    const now = (at: number) => (next.startsWith(text.slice(0, at)) ? at : Math.max(0, next.length - text.length + at));
+    caret.current = [now(el.current!.selectionStart), now(el.current!.selectionEnd)];
+    setSeen(node[field]);
+    setText(next);
+  }
   useHeight(el, text);
+  useLayoutEffect(() => {
+    if (caret.current && el.current === document.activeElement) el.current!.setSelectionRange(...caret.current);
+    caret.current = null;
+  }, [seen]);
   // On a phone the keyboard would cover what the sheet was opened for.
   useEffect(() => { if (field === 'text' && !matchMedia('(pointer: coarse)').matches) el.current!.focus(); }, []);
   const change = (typed: string) => {
@@ -70,6 +85,7 @@ function Words({ node, field, label }: { node: Node; field: TextField; label: st
     const now = outline.get(node.id)!;
     const next = withWords(now[field], text, v);
     if (next !== now[field]) outline.run([{ t: 'text', id: node.id, f: field, base: now[field], v: next }], { typing: true });
+    setSeen(outline.get(node.id)![field]);
   };
   return (
     <textarea ref={el} className={field} rows={1} value={text} aria-label={label} placeholder={label} autoCapitalize="sentences" enterKeyHint={field === 'text' ? 'done' : 'enter'}

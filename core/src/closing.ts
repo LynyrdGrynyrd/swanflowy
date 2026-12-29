@@ -1,4 +1,4 @@
-import { postpone, redate, type Tree } from './commands.ts';
+import { postpone, redate, toNext, workDate, type Tree } from './commands.ts';
 import { addDays, DAY, dayOf, formatDate, joinDue, nextDue, splitDue } from './dates.ts';
 import { isBlank } from './id.ts';
 import { checkIns, readDay } from './journal.ts';
@@ -57,9 +57,10 @@ export function isEvening(o: Outline, now = new Date()): boolean {
 }
 
 /** Takes the date away; everything else stays. What repeats would lose its rhythm with that, so it only skips this time. */
-export function letGo(node: Node, now = new Date()): Draft {
+export function letGo(node: Node, now = new Date()): Draft[] {
   const due = dueIn(node);
-  return redate(node, due?.repeat ? nextDue(due.date, due.repeat, now) : null);
+  const next = due?.repeat && nextDue(due.date, due.repeat, now);
+  return next ? toNext(node, next) : [redate(node, null)];
 }
 
 const isFor = (node: Node, day: string) => agendaDates(node).some((d) => dayOf(d.date) === day);
@@ -74,7 +75,7 @@ export const putFirst = (node: Node, now = new Date()): Draft[] => [
 
 /** As it was `before`, when that was a moment ago. Otherwise it stays on that day, and comes right after the first ones. */
 export const takeBack = (node: Node, before?: Node): Draft[] => [
-  ...(before && !dueIn(before) ? [redate(node, null)] : []),
+  ...(before && !workDate(before) ? [redate(node, null)] : []),
   { t: 'set', id: node.id, f: 'priority', v: before ? before.priority : 2 },
 ];
 

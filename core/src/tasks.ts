@@ -1,5 +1,5 @@
-import { finishedOn, isDeadline, type Tree } from './commands.ts';
-import { DAY, dayOf, formatDate, parseDate, parseDue, splitDue } from './dates.ts';
+import { deadlineIn, finishedOn, isDeadline, withDeadline, workDate, type Tree } from './commands.ts';
+import { addDays, DAY, dayOf, formatDate, parseDate, parseDue, splitDue } from './dates.ts';
 import { DASHES, fromText } from './formats.ts';
 import type { Outline } from './outline.ts';
 import { addressesIn, addressOf, dueIn, duesIn, isAddress, link, parseInline, type Due } from './text.ts';
@@ -82,6 +82,20 @@ export function agenda(o: Outline, now = new Date(), nodes: Iterable<Node> = o.w
 export const agendaOfDates = (o: Outline, now = new Date()): Agenda =>
   agenda(o, now, [...o.walkMarked()].filter((n) => n.done === null).sort((a, b) => o.compare(a.id, b.id)));
 
+/** Shown on Today from so many days before. */
+const DAYS_BEFORE = 3;
+
+/** Open to-dos that have to be finished soon, and are not in the agenda of today: for another day, or without one. */
+export function nearDeadlines(o: Outline, { overdue, today }: Agenda, now = new Date()): (Task & { deadline: string })[] {
+  const listed = new Set([...overdue, ...today].map((t) => t.node));
+  const until = formatDate(addDays(now, DAYS_BEFORE));
+  const near = [...o.walkMarked()].flatMap((node) => {
+    const deadline = node.kind === 'todo' && node.done === null && !node.mirrorOf && !listed.has(node) ? deadlineIn(node)?.date : undefined;
+    return deadline && deadline <= until ? [{ node, due: workDate(node), deadline }] : [];
+  });
+  return near.sort((a, b) => (a.deadline < b.deadline ? -1 : a.deadline > b.deadline ? 1 : byUrgency(a, b) || o.compare(a.node.id, b.node.id)));
+}
+
 /** What was checked off today, the last one first. */
 export function finishedToday(o: Outline, now = new Date()): Node[] {
   const out: Node[] = [];
@@ -124,6 +138,7 @@ export interface Found {
   phrase: string;
   due?: string;
   priority?: Priority;
+  deadline?: string;
 }
 
 /** Longest phrase that is tried as a date, in words. */
@@ -133,6 +148,15 @@ const DOUBTFUL = /^(tom|tod|tmr|sat|sun|night|morning|afternoon|evening|noon|mid
 
 /** "Cut the sugar by 1/2 cup". */
 const FRACTION = /^by (1\/[2348]|2\/3|3\/4) (?!at )[a-z]/i;
+
+/** Only plain words can be a date; not part of a link, a tag or code. */
+function* plainWords(text: string) {
+  let start = 0;
+  for (const s of parseInline(text)) {
+    if (!s.syntax && !s.tag && !s.mention && s.href === undefined && !s.styles.includes('code')) yield { words: s.text, start };
+    start += s.text.length;
+  }
+}
 
 /**
  * Finds a date and a priority in something typed or spoken: "call Ana friday
@@ -149,21 +173,61 @@ export function readTask(input: string, now = new Date(), keep: readonly string[
     text = (text.slice(0, urgent.index) + text.slice(urgent.index! + urgent[0].length)).trim();
   }
   if (dueIn({ text, note: '' })) return { text, priority, found };
-  // Only plain words can be a date; not part of a link, a tag or code.
-  let start = 0;
-  for (const s of parseInline(text)) {
-    const hit = s.syntax || s.tag || s.mention || s.href !== undefined || s.styles.includes('code') ? null : findDue(s.text, now, keep);
-    if (hit) {
-      found.push({ phrase: hit.phrase, due: hit.due });
-      const [from, to] = [start + hit.from, start + hit.to];
-      const rest = text.slice(to).replace(/^[,:;]?\s+/, '');
-      // "Tomorrow, call Bob" starts with what matters: "Call Bob @…".
-      text = !text.slice(0, from).trim() && /^\p{L}/u.test(rest) ? `${rest[0]!.toUpperCase()}${rest.slice(1)} @${hit.due}` : `${text.slice(0, from)}@${hit.due}${text.slice(to)}`;
-      break;
-    }
-    start += s.text.length;
+  for (const { words, start } of plainWords(text)) {
+    const hit = findDue(words, now, keep);
+    if (!hit) continue;
+    found.push({ phrase: hit.phrase, due: hit.due });
+    const [from, to] = [start + hit.from, start + hit.to];
+    const rest = text.slice(to).replace(/^[,:;]?\s+/, '');
+    // "Tomorrow, call Bob" starts with what matters: "Call Bob @…".
+    text = !text.slice(0, from).trim() && /^\p{L}/u.test(rest) ? `${capital(rest)} @${hit.due}` : `${text.slice(0, from)}@${hit.due}${text.slice(to)}`;
+    break;
   }
   return { text, priority, found };
+}
+
+const capital = (text: string) => `${text.slice(0, 1).toUpperCase()}${text.slice(1)}`;
+const TRAILING = /(?<![ap]\.m)[.,;:!?)]+$/i;
+
+/** The same for a to-do of the owner, which can also say by when it has to be finished: "pay the taxes friday deadline apr 15". */
+export function readTodo(input: string, now = new Date(), keep: readonly string[] = []): ReturnType<typeof readTask> & { deadline: string | null } {
+  const hit = findDeadline(input, now, keep);
+  const { text, priority, found } = readTask(hit?.text ?? input, now, keep);
+  return { text, priority, deadline: hit?.day ?? null, found: hit ? [...found, { phrase: hit.phrase, deadline: hit.day }] : found };
+}
+
+function findDeadline(input: string, now: Date, keep: readonly string[]) {
+  for (const { words, start } of plainWords(input)) {
+    // Not "ask about the deadline friday", which is about one.
+    for (const m of words.matchAll(/(?<![\p{L}\p{N}_-]|\b(?:the|a|an|this|that|my|our|your|their|new|next|no) +)deadline(?::? +|: *)(?:(?:is|by|on) +)*/giu)) {
+      const after = words.slice(m.index + m[0].length);
+      const ends = [...after.matchAll(/\S+/g)].slice(0, LONGEST).map((w) => w.index + w[0].length).reverse();
+      const day = ends.map((end) => after.slice(0, end).replace(TRAILING, '')).map((said) => ({ said, due: parseDue(said.toLowerCase(), now) })).find((it) => it.due);
+      const phrase = m[0] + (day?.said ?? '');
+      // It is a day: with a time or a repeat it is a reminder.
+      if (!day?.due || day.due.length > 10 || keep.some((k) => isIn(k, words, m.index, m.index + phrase.length))) continue;
+      const text = without(input, start + m.index, start + m.index + phrase.length);
+      if (text) return { text, phrase, day: day.due };
+    }
+  }
+  return null;
+}
+
+/** The text without a phrase, and without the brackets, the comma or the dash that belonged to it. "-5°C", ".env" and "A-" keep theirs. */
+function without(text: string, from: number, to: number): string {
+  let [before, after] = [text.slice(0, from).trimEnd(), text.slice(to).trimStart()];
+  if (before.endsWith('(') && after.startsWith(')')) [before, after] = [before.slice(0, -1).trimEnd(), after.slice(1).trimStart()];
+  if (!before || /[.!?,;:(]$| [–—-]$/.test(before)) after = after.replace(/^(?:[\s,;:]|[.–—-](?=\s|$))+/, '');
+  if (!after || after.startsWith(')')) before = before.replace(/(?:[\s,;:]|(?<=\s)[–—-])+$/, '');
+  if (!before) return capital(after);
+  return `${before}${!after || before.endsWith('(') || /^[.,;:!?)]/.test(after) ? '' : ' '}${after}`;
+}
+
+/** Whether it is a part of these words where they stand: with "deadline next friday" left as text, another "friday" is still a date. */
+function isIn(words: string, text: string, from: number, to: number): boolean {
+  const [all, some] = [text.toLowerCase(), words.toLowerCase()];
+  for (let at = all.indexOf(some); at >= 0; at = all.indexOf(some, at + 1)) if (at <= from && to <= at + some.length) return true;
+  return false;
 }
 
 function findDue(text: string, now: Date, keep: readonly string[]) {
@@ -171,11 +235,11 @@ function findDue(text: string, now: Date, keep: readonly string[]) {
   for (let i = 0; i < words.length; i++) {
     for (let n = Math.min(LONGEST, words.length - i); n > 0; n--) {
       const from = words[i]!.from;
-      const phrase = text.slice(from, words[i + n - 1]!.to).replace(/(?<![ap]\.m)[.,;:!?)]+$/i, '');
+      const phrase = text.slice(from, words[i + n - 1]!.to).replace(TRAILING, '');
       const bare = phrase.toLowerCase().replace(/^(?:due |by |on |due by |due on )/, '');
       if (!bare || FRACTION.test(text.slice(from)) || (DOUBTFUL.test(bare) && !/^\d{1,2} ?[ap]m$/.test(bare) && !(phrase !== bare && /^sat|^sun|\/|th|st|nd|rd/.test(bare)))) continue;
       const due = parseDue(bare, now);
-      if (due && !keep.some((k) => k.includes(phrase))) return { from, to: from + phrase.length, phrase, due };
+      if (due && !keep.some((k) => isIn(k, text, from, from + phrase.length))) return { from, to: from + phrase.length, phrase, due };
     }
   }
   return null;
@@ -229,9 +293,10 @@ export function captured(input: string, as: Capture, { now, keep }: { now?: Date
   for (const t of trees) {
     if (!t.kind || t.kind === 'bullet') t.kind = as === 'note' ? 'bullet' : as;
     if (as !== 'todo' || !t.text) continue;
-    const { text, priority } = readTask(t.text, now, keep);
+    const { text, priority, deadline } = readTodo(t.text, now, keep);
     t.text = text;
     if (priority) t.priority = priority;
+    if (deadline) t.note = withDeadline(t.note ?? '', deadline);
   }
   return trees;
 }
