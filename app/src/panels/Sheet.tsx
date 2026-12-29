@@ -65,10 +65,14 @@ function Words({ node, field, label }: { node: Node; field: TextField; label: st
   const [seen, setSeen] = useState(node[field]);
   const caret = useRef<[number, number]>(null);
   if (node[field] !== seen) {
-    const next = wordsOf(node, field);
-    // Where it was, counted from the end when the change is in front of it.
-    const now = (at: number) => (next.startsWith(text.slice(0, at)) ? at : Math.max(0, next.length - text.length + at));
-    caret.current = [now(el.current!.selectionStart), now(el.current!.selectionEnd)];
+    let next = wordsOf(node, field);
+    const { selectionStart: from, selectionEnd: to } = el.current!;
+    // Where it was, counted from the end when the change is in front of it. Nothing that came in gets selected.
+    const by = next.length - text.length;
+    const end = Math.max(0, to + by);
+    caret.current = next.startsWith(text.slice(0, to)) ? [from, to] : [next.endsWith(text.slice(from)) ? from + by : end, end];
+    // A deadline that comes in where a new line begins goes below that line.
+    if (el.current === document.activeElement && to === text.length && next.startsWith(`${text}Deadline @`)) next = `${text}\n${next.slice(to)}`;
     setSeen(node[field]);
     setText(next);
   }
