@@ -75,9 +75,11 @@ describe('a deadline next to the day to work on it', () => {
     // These belong to the words.
     expect(read('Deadline friday: -5°C freezer test')[0]).toBe('-5°C freezer test');
     expect(read('Check grade A- deadline friday')[0]).toBe('Check grade A-');
+    expect(read('Deadline friday: .5 mm drill bits')[0]).toBe('.5 mm drill bits');
     // Left as text, its day is not the day to work on it either.
     expect(read('Pay deadline friday', ['deadline friday'])).toEqual(['Pay deadline friday', null, []]);
     expect(read('Pay friday deadline next friday', ['deadline next friday'])).toEqual(['Pay @2026-12-25 deadline next friday', null, ['friday']]);
+    expect(read('Discuss deadline may 15, deadline may 1', ['deadline may 15'])).toEqual(['Discuss deadline may 15', '2027-05-01', ['deadline may 1']]);
     expect(read('Deadline apr 15, friday call Ana', ['Friday', 'Deadline apr 15'])).toEqual(['Deadline apr 15, friday call Ana', null, []]);
     expect(read('Pay friday deadline apr 15', ['friday'])).toEqual(['Pay friday', '2027-04-15', ['deadline apr 15']]);
     expect(captured('Pay friday deadline apr 15\nCall Ana', 'todo', { now: NOW })).toMatchObject([
@@ -149,6 +151,7 @@ describe('a deadline next to the day to work on it', () => {
     ['2027-01-09 every mon', '2027-01-12', '2027-01-11', ['2027-01-18', '2027-01-19']],
     ['2027-01-12 every week from 2027-01-04', '2027-01-06', '2027-01-12', ['2027-01-18', '2027-01-20']],
     ['2027-02-05 every month from 2027-01-04', '2027-01-06', '2027-02-05', ['2027-03-04', '2027-03-06']],
+    ['2027-01-04 every 3 weekdays', '2027-01-06', '2027-01-04', ['2027-01-07', '2027-01-09']],
     // Done early.
     ['2027-01-15 every! week', '2027-01-15', '2027-01-04', ['2027-01-11', '2027-01-15']],
     // Every day until then.
@@ -158,11 +161,15 @@ describe('a deadline next to the day to work on it', () => {
   });
 
   it('is changed and removed without touching anything else in the note', () => {
+    // The list of dates leaves a space behind the one that it writes.
+    expect(deadlineIn({ text: '', note: 'Deadline @2026-12-25 \nAsk Ana' })?.date).toBe('2026-12-25');
+    expect(withDeadline('Ask Ana\nDeadline @2026-12-25 ', null)).toBe('Ask Ana');
     const note = '`Template\nDeadline @2026-12-24\n`\nDeadline @2026-02-30\nDeadline @2026-12-25\nAsk Ana';
     expect(withDeadline(note, '2026-12-27')).toBe(note.replace('12-25', '12-27'));
     expect(withDeadline(note, null)).toBe(note.replace('Deadline @2026-12-25\n', ''));
     for (const other of ['', 'Ask Ana', 'Ask Ana\n\nDue @2026-12-24']) expect(withDeadline(withDeadline(other, '2026-12-25'), null)).toBe(other);
     expect(withDeadline('Deadline @2026-12-25\nAsk Ana', null)).toBe('Ask Ana');
+    expect(withDeadline('Bring\nDeadline @2026-12-25\n\n  milk', null)).toBe('Bring\n\n  milk');
     expect(withDeadline(' \n', '2026-12-25')).toBe('Deadline @2026-12-25');
   });
 
@@ -185,6 +192,7 @@ describe('a deadline next to the day to work on it', () => {
     // Also when it was done early.
     expect(next('Pay @2027-01-04 every month', '2027-01-15', '2027-01-01', andBack)).toEqual(['2027-01-01', '2027-01-15']);
     expect(next('Pay @2027-01-04 every mon', '2027-01-06', '2027-01-03', andBack)).toEqual(['2027-01-03', '2027-01-06']);
+    expect(next('Pay @2027-01-04 every 3 weekdays', '2027-01-06', '2027-01-04', andBack)).toEqual(['2027-01-04', '2027-01-06']);
     // It can't be known that the deadline was the next time itself. Too early is better than too late.
     expect(next('Pay @2027-01-04 every week', '2027-01-11', '2027-01-04', andBack)).toEqual(['2027-01-04', '2027-01-04']);
     // One that stayed, because it was still ahead, also stays when that is taken back.

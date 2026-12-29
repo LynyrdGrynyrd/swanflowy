@@ -343,7 +343,9 @@ export function moveDeadline(deadline: string, due: string, to: string, back = f
   const next = splitDue(to).day;
   const read = repeat ? readRule(repeat) : null;
   if (!read || (!back && next <= deadline)) return deadline;
-  const { rule, fromDone } = read;
+  const { rule } = read;
+  // Counted from when it was done, or in weekdays, there are no fixed times.
+  const isFree = read.fromDone || ('unit' in rule && rule.unit === 'weekday' && rule.every > 1);
   const counts = 'unit' in rule && rule.unit !== 'weekday' ? rule : null;
   const start = parseDate(counts?.from ?? day);
   /** The last time that is not after this day. */
@@ -358,10 +360,9 @@ export function moveDeadline(deadline: string, due: string, to: string, back = f
     return nthDay(counts, start, n);
   };
   const old = parseDate(deadline);
-  // Counted from when it was done, there are no fixed times.
-  const from = fromDone ? parseDate(day) : lastBy(back ? parseDate(day) : old);
-  const time = fromDone || !back ? parseDate(next) : lastBy(addDays(from, -1));
-  const isMonthly = !fromDone && ((counts && /month|year/.test(counts.unit)) || ('dayOfMonth' in rule && rule.dayOfMonth > 0));
+  const from = isFree ? parseDate(day) : lastBy(back ? parseDate(day) : old);
+  const time = isFree || !back ? parseDate(next) : lastBy(addDays(from, -1));
+  const isMonthly = !isFree && ((counts && /month|year/.test(counts.unit)) || ('dayOfMonth' in rule && rule.dayOfMonth > 0));
   const moved = formatDate(isMonthly
     ? addMonths(old, 12 * (time.getFullYear() - from.getFullYear()) + time.getMonth() - from.getMonth())
     : addDays(old, Math.round((time.getTime() - from.getTime()) / DAY)));

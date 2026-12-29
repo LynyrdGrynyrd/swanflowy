@@ -205,7 +205,7 @@ function findDeadline(input: string, now: Date, keep: readonly string[]) {
       const day = ends.map((end) => after.slice(0, end).replace(TRAILING, '')).map((said) => ({ said, due: parseDue(said.toLowerCase(), now) })).find((it) => it.due);
       const phrase = m[0] + (day?.said ?? '');
       // It is a day: with a time or a repeat it is a reminder.
-      if (!day?.due || day.due.length > 10 || keep.some((k) => k.includes(phrase))) continue;
+      if (!day?.due || day.due.length > 10 || keep.some((k) => isIn(k, words, m.index, m.index + phrase.length))) continue;
       const text = without(input, start + m.index, start + m.index + phrase.length);
       if (text) return { text, phrase, day: day.due };
     }
@@ -213,11 +213,11 @@ function findDeadline(input: string, now: Date, keep: readonly string[]) {
   return null;
 }
 
-/** The text without a phrase, and without the brackets, the comma or the dash that belonged to it. "-5°C" and "A-" keep theirs. */
+/** The text without a phrase, and without the brackets, the comma or the dash that belonged to it. "-5°C", ".env" and "A-" keep theirs. */
 function without(text: string, from: number, to: number): string {
   let [before, after] = [text.slice(0, from).trimEnd(), text.slice(to).trimStart()];
   if (before.endsWith('(') && after.startsWith(')')) [before, after] = [before.slice(0, -1).trimEnd(), after.slice(1).trimStart()];
-  if (!before || /[,;:(]$| [–—-]$/.test(before)) after = after.replace(/^(?:[\s.,;:]|[–—-](?=\s))+/, '');
+  if (!before || /[,;:(]$| [–—-]$/.test(before)) after = after.replace(/^(?:[\s,;:]|[.–—-](?=\s|$))+/, '');
   if (!after || after.startsWith(')')) before = before.replace(/(?:[\s,;:]|(?<=\s)[–—-])+$/, '');
   if (!before) return capital(after);
   return `${before}${!after || before.endsWith('(') || /^[.,;:!?)]/.test(after) ? '' : ' '}${after}`;

@@ -1,3 +1,4 @@
+import { deadlineIn, withDeadline } from './commands.ts';
 import { blankNode, isBlank, isMadeAlike, isShared } from './id.ts';
 import { compareTexts, merge3 } from './merge.ts';
 import { NEWER, ROOT, type AddFileOp, type CreateOp, type FileRef, type Node, type Op, type RestoreOp, type ScalarField, type TextOp } from './types.ts';
@@ -89,7 +90,7 @@ export function applyToRow(row: Node | undefined, op: Op): Node | undefined {
       return { ...row, [op.f]: op.v, updated: touches, st: stamped(row, op.f, op.ts) };
     }
     case 'text': {
-      const merged = merge3(op.base, row[op.f], op.v, op.f === 'note');
+      const merged = (op.f === 'note' ? mergeNotes : merge3)(op.base, row[op.f], op.v);
       return merged === row[op.f] ? row : { ...row, [op.f]: merged, updated: contentChanged(row, op.ts) };
     }
     case 'move':
@@ -348,11 +349,19 @@ function placed(store: Store, row: Node, next: Node): Node {
   return next.parent !== row.parent && !fits(store, row.id, next.parent) ? { ...next, parent: row.parent, order: row.order } : next;
 }
 
+/** A deadline is only one on a line of its own. It is merged like any date, but apart from the words around it, and then comes below them. */
+function mergeNotes(base: string, current: string, incoming: string): string {
+  const [was, ours, theirs] = [base, current, incoming].map((note) => deadlineIn({ text: '', note })?.date ?? '') as [string, string, string];
+  if (current === base || incoming === base || current === incoming || !(was || ours || theirs)) return merge3(base, current, incoming);
+  const day = ours === was ? theirs : theirs === was || ours > theirs ? ours : theirs;
+  return withDeadline(merge3(withDeadline(base, null), withDeadline(current, null), withDeadline(incoming, null)), day || null);
+}
+
 /** What both sides made of it. Where there was nothing before, they may both have written the same. */
 function merged(base: Content, ours: Content, theirs: Content): Pick<Node, 'text' | 'note' | 'files'> {
   const text = (f: 'text' | 'note') => {
     const common = compareTexts(ours[f], theirs[f]).map((part) => (part.gone ? '' : part.text)).join('');
-    return merge3(base[f] || common, ours[f], theirs[f], f === 'note');
+    return (f === 'note' ? mergeNotes : merge3)(base[f] || common, ours[f], theirs[f]);
   };
   const has = (files: FileRef[], { id }: FileRef) => files.some((f) => f.id === id);
   const files = [

@@ -304,7 +304,8 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   const details = note.split('\n').filter((s) => /^Takes \d+ \w+$/.test(s)).join(' · ');
   const before = deadlineIn({ text: '', note })?.date ?? '';
   const deadline = end ?? before;
-  const changed = !ids && deadline !== before;
+  const canHave = !ids && (kind === 'todo' || !!before);
+  const changed = canHave && deadline !== before;
   const withIt = (v: string) => withDeadline(v, deadline || null);
   // One step for Undo, and the date can be in the note as well.
   const newDeadline: Draft[] = changed ? [{ t: 'text', id: row.cid, f: 'note', base: note, v: withIt(note) }] : [];
@@ -326,9 +327,11 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
       else toast(drafts.length ? 'Already scheduled for that day' : 'None of those to-dos are still open');
       return;
     }
-    const text = target.seen;
+    const [text, old] = [target.seen, outline.get(row.cid)];
     const lead = target.start > 0 && !/\s$/.test(text.slice(0, target.start)) ? ' ' : '';
     if (!(isMoved ? replaceText(row, target.field, target.start, target.end, v ? `${lead}@${v}` : '', { spaced: !!v, text, ...both }) : run(newDeadline, focus))) return;
+    // Another device chose a later one meanwhile, and that stays. There is nothing to take back.
+    if (outline.get(row.cid) === old) return;
     // On the other pages the bullet may go out of sight.
     if (ui.get().page !== 'outline') toast(inWords(v), { label: 'Undo', run: undo });
     else say(inWords(v));
@@ -389,7 +392,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
             {repeats.map((r) => <option key={r} value={r}>{describeRepeat(r).replace(/^e/, 'E')}</option>)}
           </select>
         </label></>}
-        {!ids && (kind === 'todo' || before) && (
+        {canHave && (
           <div className="time"><label htmlFor="deadline">Deadline</label>
             <span>
               {deadline && <button type="button" className="icon" aria-label="Remove deadline" title="Remove deadline" onClick={(e) => { setEnd(''); (e.currentTarget.nextElementSibling as HTMLElement).focus(); }}><X size={16} /></button>}

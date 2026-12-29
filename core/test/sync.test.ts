@@ -403,6 +403,9 @@ describe('sync', () => {
       // Like two dates: the later one.
       ['', 'Deadline @2026-12-25', 'Deadline @2026-12-27', 'Deadline @2026-12-27'],
       ['Ask Ana', 'Ask Ana\nDeadline @2026-12-25', 'Ask Ana\nDeadline @2026-12-27', 'Ask Ana\nDeadline @2026-12-27'],
+      ['Work @2026-12-23', 'Work @2026-12-23\nDeadline @2026-12-28', 'Work @2026-12-24\nDeadline @2026-12-26', 'Work @2026-12-24\nDeadline @2026-12-28'],
+      ['Ask Ana\nDeadline @2026-12-25', 'Ask Ana', 'Ask Ana\nDeadline @2026-12-25\nCall Bob', 'Ask Ana\nCall Bob'],
+      ['Ask Ana\nDeadline @2026-12-25', 'Ask Ana', 'Ask Ana\nDeadline @2026-12-27', 'Ask Ana\nDeadline @2026-12-27'],
     ] as const) {
       const { a, b } = pair();
       const id = add(a, 'Pay');
@@ -418,6 +421,16 @@ describe('sync', () => {
         settle(a, b);
       }
     }
+    // One Undo takes a deadline back, and leaves what came below it meanwhile.
+    const { a, b } = pair();
+    const id = add(a, 'Pay');
+    a.outline.run([{ t: 'text', id, f: 'note', base: '', v: 'Deadline @2026-12-25' }]);
+    settle(a, b);
+    b.outline.run([{ t: 'text', id, f: 'note', base: 'Deadline @2026-12-25', v: 'Deadline @2026-12-25\nCall Ana' }]);
+    settle(a, b);
+    a.outline.undo();
+    settle(a, b);
+    for (const d of [a, b]) expect(d.outline.get(id)!.note).toBe('Call Ana');
   });
 
   it('does not make loops when two devices move bullets into each other', () => {

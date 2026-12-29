@@ -362,9 +362,9 @@ test('a deadline survives what is written in the note next to it, also on anothe
   await expect(note).toHaveValue(`Do Ask Ana\nDeadline @${day(2)}`);
   await synced(app);
 
-  // While the box is open here, another device chooses an earlier one. The later one stays, as with any two dates.
+  // While the box is open here, another device chooses a later one. That stays, as with any two dates, and there is nothing to undo.
   await sheet(app).getByRole('button', { name: 'Today' }).click();
-  await deadline.fill(day(4));
+  await deadline.fill(day(1));
   const other = await device();
   await bullet(other, 'Pay the taxes').locator('.note .date').click();
   await other.getByLabel('Deadline', { exact: true }).fill(day(3));
@@ -372,10 +372,11 @@ test('a deadline survives what is written in the note next to it, also on anothe
   await synced(other);
   await expect(note).toHaveValue(`Do Ask Ana\nDeadline @${day(3)}`);
   await dates.getByRole('button', { name: 'Save' }).click();
+  await expect(dates).toHaveCount(0);
+  await expect(app.locator('.toast')).toHaveCount(0);
   await app.keyboard.press('Escape');
-  await expect(app.locator('.entry .what')).toHaveText(/Deadline /);
   await app.evaluate(() => { location.hash = '#/'; });
-  await expect.poll(async () => (await outlineOf(app))[1]).toBe(`Pay the taxes @${day()} | Do Ask Ana\nDeadline @${day(4)}`);
+  await expect.poll(async () => (await outlineOf(app))[1]).toBe(`Pay the taxes @${day()} | Do Ask Ana\nDeadline @${day(3)}`);
   await caretIn(app, 'Pay the taxes');
   expect(await heard()).toMatch(/^To-do, Today, Deadline /);
 });

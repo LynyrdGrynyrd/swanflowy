@@ -352,7 +352,7 @@ type Words = Pick<Node, 'text' | 'note'>;
 /** By when it has to be finished is a line of its own in the note, "Deadline @2026-12-25", without a time. */
 export function isDeadline(node: Words, due: Due): boolean {
   return due.field === 'note' && !due.repeat && due.date.length === 10 &&
-    (due.end === node.note.length || node.note[due.end] === '\n') && /(?:^|\n)Deadline $/.test(node.note.slice(0, due.start));
+    /^ *(?:\n|$)/.test(node.note.slice(due.end)) && /(?:^|\n)Deadline $/.test(node.note.slice(0, due.start));
 }
 
 export const deadlineIn = (node: Words): Due | undefined =>
@@ -361,11 +361,12 @@ export const deadlineIn = (node: Words): Due | undefined =>
 /** The note with another deadline, or (null) without one. */
 export function withDeadline(note: string, day: string | null): string {
   const now = deadlineIn({ text: '', note });
-  if (!now) return day ? [note.trimEnd(), `Deadline @${day}`].filter(Boolean).join('\n') : note;
+  if (!now) return day ? `${note.trim() && note.replace(/\n?$/, '\n')}Deadline @${day}` : note;
   if (day) return `${note.slice(0, now.start)}@${day}${note.slice(now.end)}`;
   // The line goes with one of the line breaks around it.
   const start = note.lastIndexOf('\n', now.start);
-  return start < 0 ? note.slice(now.end + 1) : note.slice(0, start) + note.slice(now.end);
+  const below = note.slice(now.end).replace(/^ *\n?/, '');
+  return start < 0 ? below : note.slice(0, start) + (below && `\n${below}`);
 }
 
 /** The day to work on something can change without moving its deadline. */
