@@ -51,6 +51,8 @@ async function connect(page: Page, ticked = 'Allow') {
   await page.getByRole('link', { name: 'Back to Swanflowy' }).click();
   await part(page, 'Google');
   await expect(page.getByRole('button', { name: 'Disconnect' })).toBeVisible();
+  // The rest of the app hears of it with the next answer about the appointments, which can take a moment.
+  await expect.poll(() => stored(page)).toContain('"adds"');
 }
 
 test('after signing in with Google, people are found with @, and their number, mail and birthday are at hand', async ({ app, server, google }) => {
