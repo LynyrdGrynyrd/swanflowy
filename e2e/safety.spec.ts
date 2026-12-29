@@ -678,7 +678,8 @@ withRoutes('words that only the server got before the page went away come once, 
   await expectOutline(other, 'Known\nMilk');
   await app.reload();
   await expectOutline(app, 'Known\nMilk');
-  await app.unroute('**/api/sync');
+  // One can be on its way.
+  await app.unrouteAll({ behavior: 'wait' });
   await app.locator('.sync').click();
   await synced(app);
   await expect.poll(() => left(app)).toBe(0);
