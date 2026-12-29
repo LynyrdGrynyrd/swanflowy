@@ -1,5 +1,6 @@
 import { openDB, unwrap, wrap, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
-import { DAY, type Change, type Node, type Pending, type Snapshot } from '@swanflowy/core';
+import { DAY, newId, type Change, type Node, type Pending, type Snapshot } from '@swanflowy/core';
+import { forget, forgetAll, leave, left } from './left.ts';
 
 export interface StoredBlob {
   hash: string;
@@ -45,7 +46,11 @@ export class Disk {
   private db: IDBPDatabase<Schema> | null = null;
   private connecting: Promise<IDBPDatabase<Schema>> | null = null;
   private last: Promise<unknown> = Promise.resolve();
-  private writing = 0;
+  /** Edits on their way to the database. */
+  private unsaved = new Map<string, Pending>();
+  private readonly page = newId();
+  /** Those among them that this page left behind the last time, as they were. */
+  private kept = new Map<string, Pending>();
   /** Something was not written. After that single changes are no use any more, only everything. */
   private behind = false;
   private again = false;
@@ -64,7 +69,24 @@ export class Disk {
   static async open(): Promise<Disk> {
     const disk = new Disk();
     await disk.connect();
+    addEventListener('pagehide', () => disk.leave());
+    // A phone can end an app or a tab that is out of sight without another word.
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') disk.leave(); });
     return disk;
+  }
+
+  private leave(): void {
+    if (this.stopped) return;
+    // What is gone from there since then, another page has stored or sent. Behind the Back button this one does not hear of it.
+    const still = new Set(left().map((p) => p.op.op));
+    for (const [id, p] of this.kept) if (this.unsaved.get(id) === p && !still.has(id)) this.unsaved.delete(id);
+    if (this.unsaved.size && leave(this.page, [...this.unsaved.values()])) this.kept = new Map(this.unsaved);
+  }
+
+  /** The database or the server has these: when this page goes, it need not leave them behind. */
+  forget(ids: string[]): void {
+    for (const id of ids) this.unsaved.delete(id);
+    if (ids.length) forget(ids);
   }
 
   private connect(): Promise<IDBPDatabase<Schema>> {
@@ -101,8 +123,9 @@ export class Disk {
     return (await this.connect()).getAll('ops');
   }
 
+  /** Also of those that a page left behind. */
   async journalKeys(): Promise<string[]> {
-    return (await this.connect()).getAllKeys('ops');
+    return [...await (await this.connect()).getAllKeys('ops'), ...left().map((p) => p.op.op)];
   }
 
   async load(): Promise<Snapshot> {
@@ -161,7 +184,7 @@ export class Disk {
 
   /** A reload can cancel a queued edit even after all its requests have been handed to IndexedDB. */
   get savingEdits(): boolean {
-    return !this.stopped && (this.writing > 0 || this.behind);
+    return !this.stopped && (this.unsaved.size > 0 || this.behind);
   }
 
   /**
@@ -171,6 +194,10 @@ export class Disk {
   save(change: Change): void {
     if (this.stopped) return;
     if (change.clearRows) this.reupload = true;
+    this.forget(change.delOps);
+    // As they are now: more typing changes an edit that was not sent yet.
+    const edits = change.putOps.map((p) => ({ ...p }));
+    for (const p of edits) this.unsaved.set(p.op.op, p);
     if (this.behind || !this.db) this.catchUp();
     else this.last = writeBatch(this.db, (tx) => {
       const ops = unwrap(tx.objectStore('ops'));
@@ -184,11 +211,9 @@ export class Disk {
       // Hand off a keystroke immediately. With an explicit commit Firefox can keep a
       // partial batch if a later request fails, so let the browser commit batches.
       if (change.putOps.length + change.delOps.length === 1) tx.commit?.();
-    }, { durability: 'relaxed' }).catch((error: unknown) => this.failed(error));
-    if (change.putOps.length) {
-      this.writing++;
-      void this.last.finally(() => { this.writing--; });
-    }
+    }, { durability: 'relaxed' }).then(() => {
+      this.forget(edits.filter((p) => this.unsaved.get(p.op.op) === p).map((p) => p.op.op));
+    }).catch((error: unknown) => this.failed(error));
     if (change.clearRows) void this.reuploadAll();
   }
 
@@ -227,6 +252,7 @@ export class Disk {
         });
       }
       this.behind = false;
+      this.forget([...this.unsaved.keys()]);
       this.failures = 0;
       this.onRecovered();
     })().catch((error: unknown) => {
@@ -295,6 +321,7 @@ export class Disk {
     await this.last;
     const tx = (await this.connect()).transaction(['nodes', 'ops', 'meta', 'blobs'], 'readwrite');
     await Promise.all([...(['nodes', 'ops', 'meta', 'blobs'] as const).map((s) => tx.objectStore(s).clear()), tx.done]);
+    forgetAll();
   }
 
   // ---- attachments ----------------------------------------------------------

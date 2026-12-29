@@ -79,8 +79,9 @@ test('the keys go from cell to cell', async ({ app }) => {
   expect(await focusedText(app)).toBe('2|');
   await press(app, 'ArrowDown');
   expect(await focusedText(app)).toMatch(/^L?\|?ater\|?$/);
-  await caretIn(app, 'Later', 0);
-  await press(app, 'ArrowUp');
+  // With a key, as the arrows go on in the column that they set out from.
+  await caretIn(app, 'Later', 1);
+  await press(app, 'ArrowLeft', 'ArrowUp');
   expect(await focusedText(app)).toMatch(/^\|?M\|?ilk$/);
   await press(app, 'ArrowUp', 'ArrowUp', 'ArrowUp');
   expect(await focusedText(app)).toMatch(/^\|?F?\|?ood\|?$/);
@@ -188,6 +189,56 @@ test('columns come and go, and a cell that is deleted leaves its place', async (
   await expectOutline(app, 'Or the market');
 });
 
+test('joining two cells on the page of their row leaves the others in their columns', async ({ app }) => {
+  await food(app);
+  await menu(app, 'Where', 'Add column');
+  await app.keyboard.type('Open');
+  await caretIn(app, 'Bakery');
+  await press(app, 'Tab');
+  await app.keyboard.type('Late');
+  await bullet(app, 'Bread').locator('> .line .bullet').click();
+  await expect(app.locator('.title .text')).toHaveText('Bread');
+  await caretIn(app, '3');
+  await press(app, 'Delete');
+  await expect.poll(() => focusedText(app)).toBe('3|Bakery');
+  await app.goBack();
+  await expectCells(app, 'What, Price, Where, Open', 'Bread, 3Bakery, , Late', 'Milk, 2, ·, ·');
+});
+
+test('what was cut is pasted with its words into the row where it was mirrored, also when that is empty by now', async ({ app }) => {
+  await food(app);
+  await caretIn(app, 'Later');
+  await press(app, 'Enter');
+  await app.keyboard.type('Eggs');
+  await caretIn(app, 'Milk');
+  await press(app, 'Enter');
+  await app.keyboard.type('((Eggs');
+  await press(app, 'Enter');
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', 'Milk, 2, ·', 'Eggs, ·, ·');
+  await caretIn(app, 'Later');
+  await press(app, 'ArrowDown', 'Escape', 'ControlOrMeta+x');
+  await expectOutline(app, 'Food\nLater');
+  await caretIn(app, 'Eggs');
+  await press(app, 'ControlOrMeta+a', 'Backspace', 'ControlOrMeta+v');
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', 'Milk, 2, ·', 'Eggs, ·, ·');
+  await synced(app);
+  await expect(app.getByText('The original is in the trash')).toHaveCount(0);
+});
+
+test('an empty row between two others', async ({ app }) => {
+  await food(app);
+  await menu(app, 'Bakery', 'Add row');
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', ', ·, ·', 'Milk, 2, ·');
+  await app.keyboard.type('Eggs');
+  await press(app, 'Tab');
+  await app.keyboard.type('4');
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', 'Eggs, 4, ·', 'Milk, 2, ·');
+  await menu(app, 'What', 'Add row');
+  await expectCells(app, 'What, Price, Where', ', ·, ·', 'Bread, 3, Bakery', 'Eggs, 4, ·', 'Milk, 2, ·');
+  await press(app, 'ControlOrMeta+z');
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', 'Eggs, 4, ·', 'Milk, 2, ·');
+});
+
 test('whole rows are moved, by the keys and by their dot', async ({ app }) => {
   await food(app);
   const [up, down] = process.platform === 'darwin' ? ['Meta+Shift+ArrowUp', 'Meta+Shift+ArrowDown'] : ['Alt+Shift+ArrowUp', 'Alt+Shift+ArrowDown'];
@@ -258,6 +309,84 @@ test('dragging across a table selects cells of a row, or whole rows, and copies 
   await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', 'Milk, 2, ·');
   await press(app, 'Backspace');
   await expectCells(app, 'What, Price, Where');
+});
+
+test('a column changes places with the one beside it', async ({ app }) => {
+  await food(app);
+  await menu(app, 'Price', 'Move column right');
+  await expectCells(app, 'What, Where, Price', 'Bread, Bakery, 3', 'Milk, , 2');
+  await expect.poll(() => focusedText(app)).toBe('Price|');
+  // The first one has the rows themselves, so nothing goes in front of it.
+  await bullet(app, 'Bakery').locator('> .line').hover();
+  await bullet(app, 'Bakery').locator('> .line .more').click();
+  await app.getByRole('menuitem', { name: 'More…' }).click();
+  await expect(app.getByRole('menuitem', { name: 'Move column right' })).toBeVisible();
+  await expect(app.getByRole('menuitem', { name: 'Move column left' })).toHaveCount(0);
+  await press(app, 'Escape');
+  await menu(app, '3', 'Move column left');
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', 'Milk, 2, ');
+  await press(app, 'ControlOrMeta+z', 'ControlOrMeta+z');
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', 'Milk, 2, ·');
+});
+
+test('a copied column fills the cells from the caret down', async ({ app }) => {
+  const column = (...texts: string[]) => `<table><tbody>${texts.map((t) => `<tr><td>${t}</td></tr>`).join('')}</tbody></table>`;
+  await food(app);
+  await caretIn(app, '3');
+  await paste(app, '4\n\n6\n7', column('4', '', '6', '7'));
+  await expectCells(app, 'What, Price, Where', 'Bread, 4, Bakery', 'Milk, , ·', ', 6, ·', ', 7, ·');
+  await expect.poll(() => focusedText(app)).toBe('7|');
+  await app.getByRole('button', { name: 'Undo' }).first().click();
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', 'Milk, 2, ·');
+  // Also where a row has no such cell yet.
+  await caretIn(app, 'Bakery');
+  await paste(app, 'Shop\nFarm', column('Shop', 'Farm'));
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Shop', 'Milk, 2, Farm');
+  // A row that is there twice gets its cell once.
+  await menu(app, 'Milk', 'Mirror to');
+  await app.getByRole('combobox').fill('Food');
+  await app.keyboard.press('Enter');
+  await expectCells(app, 'Milk, 2, Farm', 'What, Price, Where', 'Bread, 3, Shop', 'Milk, 2, Farm');
+  await bullet(app, 'Milk').first().locator('> .line .text').click();
+  await press(app, process.platform === 'darwin' ? 'Meta+Shift+ArrowDown' : 'Alt+Shift+ArrowDown');
+  await expectCells(app, 'What, Price, Where', 'Milk, 2, Farm', 'Bread, 3, Shop', 'Milk, 2, Farm');
+  await menu(app, 'Where', 'Add column');
+  await expect.poll(() => focusedText(app)).toBe('|');
+  await paste(app, 'a\nb\nc\nd', column('a', 'b', 'c', 'd'));
+  await expectCells(app, 'What, Price, Where, a', 'Milk, 2, Farm, b', 'Bread, 3, Shop, c', 'Milk, 2, Farm, b');
+  // Outside of a table it is a list.
+  await caretIn(app, 'Later');
+  await paste(app, 'Soap\nSalt', column('Soap', 'Salt'));
+  await expectOutline(app, `
+    Food
+    Later
+    Soap
+    Salt
+  `);
+});
+
+test('a table of one column that is copied here stays rows, with their notes', async ({ app }) => {
+  await write(app, `
+    Food
+      What
+        Price
+      Bread
+        3
+    List
+      Eggs
+      Salt
+  `);
+  await menu(app, 'Food', 'Show as table');
+  await caretIn(app, 'Eggs');
+  await press(app, 'Shift+Enter');
+  await app.keyboard.type('six');
+  await menu(app, 'List', 'Show as table');
+  await caretIn(app, 'List');
+  await press(app, ...Array<string>(4).fill('Backspace'), 'Escape', 'ControlOrMeta+c');
+  await caretIn(app, '3');
+  await press(app, 'ControlOrMeta+v');
+  await expect.poll(async () => (await cells(app)).slice(0, 4)).toEqual(['What, Price', 'Bread, 3', 'Eggs, ·', 'Salt, ·']);
+  await expect(bullet(app, 'Eggs').first().locator('.note')).toHaveText('six');
 });
 
 test('a table from a spreadsheet or a web page', async ({ app }) => {

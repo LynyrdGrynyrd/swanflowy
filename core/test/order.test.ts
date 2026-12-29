@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { blankNode, fromText, insertTrees, isOrder, mirror, moveTo, orderAfter, outdent, Outline, readOp, remove, restore, ROOT, shift, toCopy, toText } from '../src/index.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { blankNode, bringBack, fromOpml, fromText, insertTrees, isOrder, mirror, moveTo, orderAfter, outdent, Outline, purge, readOp, remove, restore, ROOT, shift, toCopy, toOpml, toText } from '../src/index.ts';
 import { MemoryServer, settle } from './memory-server.ts';
 
 function example(letters = 'AB') {
@@ -11,6 +11,124 @@ function example(letters = 'AB') {
 }
 const names = (o: Outline) => o.children(ROOT).map((id) => o.get(id)!.text).join('');
 const insert = (o: Outline, after: string, text: string) => insertTrees(o, [...text].map((text) => ({ text, children: [] })), ROOT, after);
+
+describe('cutting and pasting', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  /** Cuts, then pastes at the end of a list, or says that only new ones are possible. */
+  function plan(text: string) {
+    const o = new Outline();
+    o.run(insertTrees(o, fromText(text), ROOT, null).drafts, { undo: false });
+    const find = (name: string) => [...o.walk()].find((n) => n.text === name)!.id;
+    const cut = (...ids: string[]) => {
+      const trees = fromOpml(toOpml(o, ids));
+      vi.advanceTimersByTime(10);
+      o.run(remove(o, ids));
+      const at = Date.now();
+      vi.advanceTimersByTime(10);
+      return (to: string, edited?: string) => {
+        const back = bringBack(o, trees, to, o.children(to).at(-1) ?? null, at, edited);
+        if (back) o.run(back.drafts);
+        return back?.ids ?? null;
+      };
+    };
+    return { o, find, cut, shown: () => toText(o, o.children(ROOT)) };
+  }
+  const HOME = '- Trip\n  - Pack\n    - Coat\n  - Pay\n  - Hotel\n- Home';
+
+  it('brings the same bullets to another place, once', () => {
+    const { o, find, cut, shown } = plan(HOME);
+    const [trip, pack, hotel, home] = ['Trip', 'Pack', 'Hotel', 'Home'].map(find) as [string, string, string, string];
+    const pasteTo = cut(pack, hotel);
+    expect(pasteTo(home)).toEqual([pack, hotel]);
+    const pasted = '- Trip\n  - Pay\n- Home\n  - Pack\n    - Coat\n  - Hotel';
+    expect(shown()).toBe(pasted);
+    expect(pasteTo(home)).toBeNull();
+    o.undo();
+    expect([shown(), o.trash().map((n) => n.id).sort()]).toEqual(['- Trip\n  - Pay\n- Home', [pack, hotel].sort()]);
+    o.undo();
+    expect([shown(), o.trash()]).toEqual([HOME, []]);
+    o.redo();
+    o.redo();
+    expect(shown()).toBe(pasted);
+    // Out of the trash by another way, they are somewhere already.
+    const again = cut(trip);
+    o.run(restore(o, trip));
+    expect(again(home)).toBeNull();
+  });
+
+  it('does not when they are gone for good, or would go into themselves', () => {
+    const { o, find, cut } = plan(HOME);
+    const [pack, coat, home] = [find('Pack'), find('Coat'), find('Home')];
+    o.run(mirror(o, pack, home, null).drafts, { undo: false });
+    const copy = o.children(home)[0]!;
+    // Its original is still where it was.
+    expect(cut(copy)(coat)).toBeNull();
+    o.undo();
+    // This one lives on in the place of its mirror.
+    expect(cut(pack)(coat)).toBeNull();
+    o.undo();
+    const pasteTo = cut(find('Trip'));
+    o.run(purge(o, find('Home')), { undo: false });
+    o.run(purge(o, o.trash()[0]!.id), { undo: false });
+    expect(pasteTo(ROOT)).toBeNull();
+  });
+
+  it('does not after they were deleted once more, nor while their words are edited', () => {
+    const { o, find, cut, shown } = plan(HOME);
+    const [trip, coat, home] = [find('Trip'), find('Coat'), find('Home')];
+    const pasteTo = cut(trip);
+    expect(pasteTo(home)).toEqual([trip]);
+    o.run([{ t: 'text', id: coat, f: 'text', base: 'Coat', v: 'Raincoat' }]);
+    o.run(remove(o, [trip]));
+    expect(pasteTo(home)).toBeNull();
+    for (let i = 0; i < 4; i++) o.undo();
+    expect(shown()).toBe(HOME);
+    o.run(mirror(o, coat, home, null).drafts);
+    const before = shown();
+    expect(cut(trip)(ROOT, coat)).toBeNull();
+    o.undo();
+    expect(shown()).toBe(before);
+    // Nor from a list that is deleted by now.
+    const last = cut(coat);
+    o.run(remove(o, [home]));
+    expect(last(trip)).toBeNull();
+  });
+
+  it('puts them where they are pasted also when they shared their position with another', () => {
+    const o = example();
+    const trees = fromOpml(toOpml(o, ['A']));
+    o.run(remove(o, ['A']));
+    // This gives the other one a position of its own.
+    o.run(insert(o, 'L', 'C').drafts);
+    o.run(insert(o, 'B', 'D').drafts);
+    o.run(bringBack(o, trees, 'R', null, o.get('A')!.deleted!)!.drafts);
+    expect([names(o), o.children('R')]).toEqual(['LCBDR', ['A']]);
+  });
+
+  it('leaves mirrors as they were, of one that is cut and of one inside of it', () => {
+    const { o, find, cut, shown } = plan(HOME);
+    const [trip, pack, pay, home] = ['Trip', 'Pack', 'Pay', 'Home'].map(find) as [string, string, string, string];
+    o.run(mirror(o, pay, home, null).drafts, { undo: false });
+    o.run(mirror(o, pack, home, null).drafts, { undo: false });
+    const mirrors = [...o.children(home)];
+    const before = shown();
+    expect(cut(pack)(ROOT)).toEqual([pack]);
+    expect(o.children(home)).toEqual(mirrors);
+    expect(o.children(ROOT)).toEqual([trip, home, pack]);
+    o.undo();
+    o.undo();
+    expect(shown()).toBe(before);
+    // The ones inside go back between the others.
+    expect(cut(trip)(ROOT)).toEqual([trip]);
+    expect(o.children(home)).toEqual(mirrors);
+    expect(o.children(trip).map((id) => o.get(id)!.text)).toEqual(['Pack', 'Pay', 'Hotel']);
+    expect(o.trash()).toEqual([]);
+    // A mirror stays one.
+    expect(cut(mirrors[0]!)(ROOT)).toEqual([mirrors[0]]);
+    expect(o.get(mirrors[0]!)!.mirrorOf).toBe(pack);
+  });
+});
 
 describe('siblings with identical positions', () => {
   it('leaves planning read-only and inserts in the chosen gap', () => {

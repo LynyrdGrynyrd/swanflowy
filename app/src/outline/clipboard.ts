@@ -1,9 +1,9 @@
 import { fromOpml, fromText, markOf, oneLine, toList, toOpml } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { isTyping } from '../keys.ts';
-import { live, selectedRows } from '../screen.ts';
+import { live, placeOf, selectedRows } from '../screen.ts';
 import { openBox, toast, ui } from '../ui.ts';
-import { attachFiles, pasteTrees, removeRows, replaceText, textOf } from './actions.ts';
+import { attachFiles, fillDown, pasteTrees, removeSelected, replaceText, textOf } from './actions.ts';
 import { caretIn } from './caret.ts';
 import { rowAt, spotOf, type Area } from './spot.ts';
 import { fromWebPage } from './webpage.ts';
@@ -20,10 +20,16 @@ export function attachClipboard({ on, signal }: Area) {
     e.clipboardData?.setData('text/plain', textOf(rows));
     e.clipboardData?.setData('text/html', toList(outline, rows.map((r) => r.id)));
     // For pasting here: with attachments and all. A copy does not go into the sidebar once more.
-    const opml = toOpml(outline, rows.map((r) => r.id));
-    e.clipboardData?.setData(OPML, e.type === 'cut' ? opml : opml.replaceAll(' _starred="true"', ''));
-    if (e.type === 'cut') removeRows(rows);
-    else toast(`Copied ${rows.length} bullet${rows.length > 1 ? 's' : ''}`, undefined, 2000);
+    let opml = toOpml(outline, rows.map((r) => r.id));
+    if (e.type === 'cut') {
+      removeSelected(rows);
+      // By that time, pasting finds what went into the trash just now.
+      opml = opml.replace('<body>', `<body cut="${outline.trash(true)[0]?.deleted}">`);
+    } else {
+      opml = opml.replaceAll(' _starred="true"', '');
+      toast(`Copied ${rows.length} bullet${rows.length > 1 ? 's' : ''}`, undefined, 2000);
+    }
+    e.clipboardData?.setData(OPML, opml);
   };
   document.addEventListener('copy', copy, { signal });
   document.addEventListener('cut', copy, { signal });
@@ -41,15 +47,19 @@ export function attachClipboard({ on, signal }: Area) {
     // Notes and code take the text as it is.
     const isLine = spot.field === 'text' && node.kind !== 'code';
     const opml = data.getData(OPML);
-    if (opml && isLine) return pasteTrees(spot.row, fromOpml(opml));
-    if (isLine && html.includes(markOf(text))) return pasteTrees(spot.row, fromText(text, false, true));
+    const caret = caretIn(spot.el);
+    if (opml && isLine) return pasteTrees(spot.row, fromOpml(opml), caret, Number(opml.match(/<body cut="(\d+)"/)?.[1]));
+    if (isLine && html.includes(markOf(text))) return pasteTrees(spot.row, fromText(text, false, true), caret);
     const isUrl = /^https?:\/\/\S+$/.test(text.trim());
-    const copied = isLine && !isUrl ? fromWebPage(html) : null;
+    const place = placeOf(spot.row);
+    const copied = isLine && !isUrl ? fromWebPage(html, place !== null) : null;
+    // Only what another program calls a column. One of our own can have notes and files, which a cell would not get.
+    const column = place && copied?.length === 1 && copied[0]!.view === 'table' && !copied[0]!.text && copied[0]!.children.every((t) => !t.children.length);
+    if (column) return fillDown(place, copied[0]!.children.map((t) => t.text ?? ''));
     // Part of a line goes into the line.
     const words = copied?.[0]?.text;
     const isPart = copied ? copied.length === 1 && !copied[0]!.children.length && !words?.includes('\n') : !text.trim().includes('\n');
-    if (isLine && !isPart) return pasteTrees(spot.row, copied ?? fromText(text, true));
-    const caret = caretIn(spot.el);
+    if (isLine && !isPart) return pasteTrees(spot.row, copied ?? fromText(text, true), caret);
     if (!(text || words) || !caret) return;
     const picked = node[spot.field].slice(caret.start, caret.end);
     if (isUrl && picked && !/[[\]\n]/.test(picked)) {

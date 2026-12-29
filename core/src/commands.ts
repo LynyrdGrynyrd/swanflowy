@@ -219,6 +219,15 @@ export function addColumn(o: Outline, table: string, column: number): Draft[] {
 export const removeColumn = (o: Outline, table: string, column: number): Draft[] =>
   removeAll(o, linesOf(o, table).flatMap((line) => o.children(line)[column - 1] ?? []));
 
+/** A column and the one after it change places. A row that has only the first of them gets a blank cell in front of it. */
+export const swapColumns = (o: Outline, table: string, column: number): Draft[] =>
+  linesOf(o, table).flatMap((line) => {
+    const cells = o.children(line);
+    const [cell, next] = cells.slice(column - 1);
+    const before = cells[column - 2] ?? null;
+    return next ? moveTo(o, [next], line, before) : cell ? insertTrees(o, [blankCell()], line, before).drafts : [];
+  });
+
 /** Puts a bullet where one of its mirrors is, so that it lives on there. */
 function takePlaceOf(o: Outline, node: Node, mirror: string, now: number): Draft[] {
   const place = o.get(mirror)!;
@@ -455,6 +464,45 @@ export function* preparingTrees(
   const orders = ordersAt(o, parent, after, roots.length, undefined, repairs);
   roots.forEach((node, i) => { node.order = orders[i]!; });
   return { drafts: repairs.length ? repairs.concat(drafts) : drafts, ids: roots.map((node) => node.id) };
+}
+
+/**
+ * What was cut `at` that time goes to another place. They are the same bullets, so links and mirrors still lead to them. One that lives
+ * on where a mirror of it was (see `remove`) comes back too. Null when that can't be: one was brought back already, would go into
+ * itself, or is `edited` in the same step.
+ */
+export function bringBack(o: Outline, trees: Tree[], parent: string, after: string | null, at: number, edited?: string): { drafts: Draft[]; ids: string[] } | null {
+  const drafts: Draft[] = [];
+  const trash = o.trash(true);
+  /** With an order it comes from somewhere else, and without one it is in its place already. */
+  const bring = ({ ref, children }: Tree, to: string, order: string | null): boolean => {
+    const id = ref!;
+    const node = o.get(id);
+    if (!node || o.contentId(id) === edited) return false;
+    if (order) {
+      const left = node.deleted ? node : !o.isDeleted(id) && trash.find((n) => n.mirrorOf === id && n.parent === node.parent && n.order === node.order);
+      if (!left || left.deleted !== at || !canMove(o, [id], parent)) return false;
+      // It moves while it is still deleted, see `restore`.
+      drafts.push({ t: 'move', id, parent: to, order }, { t: 'set', id: left.id, f: 'deleted', v: null });
+    }
+    const own = children.map((child) => o.get(child.ref!)).map((n) => (n?.parent === id ? n.order : null));
+    let last: string | null = null;
+    return children.every((child, i) => {
+      const next = own.slice(i).find(Boolean) ?? null;
+      if (last && next && last >= next) return false;
+      last = own[i] ?? orderBetween(last, next);
+      return bring(child, id, own[i] ? null : last);
+    });
+  };
+  const orders = ordersAt(o, parent, after, trees.length, undefined, drafts);
+  const ids = trees.map((tree, i) => {
+    if (tree.ref) return bring(tree, parent, orders[i]!) ? tree.ref : null;
+    const { children: _, ...init } = tree;
+    const { id, draft } = create(parent, orders[i]!, init);
+    drafts.push(draft);
+    return id;
+  });
+  return ids.includes(null) ? null : { drafts, ids: ids as string[] };
 }
 
 /** Copy of a bullet with everything under it, ready for insertTrees. */

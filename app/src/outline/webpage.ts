@@ -17,9 +17,9 @@ interface Run {
 
 /**
  * What was copied from a web page or a document, as bullets: lists stay nested, what is below a heading goes into it,
- * and links and formatting stay. Null when the plain text says it all.
+ * and links and formatting stay. Null when the plain text says it all. For a cell, a single column is a table as well.
  */
-export function fromWebPage(html: string): Tree[] | null {
+export function fromWebPage(html: string, forCell = false): Tree[] | null {
   if (!html) return null;
   // Nothing in such a document runs or is fetched.
   const { body } = new DOMParser().parseFromString(html, 'text/html');
@@ -35,6 +35,8 @@ export function fromWebPage(html: string): Tree[] | null {
   let headings: { level: number; list: Tree[] }[] = [];
   let line: Run[] = [];
   let kind: Kind = 'bullet';
+  /** The next number in a list that has them. */
+  const numbers = new Map<HTMLOListElement, number>();
   /** In a row of a table everything is one line. */
   let inRow = false;
 
@@ -111,8 +113,14 @@ export function fromWebPage(html: string): Tree[] | null {
       endLine();
       item = null;
       ({ list, headings } = outside);
+      const from = node.parentElement;
       // Nothing but another list in it.
       if (!tree.text) list.splice(list.indexOf(tree), 1, ...tree.children);
+      else if (from instanceof HTMLOListElement && from.childElementCount > 1 && ![from.style, style].some((s) => s?.listStyleType === 'none')) {
+        const n = (node as HTMLLIElement).value || (numbers.get(from) ?? from.start);
+        tree.text = `${n}. ${tree.text}`;
+        numbers.set(from, n + 1);
+      }
     } else if ((tag === 'UL' || tag === 'OL') && node.parentElement?.matches('ul, ol') && list.length && !inRow) {
       // Not how it should be, but how Google and others nest their lists.
       endLine();
@@ -126,7 +134,7 @@ export function fromWebPage(html: string): Tree[] | null {
       all(node, marks, href);
       endLine();
       kind = 'bullet';
-    } else if (tag === 'TABLE' && !inRow && isGrid(node)) {
+    } else if (tag === 'TABLE' && !inRow && isGrid(node, forCell)) {
       endLine();
       const { caption, rows } = node as HTMLTableElement;
       const children = [...rows].map((row) => {
@@ -168,9 +176,9 @@ const isPlainRow = (row: Element) =>
   [...row.children].every((cell) => !cell.querySelector('ul, ol, table, pre, h1, h2, h3, h4, h5, h6') && cell.querySelectorAll('p, div').length < 2);
 
 /** One with rows and columns. A cell across several rows has no place in a table of ours. */
-function isGrid(table: Element): boolean {
+function isGrid(table: Element, forCell: boolean): boolean {
   const rows = [...(table as HTMLTableElement).rows];
-  return rows.length > 1 && rows.some((row) => row.cells.length > 1) && rows.every((row) => isPlainRow(row) && [...row.cells].every((cell) => cell.rowSpan === 1));
+  return rows.length > 1 && (forCell || rows.some((row) => row.cells.length > 1)) && rows.every((row) => isPlainRow(row) && [...row.cells].every((cell) => cell.rowSpan === 1));
 }
 
 const styled = (style: CSSStyleDeclaration) => [

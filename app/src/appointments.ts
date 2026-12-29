@@ -40,7 +40,7 @@ function forgetHere() {
 const withoutBirthdays = <T extends Appointments | null | undefined>(last: T) =>
   last && { ...last, calendars: last.calendars.filter((c) => c.id !== BIRTHDAYS), appointments: last.appointments.filter((a) => a.calendar !== BIRTHDAYS) };
 
-export function keep(last: Appointments | null) {
+function keep(last: Appointments | null) {
   known.set({ last });
   // Unlike setMeta, this writes nothing any more once another tab has signed out.
   void disk.changeMeta('appointments', () => last ?? undefined).catch(() => {});

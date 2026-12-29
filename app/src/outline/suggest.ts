@@ -141,10 +141,11 @@ export function updateSuggest(spot: Spot | null) {
     if (typed && hasContacts()) {
       const found = contacts?.offers(typed, items);
       const toItem = (it: { label: string; detail?: string }): Suggestion => ({ ...it, isPerson: true, pick: put(from, it.label) });
-      complete ||= !!found?.isWhole;
-      if (found) items.push(...found.people.map(toItem));
+      if (found) {
+        complete ||= found.isWhole;
+        items.push(...found.people.map(toItem));
       // The first time they come a moment later. The list may be closed or another one by then, and the caret somewhere else.
-      else void import('../contacts.ts').then(async (it) => {
+      } else void import('../contacts.ts').then(async (it) => {
         contacts = it;
         if (!await it.ready() || activeSpot()?.el !== el || caretIn(el)?.start !== at || outline.get(row.cid)?.[field] !== text) return;
         const { items: open, chosen } = suggest.get();

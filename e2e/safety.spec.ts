@@ -3,11 +3,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { Outline, ROOT } from '@swanflowy/core';
-import { attach, bullet, caretIn, choose, exchange, expect, expectOutline, HERE, menu, outlineOf, part, PASSWORD, synced, test, withFiles, write } from './fixtures.ts';
+import { attach, bullet, caretIn, choose, exchange, expect, expectOutline, HERE, holdWrites, menu, outlineOf, part, PASSWORD, synced, test, withFiles, write } from './fixtures.ts';
 
 const withRoutes = test.extend({ webkitProfile: 'routes' });
 
 const attachNotes = (app: Page, text: string, buffer = Buffer.from('hello')) => attach(app, text, { name: 'notes.txt', mimeType: 'text/plain', buffer });
+/** The bullets in the database of this device. The answer waits for everything that was written before. */
+const stored = (app: Page) => app.evaluate(() => new Promise<string[]>((done, fail) => {
+  const open = indexedDB.open('swanflowy');
+  open.onerror = () => fail(open.error);
+  open.onsuccess = () => {
+    const nodes = open.result.transaction('nodes').objectStore('nodes').getAll();
+    nodes.onsuccess = () => { open.result.close(); done((nodes.result as { text: string }[]).map((n) => n.text)); };
+  };
+}));
 /** Starts again from what is stored on the device, without help from the server. */
 const restartOffline = async (app: Page) => {
   await app.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -303,11 +312,14 @@ test('signing out empties the device, also with another tab open', async ({ app 
   await second.goto(app.url());
   await expectOutline(second, all);
   await synced(second);
+  // From a page that was closed, when there was no room to store it since.
+  await second.evaluate(() => localStorage.setItem('swanflowy.left.closed', '[]'));
   await app.locator('aside').getByText('Settings').click();
   await part(app, 'Signed-in devices');
   await app.getByRole('button', { name: 'Sign out here' }).click();
   await app.getByRole('button', { name: 'Sign out', exact: true }).click();
   for (const page of [app, second]) await expect(page.locator('.welcome')).toBeVisible();
+  expect(await second.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('swanflowy.left.')))).toEqual([]);
   expect(await second.evaluate(() => new Promise((done, fail) => {
     const open = indexedDB.open('swanflowy');
     open.onerror = fail;
@@ -330,13 +342,14 @@ test('signing out empties the device, also with another tab open', async ({ app 
   `);
 });
 
-withRoutes('a closed tab can have saved more words under the same edit number', async ({ app, server }) => {
+for (const where of ['on the disk', 'beside a slow disk']) withRoutes(`a closed tab can have saved more words under the same edit number ${where}`, async ({ app, server }) => {
   await write(app, 'Train');
   await synced(app);
   const owner = await app.context().newPage();
   await owner.goto(app.url());
   await synced(owner);
   await app.context().route('**/api/sync', (r) => r.abort());
+  if (where !== 'on the disk') await holdWrites(owner);
   await caretIn(owner, 'Train');
   await owner.evaluate(() => {
     const send = BroadcastChannel.prototype.postMessage;
@@ -600,10 +613,291 @@ for (const messages of [true, false]) {
   });
 }
 
+/** Firefox writes an error when a page goes while a font is on its way, as right after another start. */
+async function restart(app: Page) {
+  await app.evaluate(() => document.fonts.ready.then(() => undefined));
+  await app.reload();
+}
+
+withRoutes('words that wait for a slow disk are still there when the page goes away', async ({ app, device }) => {
+  const other = await device();
+  await write(app, 'Known');
+  await synced(app);
+  await app.route('**/api/sync', (r) => r.abort());
+  await holdWrites(app);
+  await caretIn(app, 'Known');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('Waiting');
+  await expectOutline(app, 'Known\nWaiting');
+  // The app asks before it goes, where the browser lets it. Playwright answers at once that it may.
+  await app.reload();
+  await expectOutline(app, 'Known\nWaiting');
+  await restart(app);
+  await expectOutline(app, 'Known\nWaiting');
+  expect(await outlineOf(other)).toEqual(['Known']);
+  await app.unroute('**/api/sync');
+  await app.locator('.sync').click();
+  await synced(app);
+  for (const page of [app, other]) await expectOutline(page, 'Known\nWaiting');
+});
+
+/** A bullet that is on the screen, but neither on the device nor on the server. */
+async function unstored(app: Page, text: string) {
+  await app.route('**/api/sync', (r) => r.abort());
+  await holdWrites(app);
+  await caretIn(app, 'Known');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type(text);
+  await expect(bullet(app, text)).toBeVisible();
+}
+const show = (app: Page, state: 'hidden' | 'visible') => app.evaluate((state) => {
+  Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+}, state);
+/** How many pages left words behind that are not stored yet. */
+const left = (app: Page) => app.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('swanflowy.left.')).length);
+
+withRoutes('two tabs that go away together both leave their last words', async ({ app, device }) => {
+  const other = await device();
+  await write(app, 'Known');
+  await synced(app);
+  const second = await app.context().newPage();
+  await second.goto(app.url());
+  await synced(second);
+  await unstored(app, 'First');
+  await unstored(second, 'Second');
+  const url = app.url();
+  await Promise.all([app, second].map((page) => page.goto('about:blank')));
+  await app.goto(url);
+  await expect.poll(async () => (await outlineOf(app)).sort()).toEqual(['First', 'Known', 'Second']);
+  await app.unroute('**/api/sync');
+  await app.locator('.sync').click();
+  await synced(app);
+  for (const page of [app, other]) await expect.poll(async () => (await outlineOf(page)).sort()).toEqual(['First', 'Known', 'Second']);
+  await expect.poll(() => left(app)).toBe(0);
+});
+
+withRoutes('words that only the server got before the page went away come once, and do not come back later', async ({ app, device }) => {
+  const other = await device();
+  await write(app, 'Known');
+  await synced(app);
+  await unstored(app, 'Milk');
+  await app.unroute('**/api/sync');
+  await app.route('**/api/sync', async (r) => { await r.fetch(); await r.abort(); });
+  await app.locator('.sync').click();
+  await expectOutline(other, 'Known\nMilk');
+  await app.reload();
+  await expectOutline(app, 'Known\nMilk');
+  // One can be on its way.
+  await app.unrouteAll({ behavior: 'wait' });
+  await app.locator('.sync').click();
+  await synced(app);
+  await expect.poll(() => left(app)).toBe(0);
+  await caretIn(other, 'Milk', 0);
+  await other.keyboard.type('Oat ');
+  for (const page of [app, other]) await expectOutline(page, 'Known\nOat Milk');
+  await app.route('**/api/sync', (r) => r.abort());
+  await app.reload();
+  await expectOutline(app, 'Known\nOat Milk');
+});
+
+withRoutes('what a page left behind goes when the server has it', async ({ app }) => {
+  await write(app, 'Known');
+  await synced(app);
+  await app.route('**/api/sync', (r) => r.abort());
+  await caretIn(app, 'Known');
+  await app.keyboard.type(' better');
+  // Its page can go right after the database had it, and before it could tidy up.
+  await expect.poll(() => app.evaluate(() => new Promise<number>((done, fail) => {
+    const open = indexedDB.open('swanflowy');
+    open.onerror = () => fail(open.error);
+    open.onsuccess = () => {
+      const ops = open.result.transaction('ops').objectStore('ops').getAll();
+      ops.onsuccess = () => {
+        open.result.close();
+        if (ops.result.length) localStorage.setItem('swanflowy.left.closed', sessionStorage.kept = JSON.stringify(ops.result));
+        done(ops.result.length);
+      };
+    };
+  }))).toBe(1);
+  await app.unroute('**/api/sync');
+  await app.locator('.sync').click();
+  await synced(app);
+  expect(await left(app)).toBe(0);
+
+  // Another tab can hear just now, while this page starts, that the server has it.
+  await caretIn(app, 'Known better');
+  for (const _ of ' better') await app.keyboard.press('Backspace');
+  await expectOutline(app, 'Known');
+  await synced(app);
+  await app.addInitScript(() => {
+    localStorage.setItem('swanflowy.left.closed', sessionStorage.kept);
+    const { getAll } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.getAll = function (...args) {
+      localStorage.removeItem('swanflowy.left.closed');
+      return getAll.apply(this, args);
+    };
+  });
+  await app.route('**/api/sync', (r) => r.abort());
+  await app.reload();
+  await expectOutline(app, 'Known');
+});
+
+withRoutes('the last words show and sync when there is no room to store them', async ({ app, device }) => {
+  const other = await device();
+  await write(app, 'Known');
+  await synced(app);
+  await unstored(app, 'Waiting');
+  await app.addInitScript(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'ops') throw new DOMException('Disk full', 'QuotaExceededError');
+      return put.apply(this, args);
+    };
+  });
+  for (let i = 0; i < 2; i++) {
+    await restart(app);
+    await expectOutline(app, 'Known\nWaiting');
+    expect(await left(app)).toBeGreaterThan(0);
+  }
+  await app.unroute('**/api/sync');
+  await app.locator('.sync').click();
+  await expectOutline(other, 'Known\nWaiting');
+  await expect.poll(() => left(app)).toBe(0);
+});
+
+withRoutes('signing out keeps the last words of a tab that nobody heard of', async ({ app }) => {
+  await write(app, 'Known');
+  await synced(app);
+  const second = await app.context().newPage();
+  await second.goto(app.url());
+  await synced(second);
+  await second.evaluate(() => { BroadcastChannel.prototype.postMessage = () => {}; });
+  await unstored(second, 'Waiting');
+  await second.goto('about:blank');
+  await app.getByRole('link', { name: 'Settings' }).click();
+  await part(app, 'Signed-in devices');
+  await app.getByRole('button', { name: 'Sign out here' }).click();
+  await app.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(app.getByRole('alert')).toContainText('kept the copy in this browser');
+  await app.reload();
+  await app.getByRole('link', { name: 'Home' }).click();
+  await expectOutline(app, 'Known\nWaiting');
+});
+
+withRoutes('a page that comes back with the Back button and the one that took its words over do not disturb each other', async ({ app, device }) => {
+  const other = await device();
+  // Without locks a page is taken for closed when it does not answer. One behind the Back button does not, and hears nothing.
+  await app.context().addInitScript(() => {
+    Reflect.deleteProperty(Navigator.prototype, 'locks');
+    const { postMessage } = BroadcastChannel.prototype;
+    BroadcastChannel.prototype.postMessage = function (data) { if (!sessionStorage.asleep) postMessage.call(this, data); };
+    const on = Object.getOwnPropertyDescriptor(BroadcastChannel.prototype, 'onmessage')!;
+    Object.defineProperty(BroadcastChannel.prototype, 'onmessage', {
+      ...on, set(hear: (e: MessageEvent) => void) { on.set!.call(this, (e: MessageEvent) => sessionStorage.asleep || hear(e)); },
+    });
+  });
+  await app.reload();
+  await write(app, 'Known');
+  await synced(app);
+  await app.route('**/api/sync', (r) => r.abort());
+  await app.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'ops' && !sessionStorage.release) throw new DOMException('Disk full', 'QuotaExceededError');
+      return put.apply(this, args);
+    };
+  });
+  await caretIn(app, 'Known');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('Milk');
+  await expectOutline(app, 'Known\nMilk');
+  await show(app, 'hidden');
+  expect(await left(app)).toBe(1);
+  await app.evaluate(() => {
+    dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    sessionStorage.asleep = '1';
+  });
+  const next = await app.context().newPage();
+  await next.goto(app.url());
+  await expectOutline(next, 'Known\nMilk');
+  await caretIn(next, 'Milk', 0);
+  await next.keyboard.type('Oat ');
+  await expectOutline(other, 'Known\nOat Milk');
+  // It comes back, and goes away again before it can hear that the other one has seen to its words.
+  await expect.poll(() => left(app)).toBe(0);
+  await show(app, 'visible');
+  await show(app, 'hidden');
+  expect(await left(app)).toBe(0);
+  await app.evaluate(() => {
+    sessionStorage.release = '1';
+    delete sessionStorage.asleep;
+    dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  });
+  await caretIn(app, 'Milk');
+  await app.keyboard.type(' and tea');
+  await app.unroute('**/api/sync');
+  await show(app, 'visible');
+  for (const page of [app, next, other]) await expectOutline(page, 'Known\nOat Milk and tea');
+  await expect.poll(() => left(app)).toBe(0);
+});
+
+withRoutes('words that another tab got to the server are not left behind', async ({ app }) => {
+  await write(app, 'Known');
+  await synced(app);
+  const second = await app.context().newPage();
+  await second.goto(app.url());
+  await synced(second);
+  await second.evaluate(() => {
+    const ids: string[] = [];
+    const channel = new BroadcastChannel('swanflowy');
+    channel.onmessage = ({ data }) => { for (const p of data.ops ?? []) ids.push(p.op.op); };
+    Object.assign(window, { confirm: () => { channel.postMessage({ ops: [], confirmed: ids }); return ids.length; } });
+  });
+  await unstored(app, 'Milk');
+  const heard = app.evaluate(() => new Promise<void>((done) => {
+    new BroadcastChannel('swanflowy').onmessage = ({ data }) => { if (data.confirmed?.length) setTimeout(done); };
+  }));
+  expect(await second.evaluate(() => (window as unknown as { confirm: () => number }).confirm())).toBeGreaterThan(0);
+  await heard;
+  await show(app, 'hidden');
+  expect(await left(app)).toBe(0);
+});
+
+withRoutes('an edit that the server refused is kept as it is now, and not as it was when the page got out of sight', async ({ app }) => {
+  await write(app, 'Known');
+  await synced(app);
+  await app.route('**/api/sync', async (route) => {
+    const body = route.request().postDataJSON() as { ops: { op: string }[] };
+    const refused = body.ops.map((o) => o.op);
+    const response = await route.fetch({ postData: { ...body, ops: [] } });
+    await route.fulfill({ json: { ...await response.json(), refused, acked: refused } });
+  });
+  await holdWrites(app);
+  await caretIn(app, 'Known');
+  const answer = app.waitForResponse('**/api/sync');
+  await app.keyboard.insertText(' one');
+  await answer;
+  // The app says that it was refused only when it can read the database again.
+  await app.waitForTimeout(100);
+  await show(app, 'hidden');
+  expect(await left(app)).toBe(1);
+  await app.evaluate(() => { sessionStorage.release = '1'; });
+  await expect.poll(() => left(app)).toBe(0);
+  await app.evaluate(() => { delete sessionStorage.release; });
+  await holdWrites(app);
+  await app.keyboard.insertText(' two');
+  await expectOutline(app, 'Known one two');
+  await app.reload();
+  await expectOutline(app, 'Known one two');
+});
+
 withRoutes('edits wait for a server that is too old, and those it does not accept stay here', async ({ app, device }) => {
   const other = await device();
   await write(app, 'Known');
   await synced(app);
+  // The server has it, but this one will not be asked for it again.
+  await expect.poll(() => stored(app)).toEqual(['Known']);
   await app.route('**/api/status', (r) => r.fulfill({ json: { app: 'swanflowy', version: '0.1.0', setUp: true, signedIn: true } }));
   await app.reload();
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /server still runs version 0\.1\.0/);

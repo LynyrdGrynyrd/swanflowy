@@ -48,6 +48,7 @@ export function offers(typed: string, listed: readonly { label: string }[]): { p
   const { contacts } = known.get();
   if (!contacts) return;
   const all = NAME.test(typed) ? contactsLike(contacts, typed).map(({ name, mails, phones }) => ({ label: mentionOf(name), detail: (mails[0] ?? phones[0])?.value })) : [];
-  const people = all.filter(({ label }) => label !== `@${typed}`);
-  return { people: people.filter(({ label }) => !listed.some((it) => fold(it.label) === fold(label))).slice(0, MOST), isWhole: people.length < all.length };
+  const isWhole = all.some(({ label }) => label === `@${typed}`);
+  const people = all.filter(({ label }) => label !== `@${typed}` && !listed.some((it) => fold(it.label) === fold(label)));
+  return { people: people.slice(0, MOST), isWhole };
 }

@@ -74,6 +74,45 @@ test('Enter splits, Backspace joins', async ({ app }) => {
   expect(await focusedText(app)).toBe('|One twoThree');
 });
 
+test('Delete at the end joins what is below, also a to-do or a heading', async ({ app }) => {
+  await write(app, 'milk\neggs\nPlans\n\u00a0');
+  await menu(app, 'eggs', 'To-do');
+  await bullet(app, 'eggs').getByRole('checkbox').click();
+  await menu(app, 'Plans', 'Heading 1');
+  await caretIn(app, 'milk');
+  await app.keyboard.press('Delete');
+  await expect.poll(async () => (await outlineOf(app)).slice(0, 2)).toEqual(['milkeggs', 'Plans']);
+  expect(await focusedText(app)).toBe('milk|eggs');
+  await expect(app.locator('.rows').getByRole('checkbox')).toHaveCount(0);
+  await app.keyboard.press('ControlOrMeta+z');
+  await expect(bullet(app, 'eggs').getByRole('checkbox')).toBeChecked();
+  await caretIn(app, 'eggs');
+  await app.keyboard.press('Delete');
+  await expect.poll(async () => (await outlineOf(app))[1]).toBe('x eggsPlans');
+  await expect(bullet(app, 'eggsPlans').getByRole('checkbox')).toBeChecked();
+  // From below, Backspace still takes the box away first.
+  await caretIn(app, 'eggsPlans', 0);
+  await app.keyboard.press('Backspace');
+  await expect.poll(async () => (await outlineOf(app)).slice(0, 2)).toEqual(['milk', 'eggsPlans']);
+});
+
+test('what is inside of a bullet that is joined stays with it, also when it is mirrored', async ({ app }) => {
+  await write(app, `
+    Start
+    Plan
+      Budget
+    Other
+  `);
+  await caretIn(app, 'Other');
+  await app.keyboard.type(' ((Budg');
+  await app.keyboard.press('Enter');
+  const mirrored = ['Other', '~ Budget'];
+  await expect.poll(async () => (await outlineOf(app)).slice(-2)).toEqual(mirrored);
+  await caretIn(app, 'Start');
+  await app.keyboard.press('Delete');
+  await expect.poll(() => outlineOf(app)).toEqual(['StartPlan', '  Budget', ...mirrored]);
+});
+
 test('Enter puts a new bullet in the place of what is selected, in one step', async ({ app }) => {
   await write(app, 'One two three');
   const undone = async () => {
@@ -154,6 +193,24 @@ test('indent, outdent and move with the keyboard', async ({ app }) => {
   expect(await focusedText(app)).toBe('C|');
 });
 
+test('the caret and the selected words stay where they are when their bullet is moved', async ({ app }) => {
+  await write(app, 'first\nsecond line');
+  await caretIn(app, 'second line', 7);
+  for (const key of ['Tab', 'Shift+Tab', 'Alt+Shift+ArrowUp', 'Alt+Shift+ArrowDown']) {
+    const before = await outlineOf(app);
+    await app.keyboard.press(key);
+    await expect.poll(() => outlineOf(app), key).not.toEqual(before);
+    expect(await focusedText(app), key).toBe('second |line');
+  }
+  for (let i = 0; i < 4; i++) await app.keyboard.press('Shift+ArrowRight');
+  await app.keyboard.press('Tab');
+  await app.keyboard.type('one');
+  await expectOutline(app, `
+    first
+      second one
+  `);
+});
+
 test('undo and redo', async ({ app }) => {
   await write(app, `
     A
@@ -187,6 +244,55 @@ test('undo and redo', async ({ app }) => {
   `);
 });
 
+test('undo puts the caret back where the typing began, and selects again what was typed over', async ({ app }) => {
+  await write(app, 'hello world\nend');
+  await caretIn(app, 'hello', 6);
+  await app.keyboard.type('XYZ');
+  await app.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => focusedText(app)).toBe('hello |world');
+  await app.keyboard.press('Backspace');
+  await app.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => focusedText(app)).toBe('hello |world');
+  for (let i = 0; i < 5; i++) await app.keyboard.press('Shift+ArrowRight');
+  await app.keyboard.type('all');
+  await expectOutline(app, 'hello all\nend');
+  await app.keyboard.press('ControlOrMeta+z');
+  await expectOutline(app, 'hello world\nend');
+  await app.keyboard.type('you');
+  await expectOutline(app, 'hello you\nend');
+});
+
+test('going down and up over a short bullet keeps the place in the line', async ({ app }) => {
+  await write(app, 'a line that is long\nab\nanother one that is long');
+  await caretIn(app, 'a line', 12);
+  const x = () => app.evaluate(() => getSelection()!.getRangeAt(0).getClientRects()[0]!.x);
+  const start = await x();
+  await app.keyboard.press('ArrowDown');
+  expect(await focusedText(app)).toBe('ab|');
+  await app.keyboard.press('ArrowDown');
+  // To the nearest letter.
+  expect(Math.abs(await x() - start)).toBeLessThan(9);
+  await app.keyboard.press('ArrowUp');
+  await app.keyboard.press('ArrowUp');
+  expect(await focusedText(app)).toBe('a line that |is long');
+  // Another key begins anew.
+  await app.keyboard.press('ArrowDown');
+  await app.keyboard.press('ArrowLeft');
+  await app.keyboard.press('ArrowDown');
+  expect(await focusedText(app)).toMatch(/^an?\|/);
+  // So does the short last line of a long bullet.
+  await caretIn(app, 'ab');
+  await app.keyboard.press('End');
+  await app.keyboard.type(` ${'long words that go on '.repeat(12)}`);
+  await app.keyboard.press('Shift+Enter');
+  await app.keyboard.press('Escape');
+  await caretIn(app, 'a line', 12);
+  const lines = await app.evaluate(() => Math.round([...document.querySelectorAll('.rows .text')][1]!.getBoundingClientRect().height / 24));
+  for (let i = 0; i <= lines; i++) await app.keyboard.press('ArrowDown');
+  expect(await focusedText(app)).toContain('another');
+  expect(Math.abs(await x() - start)).toBeLessThan(9);
+});
+
 test('arrow keys walk through bullets and notes', async ({ app }) => {
   await write(app, `
     First line here
@@ -217,7 +323,6 @@ test('select whole bullets and act on them together', async ({ app }) => {
     D
   `);
   await caretIn(app, 'B');
-  await app.keyboard.press('Shift+ArrowDown');
   await app.keyboard.press('Shift+ArrowDown');
   await app.keyboard.press('Shift+ArrowDown');
   await expectOutline(app, `
@@ -262,6 +367,85 @@ test('select whole bullets and act on them together', async ({ app }) => {
   await app.keyboard.press('Escape');
   await app.keyboard.press('ControlOrMeta+D');
   await expect.poll(async () => (await outlineOf(app)).slice(-2).map((l) => l.trim().at(-1))).toEqual(['D', 'D']);
+});
+
+test('selecting with the arrows goes past what is inside of a selected bullet', async ({ app }) => {
+  await write(app, `
+    A
+      a1
+      a2
+        x
+    B
+    C
+  `);
+  const selected = (...texts: string[]) => expect(app.locator('.selected .text')).toHaveText(texts);
+  const press = async (...keys: string[]) => { for (const key of keys) await app.keyboard.press(key); };
+  await caretIn(app, 'A');
+  await press('Shift+ArrowDown');
+  await selected('A');
+  await press('Shift+ArrowDown');
+  await selected('A', 'B');
+  await press('Shift+ArrowUp');
+  await selected('A');
+  await press('Escape');
+  await caretIn(app, 'C');
+  await press('Escape', 'Shift+ArrowUp', 'Shift+ArrowUp');
+  await selected('A', 'B', 'C');
+  await press('Shift+ArrowDown');
+  await selected('B', 'C');
+  // From inside, it takes its neighbors first, and can give them back.
+  await press('Escape');
+  await caretIn(app, 'a2');
+  await press('Escape', 'Shift+ArrowUp');
+  await selected('a1', 'a2');
+  await press('Shift+ArrowUp');
+  await selected('A');
+  await press('Shift+ArrowDown');
+  await selected('a1', 'a2');
+  await press('Shift+ArrowDown');
+  await selected('a2');
+  await press('Shift+ArrowDown');
+  await selected('A', 'B');
+});
+
+test('after bullets are deleted or cut, writing goes on in the one above', async ({ app }) => {
+  const LIST = `
+    one
+    two
+    three
+      inside
+    four
+  `;
+  await write(app, LIST);
+  const press = async (...keys: string[]) => { for (const key of keys) await app.keyboard.press(key); };
+  await caretIn(app, 'two');
+  await press('Escape', 'Shift+ArrowDown', 'Backspace');
+  await expectOutline(app, 'one\nfour');
+  await app.keyboard.type('!');
+  await expectOutline(app, 'one!\nfour');
+  await press('ControlOrMeta+z', 'ControlOrMeta+z');
+  await expectOutline(app, LIST);
+  await caretIn(app, 'two');
+  await press('Escape', 'Shift+ArrowDown', 'ControlOrMeta+x');
+  await expect.poll(() => focusedText(app)).toBe('one|');
+  await press('ArrowDown', 'ControlOrMeta+v');
+  await expectOutline(app, `
+    one
+    four
+    two
+    three
+      inside
+  `);
+  await menu(app, 'four', 'Delete');
+  await expect.poll(() => focusedText(app)).toBe('one|');
+  await press('ControlOrMeta+z');
+  // Nothing is above the first one.
+  await caretIn(app, 'one');
+  await press('Escape', 'Delete');
+  await expect.poll(() => focusedText(app)).toBe('|four');
+  for (let i = 0; i < 3; i++) await press('ControlOrMeta+a');
+  await press('Delete');
+  await expect(app.getByRole('button', { name: 'Start writing' })).toBeVisible();
 });
 
 test('a list is selected with all its levels, from anywhere in it, and copied as a list', async ({ app }) => {
@@ -459,6 +643,231 @@ test('paste into the middle of a bullet, and a link over a word', async ({ app }
   await app.keyboard.press('Shift+ArrowLeft');
   await paste(app, 'https://example.org/a');
   expect(await outlineOf(app)).toEqual(['Hello [big](https://example.org/a) world']);
+});
+
+test('several lines take the place of the selected words, in one step', async ({ app }) => {
+  await write(app, 'buy XXX today\nend');
+  const select = async (text: string, from: number, n: number) => {
+    await caretIn(app, text, from);
+    for (let i = 0; i < n; i++) await app.keyboard.press('Shift+ArrowRight');
+  };
+  await select('buy', 4, 3);
+  await paste(app, '- milk\n  - fresh\n- eggs');
+  await expectOutline(app, `
+    buy
+    milk
+      fresh
+    eggs
+    today
+    end
+  `);
+  expect(await focusedText(app)).toBe('eggs|');
+  await app.keyboard.press('ControlOrMeta+z');
+  await expectOutline(app, 'buy XXX today\nend');
+  // The beginning, the end, and all of it.
+  await select('buy', 0, 8);
+  await paste(app, 'a\nb');
+  await expectOutline(app, 'a\nb\ntoday\nend');
+  await select('today', 2, 3);
+  await paste(app, 'c\nd');
+  await expectOutline(app, 'a\nb\nto\nc\nd\nend');
+  await caretIn(app, 'to');
+  await app.keyboard.press('ControlOrMeta+a');
+  await paste(app, 'e\nf');
+  await expectOutline(app, 'a\nb\ne\nf\nc\nd\nend');
+  // With nothing selected, a bullet stays whole.
+  await caretIn(app, 'end', 1);
+  await paste(app, 'g\nh');
+  await expectOutline(app, 'a\nb\ne\nf\nc\nd\nend\ng\nh');
+  // One with others inside can't go, and does not become empty either.
+  await caretIn(app, 'h');
+  await app.keyboard.press('Tab');
+  await caretIn(app, 'g');
+  await app.keyboard.press('ControlOrMeta+a');
+  await paste(app, 'i\nj');
+  await expect.poll(async () => (await outlineOf(app)).slice(-4)).toEqual(['g', '  i', '  j', '  h']);
+});
+
+test('where a bullet is mirrored it keeps the words that lines take the place of', async ({ app }) => {
+  await write(app, 'one\nend');
+  await caretIn(app, 'end');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('((on');
+  await app.keyboard.press('Enter');
+  await expectOutline(app, 'one\nend\n~ one');
+  await caretIn(app, 'one');
+  await app.keyboard.press('ControlOrMeta+a');
+  await paste(app, 'new\nlines');
+  await expectOutline(app, 'new\nlines\nend\none');
+  await app.keyboard.press('ControlOrMeta+z');
+  await expectOutline(app, 'one\nend\n~ one');
+});
+
+test('a bullet that is cut and pasted is still the same one: links to it, mirrors of it', async ({ app }) => {
+  await write(app, `
+    target
+      inside
+    other
+    list
+      in it
+  `);
+  const press = async (...keys: string[]) => { for (const key of keys) await app.keyboard.press(key); };
+  const cut = async (text: string) => { await caretIn(app, text); await press('Escape', 'ControlOrMeta+x'); };
+  await caretIn(app, 'other');
+  await app.keyboard.type(' [[targ');
+  await press('Enter');
+  await app.keyboard.type(' ((insid');
+  await press('Enter');
+  const follow = async (title: string) => {
+    await press('Escape', 'Escape');
+    await app.locator('.link').first().click();
+    await expect(app.locator('.title .text')).toHaveText(title);
+    await app.goBack();
+    await expect(bullet(app, 'other')).toBeVisible();
+  };
+  await follow('target');
+  const link = await bullet(app, 'other').locator('.text').textContent();
+
+  await cut('target');
+  await caretIn(app, 'in it');
+  await press('ControlOrMeta+v');
+  await expectOutline(app, `
+    ${link}
+    ~ inside
+    list
+      in it
+      target
+        inside
+  `);
+  await follow('target');
+  await caretIn(app, 'in it');
+  await press('ArrowDown', 'ArrowDown', 'End');
+  await app.keyboard.type('!');
+  await expect(app.locator('.rows .text').filter({ hasText: 'inside!' })).toHaveCount(2);
+
+  // A second time, they are new ones.
+  await caretIn(app, 'list');
+  await press('ControlOrMeta+v');
+  await expect(app.locator('.rows .text').filter({ hasText: /^target$/ })).toHaveCount(2);
+  await press('ControlOrMeta+z');
+  await expect(app.locator('.rows .text').filter({ hasText: /^target$/ })).toHaveCount(1);
+  await follow('target');
+
+  // Taking back the pasting, then the cutting.
+  await cut('in it');
+  await caretIn(app, 'other');
+  await press('ControlOrMeta+v');
+  await expect.poll(async () => (await outlineOf(app)).includes('in it')).toBe(true);
+  await press('ControlOrMeta+z');
+  await expect.poll(async () => (await outlineOf(app)).filter((l) => l.includes('in it'))).toEqual([]);
+  await press('ControlOrMeta+z');
+  await expect.poll(async () => (await outlineOf(app)).filter((l) => l.includes('in it'))).toEqual(['  in it']);
+});
+
+test('what is cut and pasted over some of its own words elsewhere loses none of them', async ({ app }) => {
+  await write(app, 'Blue stone\nfirst\nsecond');
+  for (const name of ['first', 'second']) {
+    await caretIn(app, name);
+    await app.keyboard.press('Enter');
+    await app.keyboard.type('((Blue');
+    await app.keyboard.press('Enter');
+  }
+  await expectOutline(app, 'Blue stone\nfirst\n~ Blue stone\nsecond\n~ Blue stone');
+  await caretIn(app, 'Blue stone');
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('ControlOrMeta+x');
+  await expectOutline(app, 'first\nBlue stone\nsecond\n~ Blue stone');
+  await caretIn(app, 'second');
+  await app.keyboard.press('ArrowDown');
+  await app.keyboard.press('End');
+  for (let i = 0; i < 5; i++) await app.keyboard.press('Shift+ArrowLeft');
+  await app.keyboard.press('ControlOrMeta+v');
+  await expectOutline(app, 'first\nBlue\nsecond\n~ Blue\nBlue stone');
+  await app.keyboard.press('ControlOrMeta+z');
+  await expectOutline(app, 'first\nBlue stone\nsecond\n~ Blue stone');
+  // Without a selection no word is touched, and it goes below.
+  await app.keyboard.press('End');
+  await app.keyboard.press('ControlOrMeta+v');
+  await expectOutline(app, 'first\n~ Blue stone\nsecond\n~ Blue stone\nBlue stone');
+});
+
+test('lines that are pasted into the middle of a card become the next cards', async ({ app }) => {
+  await write(app, `
+    Board
+      Column
+        Left middle right
+          inside
+  `);
+  await menu(app, 'Board', 'Show as board');
+  await caretIn(app, 'Left', 5);
+  for (let i = 0; i < 6; i++) await app.keyboard.press('Shift+ArrowRight');
+  await paste(app, 'AAA\nBBB');
+  await expect(app.locator('.card > .line .text, .card .line .text').first()).toHaveText('Left');
+  await menu(app, 'Board', 'Show as list');
+  await expectOutline(app, `
+    Board
+      Column
+        Left
+          inside
+        AAA
+        BBB
+        right
+  `);
+});
+
+test('a numbered list keeps its numbers, and goes on with the next one', async ({ app }) => {
+  await write(app, 'Bread');
+  await caretIn(app, 'Bread');
+  await paste(app, 'Mix\nBake\nCool\nEat', `<ol><li>Mix<ul><li>well</li><li>slowly</li></ul></li><li>Bake</li></ol><p>Then:</p><ol start="3"><li>Cool</li><li>Eat</li></ol>
+    <ol style="list-style: none"><li>Home</li><li>Shop</li></ol>`);
+  await expectOutline(app, `
+    Bread
+    1. Mix
+      well
+      slowly
+    2. Bake
+    Then:
+    3. Cool
+    4. Eat
+    Home
+    Shop
+  `);
+  const press = async (...keys: string[]) => { for (const key of keys) await app.keyboard.press(key); };
+  await caretIn(app, '4. Eat');
+  await press('Enter');
+  await app.keyboard.type('Wash up');
+  await press('Enter');
+  await expect.poll(() => focusedText(app)).toBe('6. |');
+  // Enter once more ends it, also behind one more space.
+  await press('Space', 'Enter');
+  await app.keyboard.type('Rest');
+  await expectOutline(app, `
+    Bread
+    1. Mix
+      well
+      slowly
+    2. Bake
+    Then:
+    3. Cool
+    4. Eat
+    5. Wash up
+    Rest
+    Home
+    Shop
+  `);
+  await caretIn(app, '3. Cool', 5);
+  await press('Enter');
+  await expect.poll(() => focusedText(app)).toBe('4. |ol');
+  await press('ControlOrMeta+z');
+  await expect(bullet(app, '3. Cool')).toBeVisible();
+  // Inside, and after a heading, no list goes on.
+  await caretIn(app, '1. Mix');
+  await press('Enter');
+  await expect.poll(() => focusedText(app)).toBe('|');
+  await menu(app, '2. Bake', 'Heading 1');
+  await caretIn(app, '2. Bake');
+  await press('Enter');
+  await expect.poll(() => focusedText(app)).toBe('|');
 });
 
 test('a real copy from a web page keeps its lists and links', async ({ app }) => {

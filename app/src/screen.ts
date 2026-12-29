@@ -111,6 +111,8 @@ export interface FocusTarget {
   key?: string;
   field?: TextField;
   at?: number | 'end';
+  /** Where the selected words end, if there are any. */
+  to?: number;
 }
 // Only the cursor, in this tab. Never store words from a private page.
 export const lastPlace: { cursor?: FocusTarget } = {};

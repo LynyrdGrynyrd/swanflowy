@@ -1,14 +1,17 @@
-import type { TextField } from '@swanflowy/core';
+import { siblingsBetween, type TextField } from '@swanflowy/core';
 import { hasMod, hasMove } from '../keys.ts';
 import { focusLater, isTitle, live, placeOf, rowOf, selectedRows, TITLE } from '../screen.ts';
 import { openBox, say, ui } from '../ui.ts';
-import { duplicateRows, indentRows, outdentRows, removeRows, shiftRows, toggleCollapsed, toggleDoneRows, toggleMark } from './actions.ts';
+import { duplicateRows, indentRows, outdentRows, removeRows, removeSelected, shiftRows, toggleCollapsed, toggleDoneRows, toggleMark } from './actions.ts';
 import { atEdgeLine, caretIn, caretRect, endIn, offsetNear, selectAll, setCaret } from './caret.ts';
 import { editNote } from './commands.ts';
 import { openLinkAt } from './links.ts';
-import { editableOf, rowAt, rowBeside, selectBetween, spotOf, textBeside, type Area, type Spot } from './spot.ts';
+import { beyond, editableOf, rowAt, rowBeside, selectBetween, spotOf, textBeside, topOf, type Area, type Spot } from './spot.ts';
 import { suggestKey } from './suggest.ts';
 import { join, pressEnter, removeDate } from './typing.ts';
+
+/** How far across the arrows up and down set out from. A short line on the way does not change that, but all else does. */
+let across: number | null = null;
 
 /** To the line above or below, at about the same place across. */
 function moveCaret(root: HTMLElement, spot: Spot, dir: -1 | 1, x: number) {
@@ -38,8 +41,11 @@ function moveCaret(root: HTMLElement, spot: Spot, dir: -1 | 1, x: number) {
 }
 
 /** Keys pressed while the caret is in a text. */
-export function attachTextKeys({ root, on }: Area) {
+export function attachTextKeys({ root, on, signal }: Area) {
+  document.addEventListener('pointerdown', () => { across = null; }, { signal });
   on('keydown', (e) => {
+    const dir = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (!dir || e.shiftKey || e.altKey || hasMod(e)) across = null;
     const spot = spotOf(e.target);
     if (!spot || e.isComposing || e.keyCode === 229) return;
     if (suggestKey(e.key)) return e.preventDefault();
@@ -76,7 +82,6 @@ export function attachTextKeys({ root, on }: Area) {
       if ((e.key === 'Backspace' || e.key === 'Delete') && caret && !mod && !e.altKey && removeDate(spot, caret, e.key === 'Delete')) return true;
       if (e.key === 'Delete' && caret && !mod && caret.start === caret.end && caret.start === length) return join(root, spot, true);
 
-      const dir = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
       if (dir && mod && !e.shiftKey && !e.altKey) {
         toggleCollapsed(row, dir > 0);
         return true;
@@ -85,6 +90,7 @@ export function attachTextKeys({ root, on }: Area) {
         shiftRows([row], dir);
         return true;
       }
+      if (dir && !e.shiftKey && !mod && !e.altKey) across ??= caretRect(el, dir < 0 ? caret?.start : caret?.end).left;
       if (dir && !mod && !e.altKey && atEdgeLine(el, dir < 0 ? 'first' : 'last')) {
         if (e.shiftKey) {
           if (isTitle(row) || !caret) return false;
@@ -93,7 +99,7 @@ export function attachTextKeys({ root, on }: Area) {
           selectBetween(root, row.key, row.key);
           return true;
         }
-        moveCaret(root, spot, dir, caretRect(el, dir < 0 ? caret?.start : caret?.end).left);
+        moveCaret(root, spot, dir, across!);
         return true;
       }
       if (caret && caret.start === caret.end && !e.shiftKey && !mod && !e.altKey) {
@@ -175,7 +181,10 @@ export function attachSelectionKeys({ root, signal }: Area) {
         return true;
       }
       if (dir && e.shiftKey) {
-        const next = rowBeside(root, head.key, dir)?.row;
+        let next = rowBeside(root, head.key, dir)?.row;
+        const between = next && siblingsBetween(live.layout.byKey.values(), live.layout.byKey.get(selection.anchor)!, next);
+        // What is inside of a selected one goes along already.
+        if (between?.length === rows.length && between[0]!.key === rows[0]!.key) next = beyond(root, topOf(head, rows), dir);
         if (next) selectBetween(root, selection.anchor, next.key);
         return true;
       }
@@ -205,7 +214,7 @@ export function attachSelectionKeys({ root, signal }: Area) {
           return true;
         case 'Backspace':
         case 'Delete':
-          removeRows(rows);
+          removeSelected(rows);
           return true;
         case 'd':
         case 'D': // with Caps Lock

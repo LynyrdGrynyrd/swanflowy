@@ -1,5 +1,5 @@
 import {
-  CalendarDays, CalendarPlus, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff, Focus, Grid2x2Plus, Grid2x2X,
+  ArrowLeft, ArrowRight, CalendarDays, CalendarPlus, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff, Focus, Grid2x2Plus, Grid2x2X,
   Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, ListPlus, Music, Paperclip, Quote, Share2, SquareCheck, Star, StarOff, StickyNote, Table2, Trash2, Undo2, ZoomIn, type LucideIcon,
 } from 'lucide-react';
 import { addTo, dueIn, workDate, filesOnPage, isDay, link, LISTS, logOf, nodeLink, nodesOnPage, remove, ROOT, setCollapsedDeep, tracksIn, unfold, YEARLY, yearToEnd, type Kind, type Row } from '@swanflowy/core';
@@ -11,10 +11,10 @@ import { shareAll, sharePage } from '../data/page.ts';
 import { MOD, OPEN, SHIFT } from '../keys.ts';
 import { chooseMusic, music, play } from '../music.ts';
 import { ADDED } from '../places.ts';
-import { focusLater, isTitle, outermost, placeOf, run } from '../screen.ts';
+import { focusLater, isTitle, outermost, placeOf, run, widthOf } from '../screen.ts';
 import { fail, toast, ui } from '../ui.ts';
 import {
-  deleteColumn, duplicateRows, insertColumn, isBroken, listOf, pickFiles, removeRows, setKind, setPriority, showAs, textOf, toggleDoneRows, toggleStar, undo,
+  deleteColumn, duplicateRows, insertColumn, insertRow, isBroken, listOf, moveColumn, pickFiles, removeRows, removeSelected, setKind, setPriority, showAs, textOf, toggleDoneRows, toggleStar, undo,
 } from './actions.ts';
 import { setQuiet } from './motion.ts';
 import { labelOf } from './names.ts';
@@ -36,13 +36,13 @@ export interface Command {
 }
 
 /** These need the bullet to be in its place in the outline. */
-const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'table', 'column', 'no-column', 'expand', 'collapse', 'several', 'duplicate', 'quiet']);
+const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'table', 'row', 'column', 'column-left', 'column-right', 'no-column', 'expand', 'collapse', 'several', 'duplicate', 'quiet']);
 
 /** What is left to do with a mirror whose original is in the trash. The row itself offers to restore that. */
 const FOR_BROKEN = new Set(['several', 'move', 'copy', 'delete']);
 
 /** What the menu of a bullet shows at first, in this order; `share` only on its own page, and `copy` when it is selected. *More…* shows everything. */
-export const FIRST = ['done', 'todo', 'note', 'date', 'event', 'file', 'music', 'star', 'column', 'no-column', 'several', 'move', 'copy', 'year', 'quiet', 'share', 'more', 'delete'];
+export const FIRST = ['done', 'todo', 'note', 'date', 'event', 'file', 'music', 'star', 'row', 'column', 'no-column', 'several', 'move', 'copy', 'year', 'quiet', 'share', 'more', 'delete'];
 
 const KINDS: [Kind, string, LucideIcon, string][] = [
   ['bullet', 'Plain bullet', Dot, 'text normal'], ['todo', 'To-do', SquareCheck, 'todo checkbox task'], ['idea', 'Idea', Lightbulb, 'interesting someday maybe'],
@@ -94,7 +94,10 @@ export function commandsFor(rows: Row[]): Command[] {
     })),
     one && { id: 'board', icon: node.view === 'board' ? List : Columns3, group: 1, label: node.view === 'board' ? 'Show as list' : 'Show as board', words: 'kanban columns cards', run: () => showAs(row, node.view === 'board' ? 'list' : 'board') },
     one && { id: 'table', icon: node.view === 'table' ? List : Table2, group: 1, label: node.view === 'table' ? 'Show as list' : 'Show as table', words: 'grid rows columns cells spreadsheet', run: () => showAs(row, node.view === 'table' ? 'list' : 'table') },
+    place && { id: 'row', icon: ListPlus, group: 1, label: 'Add row', words: 'table insert below', run: () => insertRow(place) },
     place && { id: 'column', icon: Grid2x2Plus, group: 1, label: 'Add column', words: 'table insert right', run: () => insertColumn(place.rows, place.column + 1) },
+    place && place.column > 1 && { id: 'column-left', icon: ArrowLeft, group: 1, label: 'Move column left', words: 'table', run: () => moveColumn(row, -1) },
+    place && place.column > 0 && place.column < widthOf(place.rows) - 1 && { id: 'column-right', icon: ArrowRight, group: 1, label: 'Move column right', words: 'table', run: () => moveColumn(row, 1) },
     place && place.column > 0 && { id: 'no-column', icon: Grid2x2X, group: 1, label: 'Delete column', words: 'table remove', run: () => deleteColumn(row) },
 
     one && { id: 'quiet', icon: Focus, group: 2, label: 'Focus', words: 'music only write quiet', run: () => { setQuiet(true); play(); } },
@@ -114,7 +117,9 @@ export function commandsFor(rows: Row[]): Command[] {
     one && { id: 'link', icon: Link, group: 3, label: 'Copy link', words: 'url reference', run: () => copyLink(row) },
     one && { id: 'share', icon: Share2, group: 3, label: 'Share as a file', words: 'export html web page send print pdf zip photos', run: () => void share(row.cid) },
     one && connected() && { id: 'history', icon: History, group: 3, label: 'History…', words: 'versions earlier restore', run: () => ui.set({ history: row.key }) },
-    canDelete && { id: 'delete', icon: Trash2, group: 4, label: 'Delete', words: 'remove trash', keys: title ? undefined : `${MOD}${SHIFT}⌫`, run: title ? () => removeOpened(row) : (r) => removeRows(r) },
+    canDelete && { id: 'delete', icon: Trash2, group: 4, label: 'Delete', words: 'remove trash', keys: title ? undefined : `${MOD}${SHIFT}⌫`,
+      // On a phone the keyboard would jump up for the caret.
+      run: title ? () => removeOpened(row) : matchMedia('(pointer: coarse)').matches ? (r) => removeRows(r) : removeSelected },
   ];
   const inOutline = ui.get().page === 'outline';
   const broken = rows.some(isBroken);

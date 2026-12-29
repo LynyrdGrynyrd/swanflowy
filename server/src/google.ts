@@ -228,11 +228,11 @@ export class Google {
     // It could be another account by now.
     if (kept !== this.#kept) throw new HttpError(409, 'Google was connected anew or disconnected meanwhile. Try again');
     if (!kept || !this.#may.includes('events')) throw new HttpError(409, 'Sign in with Google in the settings, and allow the calendar there');
-    const { access_token: key } = await this.#askForKey(kept, { grant_type: 'refresh_token', refresh_token: kept.key! }, AGAIN, signal);
+    const headers = await this.#signedIn(kept, signal);
     const at = (time: number | string) => (typeof time === 'number' ? { dateTime: new Date(time).toISOString(), timeZone: zone } : { date: time });
     const body = { id, summary: title, start: at(start), end: at(end), status: 'confirmed' };
     const ask = (method: string, path: string) =>
-      askService(`${this.#at.calendar}/calendar/v3/calendars/primary/events${path}`, { Authorization: `Bearer ${textOf(key)}` }, { method, body, signal });
+      askService(`${this.#at.calendar}/calendar/v3/calendars/primary/events${path}`, headers, { method, body, signal });
     let { status, answer } = await ask('POST', '');
     if (status === 409) ({ status, answer } = await ask('PUT', `/${id}`));
     if (status !== 200 || !isObject(answer)) throw new HttpError(424, whyNot(status, answer, 'Google Calendar API', 'add events to your calendar'));
@@ -254,12 +254,12 @@ export class Google {
     known.tried = Date.now();
     try {
       const signal = AbortSignal.timeout(PATIENCE);
-      const { access_token: key } = await this.#askForKey(kept, { grant_type: 'refresh_token', refresh_token: kept.key! }, AGAIN, signal);
+      const headers = await this.#signedIn(kept, signal);
       const contacts: Contact[] = [];
       let next = '';
       do {
         const what = new URLSearchParams({ personFields: 'names,phoneNumbers,emailAddresses,birthdays', pageSize: '1000', ...(next && { pageToken: next }) });
-        const { status, answer } = await askService(`${this.#at.people}/v1/people/me/connections?${what}`, { Authorization: `Bearer ${textOf(key)}` }, { signal });
+        const { status, answer } = await askService(`${this.#at.people}/v1/people/me/connections?${what}`, headers, { signal });
         if (status !== 200 || !isObject(answer)) throw new HttpError(424, whyNot(status, answer, 'People API', 'see the contacts'));
         // Without contacts, there is no list either.
         if (Array.isArray(answer.connections)) contacts.push(...answer.connections.flatMap((it) => contactIn(it) ?? []));
@@ -270,6 +270,12 @@ export class Google {
       known.problem = error instanceof HttpError ? error.message : failed(200);
       console.error(`Could not read the contacts: ${known.problem}`);
     }
+  }
+
+  /** The headers for asking on behalf of the owner, with a new key from the one that lasts. */
+  async #signedIn(kept: Kept, signal: AbortSignal): Promise<{ Authorization: string }> {
+    const { access_token: key } = await this.#askForKey(kept, { grant_type: 'refresh_token', refresh_token: kept.key! }, AGAIN, signal);
+    return { Authorization: `Bearer ${textOf(key)}` };
   }
 
   /** Asks for a key with a code, or with the key that lasts. `refused` says what to do when that one is worth nothing. */
@@ -302,7 +308,7 @@ const failed = (status: number) => (status === 200 ? 'Google’s answer was not 
 /** Why it did not work, in words for the owner: which of Google's services was asked, and what for. What Google says itself is not passed on. */
 function whyNot(status: number, answer: unknown, api: string, what: string): string {
   if (status === 401) return AGAIN;
-  const says = (what: RegExp) => status === 403 && what.test(JSON.stringify(answer));
+  const says = (reason: RegExp) => status === 403 && reason.test(JSON.stringify(answer));
   if (says(/SERVICE_DISABLED|accessNotConfigured/)) return `The ${api} is off for your project at Google. Turn it on there, and wait a few minutes`;
   // It says 403 too when it was asked too often.
   return says(/SCOPE_INSUFFICIENT|insufficientPermissions/) ? `Google does not let this key ${what}. Sign in again` : failed(status);
@@ -313,10 +319,10 @@ function eventIn({ id, title, start, end, zone }: Record<string, unknown>): NewE
   const event = { id: textOf(id), title: onOneLine(textOf(title)), zone: textOf(zone) };
   // As the app makes them, so that it can't be another event of the owner that is changed.
   if (!/^[0-9a-f]{32}$/.test(event.id) || !event.title || event.title.length > 1000 || !isZone(event.zone)) throw new HttpError(400, 'An event needs an id, a title and a time zone');
-  const isMoment = (at: unknown): at is number => Number.isInteger(at) && (at as number) >= 0 && (at as number) < Date.UTC(10_000, 0);
-  const areDays = [start, end].every((at) => typeof at === 'string' && isDay(at));
-  if (!(areDays || (isMoment(start) && isMoment(end))) || !(start! < end!)) throw new HttpError(400, 'An event has to end after it begins');
-  return { ...event, start: start as number | string, end: end as number | string };
+  const isMoment = (at: unknown): at is number => typeof at === 'number' && Number.isInteger(at) && at >= 0 && at < Date.UTC(10_000, 0);
+  const isDate = (at: unknown): at is string => typeof at === 'string' && isDay(at);
+  if (!((isDate(start) && isDate(end)) || (isMoment(start) && isMoment(end))) || start >= end) throw new HttpError(400, 'An event has to end after it begins');
+  return { ...event, start, end };
 }
 
 function isZone(name: string): boolean {
@@ -338,7 +344,8 @@ function contactIn(person: unknown): Contact | null {
     const found = all(field).map((it) => ({ value: text(it.value), type: text(it.formattedType) })).filter(({ value }) => value);
     return found.filter(({ value }, i) => found.findIndex((other) => other.value === value) === i).slice(0, 20);
   };
-  const name = text(all('names')[0]?.displayName);
+  const main = all('names')[0];
+  const name = text(main?.displayName);
   if (!name) return null;
   const birthday = all('birthdays').map(({ date }) => date).filter(isObject).flatMap(({ year, month, day }) => {
     const [y, m, d] = [year, month, day].map(Number) as [number, number, number];
@@ -347,6 +354,6 @@ function contactIn(person: unknown): Contact | null {
     const age = new Date().getFullYear() - y;
     return [{ ...(age >= 0 && age < 130 && { year: y }), month: m, day: d }];
   })[0];
-  const first = text(all('names')[0]?.givenName);
+  const first = text(main?.givenName);
   return { name, ...(first && { first }), phones: reach('phoneNumbers'), mails: reach('emailAddresses'), ...(birthday && { birthday }) };
 }
