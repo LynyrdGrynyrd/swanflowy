@@ -1,5 +1,6 @@
 import { openDB, unwrap, wrap, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import { DAY, newId, type Change, type Node, type Pending, type Snapshot } from '@swanflowy/core';
+import { forget, forgetAll, leave, left } from './left.ts';
 
 export interface StoredBlob {
   hash: string;
@@ -8,16 +9,6 @@ export interface StoredBlob {
   upload: 0 | 1;
   used: number;
 }
-
-/** Edits of a page that went away before they were in the database. Not all browsers allow this. */
-const LEFT = 'swanflowy.left.';
-const leftBehind = () => {
-  try {
-    return Object.keys(localStorage).filter((key) => key.startsWith(LEFT));
-  } catch {
-    return [];
-  }
-};
 
 interface Schema extends DBSchema {
   nodes: { key: string; value: Node };
@@ -57,7 +48,9 @@ export class Disk {
   private last: Promise<unknown> = Promise.resolve();
   /** Edits on their way to the database. */
   private unsaved = new Map<string, Pending>();
-  private readonly left = LEFT + newId();
+  private readonly page = newId();
+  /** Those among them that this page left behind the last time. */
+  private kept: string[] = [];
   /** Something was not written. After that single changes are no use any more, only everything. */
   private behind = false;
   private again = false;
@@ -77,9 +70,17 @@ export class Disk {
     const disk = new Disk();
     await disk.connect();
     addEventListener('pagehide', () => disk.leave());
-    // Behind the Back button it was not gone, and writes its edits itself.
-    addEventListener('pageshow', () => leftBehind().includes(disk.left) && localStorage.removeItem(disk.left));
+    // A phone can end an app or a tab that is out of sight without another word.
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') disk.leave(); });
     return disk;
+  }
+
+  private leave(): void {
+    if (this.stopped) return;
+    // What is gone from there since then, another page has stored or sent. Behind the Back button this one does not hear of it.
+    const still = new Set(left().map((p) => p.op.op));
+    for (const id of this.kept) if (!still.has(id)) this.unsaved.delete(id);
+    if (this.unsaved.size && leave(this.page, [...this.unsaved.values()])) this.kept = [...this.unsaved.keys()];
   }
 
   private connect(): Promise<IDBPDatabase<Schema>> {
@@ -116,42 +117,13 @@ export class Disk {
     return (await this.connect()).getAll('ops');
   }
 
+  /** Also of those that a page left behind. */
   async journalKeys(): Promise<string[]> {
-    return (await this.connect()).getAllKeys('ops');
-  }
-
-  /**
-   * With the page, a browser drops the writes that wait for another one. WebKit writes each letter to the disk before it
-   * begins with the next, so on a slow one that can be seconds of typing. Nothing but localStorage is quick enough then.
-   */
-  private leave(): void {
-    if (this.stopped || !this.unsaved.size) return;
-    try {
-      localStorage.setItem(this.left, JSON.stringify([...this.unsaved.values()]));
-    } catch { /* too much for it, or not allowed */ }
-  }
-
-  /** The server takes each edit once, also when it got there after all. */
-  private async storeLeftBehind(db: IDBPDatabase<Schema>): Promise<void> {
-    const keys = leftBehind();
-    if (!keys.length) return;
-    try {
-      const left = keys.flatMap((key) => JSON.parse(localStorage.getItem(key) ?? '[]') as Pending[]);
-      await writeBatch(db, (tx) => {
-        const ops = unwrap(tx.objectStore('ops'));
-        for (const p of left) ops.put({ ...p, key: p.op.op });
-      });
-      for (const key of keys) localStorage.removeItem(key);
-    } catch (error) {
-      // They stay where they are, for the next time.
-      this.onError(error);
-    }
+    return [...await (await this.connect()).getAllKeys('ops'), ...left().map((p) => p.op.op)];
   }
 
   async load(): Promise<Snapshot> {
-    const db = await this.connect();
-    await this.storeLeftBehind(db);
-    const tx = db.transaction(['nodes', 'ops', 'meta']);
+    const tx = (await this.connect()).transaction(['nodes', 'ops', 'meta']);
     const meta = tx.objectStore('meta');
     const [rows, ops, cursor, epoch, reupload] = await Promise.all([
       tx.objectStore('nodes').getAll(), tx.objectStore('ops').getAll(), meta.get('cursor'), meta.get('epoch'), meta.get('reupload'),
@@ -217,6 +189,7 @@ export class Disk {
     if (this.stopped) return;
     if (change.clearRows) this.reupload = true;
     for (const id of change.delOps) this.unsaved.delete(id);
+    if (change.delOps.length) forget(change.delOps);
     // As they are now: more typing changes an edit that was not sent yet.
     const edits = change.putOps.map((p) => ({ ...p }));
     for (const p of edits) this.unsaved.set(p.op.op, p);
@@ -234,7 +207,9 @@ export class Disk {
       // partial batch if a later request fails, so let the browser commit batches.
       if (change.putOps.length + change.delOps.length === 1) tx.commit?.();
     }, { durability: 'relaxed' }).then(() => {
-      for (const p of edits) if (this.unsaved.get(p.op.op) === p) this.unsaved.delete(p.op.op);
+      const done = edits.filter((p) => this.unsaved.get(p.op.op) === p).map((p) => p.op.op);
+      for (const id of done) this.unsaved.delete(id);
+      if (done.length) forget(done);
     }).catch((error: unknown) => this.failed(error));
     if (change.clearRows) void this.reuploadAll();
   }
@@ -274,6 +249,7 @@ export class Disk {
         });
       }
       this.behind = false;
+      forget(this.unsaved.keys());
       this.unsaved.clear();
       this.failures = 0;
       this.onRecovered();
@@ -343,7 +319,7 @@ export class Disk {
     await this.last;
     const tx = (await this.connect()).transaction(['nodes', 'ops', 'meta', 'blobs'], 'readwrite');
     await Promise.all([...(['nodes', 'ops', 'meta', 'blobs'] as const).map((s) => tx.objectStore(s).clear()), tx.done]);
-    for (const key of leftBehind()) localStorage.removeItem(key);
+    forgetAll();
   }
 
   // ---- attachments ----------------------------------------------------------
