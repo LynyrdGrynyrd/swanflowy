@@ -63,24 +63,27 @@ function Words({ node, field, label }: { node: Node; field: TextField; label: st
   const el = useRef<HTMLTextAreaElement>(null);
   const words = wordsOf(node, field);
   const [text, setText] = useState(words);
-  /** They can also change from elsewhere. */
-  const [seen, setSeen] = useState(words);
+  /** It can also change from elsewhere, such as from the box for the date. */
+  const [seen, setSeen] = useState(node[field]);
   const caret = useRef<[number, number]>(null);
-  if (words !== seen) {
-    const { selectionStart: from, selectionEnd: to } = el.current!;
-    // Where it was, counted from the end when the change is in front of it. Nothing that came in gets selected.
-    const by = words.length - text.length;
-    const end = Math.max(0, to + by);
-    const isAfter = words.startsWith(text.slice(0, to)) && !(text && words.endsWith(text));
-    caret.current = isAfter ? [from, to] : [words.endsWith(text.slice(from)) ? from + by : end, end];
-    setSeen(words);
-    setText(words);
+  if (node[field] !== seen) {
+    setSeen(node[field]);
+    // Not for a new line that is not kept yet.
+    if (words.trim() !== text.trim()) {
+      const { selectionStart: from, selectionEnd: to } = el.current!;
+      // Where it was, counted from the end when the change is in front of it. Nothing that came in gets selected.
+      const by = words.length - text.length;
+      const end = Math.max(0, to + by);
+      const isAfter = words.startsWith(text.slice(0, to)) && !(text && words.endsWith(text));
+      caret.current = isAfter ? [from, to] : [words.endsWith(text.slice(from)) ? from + by : end, end];
+      setText(words);
+    }
   }
   useHeight(el, text);
   useLayoutEffect(() => {
     if (caret.current && el.current === document.activeElement) el.current!.setSelectionRange(...caret.current);
     caret.current = null;
-  }, [seen]);
+  }, [text]);
   // On a phone the keyboard would cover what the sheet was opened for.
   useEffect(() => { if (field === 'text' && !matchMedia('(pointer: coarse)').matches) el.current!.focus(); }, []);
   const change = (typed: string) => {
@@ -88,11 +91,14 @@ function Words({ node, field, label }: { node: Node; field: TextField; label: st
     setText(v);
     const now = outline.get(node.id)!;
     const isNote = field === 'note';
-    let next = withWords(isNote ? withDeadline(now.note, null) : now.text, text, v);
-    // One that was typed here goes when it is taken out here.
-    if (isNote && !deadlineIn({ note: text })) next = keepDeadline(next, now.note);
+    // A deadline that was typed here goes when it is taken out here.
+    const whole = (words: string) => (isNote && !deadlineIn({ note: text }) ? keepDeadline(words, now.note) : words);
+    let next = whole(withWords(isNote ? withDeadline(now.note, null) : now.text, text, v));
+    // The day to work on it, which is not shown, goes to the front when it would get into the line of a deadline, or below it.
+    const due = workDate(now);
+    if (isNote && due?.field === 'note' && workDate({ text: '', note: next })?.date !== due.date) next = whole(`@${joinDue(due.date, due.repeat)} ${v}`);
     if (next !== now[field]) outline.run([{ t: 'text', id: node.id, f: field, base: now[field], v: next }], { typing: true });
-    setSeen(wordsOf(outline.get(node.id)!, field));
+    setSeen(outline.get(node.id)![field]);
   };
   return (
     <textarea ref={el} className={field} rows={1} value={text} aria-label={label} placeholder={label} autoCapitalize="sentences" enterKeyHint={field === 'text' ? 'done' : 'enter'}

@@ -357,9 +357,7 @@ function mergeNotes(base: string, current: string, incoming: string): string {
   // It stays in its place, or a date below it could become the day to work on it.
   const all = was && ours && theirs ? day : null;
   const words = merge3(withDeadline(base, all), withDeadline(current, all), withDeadline(incoming, all));
-  if (all || !day) return words;
-  const kept = [current, incoming].find((note) => deadlineIn({ note }) && withDeadline(note, null) === words);
-  return kept ? withDeadline(kept, day) : keepDeadline(words, ours === day ? current : incoming, day);
+  return all || !day ? words : keepDeadline(words, ours === day ? current : incoming);
 }
 
 /** What both sides made of it. Where there was nothing before, they may both have written the same. */
