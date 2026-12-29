@@ -8,6 +8,15 @@ import { attach, bullet, caretIn, choose, exchange, expect, expectOutline, HERE,
 const withRoutes = test.extend({ webkitProfile: 'routes' });
 
 const attachNotes = (app: Page, text: string, buffer = Buffer.from('hello')) => attach(app, text, { name: 'notes.txt', mimeType: 'text/plain', buffer });
+/** The bullets in the database of this device. The answer waits for everything that was written before. */
+const stored = (app: Page) => app.evaluate(() => new Promise<string[]>((done, fail) => {
+  const open = indexedDB.open('swanflowy');
+  open.onerror = () => fail(open.error);
+  open.onsuccess = () => {
+    const nodes = open.result.transaction('nodes').objectStore('nodes').getAll();
+    nodes.onsuccess = () => { open.result.close(); done((nodes.result as { text: string }[]).map((n) => n.text)); };
+  };
+}));
 /** Starts again from what is stored on the device, without help from the server. */
 const restartOffline = async (app: Page) => {
   await app.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -629,6 +638,8 @@ withRoutes('edits wait for a server that is too old, and those it does not accep
   const other = await device();
   await write(app, 'Known');
   await synced(app);
+  // The server has it, but this one will not be asked for it again.
+  await expect.poll(() => stored(app)).toEqual(['Known']);
   await app.route('**/api/status', (r) => r.fulfill({ json: { app: 'swanflowy', version: '0.1.0', setUp: true, signedIn: true } }));
   await app.reload();
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /server still runs version 0\.1\.0/);
