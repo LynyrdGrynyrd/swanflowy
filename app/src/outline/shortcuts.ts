@@ -10,13 +10,12 @@ import { beyond, editableOf, rowAt, rowBeside, selectBetween, spotOf, textBeside
 import { suggestKey } from './suggest.ts';
 import { join, pressEnter, removeDate } from './typing.ts';
 
-/** Where the arrows put the caret last, and how far across they set out for: a short bullet on the way does not change that. */
-let going: { el: HTMLElement; at: number; x: number } | null = null;
+/** How far across the arrows up and down set out from. A short line on the way does not change that, but all else does. */
+let across: number | null = null;
 
 /** To the line above or below, at about the same place across. */
-function moveCaret(root: HTMLElement, spot: Spot, dir: -1 | 1, from: number | undefined) {
-  const { row, field, el } = spot;
-  const x = going?.el === el && going.at === from ? going.x : caretRect(el, from).left;
+function moveCaret(root: HTMLElement, spot: Spot, dir: -1 | 1, x: number) {
+  const { row, field } = spot;
   const own = (f: TextField) => editableOf(root, row.key, f);
   const beside = () => {
     const to = rowBeside(root, row.key, dir);
@@ -37,15 +36,16 @@ function moveCaret(root: HTMLElement, spot: Spot, dir: -1 | 1, from: number | un
     return;
   }
   to.focus();
-  const at = offsetNear(to, x, dir > 0 ? 'first' : 'last');
-  setCaret(to, at);
-  going = { el: to, at, x };
+  setCaret(to, offsetNear(to, x, dir > 0 ? 'first' : 'last'));
   to.scrollIntoView({ block: 'nearest' });
 }
 
 /** Keys pressed while the caret is in a text. */
-export function attachTextKeys({ root, on }: Area) {
+export function attachTextKeys({ root, on, signal }: Area) {
+  document.addEventListener('pointerdown', () => { across = null; }, { signal });
   on('keydown', (e) => {
+    const dir = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (!dir || e.shiftKey || e.altKey || hasMod(e)) across = null;
     const spot = spotOf(e.target);
     if (!spot || e.isComposing || e.keyCode === 229) return;
     if (suggestKey(e.key)) return e.preventDefault();
@@ -82,8 +82,6 @@ export function attachTextKeys({ root, on }: Area) {
       if ((e.key === 'Backspace' || e.key === 'Delete') && caret && !mod && !e.altKey && removeDate(spot, caret, e.key === 'Delete')) return true;
       if (e.key === 'Delete' && caret && !mod && caret.start === caret.end && caret.start === length) return join(root, spot, true);
 
-      const dir = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
-      if (!dir) going = null;
       if (dir && mod && !e.shiftKey && !e.altKey) {
         toggleCollapsed(row, dir > 0);
         return true;
@@ -92,6 +90,7 @@ export function attachTextKeys({ root, on }: Area) {
         shiftRows([row], dir);
         return true;
       }
+      if (dir && !e.shiftKey && !mod && !e.altKey) across ??= caretRect(el, dir < 0 ? caret?.start : caret?.end).left;
       if (dir && !mod && !e.altKey && atEdgeLine(el, dir < 0 ? 'first' : 'last')) {
         if (e.shiftKey) {
           if (isTitle(row) || !caret) return false;
@@ -100,7 +99,7 @@ export function attachTextKeys({ root, on }: Area) {
           selectBetween(root, row.key, row.key);
           return true;
         }
-        moveCaret(root, spot, dir, dir < 0 ? caret?.start : caret?.end);
+        moveCaret(root, spot, dir, across!);
         return true;
       }
       if (caret && caret.start === caret.end && !e.shiftKey && !mod && !e.altKey) {

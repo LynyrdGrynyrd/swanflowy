@@ -21,8 +21,8 @@ describe('cutting and pasting', () => {
     const cut = (...ids: string[]) => {
       const trees = fromOpml(toOpml(o, ids));
       o.run(remove(o, ids));
-      return (to: string) => {
-        const back = bringBack(o, trees, to, o.children(to).at(-1) ?? null);
+      return (to: string, over?: string) => {
+        const back = bringBack(o, trees, to, o.children(to).at(-1) ?? null, over);
         if (back) o.run(back.drafts);
         return back?.ids ?? null;
       };
@@ -67,6 +67,36 @@ describe('cutting and pasting', () => {
     o.run(purge(o, find('Home')), { undo: false });
     o.run(purge(o, o.trash()[0]!.id), { undo: false });
     expect(pasteTo(ROOT)).toBeNull();
+  });
+
+  it('does not when they have changed since, or are pasted over themselves', () => {
+    const { o, find, cut, shown } = plan(HOME);
+    const [trip, coat, home] = [find('Trip'), find('Coat'), find('Home')];
+    const pasteTo = cut(trip);
+    expect(pasteTo(home)).toEqual([trip]);
+    o.run([{ t: 'text', id: coat, f: 'text', base: 'Coat', v: 'Raincoat' }]);
+    o.run(remove(o, [trip]));
+    expect(pasteTo(home)).toBeNull();
+    o.undo();
+    o.undo();
+    // One that was deleted in it is there again.
+    o.run(remove(o, [coat]));
+    o.run(remove(o, [trip]));
+    expect(pasteTo(ROOT)).toEqual([trip]);
+    expect(shown()).toBe('- Home\n- Trip\n  - Pack\n    - Coat\n  - Pay\n  - Hotel');
+    o.run(mirror(o, trip, home, null).drafts);
+    expect(cut(trip)(home, trip)).toBeNull();
+  });
+
+  it('puts them where they are pasted also when they shared their position with another', () => {
+    const o = example();
+    const trees = fromOpml(toOpml(o, ['A']));
+    o.run(remove(o, ['A']));
+    // This gives the other one a position of its own.
+    o.run(insert(o, 'L', 'C').drafts);
+    o.run(insert(o, 'B', 'D').drafts);
+    o.run(bringBack(o, trees, 'R', null)!.drafts);
+    expect([names(o), o.children('R')]).toEqual(['LCBDR', ['A']]);
   });
 
   it('leaves mirrors as they were, of one that is cut and of one inside of it', () => {

@@ -459,38 +459,35 @@ export function* preparingTrees(
 
 /**
  * What was cut goes to another place, as `trees` says it was. They are the same bullets, so links and mirrors still lead to them. One
- * that lives on where a mirror of it was (see `remove`) comes back too. Null when one is elsewhere by now, such as pasted once already.
+ * that lives on where a mirror of it was (see `remove`) comes back too. Null when that can't be: one was pasted already, has changed
+ * since, would go into itself, or is `over`, which is being edited.
  */
-export function bringBack(o: Outline, trees: Tree[], parent: string, after: string | null): { drafts: Draft[]; ids: string[] } | null {
+export function bringBack(o: Outline, trees: Tree[], parent: string, after: string | null, over?: string): { drafts: Draft[]; ids: string[] } | null {
   const drafts: Draft[] = [];
   const trash = o.trash(true);
-  const undelete = (id: string): Draft => ({ t: 'set', id, f: 'deleted', v: null });
-  /** Whether it can come here from where it is. */
-  const bring = (id: string, to: string, order: string): boolean => {
-    const node = o.get(id);
-    const left = node?.deleted !== null ? node : trash.find((n) => n.mirrorOf === id && n.parent === node.parent && n.order === node.order);
-    // Not into itself.
-    if (!left || !canMove(o, [id], parent)) return false;
-    // It moves while it is still deleted, see `restore`.
-    drafts.push({ t: 'move', id, parent: to, order }, undelete(left.id));
-    return true;
-  };
-  const isWhole = ({ ref, children }: Tree): boolean => {
+  /** With an order it comes from somewhere else, and without one it is in its place already. */
+  const bring = ({ ref, text, note, children }: Tree, to: string, order: string | null): boolean => {
+    const [id, node, shown] = [ref!, o.get(ref!), o.content(ref!)];
+    if (!node || shown?.text !== text || shown?.note !== note) return false;
+    if (order !== null) {
+      const left = node.deleted !== null ? node : trash.find((n) => n.mirrorOf === id && n.parent === node.parent && n.order === node.order);
+      if (!left || id === over || !canMove(o, [id], parent)) return false;
+      // It moves while it is still deleted, see `restore`.
+      drafts.push({ t: 'move', id, parent: to, order }, { t: 'set', id: left.id, f: 'deleted', v: null });
+    }
+    const own = children.map((child) => o.get(child.ref!)).map((n) => (n?.parent === id && n.deleted === null ? n.order : null));
     let last: string | null = null;
     return children.every((child, i) => {
-      const own = o.get(child.ref!);
-      if (own && own.parent === ref) last = own.order;
-      else {
-        const next = children.slice(i + 1).map((c) => o.get(c.ref!)).find((n) => n?.parent === ref)?.order ?? null;
-        if (last !== null && next !== null && last >= next) return false;
-        if (!bring(child.ref!, ref!, (last = orderBetween(last, next)))) return false;
-      }
-      return isWhole(child);
+      const next = own.slice(i).find((x) => x !== null) ?? null;
+      if (last !== null && next !== null && last >= next) return false;
+      last = own[i] ?? orderBetween(last, next);
+      return bring(child, id, own[i] === null ? last : null);
     });
   };
   const orders = ordersAt(o, parent, after, trees.length, undefined, drafts);
-  const ids = trees.map(({ ref, children: _, ...init }, i) => {
-    if (ref) return bring(ref, parent, orders[i]!) && isWhole(trees[i]!) ? ref : null;
+  const ids = trees.map((tree, i) => {
+    if (tree.ref) return bring(tree, parent, orders[i]!) ? tree.ref : null;
+    const { children: _, ...init } = tree;
     const { id, draft } = create(parent, orders[i]!, init);
     drafts.push(draft);
     return id;

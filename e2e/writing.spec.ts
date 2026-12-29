@@ -96,6 +96,23 @@ test('Delete at the end joins what is below, also a to-do or a heading', async (
   await expect.poll(async () => (await outlineOf(app)).slice(0, 2)).toEqual(['milk', 'eggsPlans']);
 });
 
+test('what is inside of a bullet that is joined stays with it, also when it is mirrored', async ({ app }) => {
+  await write(app, `
+    Start
+    Plan
+      Budget
+    Other
+  `);
+  await caretIn(app, 'Other');
+  await app.keyboard.type(' ((Budg');
+  await app.keyboard.press('Enter');
+  const mirrored = ['Other', '~ Budget'];
+  await expect.poll(async () => (await outlineOf(app)).slice(-2)).toEqual(mirrored);
+  await caretIn(app, 'Start');
+  await app.keyboard.press('Delete');
+  await expect.poll(() => outlineOf(app)).toEqual(['StartPlan', '  Budget', ...mirrored]);
+});
+
 test('Enter puts a new bullet in the place of what is selected, in one step', async ({ app }) => {
   await write(app, 'One two three');
   const undone = async () => {
@@ -263,6 +280,17 @@ test('going down and up over a short bullet keeps the place in the line', async 
   await app.keyboard.press('ArrowLeft');
   await app.keyboard.press('ArrowDown');
   expect(await focusedText(app)).toMatch(/^an?\|/);
+  // So does the short last line of a long bullet.
+  await caretIn(app, 'ab');
+  await app.keyboard.press('End');
+  await app.keyboard.type(` ${'long words that go on '.repeat(12)}`);
+  await app.keyboard.press('Shift+Enter');
+  await app.keyboard.press('Escape');
+  await caretIn(app, 'a line', 12);
+  const lines = await app.evaluate(() => Math.round([...document.querySelectorAll('.rows .text')][1]!.getBoundingClientRect().height / 24));
+  for (let i = 0; i <= lines; i++) await app.keyboard.press('ArrowDown');
+  expect(await focusedText(app)).toContain('another');
+  expect(Math.abs(await x() - start)).toBeLessThan(9);
 });
 
 test('arrow keys walk through bullets and notes', async ({ app }) => {
@@ -655,6 +683,21 @@ test('several lines take the place of the selected words, in one step', async ({
   await app.keyboard.press('ControlOrMeta+a');
   await paste(app, 'i\nj');
   await expect.poll(async () => (await outlineOf(app)).slice(-4)).toEqual(['g', '  i', '  j', '  h']);
+});
+
+test('where a bullet is mirrored it keeps the words that lines take the place of', async ({ app }) => {
+  await write(app, 'one\nend');
+  await caretIn(app, 'end');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('((on');
+  await app.keyboard.press('Enter');
+  await expectOutline(app, 'one\nend\n~ one');
+  await caretIn(app, 'one');
+  await app.keyboard.press('ControlOrMeta+a');
+  await paste(app, 'new\nlines');
+  await expectOutline(app, 'new\nlines\nend\none');
+  await app.keyboard.press('ControlOrMeta+z');
+  await expectOutline(app, 'one\nend\n~ one');
 });
 
 test('a bullet that is cut and pasted is still the same one: links to it, mirrors of it', async ({ app }) => {

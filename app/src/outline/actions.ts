@@ -102,7 +102,8 @@ export function joinUp(row: Row, above: Row | undefined, forward = false): boole
   for (const file of node.files) drafts.push({ t: 'file+', id: above.cid, file });
   drafts.push(...moveTo(outline, kids, above.cid, null));
   if (kids.length && node.collapsed !== target.collapsed) drafts.push({ t: 'set', id: above.id, f: 'collapsed', v: node.collapsed });
-  drafts.push({ t: 'text', id: row.cid, f: 'text', base: node.text, v: '' }, ...remove(outline, [row.id]));
+  // Nothing is left in it. `remove` would still see what has just moved, and take that to where it is mirrored.
+  drafts.push({ t: 'text', id: row.cid, f: 'text', base: node.text, v: '' }, { t: 'set', id: row.id, f: 'deleted', v: Date.now() });
   return run(drafts, { id: above.id, key: above.key, at: target.text.length });
 }
 
@@ -264,9 +265,10 @@ export function removeRows(selected: Row[], focus?: Row, at: 'end' | 0 = 'end') 
   if (count > 1 || rows.some(({ cid }) => !isBlank(outline.get(cid)!))) toast(count > 1 ? `Deleted ${count} bullets` : 'Deleted', { label: 'Undo', run: undo });
 }
 
-function tryInsert(trees: Tree[], parent: string, after: string | null, isCut = false) {
+/** What was cut is brought back, but not the one that it is pasted `over`. */
+function tryInsert(trees: Tree[], parent: string, after: string | null, over: string | false = false) {
   try {
-    return (isCut && bringBack(outline, trees, parent, after)) || insertTrees(outline, trees, parent, after);
+    return (over && bringBack(outline, trees, parent, after, over)) || insertTrees(outline, trees, parent, after);
   } catch (error) {
     fail(error);
   }
@@ -354,15 +356,15 @@ export function pasteTrees(row: Row, trees: Tree[], caret: { start: number; end:
   const isSplit = text !== node.text && canSplit && behind.trim() !== '';
   const above = isSplit && !before.trim();
   const replace = canSplit && isBlank({ ...node, text }) && !row.hasChildren && row.id === row.cid;
-  // A bullet that has to stay keeps its words when nothing would be left of them.
-  if (!replace && !text.trim()) text = node.text;
+  // In the trash, or where it is mirrored, it still has its words. One that has to stay keeps them when none would be left.
+  if (replace || !text.trim()) text = node.text;
   const first: Draft[] = text === node.text ? [] : [{ t: 'text', id: row.cid, f: 'text', base: node.text, v: text }];
   if (place) return pasteRows(place, trees, first, isCut);
   const rest: Tree[] = isSplit && !above ? [{ text: behind.trimStart(), kind: node.kind === 'todo' ? 'todo' : 'bullet', children: [] }] : [];
   const inside = !above && (isTitle(row) || (row.open && row.view === 'list'));
   const parent = inside ? row.cid : parentId(row);
   const siblings = outline.children(parent);
-  const inserted = tryInsert([...trees, ...rest], parent, inside ? null : above ? siblings[siblings.indexOf(row.id) - 1] ?? null : row.id, isCut);
+  const inserted = tryInsert([...trees, ...rest], parent, inside ? null : above ? siblings[siblings.indexOf(row.id) - 1] ?? null : row.id, isCut && row.id);
   if (!inserted) return;
   const { drafts, ids: made } = inserted;
   if (replace) drafts.push(...remove(outline, [row.id], true));
@@ -376,7 +378,7 @@ function pasteRows({ rows, at }: Place, trees: Tree[], first: Draft[], isCut: bo
     if (t.view !== 'table') return [t];
     const isBare = !t.text && !t.note && !t.files?.length && t.children.length > 0;
     return isBare ? t.children : [{ ...t, view: 'list' as const, children: [] }, ...t.children];
-  }), parentId(line.row), line.row.id, isCut && trees.every((t) => t.view !== 'table'));
+  }), parentId(line.row), line.row.id, isCut && trees.every((t) => t.view !== 'table') && line.row.id);
   if (!inserted) return;
   const { drafts, ids: made } = inserted;
   if (isBlankRow(line)) drafts.push(...remove(outline, [line.row.id]));

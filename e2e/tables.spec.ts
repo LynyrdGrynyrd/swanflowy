@@ -79,8 +79,9 @@ test('the keys go from cell to cell', async ({ app }) => {
   expect(await focusedText(app)).toBe('2|');
   await press(app, 'ArrowDown');
   expect(await focusedText(app)).toMatch(/^L?\|?ater\|?$/);
-  await caretIn(app, 'Later', 0);
-  await press(app, 'ArrowUp');
+  // With a key, as the arrows go on in the column that they set out from.
+  await caretIn(app, 'Later', 1);
+  await press(app, 'ArrowLeft', 'ArrowUp');
   expect(await focusedText(app)).toMatch(/^\|?M\|?ilk$/);
   await press(app, 'ArrowUp', 'ArrowUp', 'ArrowUp');
   expect(await focusedText(app)).toMatch(/^\|?F?\|?ood\|?$/);
