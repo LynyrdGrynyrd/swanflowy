@@ -54,8 +54,8 @@ async function readMissedEdits() {
   if (sync.get().diskProblem) return;
   // Avoid cloning the whole queue of a busy tab for every check.
   if (outline.pendingCount && !(await disk.journalKeys()).some((id) => !outline.hasPending(id))) return;
-  // First what pages left behind: an edit that goes into the database meanwhile is then found twice, and not missed.
-  const missed = [...left(), ...await disk.journal()].filter((p) => p.tab !== outline.tab && !outline.hasPending(p.op.op));
+  // What pages left behind comes last: by then what was confirmed or stored meanwhile is gone from there.
+  const missed = [...await disk.journal(), ...left()].filter((p) => p.tab !== outline.tab && !outline.hasPending(p.op.op));
   if (missed.length) outline.importPending(missed);
 }
 
@@ -100,10 +100,10 @@ export async function openEngine(onEdit: () => void): Promise<void> {
 
   // Held for as long as this tab lives, so that others can tell.
   void navigator.locks?.request(`tab:${outline.tab}`, () => untilClosed);
-  const behind = left();
   const loaded = disk.load().then((stored) => {
     outline.load(stored);
-    outline.importPending(behind);
+    // Not before: an edit that another tab got confirmed meanwhile would be merged into the newer words.
+    outline.importPending(left());
   });
   outline.onChange = (change) => {
     if (adopting) {
@@ -402,7 +402,7 @@ export async function disconnect(): Promise<void> {
     const files = await disk.uploadCount();
     // A tab can have saved a file without having had time to announce it yet.
     const elsewhere = channel ? (await disk.journalKeys()).some((id) => !outline.hasPending(id))
-      : [...left(), ...await disk.journal()].some((p) => p.tab !== outline.tab);
+      : [...await disk.journal(), ...left()].some((p) => p.tab !== outline.tab);
     if (elsewhere || files > expected || (outline.pendingCount && outline.version !== before)) {
       sync.set({ files, ...(ended && { state: 'signed-out' as const, message: 'Sign in again to keep syncing' }) });
       if (elsewhere) throw new Error('Another tab has unsynced edits. Swanflowy kept the copy in this browser. Close the other tab, reload here and sync before signing out again.');

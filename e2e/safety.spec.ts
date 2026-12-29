@@ -705,7 +705,7 @@ withRoutes('what a page left behind goes when the server has it', async ({ app }
       const ops = open.result.transaction('ops').objectStore('ops').getAll();
       ops.onsuccess = () => {
         open.result.close();
-        if (ops.result.length) localStorage.setItem('swanflowy.left.closed', JSON.stringify(ops.result));
+        if (ops.result.length) localStorage.setItem('swanflowy.left.closed', sessionStorage.kept = JSON.stringify(ops.result));
         done(ops.result.length);
       };
     };
@@ -714,6 +714,23 @@ withRoutes('what a page left behind goes when the server has it', async ({ app }
   await app.locator('.sync').click();
   await synced(app);
   expect(await left(app)).toBe(0);
+
+  // Another tab can hear just now, while this page starts, that the server has it.
+  await caretIn(app, 'Known better');
+  for (const _ of ' better') await app.keyboard.press('Backspace');
+  await expectOutline(app, 'Known');
+  await synced(app);
+  await app.addInitScript(() => {
+    localStorage.setItem('swanflowy.left.closed', sessionStorage.kept);
+    const { getAll } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.getAll = function (...args) {
+      localStorage.removeItem('swanflowy.left.closed');
+      return getAll.apply(this, args);
+    };
+  });
+  await app.route('**/api/sync', (r) => r.abort());
+  await app.reload();
+  await expectOutline(app, 'Known');
 });
 
 withRoutes('the last words show and sync when there is no room to store them', async ({ app, device }) => {

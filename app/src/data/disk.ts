@@ -110,8 +110,7 @@ export class Disk {
 
   /** Also of those that a page left behind. */
   async journalKeys(): Promise<string[]> {
-    const behind = left();
-    return [...behind.map((p) => p.op.op), ...await (await this.connect()).getAllKeys('ops')];
+    return [...await (await this.connect()).getAllKeys('ops'), ...left().map((p) => p.op.op)];
   }
 
   async load(): Promise<Snapshot> {
