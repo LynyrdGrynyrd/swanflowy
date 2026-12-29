@@ -10,7 +10,7 @@ import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
 import { Agents } from './Agents.tsx';
 import { Calendars } from './Calendars.tsx';
 import { ConnectForm } from './Connect.tsx';
-import { DraftRecovery } from './DraftRecovery.tsx';
+import { DraftRecovery } from './DraftSettings.tsx';
 import { Google } from './Google.tsx';
 import { Links } from './Links.tsx';
 import { LubeLogger } from './LubeLogger.tsx';

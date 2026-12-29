@@ -1,12 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Ellipsis, X } from 'lucide-react';
-import { addDays, addTo, blankNode, CHECK_INS, compareTexts, describeDue, describeMoment, describeRepeat, findingBullets, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, MOMENTS, moveDue, parseDate, parseDue, quoteDates, respelling, ROOT, schedule, searchOf, splitDue, type FileRef, type Node, type Version } from '@swanflowy/core';
+import { addDays, blankNode, CHECK_INS, describeDue, describeMoment, describeRepeat, findingBullets, formatDate, indexing, joinDue, JOURNAL, LIST_FOR, MOMENTS, moveDue, parseDate, parseDue, respelling, ROOT, schedule, searchOf, splitDue, type FileRef, type Node } from '@swanflowy/core';
 import { go, openBullet, placeFor, reveal } from '../address.ts';
-import { messageOf } from '../data/api.ts';
-import { api, outline, syncNow } from '../data/engine.ts';
+import { outline } from '../data/engine.ts';
 import { useFileUrl } from '../data/files.ts';
-import { ALT, IN_OUT, MOD, MOVE } from '../keys.ts';
 import { firstDayOfWeek } from '../locale.ts';
 import { replaceText, undo } from '../outline/actions.ts';
 import { commandsFor, FIRST, type Command } from '../outline/commands.ts';
@@ -387,88 +385,6 @@ function Silent() {
   const [state, setState] = useState<Permission>('unknown');
   useEffect(() => void permissionState().then(setState), []);
   return ['ask', 'denied', 'unavailable'].includes(state) && <small>Notifications are off, so this device will not remind you. See Settings.</small>;
-}
-
-export function History() {
-  const close = () => ui.set({ history: null });
-  const row = useRowOf(useStore(ui, (s) => s.history), close);
-  return row ? <HistoryDialog key={row.cid} id={row.cid} close={close} /> : null;
-}
-
-/** What the bullet said before, with the words marked that it does not have any more. */
-function HistoryDialog({ id, close }: { id: string; close: () => void }) {
-  const [versions, setVersions] = useState<Version[] | null>(null);
-  const [problem, setProblem] = useState('');
-  useEffect(() => {
-    // What was typed just now is not on the server yet.
-    void syncNow().then(() => api.json<Version[]>(`/api/versions/${id}`)).then(setVersions, (error) => setProblem(`${messageOf(error)}. That is where the history is kept.`));
-  }, []);
-  const node = outline.get(id)!;
-  const restore = (v: Version) => {
-    close();
-    outline.run((['text', 'note'] as const).map((f) => ({ t: 'text', id, f, base: node[f], v: v[f] })));
-    toast('Restored', { label: 'Undo', run: undo });
-  };
-  const keep = (v: Version) => {
-    close();
-    // A repeating parent reopens completed children. Quote dates instead, in both fields.
-    if (outline.isDeleted(id)) return toast('The original is in the trash');
-    const copy = addTo(outline, id, [{ text: quoteDates(v.text), note: quoteDates(v.note), children: [] }]);
-    if (run(copy.drafts)) toast('Kept the earlier words inside this bullet', { label: 'Undo', run: undo });
-  };
-  const earlier = versions?.filter((v) => v.text !== node.text || v.note !== node.note);
-  const marked = (text: string, now: string) => compareTexts(text, now).map((part, i) => (part.gone ? <mark key={i}>{part.text}</mark> : part.text));
-  return (
-    <Veil close={close}>
-      <div className="dialog history" role="dialog" aria-label="History">
-        <h2>History</h2>
-        {!!earlier?.length && <p className="hint">Keep both puts the earlier words inside this bullet. Dates are quoted so reminders stay off.</p>}
-        {earlier?.map((v, i) => (
-          <section key={i}>
-            <header><small>{describeMoment(v.at)}</small>
-              <button onClick={() => keep(v)}>Keep both</button>
-              <button onClick={() => restore(v)}>Restore</button>
-            </header>
-            {v.text && <p>{marked(v.text, node.text)}</p>}
-            {v.note && <p className="note">{marked(v.note, node.note)}</p>}
-          </section>
-        ))}
-        {(problem || !earlier?.length) && <p className="none">{problem || (earlier ? 'No earlier versions yet.' : 'Looking…')}</p>}
-      </div>
-    </Veil>
-  );
-}
-
-const KEYS: [string, [string, string][]][] = (() => {
-  const [M, A] = [MOD, ALT].map((k) => k.replace('+', ''));
-  return [
-    ['Write', [['Enter', 'New bullet'], ['Shift Enter', 'Note'], ['Tab / Shift Tab', 'Indent / outdent, or cell to cell'], [`${MOVE} ↑ ↓`, 'Move bullet'],
-      [`${M} J`, 'Quick add'], [`${M} Enter`, 'Complete'], [`${M} D`, 'Duplicate'], [`${M} Shift M`, 'Move to…'], [`${M} Shift Backspace`, 'Delete'], [`${M} Z / ${M} Shift Z`, 'Undo / redo']]],
-    ['Look around', [[`${M} ↑ ↓`, 'Collapse / expand'], [IN_OUT, 'Open bullet / go up'], [`${M} K`, 'Go to a bullet or page'], [`${M} F`, 'Search'], [`${A} Enter`, 'Open the link'],
-      ['Shift ↑ ↓', 'Select bullets'], [`${M} A`, 'Select words, bullet, page'], ['Esc Esc Tab', 'To its files, then out of the list'], [`${M} Shift O`, 'Show or hide completed']]],
-    ['Format', [[`${M} B / I / E`, 'Bold / italic / code'], [`${M} Shift X / H`, 'Strike / highlight'], ['# @', 'Tag, person or date'],
-      ['[[', 'Link to a bullet or a new page'], ['((', 'Mirror a bullet'], ['/', 'All actions']]],
-    ['Search for', [['#tag  -word  "a phrase"', 'Tags, exclusions, phrases'], ['this OR that', 'Either'], ['is:done  is:todo  is:idea  is:starred  is:table', 'State'], ['priority:1  by:agent', 'Priority, author'],
-      ['has:note  has:file  has:date', 'Contents'], ['date:today  date:week  date:overdue', 'Dates'], ['before:jan_5  after:fri', 'Date range'], ['changed:2d  created:1w', 'Recent work']]],
-  ];
-})();
-
-export function Help() {
-  const open = useStore(ui, (s) => s.help);
-  if (!open) return null;
-  const close = () => ui.set({ help: false });
-  return (
-    <Veil close={close}>
-      <div className="dialog help" role="dialog" aria-label="Keyboard and search help">
-        {KEYS.map(([name, keys]) => (
-          <section key={name}>
-            <h2>{name}</h2>
-            <dl>{keys.map(([k, what]) => <div key={k}><dt>{what}</dt><dd>{name === 'Search for' ? <code>{k}</code> : k.split(' ').map((part, i) => (part === '/' && k !== '/' ? ' / ' : <kbd key={i}>{part}</kbd>))}</dd></div>)}</dl>
-          </section>
-        ))}
-      </div>
-    </Veil>
-  );
 }
 
 export function Toast() {

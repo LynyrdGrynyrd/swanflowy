@@ -16,7 +16,7 @@ import { AddPage } from './panels/AddPage.tsx';
 import { CaptureBox } from './panels/Capture.tsx';
 import { AddBubble, liftAboveKeyboard, PickBar, Sidebar, Toolbar, TopBar } from './panels/chrome.tsx';
 import { ConnectForm, Welcome, type Ways } from './panels/Connect.tsx';
-import { ContextMenu, DatePicker, Enlarged, Help, History, Picker, SuggestList, Toast } from './panels/overlays.tsx';
+import { ContextMenu, DatePicker, Enlarged, Picker, SuggestList, Toast } from './panels/overlays.tsx';
 import { NewYear } from './panels/NewYear.tsx';
 import { FillUpBox } from './panels/FillUp.tsx';
 import { NewCardBox } from './panels/NewCard.tsx';
@@ -117,6 +117,8 @@ function Main() {
   const page = useStore(ui, (s) => s.page);
   const editCheckIn = useStore(ui, (s) => !!s.checkIn);
   const isClosing = useStore(ui, (s) => !!s.closing);
+  const needsHelp = useStore(ui, (s) => s.help);
+  const showsHistory = useStore(ui, (s) => !!s.history);
   const root = useStore(ui, (s) => s.root);
   const sidebar = useStore(ui, (s) => s.sidebar);
   const quiet = useStore(ui, (s) => s.quiet);
@@ -182,13 +184,13 @@ function Main() {
       <Picker />
       <DatePicker />
       <Enlarged />
-      <History />
+      {showsHistory && <Later load={() => import('./panels/History.tsx')}>{({ History }) => <History />}</Later>}
       {editCheckIn && <Later load={() => import('./journal/CheckInDialog.tsx')}>{({ CheckInDialog }) => <CheckInDialog />}</Later>}
       <FillUpBox />
       <NewCardBox />
       <AddPage />
       <NewYear />
-      <Help />
+      {needsHelp && <Later load={() => import('./panels/Help.tsx')}>{({ Help }) => <Help />}</Later>}
       <Toast />
     </div>
   );

@@ -98,7 +98,7 @@ these:
 - Phones that were offline for weeks still send edits in the form of their old version, and an app and a server of different
   versions talk to each other. Keep reading the old form, and think about what the other side does with a new one.
 - An edit goes through `outline.run` with drafts, never straight into the rows. Everything one action does is one undo.
-- The help in the app (`KEYS` in `app/src/panels/overlays.tsx`) lists the keys and the search words. A new one goes in there.
+- The help in the app (`KEYS` in `app/src/panels/Help.tsx`) lists the keys and the search words. A new one goes in there.
 - The app works without a server and without a network. Don't wait for the server where the local outline has the answer.
 - The journal and the moments are hidden from agents unless their owner allowed it, and the private page always is. A new way to read
   bullets has to keep to that, and so does anything that sends them elsewhere.
