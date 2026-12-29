@@ -44,7 +44,8 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
 
 Quick add is `Ctrl` `J`, or the + on a phone. It understands a date, a time, a repeat and a priority: "call Ana every friday
 3pm p1". *Today* and *Upcoming* show to-dos with a date from everywhere in the outline. Tap one there to change it, or swipe
-it: to the right it is done, to the left it is for tomorrow. A phone starts on *Today*.
+it: to the right it is done, to the left it is for tomorrow, or a day later when it is planned for a later day. A phone
+starts on *Today*.
 Make a to-do of what has to happen: it stays under *Overdue* until it is done, and so does what repeats. A date on anything
 else just passes, like a dinner that is over, and a search for `before:today -is:todo` finds it.
 

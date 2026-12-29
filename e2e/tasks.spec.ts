@@ -313,6 +313,16 @@ test('the date box sets, changes and removes a deadline without the day to work 
   await deadline.fill(day(4));
   await save.click();
   await expect.poll(async () => (await outlineOf(app)).at(-1)).toBe(`Dentist (@${day(2)}), call | Deadline @${day(4)}`);
+  // Writing in the note goes on above it.
+  await caretIn(app, 'Dentist');
+  await app.keyboard.press('Shift+Enter');
+  await app.keyboard.type('Ask for Ana');
+  await expect.poll(async () => (await outlineOf(app)).at(-1)).toMatch(new RegExp(`\\| Ask for Ana\nDeadline @${day(4)}$`));
+  await caretIn(app, 'Dentist');
+  await app.keyboard.press('Shift+Enter');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('or Bob');
+  await expect.poll(async () => (await outlineOf(app)).at(-1)).toMatch(new RegExp(`\\| Ask for Ana\nor Bob\nDeadline @${day(4)}$`));
   // Only a to-do can have one.
   await menu(app, 'Milk', 'Date or reminder…');
   await expect(status).toBeVisible();
@@ -374,9 +384,18 @@ test('a deadline survives what is written in the note next to it, also on anothe
   await dates.getByRole('button', { name: 'Save' }).click();
   await expect(dates).toHaveCount(0);
   await expect(app.locator('.toast')).toHaveCount(0);
+  // Writing goes on where it was when the other device changes it once more.
+  await note.focus();
+  await note.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(10, 10));
+  await bullet(other, 'Pay the taxes').locator('.note .date').click();
+  await other.getByLabel('Deadline', { exact: true }).fill(day(4));
+  await other.keyboard.press('Enter');
+  await expect(note).toHaveValue(`Do Ask Ana\nDeadline @${day(4)}`);
+  await app.keyboard.type(' now');
+  await expect(note).toHaveValue(`Do Ask Ana now\nDeadline @${day(4)}`);
   await app.keyboard.press('Escape');
   await app.evaluate(() => { location.hash = '#/'; });
-  await expect.poll(async () => (await outlineOf(app))[1]).toBe(`Pay the taxes @${day()} | Do Ask Ana\nDeadline @${day(3)}`);
+  await expect.poll(async () => (await outlineOf(app))[1]).toBe(`Pay the taxes @${day()} | Do Ask Ana now\nDeadline @${day(4)}`);
   await caretIn(app, 'Pay the taxes');
   expect(await heard()).toMatch(/^To-do, Today, Deadline /);
 });

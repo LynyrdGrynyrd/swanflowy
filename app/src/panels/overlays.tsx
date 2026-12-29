@@ -312,7 +312,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   const both = !changed ? {} : target.field === 'note' ? { also: withIt } : { first: newDeadline };
   const guess = parseDue(typed, now);
   const work = guess ?? (chosen || !(changed || target.atDeadline) ? due : null);
-  const inWords = (v: string | null) => [v && describeDue(v, now), (changed || !v) && (deadline ? deadlineInWords(deadline, now) : 'No deadline')].filter(Boolean).join(' · ');
+  const inWords = (v: string | null, by = deadline) => [v && describeDue(v, now), (changed || !v) && (by ? deadlineInWords(by, now) : 'No deadline')].filter(Boolean).join(' · ');
   const apply = (v: string | null) => {
     /** Without a new day only the deadline changes, and the "@" that opened the box goes. */
     const isMoved = v ? v !== (target.date && joinDue(target.date, target.repeat)) : target.end > target.start;
@@ -330,11 +330,13 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
     const [text, old] = [target.seen, outline.get(row.cid)];
     const lead = target.start > 0 && !/\s$/.test(text.slice(0, target.start)) ? ' ' : '';
     if (!(isMoved ? replaceText(row, target.field, target.start, target.end, v ? `${lead}@${v}` : '', { spaced: !!v, text, ...both }) : run(newDeadline, focus))) return;
-    // Another device chose a later one meanwhile, and that stays. There is nothing to take back.
-    if (outline.get(row.cid) === old) return;
+    // Another device can have chosen a later one meanwhile, and that stays. Without a change, Undo would take back something else.
+    const node = outline.get(row.cid)!;
+    if (node === old) return;
+    const said = inWords(v, deadlineIn(node)?.date ?? '');
     // On the other pages the bullet may go out of sight.
-    if (ui.get().page !== 'outline') toast(inWords(v), { label: 'Undo', run: undo });
-    else say(inWords(v));
+    if (ui.get().page !== 'outline') toast(said, { label: 'Undo', run: undo });
+    else say(said);
   };
   const clear = () => {
     ui.set({ datePicker: null });

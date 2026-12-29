@@ -68,6 +68,7 @@ describe('a deadline next to the day to work on it', () => {
     expect(read('Pay p1, deadline: by next week')).toEqual(['Pay', '2026-12-28', ['p1', 'deadline: by next week']]);
     expect(read('Pay, deadline friday, and file')).toEqual(['Pay, and file', '2026-12-25', ['deadline friday']]);
     expect(read('Deadline 1/15: call Ana')).toEqual(['Call Ana', '2027-01-15', ['Deadline 1/15']]);
+    expect(read('Pay the taxes. Deadline friday.')[0]).toBe('Pay the taxes.');
     expect(read('Send it (deadline tomorrow).')).toEqual(['Send it.', '2026-12-24', ['deadline tomorrow']]);
     expect(read('Pay (deadline friday, urgent)')[0]).toBe('Pay (urgent)');
     expect(read('Pay (urgent, deadline friday)')[0]).toBe('Pay (urgent)');

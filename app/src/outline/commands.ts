@@ -2,7 +2,7 @@ import {
   ArrowLeft, ArrowRight, CalendarDays, CalendarPlus, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff, Focus, Grid2x2Plus, Grid2x2X,
   Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, ListPlus, Music, Paperclip, Quote, Share2, SquareCheck, Star, StarOff, StickyNote, Table2, Trash2, Undo2, ZoomIn, type LucideIcon,
 } from 'lucide-react';
-import { addTo, dueIn, workDate, filesOnPage, isDay, link, LISTS, logOf, nodeLink, nodesOnPage, remove, ROOT, setCollapsedDeep, tracksIn, unfold, YEARLY, yearToEnd, type Kind, type Row } from '@swanflowy/core';
+import { addTo, deadlineIn, dueIn, withDeadline, workDate, filesOnPage, isDay, link, LISTS, logOf, nodeLink, nodesOnPage, remove, ROOT, setCollapsedDeep, tracksIn, unfold, YEARLY, yearToEnd, type Kind, type Row } from '@swanflowy/core';
 import { go, linkTo, openBullet, reveal } from '../address.ts';
 import { known } from '../appointments.ts';
 import { isNative } from '../data/api.ts';
@@ -164,7 +164,15 @@ function removeOpened({ id }: Row) {
 export function editNote(row: Row) {
   if (isBroken(row)) return;
   ui.set({ editing: { key: row.key, field: 'note' } });
-  focusLater({ id: row.id, key: row.key, field: 'note' });
+  const { note } = outline.get(row.cid)!;
+  const deadline = deadlineIn({ text: '', note });
+  let at: number | undefined;
+  // Above a deadline at the end: next to its date, what is written would take it away.
+  if (deadline && !note.slice(deadline.end).trim()) {
+    at = withDeadline(note, null).trimEnd().length;
+    if (!at) run([{ t: 'text', id: row.cid, f: 'note', base: note, v: `\n${note.trimStart()}` }]);
+  }
+  focusLater({ id: row.id, key: row.key, field: 'note', at });
 }
 
 /** Choose a date for the bullet, or change the one it has. With `atDeadline` it begins at its deadline. */

@@ -217,7 +217,7 @@ function findDeadline(input: string, now: Date, keep: readonly string[]) {
 function without(text: string, from: number, to: number): string {
   let [before, after] = [text.slice(0, from).trimEnd(), text.slice(to).trimStart()];
   if (before.endsWith('(') && after.startsWith(')')) [before, after] = [before.slice(0, -1).trimEnd(), after.slice(1).trimStart()];
-  if (!before || /[,;:(]$| [–—-]$/.test(before)) after = after.replace(/^(?:[\s,;:]|[.–—-](?=\s|$))+/, '');
+  if (!before || /[.!?,;:(]$| [–—-]$/.test(before)) after = after.replace(/^(?:[\s,;:]|[.–—-](?=\s|$))+/, '');
   if (!after || after.startsWith(')')) before = before.replace(/(?:[\s,;:]|(?<=\s)[–—-])+$/, '');
   if (!before) return capital(after);
   return `${before}${!after || before.endsWith('(') || /^[.,;:!?)]/.test(after) ? '' : ' '}${after}`;

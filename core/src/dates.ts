@@ -335,8 +335,9 @@ export function moveDue(due: string, to: string): string {
  * The deadline of what repeats, when that goes to its next time, or `back` to the one before. It stays as far behind its
  * time, also when the work was moved: "rent on the 1st, by the 5th" is that every month. One that is not over by the next
  * time stays, such as "every day" with a deadline on Friday.
- * shortcut: the note does not say what it was before. From the 31st it goes to the 28th in February and stays there, and
- * back from a last time that was within the deadline, it is one time too early. Both are never too late, and Undo is exact.
+ * shortcut: the note does not say what it was before. From the 31st it goes to the 28th in February and stays there. Going
+ * back, it is one time too early if the next time was still within the deadline, and without fixed times it is as far behind
+ * today as it was behind its day. Undo is exact.
  */
 export function moveDeadline(deadline: string, due: string, to: string, back = false): string {
   const { day, repeat } = splitDue(due);

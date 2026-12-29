@@ -388,7 +388,7 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .results p { padding: 12px; color: var(--soft); }
 .struck { text-decoration: line-through; color: var(--soft); }
 
-.dates { width: min(344px, 100%); scroll-padding-bottom: 64px; }
+.dates { width: min(344px, 100%); scroll-padding-bottom: 124px; }
 /* On a small screen the rest slides under them. */
 .dates .actions { position: sticky; bottom: 0; background: var(--raised); }
 .soon { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 12px 4px; }
@@ -418,7 +418,8 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .time { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 8px 18px; }
 .time :is(input, select) { max-width: 100%; min-height: 38px; padding: 5px 12px; border: 0; border-radius: 9px; background: var(--panel); font-weight: 550; text-align: right; }
 .time :is(input, select):hover { background: var(--hover); }
-.time > span { display: flex; align-items: center; gap: 4px; }
+.time > span { display: flex; align-items: center; gap: 4px; max-width: 100%; }
+.time > span input { min-width: 0; }
 .time .none { color: var(--soft); font-weight: 400; }
 .time ::-webkit-calendar-picker-indicator { opacity: 0.55; margin-left: 8px; }
 .chosen { padding: 6px 18px; font-weight: 550; }
