@@ -340,6 +340,47 @@ test('one line looks in all apps that are connected, and one that is slow or gon
   }
 });
 
+test('an answer that comes while a line is pressed does not change what that line does', async ({ app, server }) => {
+  const recipes = await mealie();
+  try {
+    await app.request.post(`${server.url}/api/services`, { data: { mealie: { url: recipes.url, key: 'm-123' } }, headers: { 'x-swanflowy': '1' } });
+    const press = async (words: string) => {
+      const box = (await suggestions(app).filter({ hasText: words }).boundingBox())!;
+      await app.mouse.move(box.x + 20, box.y + box.height / 2);
+      await app.mouse.down();
+    };
+    let go = () => {};
+    recipes.hold = new Promise((done) => { go = done; });
+    await write(app, 'Cook');
+    await app.keyboard.type(' [[leek');
+    await suggestions(app).filter({ hasText: 'in Mealie' }).click();
+    await press('Looking in Mealie…');
+    go();
+    await expect(suggestions(app)).toHaveText(['Soup with leek']);
+    await app.mouse.up();
+    await expect(suggestions(app)).toHaveText(['Soup with leek']);
+    await expectOutline(app, 'Cook [[leek');
+
+    // The same for where it looks: another device can have set up something else since.
+    await app.keyboard.press('Escape');
+    await app.evaluate(() => { localStorage.setItem('swanflowy.paperless', 'yes'); localStorage.setItem('swanflowy.mealie', 'no'); });
+    let release!: () => void;
+    const waiting = new Promise<void>((done) => { release = done; });
+    await app.route('**/api/services', async (route) => { await waiting; await route.continue(); });
+    const asked: string[] = [];
+    app.on('request', (r) => { if (r.url().includes('/api/services/documents')) asked.push(r.url()); });
+    await app.keyboard.type(']] [[pie');
+    await press('in Paperless');
+    release();
+    await expect(suggestions(app).last()).toHaveText('Find “pie”in Mealie');
+    await app.mouse.up();
+    await expect(suggestions(app).last()).toHaveText('Find “pie”in Mealie');
+    expect(asked).toEqual([]);
+  } finally {
+    recipes.close();
+  }
+});
+
 test('with a server that knows nothing of Paperless, there is no such part and no such line', async ({ app, server }) => {
   await app.evaluate(() => localStorage.setItem('swanflowy.paperless', 'yes'));
   let release!: () => void;

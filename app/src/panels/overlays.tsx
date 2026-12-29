@@ -51,7 +51,8 @@ export function SuggestList() {
     <div className="popup suggest" ref={ref} id="suggestions" role="listbox" aria-label="Suggestions">
       {items.map((item, i) => (
         <button
-          key={i} id={`suggestion-${i}`} role="option" tabIndex={-1} aria-selected={i === index}
+          // Another line in its place is another button: one that was pressed meanwhile then does nothing.
+          key={`${i} ${item.label} ${item.detail}`} id={`suggestion-${i}`} role="option" tabIndex={-1} aria-selected={i === index}
           // Without this the bullet would lose the caret before the choice is applied.
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => { suggest.set({ items: [] }); item.pick(); }}
