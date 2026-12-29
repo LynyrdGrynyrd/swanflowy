@@ -591,7 +591,7 @@ kbd { font: inherit; }
   .toolbar button[aria-pressed='true'] { color: var(--accent); }
   .toolbar [role=status] { flex: 3 0 auto; align-self: center; padding: 0 6px; font-weight: 550; }
   /* With the word, Delete would lie on top of Copy. It is still read aloud. */
-  @media (max-width: 380px) { .toolbar [role=status] span { position: absolute; clip-path: inset(50%); } }
+  @media (max-width: 380px) { .toolbar [role=status] span { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); } }
   .bubble {
     position: fixed; z-index: 14; right: calc(18px + env(safe-area-inset-right)); bottom: calc(22px + env(safe-area-inset-bottom)); display: grid; place-items: center;
     width: 58px; height: 58px; border-radius: 18px; background: var(--accent); color: var(--accent-ink); box-shadow: var(--shadow);
