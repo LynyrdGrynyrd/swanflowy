@@ -152,7 +152,7 @@ test('a document in Paperless is found while typing, and linked', async ({ app, 
     await caretIn(app, 'Pay the');
     await app.keyboard.press('Backspace');
     await app.keyboard.type('e');
-    await expect(suggestions(app)).toHaveText(['About insurance', 'New page “insurance”Notes', 'Find “insurance” in Paperless']);
+    await expect(suggestions(app)).toHaveText(['About insurance', 'New page “insurance”Notes', 'Find “insurance”in Paperless']);
     expect(there.asked).toEqual([]);
     await app.keyboard.press('ArrowUp');
     await app.keyboard.press('Enter');
@@ -187,7 +187,7 @@ test('a document in Paperless is found while typing, and linked', async ({ app, 
     await phone.keyboard.type('insurance');
     await expect(suggestions(phone).last()).toHaveText('New page “insurance”Notes');
     release();
-    await expect(suggestions(phone).last()).toHaveText('Find “insurance” in Paperless');
+    await expect(suggestions(phone).last()).toHaveText('Find “insurance”in Paperless');
     await suggestions(phone).filter({ hasText: 'in Paperless' }).tap();
     await suggestions(phone).filter({ hasText: 'Letter about the car' }).tap();
     await expect.poll(() => focusedText(phone)).toBe(`About insurance [Letter about the car](${there.url}/documents/7) |`);
@@ -226,7 +226,7 @@ test('what is typed while Paperless looks counts more than what it finds, and it
     await app.keyboard.type('insuranc');
     await app.keyboard.type('e');
     await slowly(() => app.keyboard.type('s'));
-    await expect(suggestions(app)).toHaveText(['New page “insurances”Notes', 'Find “insurances” in Paperless']);
+    await expect(suggestions(app)).toHaveText(['New page “insurances”Notes', 'Find “insurances”in Paperless']);
     await app.keyboard.press('Backspace');
     await slowly(() => app.keyboard.press('Escape'));
     await expect(suggestions(app)).toHaveCount(0);
@@ -238,7 +238,7 @@ test('what is typed while Paperless looks counts more than what it finds, and it
     await caretIn(app, 'Pay');
     await app.keyboard.type(']] and [[boat trip');
     await look();
-    await expect(app.locator('.toast')).toHaveText('Paperless has nothing for “boat trip”. It looks for whole words; boat* finds what begins like that.');
+    await expect(app.locator('.toast')).toHaveText('Nothing for “boat trip” in Paperless. It looks for whole words; boat* finds what begins like that.');
     await expect.poll(() => focusedText(app)).toBe('Pay [[insurance ]] and [[boat trip|');
 
     // Not reachable is said, and nothing is lost.
@@ -257,6 +257,83 @@ test('what is typed while Paperless looks counts more than what it finds, and it
   }
 });
 
+/** A Mealie with a recipe for each word. `hold` keeps its answers back. */
+async function mealie() {
+  const there = { url: '', hold: Promise.resolve(), close: () => server.close() };
+  const server = createServer(async (req, res) => {
+    const { pathname, searchParams } = new URL(req.url!, 'http://x');
+    const words = searchParams.get('search');
+    if (words) await there.hold;
+    const isRight = req.headers.authorization === 'Bearer m-123';
+    const answer = pathname === '/api/users/self' ? { groupSlug: 'home' } : { items: words === 'zebra' ? [] : [{ name: `Soup with ${words}`, slug: 'soup' }] };
+    res.writeHead(isRight ? 200 : 401, { 'content-type': 'application/json' }).end(JSON.stringify(answer));
+  });
+  await new Promise<void>((done) => server.listen(0, done));
+  there.url = `http://localhost:${(server.address() as AddressInfo).port}`;
+  return there;
+}
+
+test('one line looks in all apps that are connected, and one that is slow or gone does not hold up the others', async ({ app, server }) => {
+  const [papers, recipes] = await Promise.all([paperless(), mealie()]);
+  try {
+    await app.request.post(`${server.url}/api/services`, { data: { paperless: { url: papers.url, key: 't-123' } }, headers: { 'x-swanflowy': '1' } });
+    await write(app, 'Cook');
+    await app.keyboard.type(' [[insurance');
+    await expect(suggestions(app).last()).toHaveText('Find “insurance”in Paperless');
+    await app.goto(`${server.url}/#/settings`);
+    await part(app, 'Mealie');
+    const settings = app.locator('.part .part').filter({ hasText: 'Mealie' });
+    await settings.getByLabel('Address').fill(`${recipes.url}/g/home/r/soup`);
+    await settings.getByLabel('API token').fill('m-123');
+    await settings.getByRole('button', { name: 'Connect' }).click();
+    await expect(settings.locator('summary small')).toHaveText(recipes.url.slice('http://'.length));
+
+    await app.goto(`${server.url}/#/`);
+    let go = () => {};
+    recipes.hold = new Promise((done) => { go = done; });
+    await caretIn(app, 'Cook [[insurance');
+    await app.keyboard.press('Backspace');
+    await app.keyboard.type('e');
+    await expect(suggestions(app).last()).toHaveText('Find “insurance”in Paperless, Mealie');
+    await app.keyboard.press('ArrowUp');
+    await app.keyboard.press('Enter');
+    await expect(suggestions(app)).toHaveText(['Car insurance [2026]Paperless · Mar 2, 2026', 'Letter about the carPaperless · Nov 30, 2019', 'Looking in Mealie…']);
+    // What was chosen stays chosen when more comes in.
+    await app.keyboard.press('ArrowDown');
+    go();
+    await expect(suggestions(app)).toHaveText(['Car insurance [2026]Paperless · Mar 2, 2026', 'Letter about the carPaperless · Nov 30, 2019', 'Soup with insuranceMealie']);
+    await expect(suggestions(app).nth(1)).toHaveAttribute('aria-selected', 'true');
+    await app.keyboard.press('ArrowDown');
+    await app.keyboard.press('Enter');
+    await expect.poll(() => focusedText(app)).toBe(`Cook [Soup with insurance](${recipes.url}/g/home/r/soup) |`);
+
+    const look = async (words: string) => {
+      await app.keyboard.type(`[[${words}`);
+      await expect(suggestions(app).last()).toContainText('in Paperless, Mealie');
+      await app.keyboard.press('ArrowUp');
+      await app.keyboard.press('Enter');
+    };
+    await look('zebra');
+    await expect(app.locator('.toast')).toHaveText('Nothing for “zebra” in Paperless or Mealie. Paperless looks for whole words; zebra* finds what begins like that.');
+    papers.close();
+    await app.keyboard.type(']] ');
+    await look('leek');
+    await expect(suggestions(app)).toHaveText(['Soup with leekMealie']);
+    await expect(app.locator('.toast')).toHaveText(`Paperless: The server can’t reach ${new URL(papers.url).host}`);
+    // Without a connection, it is not for each of them to say so.
+    await app.keyboard.press('Escape');
+    await app.context().setOffline(true);
+    await app.keyboard.type(']] ');
+    await look('pie');
+    await expect(app.locator('.toast')).toHaveText('Can’t reach the server');
+    await expect(suggestions(app)).toHaveCount(0);
+    await app.context().setOffline(false);
+  } finally {
+    papers.close();
+    recipes.close();
+  }
+});
+
 test('with a server that knows nothing of Paperless, there is no such part and no such line', async ({ app, server }) => {
   await app.evaluate(() => localStorage.setItem('swanflowy.paperless', 'yes'));
   await app.route('**/api/services', (route) => route.fulfill({ json: { titles: true } }));
@@ -269,5 +346,5 @@ test('with a server that knows nothing of Paperless, there is no such part and n
   await app.goto(`${server.url}/#/settings`);
   await part(app, 'Voice notes');
   await expect(app.getByRole('heading', { name: 'Links' })).toBeVisible();
-  await expect(app.getByRole('heading', { name: 'Paperless' })).toHaveCount(0);
+  for (const name of ['Paperless', 'Mealie', 'Homebox', 'Linkding']) await expect(app.getByRole('heading', { name })).toHaveCount(0);
 });

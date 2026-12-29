@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { describeMoment, type BackupStatus, type PushStatus, type ServerStatus, type Services, type SessionList } from '@swanflowy/core';
+import { describeMoment, LOOK_UPS, type BackupStatus, type PushStatus, type ServerStatus, type Services, type SessionList } from '@swanflowy/core';
 import { version } from '../../package.json';
 import { isNative } from '../data/api.ts';
 import { api, disconnect, disk, localDrafts, outline, sync, usePendingCount } from '../data/engine.ts';
@@ -13,9 +13,9 @@ import { ConnectForm } from './Connect.tsx';
 import { DraftRecovery } from './DraftSettings.tsx';
 import { Google } from './Google.tsx';
 import { Links } from './Links.tsx';
+import { LookUps } from './LookUps.tsx';
 import { LubeLogger } from './LubeLogger.tsx';
 import { copies } from './OnlyHere.tsx';
-import { Paperless } from './Paperless.tsx';
 import { Attention, Later, NoAnswer, Part, ServerPart, useAttempt, useDevice, useServer, type OnServer } from './Part.tsx';
 import { SigningIn } from './SigningIn.tsx';
 import { Clipper, Export } from './Transfer.tsx';
@@ -63,7 +63,7 @@ export function SettingsPage() {
         {hasServer && <Backups />}
         <Part title="Copy and export" now={missing ? <Attention /> : hasServer ? undefined : lastCopy}>{() => <Export />}</Part>
         <Part title="Import and restore">{() => <Later load={() => import('./BringOver.tsx')}>{({ BringOver }) => <BringOver hasServer={hasServer} />}</Later>}</Part>
-        {hasServer && <Part title="Other services" now="Calendars, weather, voice…" holds={['Calendars', 'Google', 'Weather', 'Links', 'Voice notes', 'LubeLogger', 'Paperless']}>{() => <OtherServices />}</Part>}
+        {hasServer && <Part title="Other services" now="Calendars, weather, voice…" holds={['Calendars', 'Google', 'Weather', 'Links', 'Voice notes', 'LubeLogger', ...Object.values(LOOK_UPS)]}>{() => <OtherServices />}</Part>}
       </Group>
       {hasServer && (
         <Group title="Who can get in">
@@ -90,7 +90,7 @@ function OtherServices() {
       <Links {...services} />
       <Part title="Voice notes">{() => <VoiceNotes onChange={services.load} />}</Part>
       <LubeLogger {...services} />
-      <Paperless {...services} />
+      <LookUps {...services} />
     </>
   );
 }

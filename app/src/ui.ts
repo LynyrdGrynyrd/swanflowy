@@ -1,4 +1,4 @@
-import { isDay, isMoments, isPlan, LIST_FOR, NOTES, OWN, ROOT, type Capture, type CheckIn, type FileRef, type TextField } from '@swanflowy/core';
+import { isDay, isMoments, isPlan, LIST_FOR, NOTES, OWN, ROOT, type Capture, type CheckIn, type FileRef, type LOOK_UPS, type LookUpId, type TextField } from '@swanflowy/core';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { isNative, messageOf } from './data/api.ts';
 import { outline } from './data/engine.ts';
@@ -8,7 +8,7 @@ import { createStore } from './store.ts';
 export type Theme = 'auto' | 'light' | 'dark';
 /** The parts of the settings, by their titles. */
 export type PartName = 'Your server' | 'Appearance' | 'Draft recovery' | 'Reminders' | 'Add from anywhere' | 'Lock' | 'Save a web page' | 'Calendars' | 'Google' | 'Weather' | 'Links' | 'Voice notes'
-  | 'LubeLogger' | 'Paperless' | 'Other services' | 'Backups' | 'Copy and export' | 'Import and restore' | 'Signing in' | 'Signed-in devices' | 'Agents';
+  | 'LubeLogger' | (typeof LOOK_UPS)[LookUpId] | 'Other services' | 'Backups' | 'Copy and export' | 'Import and restore' | 'Signing in' | 'Signed-in devices' | 'Agents';
 
 export interface PickerRequest {
   mode: 'jump' | 'move' | 'mirror' | 'add';
