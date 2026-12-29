@@ -209,22 +209,34 @@ test('the same bullet selected in a mirror and in its original', async ({ device
 });
 
 test('copying from the bar: a list for documents, and the same bullets when pasted here', async ({ device }) => {
-  const phone = await device(devices['Pixel 7']);
+  const phone = await device({ ...devices['Pixel 7'], viewport: { width: 320, height: 640 } });
   await write(phone, HOUSE);
+  await caretIn(phone, 'Rye');
+  await phone.keyboard.type(' /quote');
+  await phone.keyboard.press('Enter');
+  await caretIn(phone, 'Seeds');
+  await phone.keyboard.type(' /to-do');
+  await phone.keyboard.press('Enter');
   await pick(phone, 'Bread', 'Seeds');
+  // Nothing lies on top of another button, also on the smallest phone.
+  const edges = await bar(phone).getByRole('button').evaluateAll((all) => all.map((b) => b.getBoundingClientRect()).map(({ left, right }) => [left, right]));
+  edges.forEach(([left], i) => i && expect(left).toBeGreaterThanOrEqual(edges[i - 1]![1]! - 1));
   await act(phone, 'Copy');
   await expect(phone.locator('.toast')).toHaveText('Copied');
   const [text, html] = await phone.evaluate(async () => {
     const [item] = await navigator.clipboard.read();
     return Promise.all(['text/plain', 'text/html'].map(async (type) => (await item!.getType(type)).text()));
   });
-  expect(text).toBe('- Bread\n  - Rye\n- Seeds');
-  expect(html).toContain('<li>Bread<ul><li>Rye</li></ul></li><li>Seeds</li>');
+  expect(text).toBe('- Bread\n  - > Rye\n- [ ] Seeds');
+  expect(html).toContain('<li>Bread<ul><li>Rye</li></ul></li><li>☐ Seeds</li>');
   await bar(phone).getByRole('button', { name: 'Stop selecting' }).tap();
   await caretIn(phone, 'Shed');
   await phone.keyboard.press('Enter');
   await phone.keyboard.press('ControlOrMeta+v');
   await expect.poll(async () => (await outlineOf(phone)).slice(-4)).toEqual(['Shed', 'Bread', '  Rye', 'Seeds']);
+  // The browser may take things out of what a page copies. What kind of bullet it was has to stay.
+  await expect(phone.locator('.kind-quote')).toHaveCount(2);
+  await expect(phone.getByRole('checkbox', { name: /Seeds/ })).toHaveCount(2);
 });
 
 test('completing bullets that are apart, and the menu for them', async ({ device }) => {

@@ -104,7 +104,7 @@ export function commandsFor(rows: Row[]): Command[] {
     // A mouse drags across bullets to select them.
     one && !title && !ui.get().picked && matchMedia('(pointer: coarse)').matches && { id: 'several', icon: ListChecks, group: 3, label: 'Select several', words: 'mark choose', run: () => pick(row) },
     canGo && { id: 'move', icon: CornerDownRight, group: 3, label: 'Move to…', keys: title ? undefined : `${MOD}${SHIFT}M`, run: () => ui.set({ picker: { mode: 'move', ids } }) },
-    { id: 'copy', icon: ClipboardCopy, group: 3, label: 'Copy', words: 'export clipboard text list', keys: ui.get().selection ? `${MOD}C` : undefined, run: (r) => write(textOf(r), 'Copied', listOf(r)) },
+    { id: 'copy', icon: ClipboardCopy, group: 3, label: 'Copy', words: 'export clipboard text list', run: (r) => write(textOf(r), 'Copied', listOf(r)) },
     { id: 'mirror', icon: Diamond, group: 3, label: 'Mirror to…', words: 'reference copy', run: () => ui.set({ picker: { mode: 'mirror', ids } }) },
     // The copies go below the last one, which is no place for those from elsewhere.
     !title && together && { id: 'duplicate', icon: Copy, group: 3, label: 'Duplicate', words: 'copy', keys: `${MOD}D`, run: duplicateRows },
@@ -190,7 +190,7 @@ async function copyLink(row: Row) {
 
 /** Puts it on the clipboard, for documents and mails also as `html`. */
 export async function write(text: string, message: string, html?: string) {
-  const asBoth = async () => navigator.clipboard.write([new ClipboardItem({ 'text/plain': text, 'text/html': html! })]);
+  const asBoth = async () => navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([html!], { type: 'text/html' }) })]);
   try {
     // Where only text can be written, that is better than nothing.
     await (html ? asBoth().catch(() => navigator.clipboard.writeText(text)) : navigator.clipboard.writeText(text));
