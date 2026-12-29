@@ -379,14 +379,15 @@ export function pasteTrees(row: Row, trees: Tree[], caret: { start: number; end:
 /** In a table, each line becomes a row, and another table gives the rows it has, below its title. */
 function pasteRows({ rows, at }: Place, trees: Tree[], first: Draft[], cutAt?: number, edited?: string) {
   const line = rows[at]!;
+  const isEmpty = isBlankRow(line);
   const inserted = tryInsert(trees.flatMap((t) => {
     if (t.view !== 'table') return [t];
     const isBare = !t.text && !t.note && !t.files?.length && t.children.length > 0;
     return isBare ? t.children : [{ ...t, view: 'list' as const, children: [] }, ...t.children];
-  }), parentId(line.row), line.row.id, trees.some((t) => t.view === 'table') ? 0 : cutAt, edited);
+  }), parentId(line.row), line.row.id, trees.some((t) => t.view === 'table') ? 0 : cutAt, isEmpty ? line.row.id : edited);
   if (!inserted) return;
   const { drafts, ids: made } = inserted;
-  if (isBlankRow(line)) drafts.push(...remove(outline, [line.row.id]));
+  if (isEmpty) drafts.push(...remove(outline, [line.row.id]));
   run([...first, ...drafts], { ...newRowFocus(made.at(-1)!, line.row.parent), at: 'end' });
 }
 

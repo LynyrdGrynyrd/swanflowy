@@ -21,7 +21,7 @@ const needsPhone = [
   /on a phone: the buttons go from cell to cell/,
 ];
 // Without a window, only text and web pages get on the clipboard of Firefox.
-const needsWindow = [/cutting and pasting a bullet moves its attachments/, /a bullet that is cut and pasted is still the same one/];
+const needsWindow = [/cutting and pasting a bullet moves its attachments/, /a bullet that is cut and pasted is still the same one/, /what is cut and pasted over some of its own words/];
 const notInWebKit = [
   // Playwright's WebKit can't load a page again without a network.
   /works offline, starts offline/,

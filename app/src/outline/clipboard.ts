@@ -21,15 +21,16 @@ export function attachClipboard({ root, on, signal }: Area) {
     e.clipboardData?.setData('text/plain', textOf(rows));
     e.clipboardData?.setData('text/html', toList(outline, rows.map((r) => r.id)));
     // For pasting here: with attachments and all. A copy does not go into the sidebar once more.
-    const opml = toOpml(outline, rows.map((r) => r.id));
+    let opml = toOpml(outline, rows.map((r) => r.id));
     if (e.type === 'cut') {
       removeSelected(root, rows);
       // By that time, pasting finds what went into the trash just now.
-      e.clipboardData?.setData(OPML, opml.replace('<body>', `<body cut="${outline.trash(true)[0]?.deleted}">`));
-      return;
+      opml = opml.replace('<body>', `<body cut="${outline.trash(true)[0]?.deleted}">`);
+    } else {
+      opml = opml.replaceAll(' _starred="true"', '');
+      toast(`Copied ${rows.length} bullet${rows.length > 1 ? 's' : ''}`, undefined, 2000);
     }
-    e.clipboardData?.setData(OPML, opml.replaceAll(' _starred="true"', ''));
-    toast(`Copied ${rows.length} bullet${rows.length > 1 ? 's' : ''}`, undefined, 2000);
+    e.clipboardData?.setData(OPML, opml);
   };
   document.addEventListener('copy', copy, { signal });
   document.addEventListener('cut', copy, { signal });

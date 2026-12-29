@@ -205,6 +205,26 @@ test('joining two cells on the page of their row leaves the others in their colu
   await expectCells(app, 'What, Price, Where, Open', 'Bread, 3Bakery, , Late', 'Milk, 2, ·, ·');
 });
 
+test('what was cut is pasted with its words into the row where it was mirrored, also when that is empty by now', async ({ app }) => {
+  await food(app);
+  await caretIn(app, 'Later');
+  await press(app, 'Enter');
+  await app.keyboard.type('Eggs');
+  await caretIn(app, 'Milk');
+  await press(app, 'Enter');
+  await app.keyboard.type('((Eggs');
+  await press(app, 'Enter');
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', 'Milk, 2, ·', 'Eggs, ·, ·');
+  await caretIn(app, 'Later');
+  await press(app, 'ArrowDown', 'Escape', 'ControlOrMeta+x');
+  await expectOutline(app, 'Food\nLater');
+  await caretIn(app, 'Eggs');
+  await press(app, 'ControlOrMeta+a', 'Backspace', 'ControlOrMeta+v');
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', 'Milk, 2, ·', 'Eggs, ·, ·');
+  await synced(app);
+  await expect(app.getByText('The original is in the trash')).toHaveCount(0);
+});
+
 test('an empty row between two others', async ({ app }) => {
   await food(app);
   await menu(app, 'Bakery', 'Add row');
