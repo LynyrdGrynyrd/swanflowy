@@ -838,8 +838,8 @@ test('a numbered list keeps its numbers, and goes on with the next one', async (
   await app.keyboard.type('Wash up');
   await press('Enter');
   await expect.poll(() => focusedText(app)).toBe('6. |');
-  // Enter once more ends it.
-  await press('Enter');
+  // Enter once more ends it, also behind one more space.
+  await press('Space', 'Enter');
   await app.keyboard.type('Rest');
   await expectOutline(app, `
     Bread

@@ -56,7 +56,7 @@ export function enter(row: Row, offset: number, text: string) {
   // A numbered list goes on with the next number, until there is nothing behind one.
   // shortcut: the numbers are plain text, so those below stay as they are. Count them when drawing if that is missed.
   const [number, n] = (node.kind === kind && text.match(/^(\d{1,3})\. /)) || ['', ''];
-  if (number && text === number) return void run(becomes(''), { id: row.id, key: row.key, at: 0 });
+  if (number && !text.slice(number.length).trim()) return void run(becomes(''), { id: row.id, key: row.key, at: 0 });
   const parent = parentId(row);
   const repairs: Draft[] = [];
   if (offset === 0 && text) {
