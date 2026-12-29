@@ -389,11 +389,15 @@ export function withNote(node: Words, shown: string, typed: string): string {
   const [was, before, plain] = [withDeadline(node.note, null), withDeadline(shown, null), withDeadline(typed, null)];
   // One that was typed goes when it is taken out again.
   const join = (words: string) => (own ? withDeadline(keepDeadline(words, node.note), own.date) : hadOwn ? words : keepDeadline(words, node.note));
-  const note = join(withWords(was, before, plain));
-  // Another date, or the word "Deadline", can get in front of the day to work on it. Then that goes to the front.
-  const due = was.trim() !== before.trim() && workDate(node);
-  const isKept = !due || due.field === 'text' || dueText(workDate({ text: node.text, note })) === dueText(due);
-  return isKept ? note : join(`@${dueText(due)} ${plain}`);
+  const due = was.trim() !== before.trim() ? workDate({ text: node.text, note: was }) : null;
+  if (due?.field !== 'note') return join(withWords(was, before, plain));
+  // The day to work on it stays in its line when others are written below. When another date, or the word "Deadline", gets in
+  // front of it, it goes to the front, in a line of its own: a time behind it would make a reminder of it.
+  const date = `@${dueText(due)}`;
+  const start = was.slice(0, due.start).trimEnd();
+  const rest = plain.startsWith(start) ? plain.slice(start.length) : '';
+  const note = join(/^\s*\n\s*\S/.test(rest) ? `${start} ${date}${rest}`.trimStart() : withWords(was, before, plain));
+  return dueText(workDate({ text: node.text, note })) === dueText(due) ? note : join(`${date}\n${plain}`);
 }
 const dueText = (due: Due | null) => due && joinDue(due.date, due.repeat);
 

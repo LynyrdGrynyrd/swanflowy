@@ -461,7 +461,7 @@ test('what another device writes in a note stays apart from what is being writte
   await synced(app);
   await app.keyboard.press('Escape');
   await app.evaluate(() => { location.hash = '#/'; });
-  await expect.poll(() => outlineOf(app)).toEqual(['First', `Pay the taxes @${day()} | Call`, `Call the bank | Ask Bob\nTell Ana\nor Bob @${day()}\nDeadline @${day()}`]);
+  await expect.poll(() => outlineOf(app)).toEqual(['First', `Pay the taxes @${day()} | Call`, `Call the bank | Ask Bob\nTell Ana @${day()}\nor Bob\nDeadline @${day()}`]);
 });
 
 test('writing in the note of the sheet leaves the deadline and the other dates as they are', async ({ app }) => {
@@ -509,9 +509,9 @@ test('writing in the note of the sheet leaves the deadline and the other dates a
   await expect(note).toHaveValue(`Dad red\nDeadline @${day()}`);
   await app.keyboard.press('Escape');
   await app.evaluate(() => { location.hash = '#/'; });
-  await expect.poll(() => outlineOf(app)).toEqual(['First', `Pay the taxes | @${day()} Ask Ana\nDeadline moved\nDeadline @2035-04-15`,
+  await expect.poll(() => outlineOf(app)).toEqual(['First', `Pay the taxes | Ask Ana @${day()}\nDeadline moved\nDeadline @2035-04-15`,
     `Call the bank @${day()} | Deadline @2035-04-15\nAsked @2035-04-09`, `Order the cake @${day()} | Ask Bob now\nDeadline @2035-04-20`,
-    `Paint the doors @${day(1)} | Deadline @${day(1)}`, `Buy paint | @${day()} Dad red\nDeadline @${day()}`]);
+    `Paint the doors @${day(1)} | Deadline @${day(1)}`, `Buy paint | Dad red @${day()}\nDeadline @${day()}`]);
 });
 
 test('steps of what is planned are not to-dos without a date, but those of what has passed are', async ({ app }) => {

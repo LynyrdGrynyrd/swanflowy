@@ -218,18 +218,20 @@ describe('a note that is shown without its dates', () => {
 
   it('keeps the deadline and the day to work on it, whatever is typed', () => {
     for (const [note, shown, at, typed, result] of [
-      ['Ask Ana @2027-04-12\nDeadline @2027-04-15', 'Ask Ana', 7, '\nDeadline moved', '@2027-04-12 Ask Ana\nDeadline moved\nDeadline @2027-04-15'],
+      ['Ask Ana @2027-04-12\nDeadline @2027-04-15', 'Ask Ana', 7, '\nDeadline moved', 'Ask Ana @2027-04-12\nDeadline moved\nDeadline @2027-04-15'],
+      // Not a time behind it, which would make a reminder of it.
+      ['@2027-04-12\nDeadline @2027-04-15', '', 0, '09:00 train @2027-04-18', '@2027-04-12\n09:00 train @2027-04-18\nDeadline @2027-04-15'],
       ['Deadline @2027-04-15\nAsked @2027-04-0', 'Asked @2027-04-0', 16, '9', 'Deadline @2027-04-15\nAsked @2027-04-09'],
       ['Deadline @2027-04-15\nAsk Ana', 'Ask Ana', 0, 'Do ', 'Deadline @2027-04-15\nDo Ask Ana'],
       // One that is typed, below, above and on the day to work on it.
-      ['Ask Ana @2027-04-12', 'Ask Ana', 7, '\nDeadline @2027-04-20', '@2027-04-12 Ask Ana\nDeadline @2027-04-20'],
+      ['Ask Ana @2027-04-12', 'Ask Ana', 7, '\nDeadline @2027-04-20', 'Ask Ana @2027-04-12\nDeadline @2027-04-20'],
       ['Ask Ana @2027-04-12 every month', 'Ask Ana', 7, '\nDeadline @2027-04-12', 'Ask Ana @2027-04-12 every month\nDeadline @2027-04-12'],
       ['@2027-04-12', '', 0, 'Deadline @2027-04-20', '@2027-04-12\nDeadline @2027-04-20'],
       ['Ask Ana\nDeadline @2027-04-15', 'Ask Ana', 7, '\nDeadline @2027-04-20', 'Ask Ana\nDeadline @2027-04-20'],
     ] as const) expect(type(note, shown, typed, at).note).toBe(result);
     // Above a line that is taken out, and below a line with a date of its own.
     expect(keepDeadline('Ask Ana\nCall Bob', 'Ask Ana\nCall Bob\nDeadline @2027-04-15\nSent @2027-04-08')).toBe('Ask Ana\nCall Bob\nDeadline @2027-04-15');
-    expect(type('Ask Ana @2027-04-12\nDeadline @2027-04-15', 'Ask Ana', '\nSent @2027-04-08\nDeadline @2027-04-16').note).toBe('@2027-04-12 Ask Ana\nSent @2027-04-08\nDeadline @2027-04-16');
+    expect(type('Ask Ana @2027-04-12\nDeadline @2027-04-15', 'Ask Ana', '\nSent @2027-04-08\nDeadline @2027-04-16').note).toBe('Ask Ana @2027-04-12\nSent @2027-04-08\nDeadline @2027-04-16');
     expect(type('Deadline @2027-04-15\nAsked @2027-04-08', 'Asked @2027-04-08', '\nDeadline @2027-04-20').note).toBe('Deadline @2027-04-20\nAsked @2027-04-08');
     // A slip in one that was typed, put right again, leaves the day to work on it with its time and repeat.
     const weekly = type('Ask Ana @2027-04-12 09:00 every week', '\nAsk Ana', 'Deadline @2027-04-20', 0);
