@@ -165,7 +165,7 @@ export function editNote(row: Row) {
   if (isBroken(row)) return;
   ui.set({ editing: { key: row.key, field: 'note' } });
   const { note } = outline.get(row.cid)!;
-  const deadline = deadlineIn({ text: '', note });
+  const deadline = deadlineIn({ note });
   let at: number | undefined;
   // Above a deadline at the end: next to its date, what is written would take it away.
   if (deadline && !note.slice(deadline.end).trim()) {

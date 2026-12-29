@@ -355,12 +355,12 @@ export function isDeadline(node: Words, due: Due): boolean {
     /^ *(?:\n|$)/.test(node.note.slice(due.end)) && /(?:^|\n)Deadline $/.test(node.note.slice(0, due.start));
 }
 
-export const deadlineIn = (node: Words): Due | undefined =>
-  node.note.includes('Deadline @') ? duesIn(node).find((due) => isDeadline(node, due)) : undefined;
+export const deadlineIn = ({ note }: Pick<Node, 'note'>): Due | undefined =>
+  note.includes('Deadline @') ? duesIn({ text: '', note }).find((due) => isDeadline({ text: '', note }, due)) : undefined;
 
 /** The note with another deadline, or (null) without one. */
 export function withDeadline(note: string, day: string | null): string {
-  const now = deadlineIn({ text: '', note });
+  const now = deadlineIn({ note });
   if (!now) return day ? `${note && `${note}\n`}Deadline @${day}` : note;
   if (day) return `${note.slice(0, now.start)}@${day}${note.slice(now.end)}`;
   // The line goes with one of the line breaks around it.

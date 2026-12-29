@@ -302,7 +302,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   const ids = target.ids;
   const { kind } = outline.get(row.cid)!;
   const details = note.split('\n').filter((s) => /^Takes \d+ \w+$/.test(s)).join(' · ');
-  const before = deadlineIn({ text: '', note })?.date ?? '';
+  const before = deadlineIn({ note })?.date ?? '';
   const deadline = end ?? before;
   const canHave = !ids && (kind === 'todo' || !!before);
   const changed = canHave && deadline !== before;

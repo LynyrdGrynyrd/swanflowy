@@ -105,7 +105,7 @@ describe('a deadline next to the day to work on it', () => {
   it('is set, changed and removed without touching the other lines', () => {
     const set = withDeadline('Ask Ana\nTakes 30 minutes', '2027-01-15');
     expect(set).toBe('Ask Ana\nTakes 30 minutes\nDeadline @2027-01-15');
-    expect(deadlineIn({ text: 'Pay @2026-12-30', note: set })?.date).toBe('2027-01-15');
+    expect(deadlineIn({ note: set })?.date).toBe('2027-01-15');
     expect(withDeadline(set, '2027-01-16')).toBe('Ask Ana\nTakes 30 minutes\nDeadline @2027-01-16');
     expect(withDeadline(set, null)).toBe('Ask Ana\nTakes 30 minutes');
     expect(withDeadline('Deadline @2027-01-15\nAsk Ana', null)).toBe('Ask Ana');
@@ -163,7 +163,7 @@ describe('a deadline next to the day to work on it', () => {
 
   it('is changed and removed without touching anything else in the note', () => {
     // The list of dates leaves a space behind the one that it writes.
-    expect(deadlineIn({ text: '', note: 'Deadline @2026-12-25 \nAsk Ana' })?.date).toBe('2026-12-25');
+    expect(deadlineIn({ note: 'Deadline @2026-12-25 \nAsk Ana' })?.date).toBe('2026-12-25');
     expect(withDeadline('Ask Ana\nDeadline @2026-12-25 ', null)).toBe('Ask Ana');
     const note = '`Template\nDeadline @2026-12-24\n`\nDeadline @2026-02-30\nDeadline @2026-12-25\nAsk Ana';
     expect(withDeadline(note, '2026-12-27')).toBe(note.replace('12-25', '12-27'));
