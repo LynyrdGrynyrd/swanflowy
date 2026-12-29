@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   addTo, agenda, captured, datesIn, deadlineIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, isPages, layout, mirror, moveDue, nearDeadlines, nextDue, nextStep, NOTES, Outline, postpone, readTodo, setDone, splitDue, parseDue, parseInline, parseQuery,
-  isFirst, letGo, purge, readTask, remindersIn, remove, ROOT, schedule, spoken, toClose, toggleDone, toOpml, fromOpml, toText, withDeadline, withDue, withoutSaved, withWords, type Tree,
+  isFirst, letGo, purge, readTask, remindersIn, remove, ROOT, schedule, spoken, toClose, toggleDone, toOpml, fromOpml, toText, withDeadline, withDue, withNote, withoutSaved, withWords, type Tree,
 } from '../src/index.ts';
 
 const NOW = new Date(2026, 11, 23, 10, 0); // a Wednesday
@@ -203,6 +203,34 @@ describe('a deadline next to the day to work on it', () => {
       expect(deadlineIn(o.get(id)!)!.date).toBe('2027-01-08');
       o.run(setDone(o, [id], false, now));
     })).toEqual(['2027-01-04', '2027-01-08']);
+  });
+});
+
+describe('a note that is shown without its dates', () => {
+  /** Letter by letter, as in the sheet of a to-do. */
+  const type = (note: string, shown: string, typed: string, at = shown.length) => {
+    for (const letter of typed) {
+      const next = shown.slice(0, at) + letter + shown.slice(at++);
+      [note, shown] = [withNote({ text: 'Pay', note }, shown, next), next];
+    }
+    return { note, shown };
+  };
+
+  it('keeps the deadline and the day to work on it, whatever is typed', () => {
+    for (const [note, shown, at, typed, result] of [
+      ['Ask Ana @2027-04-12\nDeadline @2027-04-15', 'Ask Ana', 7, '\nDeadline moved', '@2027-04-12 Ask Ana\nDeadline moved\nDeadline @2027-04-15'],
+      ['Deadline @2027-04-15\nAsked @2027-04-0', 'Asked @2027-04-0', 16, '9', 'Deadline @2027-04-15\nAsked @2027-04-09'],
+      ['Deadline @2027-04-15\nAsk Ana', 'Ask Ana', 0, 'Do ', 'Deadline @2027-04-15\nDo Ask Ana'],
+      // One that is typed, below, above and on the day to work on it.
+      ['Ask Ana @2027-04-12', 'Ask Ana', 7, '\nDeadline @2027-04-20', '@2027-04-12 Ask Ana\nDeadline @2027-04-20'],
+      ['Ask Ana @2027-04-12 every month', 'Ask Ana', 7, '\nDeadline @2027-04-12', 'Ask Ana @2027-04-12 every month\nDeadline @2027-04-12'],
+      ['@2027-04-12', '', 0, 'Deadline @2027-04-20', '@2027-04-12\nDeadline @2027-04-20'],
+      ['Ask Ana\nDeadline @2027-04-15', 'Ask Ana', 7, '\nDeadline @2027-04-20', 'Ask Ana\nDeadline @2027-04-20'],
+    ] as const) expect(type(note, shown, typed, at).note).toBe(result);
+    // It goes when it is taken out again, and another date in the note can still be put right.
+    const { note, shown } = type('Asked @2027-04-08', 'Asked @2027-04-08', '\nDeadline @2027-04-20');
+    expect(withNote({ text: 'Pay @2027-04-01', note }, shown, 'Asked @2027-04-0\nDeadline @2027-04-20')).toBe('Asked @2027-04-0\nDeadline @2027-04-20');
+    expect(withNote({ text: 'Pay', note }, shown, 'Asked @2027-04-08')).toBe('Asked @2027-04-08');
   });
 });
 

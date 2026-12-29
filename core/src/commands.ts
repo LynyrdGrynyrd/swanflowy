@@ -1,11 +1,10 @@
 import { generateNKeysBetween } from 'fractional-indexing';
 import { addDays, dayInWords, formatDate, joinDue, moveDeadline, moveDue, nextDue, parseDate, splitDue } from './dates.ts';
 import { blankNode, isBlank, lineId, newId } from './id.ts';
-import { merge3 } from './merge.ts';
 import { MAX_ORDER, orderBetween, ordersBetween, tiedOrder } from './order.ts';
 import type { Outline } from './outline.ts';
 import { finish, STEP, type Steps } from './steps.ts';
-import { dueIn, duesIn, fold, relink, remindersIn, titleOf, withDue, type Due, type Reminder } from './text.ts';
+import { dueIn, duesIn, fold, relink, remindersIn, titleOf, withDue, withWords, type Due, type Reminder } from './text.ts';
 import { ROOT, type Draft, type Node } from './types.ts';
 
 /** Which completed bullets to skip over: moves should follow what is on screen. */
@@ -370,14 +369,31 @@ export function withDeadline(note: string, day: string | null): string {
   return start < 0 ? below : note.slice(0, start) + (below && `\n${below}`);
 }
 
-/** New words for a note, with the deadline it had. That stays in its place: above another date, or that would become the day to work on it. */
+/** New words for a note, with the deadline it had: below or above the same lines. With a date below it, it stays above that. */
 export function keepDeadline(words: string, note: string): string {
   const deadline = deadlineIn({ note });
   if (!deadline || deadlineIn({ note: words })) return words;
-  const merged = merge3(withDeadline(note, null), note, words);
-  if (deadlineIn({ note: merged })?.date === deadline.date && withDeadline(merged, null) === words) return merged;
-  const isAbove = words && !workDate({ text: '', note }) && note.slice(deadline.end).trim();
-  return isAbove ? `Deadline @${deadline.date}\n${words}` : withDeadline(words, deadline.date);
+  const line = `Deadline @${deadline.date}`;
+  const above = note.slice(0, deadline.start - 'Deadline '.length);
+  const below = note.slice(deadline.end).replace(/^ *\n?/, '');
+  if (below && words.startsWith(above)) return [above + line, words.slice(above.length)].filter(Boolean).join('\n');
+  if (below && `\n${words}`.endsWith(`\n${below}`)) return `${words.slice(0, words.length - below.length)}${line}\n${below}`;
+  const isAbove = words && !workDate({ text: '', note }) && dueIn({ text: '', note: below });
+  return isAbove ? `${line}\n${words}` : withDeadline(words, deadline.date);
+}
+
+/** A note that was shown without its deadline and the day to work on it, typed anew. */
+export function withNote(node: Words, shown: string, typed: string): string {
+  const due = workDate(node);
+  const hidden = due?.field === 'note' && due;
+  const own = deadlineIn({ note: typed });
+  const plain = withDeadline(typed, null);
+  let words = withWords(withDeadline(node.note, null), withDeadline(shown, null), plain);
+  // Behind the word "Deadline", the day to work on it would become one.
+  if (hidden && deadlineIn({ note: words })) words = `@${joinDue(hidden.date, hidden.repeat)} ${plain}`;
+  if (own) return hidden ? withDeadline(words, own.date) : keepDeadline(words, typed);
+  // One that was typed goes when it is taken out again.
+  return deadlineIn({ note: shown }) ? words : keepDeadline(words, node.note);
 }
 
 /** The day to work on something can change without moving its deadline. */
