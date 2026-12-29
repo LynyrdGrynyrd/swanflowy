@@ -395,9 +395,8 @@ export function pasteTrees(row: Row, trees: Tree[], caret: { start: number; end:
 }
 
 /** A copied column goes over this cell and those below it, as in a spreadsheet, and makes the rows that are missing. */
-function fillDown({ rows, at, column }: Place, texts: string[]) {
-  // A mirror inside of its own original has no cells here.
-  const below = rows.slice(at).filter(({ row }) => !row.loop);
+export function fillDown({ rows, at, column }: Place, texts: string[]) {
+  const below = rows.slice(at);
   const last = rows.at(-1)!.row;
   const made = tryInsert(texts.slice(below.length).map((text) => {
     const row = rowOfBlanks(column);
@@ -407,8 +406,12 @@ function fillDown({ rows, at, column }: Place, texts: string[]) {
   if (!made) return;
   let focus: FocusTarget | undefined;
   let isOver = false;
+  const seen = new Set<string>();
   const drafts = texts.slice(0, below.length).flatMap((v, i): Draft[] => {
     const { row } = below[i]!;
+    // A row that is mirrored here has its cells only once, and one that shows the table itself has none.
+    if (row.loop || seen.has(row.cid)) return [];
+    seen.add(row.cid);
     const cell = cellAt(outline, row.id, column);
     const node = outline.content(cell.id);
     focus = { id: cell.id, key: column ? childKey(row, cell.id) : row.key, at: 'end' };
@@ -420,16 +423,13 @@ function fillDown({ rows, at, column }: Place, texts: string[]) {
 }
 
 /** In a table, each line becomes a row, and another table gives the rows it has, below its title. */
-function pasteRows(place: Place, trees: Tree[], first: Draft[], cutAt?: number, edited?: string) {
-  const { rows, at } = place;
+function pasteRows({ rows, at }: Place, trees: Tree[], first: Draft[], cutAt?: number, edited?: string) {
   const line = rows[at]!;
   const isEmpty = isBlankRow(line);
-  const isBare = (t: Tree) => !t.text && !t.note && !t.files?.length && t.children.length > 0;
-  const [only, ...others] = trees;
-  if (only!.view === 'table' && !others.length && isBare(only!) && only!.children.every((t) => !t.children.length)) return fillDown(place, only!.children.map((t) => t.text ?? ''));
   const inserted = tryInsert(trees.flatMap((t) => {
     if (t.view !== 'table') return [t];
-    return isBare(t) ? t.children : [{ ...t, view: 'list' as const, children: [] }, ...t.children];
+    const isBare = !t.text && !t.note && !t.files?.length && t.children.length > 0;
+    return isBare ? t.children : [{ ...t, view: 'list' as const, children: [] }, ...t.children];
   }), parentId(line.row), line.row.id, trees.some((t) => t.view === 'table') ? 0 : cutAt, isEmpty ? line.row.id : edited);
   if (!inserted) return;
   const { drafts, ids: made } = inserted;

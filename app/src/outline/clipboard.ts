@@ -3,7 +3,7 @@ import { outline } from '../data/engine.ts';
 import { isTyping } from '../keys.ts';
 import { live, placeOf, selectedRows } from '../screen.ts';
 import { openBox, toast, ui } from '../ui.ts';
-import { attachFiles, pasteTrees, removeSelected, replaceText, textOf } from './actions.ts';
+import { attachFiles, fillDown, pasteTrees, removeSelected, replaceText, textOf } from './actions.ts';
 import { caretIn } from './caret.ts';
 import { rowAt, spotOf, type Area } from './spot.ts';
 import { fromWebPage } from './webpage.ts';
@@ -51,7 +51,11 @@ export function attachClipboard({ on, signal }: Area) {
     if (opml && isLine) return pasteTrees(spot.row, fromOpml(opml), caret, Number(opml.match(/<body cut="(\d+)"/)?.[1]));
     if (isLine && html.includes(markOf(text))) return pasteTrees(spot.row, fromText(text, false, true), caret);
     const isUrl = /^https?:\/\/\S+$/.test(text.trim());
-    const copied = isLine && !isUrl ? fromWebPage(html, placeOf(spot.row) !== null) : null;
+    const place = placeOf(spot.row);
+    const copied = isLine && !isUrl ? fromWebPage(html, place !== null) : null;
+    // Only what another program calls a column. One of our own can have notes and files, which a cell would not get.
+    const column = place && copied?.length === 1 && copied[0]!.view === 'table' && !copied[0]!.text && copied[0]!.children.every((t) => !t.children.length);
+    if (column) return fillDown(place, copied[0]!.children.map((t) => t.text ?? ''));
     // Part of a line goes into the line.
     const words = copied?.[0]?.text;
     const isPart = copied ? copied.length === 1 && !copied[0]!.children.length && !words?.includes('\n') : !text.trim().includes('\n');

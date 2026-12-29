@@ -342,6 +342,18 @@ test('a copied column fills the cells from the caret down', async ({ app }) => {
   await caretIn(app, 'Bakery');
   await paste(app, 'Shop\nFarm', column('Shop', 'Farm'));
   await expectCells(app, 'What, Price, Where', 'Bread, 3, Shop', 'Milk, 2, Farm');
+  // A row that is there twice gets its cell once.
+  await menu(app, 'Milk', 'Mirror to');
+  await app.getByRole('combobox').fill('Food');
+  await app.keyboard.press('Enter');
+  await expectCells(app, 'Milk, 2, Farm', 'What, Price, Where', 'Bread, 3, Shop', 'Milk, 2, Farm');
+  await bullet(app, 'Milk').first().locator('> .line .text').click();
+  await press(app, process.platform === 'darwin' ? 'Meta+Shift+ArrowDown' : 'Alt+Shift+ArrowDown');
+  await expectCells(app, 'What, Price, Where', 'Milk, 2, Farm', 'Bread, 3, Shop', 'Milk, 2, Farm');
+  await menu(app, 'Where', 'Add column');
+  await expect.poll(() => focusedText(app)).toBe('|');
+  await paste(app, 'a\nb\nc\nd', column('a', 'b', 'c', 'd'));
+  await expectCells(app, 'What, Price, Where, a', 'Milk, 2, Farm, b', 'Bread, 3, Shop, c', 'Milk, 2, Farm, b');
   // Outside of a table it is a list.
   await caretIn(app, 'Later');
   await paste(app, 'Soap\nSalt', column('Soap', 'Salt'));
@@ -351,6 +363,30 @@ test('a copied column fills the cells from the caret down', async ({ app }) => {
     Soap
     Salt
   `);
+});
+
+test('a table of one column that is copied here stays rows, with their notes', async ({ app }) => {
+  await write(app, `
+    Food
+      What
+        Price
+      Bread
+        3
+    List
+      Eggs
+      Salt
+  `);
+  await menu(app, 'Food', 'Show as table');
+  await caretIn(app, 'Eggs');
+  await press(app, 'Shift+Enter');
+  await app.keyboard.type('six');
+  await menu(app, 'List', 'Show as table');
+  await caretIn(app, 'List');
+  await press(app, ...Array<string>(4).fill('Backspace'), 'Escape', 'ControlOrMeta+c');
+  await caretIn(app, '3');
+  await press(app, 'ControlOrMeta+v');
+  await expect.poll(async () => (await cells(app)).slice(0, 4)).toEqual(['What, Price', 'Bread, 3', 'Eggs, ·', 'Salt, ·']);
+  await expect(bullet(app, 'Eggs').first().locator('.note')).toHaveText('six');
 });
 
 test('a table from a spreadsheet or a web page', async ({ app }) => {
