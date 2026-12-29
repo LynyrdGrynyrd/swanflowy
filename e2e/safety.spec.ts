@@ -342,13 +342,14 @@ test('signing out empties the device, also with another tab open', async ({ app 
   `);
 });
 
-withRoutes('a closed tab can have saved more words under the same edit number', async ({ app, server }) => {
+for (const where of ['on the disk', 'beside a slow disk']) withRoutes(`a closed tab can have saved more words under the same edit number ${where}`, async ({ app, server }) => {
   await write(app, 'Train');
   await synced(app);
   const owner = await app.context().newPage();
   await owner.goto(app.url());
   await synced(owner);
   await app.context().route('**/api/sync', (r) => r.abort());
+  if (where !== 'on the disk') await holdWrites(owner);
   await caretIn(owner, 'Train');
   await owner.evaluate(() => {
     const send = BroadcastChannel.prototype.postMessage;
