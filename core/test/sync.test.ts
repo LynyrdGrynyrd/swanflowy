@@ -416,6 +416,8 @@ describe('sync', () => {
       ['Call\nDeadline @2026-12-24\nAsked @2026-12-20', 'Call\nAsked Ana @2026-12-20', 'Call\nDeadline @2026-12-26\nAsked @2026-12-20', 'Call\nDeadline @2026-12-26\nAsked Ana @2026-12-20'],
       ['Deadline @2026-12-24\nAsked @2026-12-20', 'Asked Ana @2026-12-20', 'Deadline @2026-12-26\nAsked @2026-12-20', 'Deadline @2026-12-26\nAsked Ana @2026-12-20'],
       ['Deadline @2026-12-24\nAsked @2026-12-20', 'Deadline @2026-12-24\nAsked Ana @2026-12-20', 'Deadline @2026-12-24\nAsked @2026-12-20\nCall Bob', 'Deadline @2026-12-24\nAsked Ana @2026-12-20\nCall Bob'],
+      // A line with a date of its own, below a day to work on it that changes.
+      ['Ask Ana @2026-12-21\nDeadline @2026-12-24', 'Ask Ana @2026-12-21\nSent @2026-12-18\nDeadline @2026-12-24', 'Ask Ana @2026-12-22\nDeadline @2026-12-24', 'Ask Ana @2026-12-22\nSent @2026-12-18\nDeadline @2026-12-24'],
     ] as const) {
       const { a, b } = pair();
       const id = add(a, 'Pay');
