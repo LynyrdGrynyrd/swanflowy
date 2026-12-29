@@ -52,14 +52,15 @@ export function SuggestList() {
     <div className="popup suggest" ref={ref} id="suggestions" role="listbox" aria-label="Suggestions">
       {items.map((item, i) => (
         <button
-          // Another line in its place is another button. When that comes while this one is pressed, nothing is chosen.
+          // Another line in its place is another button. When a line comes or moves under a finger that is down already, nothing is chosen.
           key={`${i} ${item.label} ${item.detail}`} id={`suggestion-${i}`} role="option" tabIndex={-1} aria-selected={i === index}
           // Without this the bullet would lose the caret before the choice is applied.
           onPointerDown={(e) => { e.preventDefault(); pressed.current = e.currentTarget; }}
-          onClick={() => {
-            const isGone = pressed.current?.isConnected === false;
+          onPointerCancel={() => { pressed.current = null; }}
+          onClick={(e) => {
+            const isOther = pressed.current && pressed.current !== e.currentTarget;
             pressed.current = null;
-            if (isGone) return;
+            if (isOther) return;
             suggest.set({ items: [] });
             item.pick();
           }}

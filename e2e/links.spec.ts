@@ -342,7 +342,7 @@ test('one line looks in all apps that are connected, and one that is slow or gon
 
 // The click after a finger goes to what is there by then, the one of a mouse only to what was pressed.
 for (const by of ['a mouse', 'a finger']) test(`an answer that comes while a line is pressed with ${by} does not change what that line does`, async ({ device, server }) => {
-  const app = await device(by === 'a finger' ? devices['Pixel 7'] : {});
+  const app = await device({ ...(by === 'a finger' && devices['Pixel 7']), viewport: { width: 412, height: 420 } });
   const glass = await app.context().newCDPSession(app);
   const recipes = await mealie();
   try {
@@ -354,7 +354,13 @@ for (const by of ['a mouse', 'a finger']) test(`an answer that comes while a lin
       await app.mouse.move(x, y);
       await app.mouse.down();
     };
-    const letGo = () => (by === 'a finger' ? glass.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }) : app.mouse.up());
+    const letGo = async () => {
+      if (by === 'a mouse') return app.mouse.up();
+      // The click comes a moment after the finger is gone.
+      const click = await app.evaluateHandle(() => ({ done: new Promise((done) => { addEventListener('click', () => setTimeout(done, 50), { once: true }); }) }));
+      await glass.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await click.evaluate((it) => it.done);
+    };
     let go = () => {};
     recipes.hold = new Promise((done) => { go = done; });
     await write(app, 'Cook');
@@ -381,6 +387,25 @@ for (const by of ['a mouse', 'a finger']) test(`an answer that comes while a lin
     await expect(suggestions(app).last()).toHaveText('Find “pie”in Mealie');
     await letGo();
     await expect(suggestions(app).last()).toHaveText('Find “pie”in Mealie');
+
+    // At the end of the page the list is above the text, and what comes in moves the other lines up.
+    await app.unroute('**/api/services');
+    await app.evaluate(() => localStorage.setItem('swanflowy.mealie', 'no'));
+    const later = new Promise<void>((done) => { release = done; });
+    await app.route('**/api/services', async (route) => { await later; await route.continue(); });
+    await app.keyboard.press('Escape');
+    await app.keyboard.type(']]');
+    for (let i = 0; i < 12; i++) { await app.keyboard.press('Enter'); await app.keyboard.type(i < 3 ? 'Tart pan' : 'x'); }
+    await app.keyboard.type(' [[tart');
+    await expect(suggestions(app).last()).toHaveText('New page “tart”Notes');
+    const bottom = async () => { const box = (await suggestions(app).last().boundingBox())!; return Math.round(box.y + box.height); };
+    const before = await bottom();
+    await press('New page');
+    release();
+    await expect(suggestions(app).last()).toHaveText('Find “tart”in Mealie');
+    expect(await bottom()).toBe(before);
+    await letGo();
+    await expect(suggestions(app).last()).toHaveText('Find “tart”in Mealie');
     expect(asked).toEqual([]);
   } finally {
     recipes.close();
