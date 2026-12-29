@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { addDays, parseDate } from '@swanflowy/core';
 import { CLIENT, person, type MadeUpGoogle } from '../server/test/made-up-google.ts';
-import { caretIn, day, expect, outlineOf, part, PASSWORD, synced, test as base, write } from './fixtures.ts';
+import { bullet, caretIn, day, expect, menu, outlineOf, part, PASSWORD, synced, test as base, write } from './fixtures.ts';
 import { withGoogle } from './made-up-google.ts';
 
 const test = base.extend<{ google: { there: MadeUpGoogle } }>({
@@ -37,7 +37,7 @@ const stored = (page: Page) => page.evaluate(() => new Promise<string>((done) =>
 const ask = (page: Page, path: string, method = 'GET') => page.evaluate(async ([path, method]) => (await fetch(path!, { method, headers: { 'x-swanflowy': '1' } })).json(), [path, method]);
 
 /** As the owner does it: with a click here, one at Google, and one to come back. */
-async function connect(page: Page) {
+async function connect(page: Page, ticked = 'Allow') {
   // With clicks: after Back, WebKit does not follow a new address that a script gives it.
   await page.getByRole('link', { name: 'Today', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
@@ -46,7 +46,7 @@ async function connect(page: Page) {
   await page.getByLabel('Client ID').fill(CLIENT.id);
   await page.getByLabel('Client secret').fill(CLIENT.secret);
   await page.getByRole('button', { name: 'Sign in with Google' }).click();
-  await page.getByRole('link', { name: 'Allow' }).click();
+  await page.getByRole('link', { name: ticked }).click();
   await expect(page.getByRole('heading', { name: 'Google is connected' })).toBeVisible();
   await page.getByRole('link', { name: 'Back to Swanflowy' }).click();
   await part(page, 'Google');
@@ -701,4 +701,165 @@ test('without Google nothing is asked of it, and nothing is loaded for it', asyn
   await expect(app.locator('.outline .chips')).toBeVisible();
   await synced(app);
   expect(asked.filter((url) => /contacts|Person|google/i.test(url))).toEqual([]);
+});
+
+const ADD = 'Add to Google Calendar…';
+const adding = (page: Page) => page.getByRole('dialog', { name: 'Add to Google Calendar' });
+const at = (time: string, n = 1) => new Date(`${day(n)}T${time}`).toISOString();
+
+test('a bullet becomes an event in the calendar, and is on Today and in Upcoming at once', async ({ app, google }) => {
+  await connect(app);
+  await open(app, '');
+  await write(app, `
+    **Dentist** #health @${day(1)} 14:30 every year
+    Buy a tent
+  `);
+  await menu(app, 'Dentist', ADD);
+  const dialog = adding(app);
+  await expect(dialog.getByLabel('Title')).toHaveValue('Dentist #health');
+  await expect(dialog.getByLabel('Day', { exact: true })).toHaveValue(day(1));
+  await expect(dialog.getByLabel('All day')).not.toBeChecked();
+  await expect(dialog.getByLabel('From')).toHaveValue('14:30');
+  await expect(dialog.getByLabel('To')).toHaveValue('15:30');
+  await dialog.getByLabel('Title').fill('Dentist');
+  // The end follows, until it is chosen.
+  await dialog.getByLabel('From').fill('23:15');
+  await expect(dialog.getByLabel('To')).toHaveValue('23:59');
+  await dialog.getByLabel('From').fill('09:15');
+  await expect(dialog.getByLabel('To')).toHaveValue('10:15');
+  await dialog.getByLabel('To').fill('09:45');
+  await dialog.getByLabel('From').fill('09:00');
+  await expect(dialog.getByLabel('To')).toHaveValue('09:45');
+  await dialog.getByRole('button', { name: 'Add' }).click();
+  await expect(app.locator('.toast')).toContainText('Added to Google Calendar');
+  await expect(dialog).toHaveCount(0);
+
+  // Without a date it is for today, and without a time for all of it.
+  await menu(app, 'Buy a tent', ADD);
+  await expect(dialog.getByLabel('Day', { exact: true })).toHaveValue(day());
+  await expect(dialog.getByLabel('All day')).toBeChecked();
+  await expect(dialog.getByLabel('From')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Add' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  expect([...google.there.events.values()]).toMatchObject([
+    { summary: 'Dentist', start: { dateTime: at('09:00') }, end: { dateTime: at('09:45') } }, { summary: 'Buy a tent', start: { date: day() }, end: { date: day(1) } },
+  ]);
+  // The bullet stays as it was.
+  expect((await outlineOf(app)).length).toBe(2);
+  await open(app, 'today');
+  await expect(appointments(app)).toHaveText(['Buy a tent']);
+  await open(app, 'upcoming');
+  await expect(appointments(app)).toHaveText([/9:00.*Dentist/]);
+});
+
+withRoutes('an event is added once when the answer got lost, also after closing the box', async ({ app, google }) => {
+  await connect(app);
+  await open(app, '');
+  await write(app, 'Dentist');
+  const dialog = adding(app);
+  let isLost = true;
+  await app.route('**/api/google/events', async (r) => {
+    if (!isLost) return r.continue();
+    await r.fetch();
+    await r.abort();
+  });
+  await menu(app, 'Dentist', ADD);
+  await dialog.getByRole('button', { name: 'Add' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Can’t reach the server');
+  expect(google.there.events.size).toBe(1);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  isLost = false;
+  await menu(app, 'Dentist', ADD);
+  await dialog.getByLabel('Title').fill('Dentist, upstairs');
+  await dialog.getByRole('button', { name: 'Add' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect([...google.there.events.values()].map((it) => it.summary)).toEqual(['Dentist, upstairs']);
+  // After that, it is another one.
+  await menu(app, 'Dentist', ADD);
+  await dialog.getByRole('button', { name: 'Add' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(google.there.events.size).toBe(2);
+});
+
+test('who left the calendar out at Google keeps the contacts, and is told how to turn it on', async ({ app, google }) => {
+  google.there.people = PEOPLE;
+  await connect(app, 'Only contacts');
+  const settings = app.locator('.part').filter({ hasText: 'Disconnect' }).last();
+  await expect(settings).toContainText('Adding to your calendar is off.');
+  await expect(settings).not.toContainText('Your contacts are off');
+  await open(app, '');
+  await write(app, 'Call @so');
+  await expect(options(app)).toHaveText([/^@Ana_Souza/]);
+  await app.keyboard.press('Escape');
+  await menu(app, 'Call', ADD);
+  await expect(adding(app)).toContainText('Sign in with Google once more');
+  await adding(app).getByRole('button', { name: 'Open the settings' }).click();
+  await app.getByRole('button', { name: 'Sign in again' }).click();
+  await app.getByRole('link', { name: 'Allow' }).click();
+  await app.getByRole('link', { name: 'Back to Swanflowy' }).click();
+  await open(app, '');
+  await menu(app, 'Call', ADD);
+  await adding(app).getByRole('button', { name: 'Add' }).click();
+  await expect.poll(() => google.there.events.size).toBe(1);
+});
+
+test('who left the contacts out at Google can add to the calendar', async ({ app, google }) => {
+  google.there.people = PEOPLE;
+  await connect(app, 'Only events');
+  await expect(app.locator('.part').filter({ hasText: 'Disconnect' }).last()).toContainText('Your contacts are off.');
+  await open(app, '');
+  await write(app, 'Call @so');
+  google.there.isCalendarOn = false;
+  await menu(app, 'Call', ADD);
+  await adding(app).getByRole('button', { name: 'Add' }).click();
+  await expect(adding(app).getByRole('alert')).toContainText('The Google Calendar API is off for your project at Google. Turn it on there, and wait a few minutes');
+  await expect(adding(app).getByRole('link', { name: 'Open it at Google' })).toHaveAttribute('href', /calendar-json\.googleapis\.com$/);
+  google.there.isCalendarOn = true;
+  await adding(app).getByRole('button', { name: 'Add' }).click();
+  await expect(adding(app)).toHaveCount(0);
+  await app.reload();
+  await open(app, 'today');
+  await expect(appointments(app)).toHaveText(['Call @so']);
+  expect(google.there.asked.filter((it) => it.includes('/people/'))).toEqual([]);
+
+  // Without Google there is no such command, on any device.
+  await open(app, 'settings');
+  await part(app, 'Google');
+  await app.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(app.getByLabel('Client ID')).toBeVisible();
+  await open(app, 'today');
+  await expect(appointments(app)).toHaveCount(0);
+  await open(app, '');
+  await bullet(app, 'Call').locator('> .line').hover();
+  await bullet(app, 'Call').locator('> .line .more').click();
+  await expect(app.getByRole('menuitem', { name: 'Complete' })).toBeVisible();
+  await expect(app.getByRole('menuitem', { name: ADD })).toHaveCount(0);
+});
+
+withRoutes('a server that only knows the contacts is not asked for more', async ({ app }) => {
+  await connect(app);
+  await expect(app.locator('.part').filter({ hasText: 'Disconnect' }).last()).toContainText(ADD);
+  // As version 0.22 answers.
+  await app.route('**/api/google', async (r) => {
+    const { may: _, ...rest } = await (await r.fetch()).json();
+    await r.fulfill({ json: rest });
+  });
+  await app.route('**/api/appointments?*', async (r) => {
+    const { adds: _, ...rest } = await (await r.fetch()).json();
+    await r.fulfill({ json: rest });
+  });
+  const answered = app.waitForResponse('**/api/appointments?*');
+  await app.reload();
+  await answered;
+  await part(app, 'Google');
+  const settings = app.locator('.part').filter({ hasText: 'Disconnect' }).last();
+  await expect(settings).toContainText('Mention somebody');
+  await expect(settings).not.toContainText(/calendar/i);
+  await open(app, '');
+  await write(app, 'Dentist');
+  await bullet(app, 'Dentist').locator('> .line').hover();
+  await bullet(app, 'Dentist').locator('> .line .more').click();
+  await expect(app.getByRole('menuitem', { name: 'Complete' })).toBeVisible();
+  await expect(app.getByRole('menuitem', { name: ADD })).toHaveCount(0);
 });

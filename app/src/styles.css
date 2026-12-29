@@ -528,6 +528,8 @@ button.danger { background: var(--danger); color: var(--bg); }
 .pair { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 14px; }
 .pair input:not([type=checkbox]) { width: 100%; height: 45px; }
 .pair .tick { padding-bottom: 11px; }
+/* On a phone, two of them need more than there is. */
+.pair :is([type=time], :has(> [type=time])) { min-width: 0; }
 :is(.goal, .stack label) select { padding: 9px 8px; border: 1px solid var(--faint); border-radius: 9px; background: var(--bg); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .capture .chips { padding: 2px 18px 8px; }
@@ -954,6 +956,7 @@ details[open] > summary::before { rotate: 45deg; }
 .stack > button { justify-self: start; }
 .stack p { color: var(--soft); font-size: 15px; }
 .stack .error, .welcome .error, .part .error { color: var(--danger); }
+.dialog .error a { text-decoration: underline; }
 .plain { color: var(--accent); font-weight: 550; }
 .banner { background: var(--panel); border-radius: 12px; padding: 16px 18px; margin: 8px 0 18px; }
 .banner > p { margin-bottom: 12px; max-width: 60ch; }

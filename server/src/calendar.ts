@@ -68,6 +68,11 @@ export class Calendars {
     return this.#keep([...this.#sources, source]);
   }
 
+  /** Whether one of them has this event. */
+  has(uid: string): boolean {
+    return [...this.#known.values()].some(({ events }) => events.some((e) => e.uid === uid));
+  }
+
   #keep(sources: Source[]): CalendarList {
     keepSecret(this.#file, sources.length ? sources : null);
     this.#sources = sources;

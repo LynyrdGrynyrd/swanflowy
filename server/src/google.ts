@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import { BIRTHDAYS, birthdaysIn, isDay, isObject, type Appointments, type Contact, type Contacts, type GoogleSettings, type Reach } from '@swanflowy/core';
+import { BIRTHDAYS, birthdaysIn, DAY, isDay, isObject, JUST_ADDED, type Appointment, type Appointments, type Contact, type Contacts, type GoogleMay, type GoogleSettings, type NewEvent, type Reach } from '@swanflowy/core';
 import { HttpError, textOf } from './http.ts';
 import { challengeOf, esc, page } from './oauth.ts';
 import { Once } from './once.ts';
@@ -10,24 +10,26 @@ import { keepSecret, readSecret } from './secrets.ts';
 import { askService } from './service.ts';
 import { onOneLine } from './webpage.ts';
 
-const GOOGLE = { accounts: 'https://accounts.google.com/o/oauth2/v2/auth', keys: 'https://oauth2.googleapis.com', people: 'https://people.googleapis.com' };
+const GOOGLE = { accounts: 'https://accounts.google.com/o/oauth2/v2/auth', keys: 'https://oauth2.googleapis.com', people: 'https://people.googleapis.com', calendar: 'https://www.googleapis.com' };
 export type GoogleOptions = typeof GOOGLE;
-/** All that it asks for: to look at the contacts. */
-const SCOPE = 'https://www.googleapis.com/auth/contacts.readonly';
+/** All that it asks for: to look at the contacts, and to add events to the calendars that are the owner's. */
+const SCOPES: Record<GoogleMay, string> = {
+  contacts: 'https://www.googleapis.com/auth/contacts.readonly', events: 'https://www.googleapis.com/auth/calendar.events.owned',
+};
 /** For how long the owner can take at Google. */
 const TIME = 10 * 60_000;
 /** After this long the contacts are read again, once somebody asks; and after a problem. */
 const OLD = 60 * 60_000;
 const SOON = 5 * 60_000;
-/** For all pages of them together. */
+/** For all pages of them together, and for all that adding an event takes. */
 const PATIENCE = 20_000;
 /** What to do when a key is worth nothing any more; and in the log when it can't be read. */
 const AGAIN = 'Google does not accept the key any more. Sign in again';
 const START_OVER = 'sign in with Google again';
 
 interface Client { id: string; secret: string }
-/** With the key once the owner has signed in, and the address that Google sent them back to. */
-interface Kept extends Client { key?: string; back?: string }
+/** With the key once the owner has signed in, the address that Google sent them back to, and what they allowed there. */
+interface Kept extends Client { key?: string; back?: string; may?: GoogleMay[] }
 
 /** A sign-in that is under way. */
 interface Begun extends Client { back: string; verifier: string; session: string; turn: number }
@@ -37,7 +39,7 @@ interface Known { contacts: Contact[]; read: number | null; tried: number; probl
 const nothing = (): Known => ({ contacts: [], read: null, tried: 0 });
 
 /**
- * The owner's contacts at Google, only to look at. The owner makes a client of their own there and signs in with it (OAuth 2.0
+ * The owner's contacts at Google, only to look at, and new events for the calendar there. The owner makes a client of their own there and signs in with it (OAuth 2.0
  * with PKCE, https://developers.google.com/identity/protocols/oauth2/web-server). What Google gave for that is encrypted in
  * google.json, as Google asks for, with the key in google.key. Neither is part of the backups; the contacts are only in
  * memory. Agents get to know nothing of this.
@@ -50,6 +52,8 @@ export class Google {
   #key: Buffer | null = null;
   #kept: Kept | null = null;
   #known = nothing();
+  /** Events that were added here, as long as no calendar that is read has them. */
+  #added: { uid: string; at: number; event: Appointment }[] = [];
   /** Goes up whenever the connection changes. A sign-in that was begun before that is worth nothing. */
   #turn = 0;
   /** The sign-ins that are under way, by what Google brings back. */
@@ -73,7 +77,12 @@ export class Google {
   /** Never includes the secret or the key. `back` is where Google would send the owner who is here now. */
   settings(back: string): GoogleSettings {
     const { contacts, read, problem } = this.#known;
-    return { back, connected: this.#kept?.key && this.#kept.back, hasClient: this.#kept !== null, count: contacts.length, read, problem };
+    return { back, connected: this.#kept?.key && this.#kept.back, hasClient: this.#kept !== null, count: contacts.length, read, problem, may: this.#may };
+  }
+
+  /** What the owner allowed. Before version 0.23 they were only asked for the contacts. */
+  get #may(): GoogleMay[] {
+    return this.#kept?.key ? this.#kept.may ?? ['contacts'] : [];
   }
 
   /** What was known goes with it: it can be another account now. */
@@ -85,7 +94,7 @@ export class Google {
       this.#key = key;
     }
     keepSecret(this.#file, { sealed: seal(kept, this.#key) });
-    [this.#kept, this.#known] = [kept, known];
+    [this.#kept, this.#known, this.#added] = [kept, known, []];
     if (kept.key) this.#turn++;
   }
 
@@ -98,7 +107,7 @@ export class Google {
     if (!this.#kept?.key) this.#keep({ id, secret });
     const verifier = randomBytes(32).toString('base64url');
     const asked = {
-      client_id: id, redirect_uri: back, response_type: 'code', scope: SCOPE, state: this.#asked.give({ id, secret, back, verifier, session, turn: this.#turn }),
+      client_id: id, redirect_uri: back, response_type: 'code', scope: Object.values(SCOPES).join(' '), state: this.#asked.give({ id, secret, back, verifier, session, turn: this.#turn }),
       code_challenge: challengeOf(verifier), code_challenge_method: 'S256',
       // Only with both is there a key that lasts, also the second time.
       access_type: 'offline', prompt: 'consent',
@@ -119,12 +128,16 @@ export class Google {
     try {
       const asked = this.#asked.take(given.get('state') ?? '');
       if (!asked || !isSignedIn(asked.session)) throw new HttpError(400, 'This took too long, or it was done already. Start again in the settings.');
-      const { problem, contacts } = await this.#finish(asked, given.get('code')).catch((error) => {
+      const { problem, contacts, may } = await this.#finish(asked, given.get('code')).catch((error) => {
         title = this.#kept?.key ? 'Google is connected as before' : 'Google is not connected';
         throw error;
       });
       title = 'Google is connected';
-      text = problem ? `But the contacts can’t be read yet. ${problem}` : `It has ${contacts.length} ${contacts.length === 1 ? 'contact' : 'contacts'}`;
+      text = [
+        !may.includes('contacts') ? 'The contacts are off, because they were not ticked at Google.'
+          : problem ? `But the contacts can’t be read yet. ${problem}.` : `It has ${contacts.length} ${contacts.length === 1 ? 'contact' : 'contacts'}.`,
+        may.includes('events') ? 'You can add events to your calendar.' : 'Adding events to your calendar is off, because it was not ticked at Google.',
+      ].join(' ');
       status = 200;
     } catch (error) {
       text = error instanceof HttpError ? error.message : 'Something went wrong on the server. Its log has the details.';
@@ -133,28 +146,30 @@ export class Google {
     page(res, status, `<h1>${title}</h1><p>${esc(text.replace(/\.?$/, '.'))}</p><a class="button" href="/#/settings">Back to Swanflowy</a>`);
   }
 
-  async #finish({ id, secret, back, verifier, turn }: Begun, code: string | null): Promise<Known> {
+  async #finish({ id, secret, back, verifier, turn }: Begun, code: string | null): Promise<Known & { may: GoogleMay[] }> {
     const check = () => { if (this.#turn !== turn) throw new HttpError(409, 'The connection was changed meanwhile. Start again in the settings.'); };
     check();
     if (!code) throw new HttpError(400, 'Google was not allowed to share anything, so nothing has changed.');
     const { refresh_token: key, scope } = await this.#askForKey({ id, secret }, { grant_type: 'authorization_code', code, redirect_uri: back, code_verifier: verifier }, 'That took too long. Start again in the settings');
-    // What is asked for can be unticked there.
-    if (!textOf(scope).split(' ').includes(SCOPE)) throw new HttpError(400, 'The contacts were not ticked at Google, so nothing has changed. Start again in the settings, and tick them.');
+    // What is asked for can be unticked there, and then that part is off.
+    const given = textOf(scope).split(' ');
+    const may = (['contacts', 'events'] as const).filter((it) => given.includes(SCOPES[it]));
+    if (!may.length) throw new HttpError(400, 'Nothing was ticked at Google, so nothing has changed. Start again in the settings, and tick what Swanflowy may do.');
     if (!textOf(key)) throw new HttpError(424, 'Google gave no key that lasts. Start again in the settings.');
-    const kept = { id, secret, back, key: textOf(key) };
+    const kept = { id, secret, back, key: textOf(key), may };
     const known = nothing();
-    await this.#read(kept, known);
+    if (may.includes('contacts')) await this.#read(kept, known);
     check();
     // What there was stays until this one works. The new key is not taken back at Google: that would take the old one along.
     if (this.#kept?.key && known.problem) throw new HttpError(424, known.problem);
     this.#keep(kept, known);
-    return known;
+    return { ...known, may };
   }
 
   /** Forgets everything here, and has Google forget the key. */
   async disconnect(): Promise<void> {
     const key = this.#kept?.key;
-    [this.#key, this.#kept, this.#known] = [null, null, nothing()];
+    [this.#key, this.#kept, this.#known, this.#added] = [null, null, nothing(), []];
     this.#turn++;
     // Google is told also when the files can't be removed.
     const told = key && askService(`${this.#at.keys}/revoke`, {}, { body: new URLSearchParams({ token: key }) }).catch(() => ({ status: 0, answer: null }));
@@ -172,21 +187,51 @@ export class Google {
 
   async contacts(): Promise<Contacts> {
     await this.#look();
-    return this.#kept?.key ? { read: this.#known.read, contacts: this.#known.contacts } : null;
+    return this.#may.includes('contacts') ? { read: this.#known.read, contacts: this.#known.contacts } : null;
   }
 
-  /** Adds the birthdays to what is in the calendars, as one more of them. */
-  async withBirthdays(all: Appointments, from: string, to: string): Promise<Appointments> {
+  /** Adds to what is in the calendars: the birthdays, as one more of them, and the events that were just added here. `isRead` says whether one of the calendars has an event by now. */
+  async addTo(all: Appointments, from: string, to: string, isRead: (uid: string) => boolean): Promise<Appointments> {
     await this.#look();
-    if (!this.#kept?.key) return all;
+    const may = this.#may;
+    if (!may.length) return all;
+    // By the next day a calendar has it, or its owner took it away there, or that calendar is not read here.
+    this.#added = this.#added.filter(({ uid, at }) => Date.now() - at < DAY && !isRead(uid));
     const { contacts, read, problem } = this.#known;
-    return { calendars: [...all.calendars, { id: BIRTHDAYS, name: 'Birthdays', host: 'google.com', read, problem }], appointments: [...all.appointments, ...birthdaysIn(contacts, from, to)] };
+    const hasContacts = may.includes('contacts');
+    return {
+      calendars: [...all.calendars, ...(hasContacts ? [{ id: BIRTHDAYS, name: 'Birthdays', host: 'google.com', read, problem }] : [])],
+      appointments: [...all.appointments, ...(hasContacts ? birthdaysIn(contacts, from, to) : []), ...this.#added.map(({ event }) => event)],
+      adds: may.includes('events'),
+    };
+  }
+
+  /**
+   * Adds an event to the owner's main calendar. When the answer to that gets lost and it is asked for again, Google says that
+   * it has one with this id, which only the device can have made. That one then becomes what is asked for now.
+   */
+  async addEvent(typed: Record<string, unknown>): Promise<void> {
+    const { id, title, start, end, zone } = eventIn(typed);
+    const kept = this.#kept;
+    if (!kept || !this.#may.includes('events')) throw new HttpError(409, 'Sign in with Google in the settings, and allow the calendar there');
+    const signal = AbortSignal.timeout(PATIENCE);
+    const { access_token: key } = await this.#askForKey(kept, { grant_type: 'refresh_token', refresh_token: kept.key! }, AGAIN, signal);
+    const at = (time: number | string) => (typeof time === 'number' ? { dateTime: new Date(time).toISOString(), timeZone: zone } : { date: time });
+    const body = { id, summary: title, start: at(start), end: at(end), status: 'confirmed' };
+    const ask = (method: string, path: string) =>
+      askService(`${this.#at.calendar}/calendar/v3/calendars/primary/events${path}`, { Authorization: `Bearer ${textOf(key)}` }, { method, body, signal });
+    let { status, answer } = await ask('POST', '');
+    if (status === 409) ({ status, answer } = await ask('PUT', `/${id}`));
+    if (status !== 200 || !isObject(answer)) throw new HttpError(424, whyNot(status, answer, 'Google Calendar API', 'add events to your calendar'));
+    const uid = textOf(answer.iCalUID);
+    // After signing in anew, what came late is forgotten too: see #keep.
+    this.#added = [...this.#added.filter((it) => it.uid !== uid), { uid, at: Date.now(), event: { calendar: JUST_ADDED, title, start, end } }];
   }
 
   /** Reads the contacts when they are old. */
   async #look(): Promise<void> {
     const [kept, known] = [this.#kept, this.#known];
-    if (!kept?.key) return;
+    if (!kept || !this.#may.includes('contacts')) return;
     if (Date.now() - known.tried > (known.problem ? SOON : OLD)) known.reading = this.#read(kept, known).finally(() => delete known.reading);
     await known.reading;
   }
@@ -202,7 +247,7 @@ export class Google {
       do {
         const what = new URLSearchParams({ personFields: 'names,phoneNumbers,emailAddresses,birthdays', pageSize: '1000', ...(next && { pageToken: next }) });
         const { status, answer } = await askService(`${this.#at.people}/v1/people/me/connections?${what}`, { Authorization: `Bearer ${textOf(key)}` }, { signal });
-        if (status !== 200 || !isObject(answer)) throw new HttpError(424, whyNot(status, answer));
+        if (status !== 200 || !isObject(answer)) throw new HttpError(424, whyNot(status, answer, 'People API', 'see the contacts'));
         // Without contacts, there is no list either.
         if (Array.isArray(answer.connections)) contacts.push(...answer.connections.flatMap((it) => contactIn(it) ?? []));
         next = textOf(answer.nextPageToken);
@@ -241,13 +286,32 @@ function unseal(sealed: string, key: Buffer | string) {
 
 const failed = (status: number) => (status === 200 ? 'Google’s answer was not understood' : `Google answered with error ${status}`);
 
-/** Why there are no contacts, in words for the owner. What Google says itself is not passed on. */
-function whyNot(status: number, answer: unknown): string {
+/** Why it did not work, in words for the owner: which of Google's services was asked, and what for. What Google says itself is not passed on. */
+function whyNot(status: number, answer: unknown, api: string, what: string): string {
   if (status === 401) return AGAIN;
   const says = (what: RegExp) => status === 403 && what.test(JSON.stringify(answer));
-  if (says(/SERVICE_DISABLED|accessNotConfigured/)) return 'The People API is off for your project at Google. Turn it on there, and wait a few minutes';
+  if (says(/SERVICE_DISABLED|accessNotConfigured/)) return `The ${api} is off for your project at Google. Turn it on there, and wait a few minutes`;
   // It says 403 too when it was asked too often.
-  return says(/SCOPE_INSUFFICIENT|insufficientPermissions/) ? 'Google does not let this key see the contacts. Sign in again' : failed(status);
+  return says(/SCOPE_INSUFFICIENT|insufficientPermissions/) ? `Google does not let this key ${what}. Sign in again` : failed(status);
+}
+
+/** The event that a device wants to add. */
+function eventIn({ id, title, start, end, zone }: Record<string, unknown>): NewEvent {
+  const event = { id: textOf(id), title: onOneLine(textOf(title)), zone: textOf(zone) };
+  // As the app makes them, so that it can't be another event of the owner that is changed.
+  if (!/^[0-9a-f]{32}$/.test(event.id) || !event.title || event.title.length > 1000 || !isZone(event.zone)) throw new HttpError(400, 'An event needs an id, a title and a time zone');
+  const isMoment = (at: unknown): at is number => Number.isInteger(at) && (at as number) >= 0 && (at as number) < Date.UTC(10_000, 0);
+  const areDays = [start, end].every((at) => typeof at === 'string' && isDay(at));
+  if (!(areDays || (isMoment(start) && isMoment(end))) || !(start! < end!)) throw new HttpError(400, 'An event has to end after it begins');
+  return { ...event, start: start as number | string, end: end as number | string };
+}
+
+function isZone(name: string): boolean {
+  try {
+    return !!new Intl.DateTimeFormat('en-US', { timeZone: name });
+  } catch {
+    return false;
+  }
 }
 
 /** What can be used of somebody; null without a name. It is shown, and becomes part of texts and links. */
