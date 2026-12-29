@@ -411,6 +411,7 @@ describe('sync', () => {
       ['Deadline @2026-12-24\nAsked @2026-12-20', 'Deadline @2026-12-25\nAsked @2026-12-20', 'Deadline @2026-12-26\nAsked @2026-12-20', 'Deadline @2026-12-26\nAsked @2026-12-20'],
       ['Deadline @2026-12-24\nAsked @2026-12-20', 'Deadline @2026-12-25\nAsked @2026-12-20', 'Deadline @2026-12-24\nAsked Ana @2026-12-20', 'Deadline @2026-12-25\nAsked Ana @2026-12-20'],
       ['Deadline @2026-12-24\nAsked @2026-12-20', 'Asked @2026-12-20', 'Deadline @2026-12-26\nAsked @2026-12-20', 'Deadline @2026-12-26\nAsked @2026-12-20'],
+      ['Deadline @2026-12-24\nAsked @2026-12-20', 'Asked Ana @2026-12-20', 'Deadline @2026-12-26\nAsked @2026-12-20', 'Deadline @2026-12-26\nAsked Ana @2026-12-20'],
       ['Deadline @2026-12-24\nAsked @2026-12-20', 'Deadline @2026-12-24\nAsked Ana @2026-12-20', 'Deadline @2026-12-24\nAsked @2026-12-20\nCall Bob', 'Deadline @2026-12-24\nAsked Ana @2026-12-20\nCall Bob'],
     ] as const) {
       const { a, b } = pair();
@@ -426,6 +427,18 @@ describe('sync', () => {
         note(a, base);
         settle(a, b);
       }
+    }
+    // Two in different places: one of them, and the same one on both devices.
+    for (const [one, two] of [['Deadline @2026-12-25\nAsked @2026-12-20', 'Asked @2026-12-20\nDeadline @2026-12-26'], ['Asked @2026-12-20\nDeadline @2026-12-25 ', 'Asked @2026-12-20\nDeadline @2026-12-25']] as const) {
+      const { a, b } = pair();
+      const id = add(a, 'Pay');
+      a.outline.run([{ t: 'text', id, f: 'note', base: '', v: 'Asked @2026-12-20' }]);
+      settle(a, b);
+      a.outline.run([{ t: 'text', id, f: 'note', base: 'Asked @2026-12-20', v: one }]);
+      b.outline.run([{ t: 'text', id, f: 'note', base: 'Asked @2026-12-20', v: two }]);
+      settle(a, b);
+      expect(a.outline.get(id)!.note).toBe(b.outline.get(id)!.note);
+      expect(a.outline.get(id)!.note.match(/Deadline/g)).toHaveLength(1);
     }
     // One Undo takes a deadline back, and leaves what came below it meanwhile.
     const { a, b } = pair();

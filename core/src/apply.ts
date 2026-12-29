@@ -1,4 +1,4 @@
-import { deadlineIn, withDeadline } from './commands.ts';
+import { deadlineIn, keepDeadline, withDeadline } from './commands.ts';
 import { blankNode, isBlank, isMadeAlike, isShared } from './id.ts';
 import { compareTexts, merge3 } from './merge.ts';
 import { NEWER, ROOT, type AddFileOp, type CreateOp, type FileRef, type Node, type Op, type RestoreOp, type ScalarField, type TextOp } from './types.ts';
@@ -357,9 +357,9 @@ function mergeNotes(base: string, current: string, incoming: string): string {
   // It stays in its place, or a date below it could become the day to work on it.
   const all = was && ours && theirs ? day : null;
   const words = merge3(withDeadline(base, all), withDeadline(current, all), withDeadline(incoming, all));
-  if (all) return words;
+  if (all || !day) return words;
   const kept = [current, incoming].find((note) => deadlineIn({ note }) && withDeadline(note, null) === words);
-  return withDeadline(kept ?? words, day || null);
+  return kept ? withDeadline(kept, day) : keepDeadline(words, ours === day ? current : incoming, day);
 }
 
 /** What both sides made of it. Where there was nothing before, they may both have written the same. */

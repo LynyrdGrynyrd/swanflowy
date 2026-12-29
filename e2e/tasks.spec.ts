@@ -359,40 +359,47 @@ test('a deadline survives what is written in the note next to it, also on anothe
   await app.locator('.entry .what').click();
   const [note, dates] = [sheet(app).getByRole('textbox', { name: 'Note' }), app.getByRole('dialog', { name: 'Date' })];
   const deadline = dates.getByLabel('Deadline', { exact: true });
-  const set = async (n: number) => {
-    await sheet(app).getByRole('button', { name: 'Today' }).click();
-    await deadline.fill(day(n));
-    await dates.getByRole('button', { name: 'Save' }).click();
-    await expect(note).toHaveValue(`Ask Ana\nDeadline @${day(n)}`);
-  };
-  await set(1);
-  await set(2);
+  // It has a button of its own, and is not in the way of the words.
+  const button = sheet(app).getByRole('button', { name: /^Deadline / });
+  await expect(button).toHaveCount(0);
+  await sheet(app).getByRole('button', { name: 'Today' }).click();
+  await deadline.fill(day(1));
+  await dates.getByRole('button', { name: 'Save' }).click();
+  await expect(button).toHaveText('Deadline tomorrow');
+  await button.click();
+  await expect(deadline).toBeFocused();
+  await deadline.fill(day(2));
+  await dates.getByRole('button', { name: 'Save' }).click();
+  await expect(button).not.toHaveText('Deadline tomorrow');
+  await expect(note).toHaveValue('Ask Ana');
   await note.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0));
   await note.pressSequentially('Do ');
-  await expect(note).toHaveValue(`Do Ask Ana\nDeadline @${day(2)}`);
+  await expect(note).toHaveValue('Do Ask Ana');
   await synced(app);
 
   // While the box is open here, another device chooses a later one. That stays, as with any two dates, and there is nothing to undo.
   await sheet(app).getByRole('button', { name: 'Today' }).click();
   await deadline.fill(day(1));
+  const before = (await button.textContent())!;
   const other = await device();
   await bullet(other, 'Pay the taxes').locator('.note .date').click();
   await other.getByLabel('Deadline', { exact: true }).fill(day(3));
   await other.keyboard.press('Enter');
   await synced(other);
-  await expect(note).toHaveValue(`Do Ask Ana\nDeadline @${day(3)}`);
+  await expect(button).not.toHaveText(before);
   await dates.getByRole('button', { name: 'Save' }).click();
   await expect(dates).toHaveCount(0);
   await expect(app.locator('.toast')).toHaveCount(0);
   // Writing goes on where it was when the other device changes it once more.
   await note.focus();
   await note.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(10, 10));
+  const third = (await button.textContent())!;
   await bullet(other, 'Pay the taxes').locator('.note .date').click();
   await other.getByLabel('Deadline', { exact: true }).fill(day(4));
   await other.keyboard.press('Enter');
-  await expect(note).toHaveValue(`Do Ask Ana\nDeadline @${day(4)}`);
+  await expect(button).not.toHaveText(third);
   await app.keyboard.type(' now');
-  await expect(note).toHaveValue(`Do Ask Ana now\nDeadline @${day(4)}`);
+  await expect(note).toHaveValue('Do Ask Ana now');
   await app.keyboard.press('Escape');
   await app.evaluate(() => { location.hash = '#/'; });
   await expect.poll(async () => (await outlineOf(app))[1]).toBe(`Pay the taxes @${day()} | Do Ask Ana now\nDeadline @${day(4)}`);
@@ -405,46 +412,56 @@ test('what another device writes in a note stays apart from what is being writte
   await paste(app, `\n- [ ] Pay the taxes @${day()}\n- [ ] Call the bank\n  > Ask Ana @${day()}`);
   await synced(app);
   const other = await device();
+  const button = sheet(app).getByRole('button', { name: /^Deadline / });
   const open = async (page: Page, name: string) => {
     await page.keyboard.press('Escape');
     await page.evaluate(() => { location.hash = '#/today'; });
     await page.locator('.entry .what', { hasText: name }).click();
     return sheet(page).getByRole('textbox', { name: 'Note' });
   };
-  const setDeadline = async (name: string) => {
+  const setDeadline = async (name: string, on: string) => {
     await open(other, name);
-    await sheet(other).getByRole('button', { name: 'Today' }).click();
-    await other.getByLabel('Deadline', { exact: true }).fill(day(2));
+    await sheet(other).getByRole('button', { name: 'Today', exact: true }).click();
+    await other.getByLabel('Deadline', { exact: true }).fill(on);
     await other.getByRole('dialog', { name: 'Date' }).getByRole('button', { name: 'Save' }).click();
     await synced(other);
   };
   // In an empty note, just before the first letter.
   let note = await open(app, 'Pay the taxes');
   await note.focus();
-  await setDeadline('Pay the taxes');
-  await expect(note).toHaveValue(`\nDeadline @${day(2)}`);
+  await setDeadline('Pay the taxes', day(1));
+  await expect(button).toHaveText('Deadline tomorrow');
   await app.keyboard.type('Call');
-  await expect(note).toHaveValue(`Call\nDeadline @${day(2)}`);
-  // On a new line, which is not kept yet next to a date.
+  await expect(note).toHaveValue('Call');
+  // One that is typed takes its place, and goes when it is taken out there.
+  await app.keyboard.type('\nDeadline @2035-12-30');
+  await expect(button).toHaveText(/2035/);
+  await note.fill('Call');
+  await expect(button).toHaveCount(0);
+  // On a new line, which is not kept yet next to a date. The deadline is on the same day.
   note = await open(app, 'Call the bank');
   await expect(note).toHaveValue('Ask Ana');
   await note.focus();
-  await app.keyboard.press('ControlOrMeta+ArrowDown');
-  await app.keyboard.press('End');
+  await note.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(7, 7));
   await app.keyboard.press('Enter');
-  await setDeadline('Call the bank');
-  await expect(note).toHaveValue(`Ask Ana\n\nDeadline @${day(2)}`);
+  await setDeadline('Call the bank', day());
+  await expect(button).toHaveText('Deadline today');
   await app.keyboard.type('or Bob');
-  await expect(note).toHaveValue(`Ask Ana\nor Bob\nDeadline @${day(2)}`);
+  await expect(note).toHaveValue('Ask Ana\nor Bob');
   await synced(app);
-  // What comes in before selected words is not selected with them.
-  await note.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 7));
+  // What comes in before selected words is not selected with them, also when it begins like them.
+  await note.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 3));
   const there = await open(other, 'Call the bank');
+  await there.focus();
   await there.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0));
-  await there.pressSequentially('At nine\n');
-  await expect(note).toHaveValue(`At nine\nAsk Ana\nor Bob\nDeadline @${day(2)}`);
-  await app.keyboard.type('Ask Li');
-  await expect(note).toHaveValue(`At nine\nAsk Li\nor Bob\nDeadline @${day(2)}`);
+  await other.evaluate(() => document.execCommand('insertText', false, 'Ask Bob\n'));
+  await expect(note).toHaveValue('Ask Bob\nAsk Ana\nor Bob');
+  await app.keyboard.type('Tell');
+  await expect(note).toHaveValue('Ask Bob\nTell Ana\nor Bob');
+  await synced(app);
+  await app.keyboard.press('Escape');
+  await app.evaluate(() => { location.hash = '#/'; });
+  await expect.poll(() => outlineOf(app)).toEqual(['First', `Pay the taxes @${day()} | Call`, `Call the bank | Ask Bob\nTell Ana\nor Bob @${day()}\nDeadline @${day()}`]);
 });
 
 test('steps of what is planned are not to-dos without a date, but those of what has passed are', async ({ app }) => {
