@@ -1,6 +1,7 @@
 import { generateNKeysBetween } from 'fractional-indexing';
 import { addDays, dayInWords, formatDate, joinDue, moveDeadline, moveDue, nextDue, parseDate, splitDue } from './dates.ts';
 import { blankNode, isBlank, lineId, newId } from './id.ts';
+import { merge3 } from './merge.ts';
 import { MAX_ORDER, orderBetween, ordersBetween, tiedOrder } from './order.ts';
 import type { Outline } from './outline.ts';
 import { finish, STEP, type Steps } from './steps.ts';
@@ -369,11 +370,14 @@ export function withDeadline(note: string, day: string | null): string {
   return start < 0 ? below : note.slice(0, start) + (below && `\n${below}`);
 }
 
-/** New words for a note, with the deadline it had. That stays above the other dates, or one of them would become the day to work on it. */
-export function keepDeadline(words: string, note: string, day = deadlineIn({ note })?.date): string {
-  if (!day || deadlineIn({ note: words })) return words;
-  const isFirst = !workDate({ text: '', note }) && duesIn({ text: '', note }).length > 1;
-  return isFirst && words ? `Deadline @${day}\n${words}` : withDeadline(words, day);
+/** New words for a note, with the deadline it had. That stays in its place: above another date, or that would become the day to work on it. */
+export function keepDeadline(words: string, note: string): string {
+  const deadline = deadlineIn({ note });
+  if (!deadline || deadlineIn({ note: words })) return words;
+  const merged = merge3(withDeadline(note, null), note, words);
+  if (deadlineIn({ note: merged })?.date === deadline.date && withDeadline(merged, null) === words) return merged;
+  const isAbove = words && !workDate({ text: '', note }) && note.slice(deadline.end).trim();
+  return isAbove ? `Deadline @${deadline.date}\n${words}` : withDeadline(words, deadline.date);
 }
 
 /** The day to work on something can change without moving its deadline. */

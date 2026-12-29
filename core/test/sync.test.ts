@@ -411,6 +411,8 @@ describe('sync', () => {
       ['Deadline @2026-12-24\nAsked @2026-12-20', 'Deadline @2026-12-25\nAsked @2026-12-20', 'Deadline @2026-12-26\nAsked @2026-12-20', 'Deadline @2026-12-26\nAsked @2026-12-20'],
       ['Deadline @2026-12-24\nAsked @2026-12-20', 'Deadline @2026-12-25\nAsked @2026-12-20', 'Deadline @2026-12-24\nAsked Ana @2026-12-20', 'Deadline @2026-12-25\nAsked Ana @2026-12-20'],
       ['Deadline @2026-12-24\nAsked @2026-12-20', 'Asked @2026-12-20', 'Deadline @2026-12-26\nAsked @2026-12-20', 'Deadline @2026-12-26\nAsked @2026-12-20'],
+      ['Deadline @2026-12-24\nAsk Ana', 'Deadline @2026-12-24\nTell Ana', 'Deadline @2026-12-24\nAsk Ana at nine', 'Deadline @2026-12-24\nTell Ana at nine'],
+      ['Call\nDeadline @2026-12-24\nAsked @2026-12-20', 'Call\nAsked Ana @2026-12-20', 'Call\nDeadline @2026-12-26\nAsked @2026-12-20', 'Call\nDeadline @2026-12-26\nAsked Ana @2026-12-20'],
       ['Deadline @2026-12-24\nAsked @2026-12-20', 'Asked Ana @2026-12-20', 'Deadline @2026-12-26\nAsked @2026-12-20', 'Deadline @2026-12-26\nAsked Ana @2026-12-20'],
       ['Deadline @2026-12-24\nAsked @2026-12-20', 'Deadline @2026-12-24\nAsked Ana @2026-12-20', 'Deadline @2026-12-24\nAsked @2026-12-20\nCall Bob', 'Deadline @2026-12-24\nAsked Ana @2026-12-20\nCall Bob'],
     ] as const) {
