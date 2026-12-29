@@ -199,9 +199,12 @@ export class Google {
     this.#added = this.#added.filter(({ uid, at }) => Date.now() - at < DAY && !isRead(uid));
     const { contacts, read, problem } = this.#known;
     const hasContacts = may.includes('contacts');
+    // As roughly as with the calendars: where a day begins, only the device knows.
+    const momentOf = (at: number | string) => (typeof at === 'number' ? at : Date.parse(at));
+    const added = this.#added.map(({ event }) => event).filter(({ start, end }) => momentOf(end) >= Date.parse(from) - DAY && momentOf(start) < Date.parse(to) + 2 * DAY);
     return {
       calendars: [...all.calendars, ...(hasContacts ? [{ id: BIRTHDAYS, name: 'Birthdays', host: 'google.com', read, problem }] : [])],
-      appointments: [...all.appointments, ...(hasContacts ? birthdaysIn(contacts, from, to) : []), ...this.#added.map(({ event }) => event)],
+      appointments: [...all.appointments, ...(hasContacts ? birthdaysIn(contacts, from, to) : []), ...added],
       adds: may.includes('events'),
     };
   }

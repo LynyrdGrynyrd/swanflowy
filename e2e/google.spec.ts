@@ -793,7 +793,7 @@ test('who left the calendar out at Google keeps the contacts, and is told how to
   await expect(options(app)).toHaveText([/^@Ana_Souza/]);
   await app.keyboard.press('Escape');
   await menu(app, 'Call', ADD);
-  await expect(adding(app)).toContainText('Sign in with Google once more');
+  await expect(adding(app)).toContainText('sign in with Google once more');
   await adding(app).getByRole('button', { name: 'Open the settings' }).click();
   await app.getByRole('button', { name: 'Sign in again' }).click();
   await app.getByRole('link', { name: 'Allow' }).click();

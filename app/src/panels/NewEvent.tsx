@@ -30,6 +30,7 @@ export function NewEventBox({ bullet }: { bullet: string }) {
       <div className={`dialog ${isLeftOut ? 'new-year' : 'check-in'}`} role="dialog" aria-label="Add to Google Calendar">
         {isLeftOut ? (
           <>
+            <h2>Add to Google Calendar</h2>
             <p>To add events, sign in with Google once more, and allow the calendar there.</p>
             <div className="buttons"><button onClick={() => { close(); openSettings('Google'); }}>Open the settings</button><button onClick={close}>Cancel</button></div>
           </>
@@ -72,6 +73,7 @@ function Fields({ bullet }: { bullet: string }) {
 
   return (
     <form className="stack" onSubmit={submit}>
+      <h2>Add to Google Calendar</h2>
       <label>Title<input name="title" required pattern=".*\S.*" title="A name, such as Dentist" maxLength={1000} autoFocus autoComplete="off" defaultValue={filled.title} /></label>
       <div className="pair">
         <label>Day<input name="day" type="date" required min="1980-01-01" max="2999-12-31" defaultValue={filled.day} /></label>

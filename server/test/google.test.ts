@@ -539,6 +539,9 @@ describe('adding to the calendar', () => {
     expect(await justAdded()).toEqual([
       { calendar: 'just-added', title: 'Dentist', start: NINE, end: NINE + 60 * MINUTE }, { calendar: 'just-added', title: 'Trip to Lisbon', start: '2026-12-30', end: '2027-01-02' },
     ]);
+    for (const [from, to, titles] of [['2026-12-28', '2026-12-28', ['Dentist']], ['2027-01-01', '2027-01-05', ['Trip to Lisbon']], ['2027-01-10', '2027-01-20', []], ['2026-12-01', '2026-12-20', []]] as const) {
+      expect((await days(from, to)).appointments.filter((it: { calendar: string }) => it.calendar === 'just-added').map((it: { title: string }) => it.title), from).toEqual(titles);
+    }
   });
 
   it('makes one event when the answer got lost and it is asked for again', async () => {
