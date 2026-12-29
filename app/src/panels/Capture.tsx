@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, FileText, Fuel, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, cars, dateInside, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, isPlan, LIST_FOR, merge3, readTask, spoken, withoutSaved, type Capture, type Tree, type Found } from '@swanflowy/core';
+import { addTo, captured, cars, dateInside, dayOf, deadlineInWords, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, isPlan, LIST_FOR, merge3, readTodo, spoken, withoutSaved, workDate, type Capture, type Tree, type Found } from '@swanflowy/core';
 import { go, openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { outline } from '../data/engine.ts';
@@ -22,7 +22,7 @@ const KINDS: [Capture, string, typeof FileText, string][] = [
   ['idea', 'Idea', Lightbulb, 'Something to come back to'],
 ];
 
-const dueOf = (t: Tree) => dueIn({ text: t.text ?? '', note: t.note ?? '' });
+const dueOf = (t: Tree) => workDate({ text: t.text ?? '', note: t.note ?? '' });
 
 /** On a phone, one thing often comes after another. A line for a day or a person is one, and so is what was shared or said to the phone from outside. */
 const staysOpen = ({ to, text, files, voice }: CaptureRequest, as: Capture) =>
@@ -59,9 +59,9 @@ function Box({ request }: { request: CaptureRequest }) {
     update({ text: v });
   };
   const close = () => ui.set({ capture: null });
-  const lines = as === 'todo' ? text.split('\n').filter((l) => l.trim()).map((l) => readTask(l, now, keep)) : [];
+  const lines = as === 'todo' ? text.split('\n').filter((l) => l.trim()).map((l) => readTodo(l, now, keep)) : [];
   const found: Found[] = lines.flatMap((l) => l.found);
-  const inWords = (f: Found) => (f.due ? describeDue(f.due, now) : `Priority ${f.priority}`);
+  const inWords = (f: Found) => (f.deadline ? deadlineInWords(f.deadline, now) : f.due ? describeDue(f.due, now) : `Priority ${f.priority}`);
   const usesToday = as === 'todo' && today && (!lines.length || lines.some((l) => !dueIn({ text: l.text, note: '' })));
 
   // The list that a bullet opened from the page belongs to is only right for as long as that is what is being added.

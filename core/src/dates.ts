@@ -196,6 +196,8 @@ export function describeDate(value: string, now = new Date(), locale?: string): 
 export const dateInside = (value: string, now?: Date, locale?: string) =>
   describeDate(value, now, locale).replace(/^(Today|Tomorrow|Yesterday)\b/, (day) => day.toLowerCase());
 
+export const deadlineInWords = (day: string, now?: Date) => `Deadline ${dateInside(day, now)}`;
+
 /** For a text: "Fri, Dec 25, 2026", also on that day. These are only words. With an @ it would be due then. */
 export const dayInWords = (day: string) => describeDate(day, new Date(0), 'en-US');
 
@@ -327,6 +329,31 @@ export function moveDue(due: string, to: string): string {
   const read = repeat ? readRule(repeat) : null;
   if (!repeat || !read || read.fromDone || !('unit' in read.rule) || read.rule.unit === 'weekday') return joinDue(to, repeat);
   return joinDue(to, repeatAt(repeat, parseDate(dayOf(to)), parseDate(read.rule.from ?? day)));
+}
+
+/**
+ * The deadline of what repeats, when it goes from one time to another. It stays as far behind the time that was planned, also
+ * when that one was put off: "rent on the 1st, by the 5th" is that every month. One that is still ahead of the next time stays,
+ * such as "every day" with a deadline on Friday.
+ */
+export function moveDeadline(deadline: string, due: string, to: string): string {
+  const { day, repeat } = splitDue(due);
+  const next = splitDue(to).day;
+  const read = repeat ? readRule(repeat) : null;
+  if (!read || (next > day && next <= deadline)) return deadline;
+  const { rule, fromDone } = read;
+  const counts = 'unit' in rule && rule.unit !== 'weekday' ? rule : null;
+  const start = parseDate(counts?.from ?? day);
+  const isTime = (d: Date) => fromDone || (counts ? nextDay(counts, start, addDays(d, -1)).getTime() === d.getTime() : fits(rule, d));
+  const planned = (d: Date) => {
+    while (!isTime(d)) d = addDays(d, -1);
+    return d;
+  };
+  const [a, b, old] = [planned(parseDate(day)), planned(parseDate(next)), parseDate(deadline)];
+  const isMonthly = !fromDone && ((counts && /month|year/.test(counts.unit)) || ('dayOfMonth' in rule && rule.dayOfMonth > 0));
+  const moved = formatDate(isMonthly ? addMonths(old, 12 * (b.getFullYear() - a.getFullYear()) + b.getMonth() - a.getMonth()) : addDays(old, Math.round((b.getTime() - a.getTime()) / DAY)));
+  // In a short month it could end up before the work.
+  return next > day && moved < next ? next : moved;
 }
 
 const ORDINALS: Record<string, string> = { first: '1st', second: '2nd', third: '3rd', fourth: '4th', fifth: '5th' };

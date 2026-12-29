@@ -1,4 +1,4 @@
-import { insertTrees, moveTo, type Tree } from './commands.ts';
+import { insertTrees, moveTo, withDeadline, type Tree } from './commands.ts';
 import { isBlank, newId } from './id.ts';
 import { inList } from './lists.ts';
 import type { Outline } from './outline.ts';
@@ -55,7 +55,7 @@ export function startYear(o: Outline, page: string, withCopy: boolean, now?: Dat
     if (o.content(id)?.done !== null) return [];
     const { kind, view, collapsed, priority, mirrorOf } = n;
     if (mirrorOf) return [{ mirrorOf, mirrorRef: mirrorOf, collapsed, children: [] }];
-    const own = { text: nameOf(n), note: n.note };
+    const own = { text: nameOf(n), note: withDeadline(n.note, null) };
     for (let due = dueIn(own); due; due = dueIn(own)) own[due.field] = withDue(own, null).v;
     return [{ ref: id, ...own, kind, view, collapsed, priority, files: n.files.map((f) => ({ ...f, id: newId() })), children: o.children(id).flatMap(copy) }];
   };

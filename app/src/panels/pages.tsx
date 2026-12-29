@@ -1,8 +1,8 @@
 import { memo, useEffect, useState } from 'react';
 import { CalendarDays, ExternalLink, Lightbulb, Plus, Repeat, StickyNote } from 'lucide-react';
 import {
-  addressesIn, agenda, agendaOfDates, appointmentsOn, blocksOn, dateInside, DAY, dayOf, describeDate, describeMoment, describeRepeat, describeTime, dueIn, duesIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, isDeadline, moveTo,
-  openList, plainText, postpone, purge, schedule, setDone, tagsIn, titleOf, withAppointments, workDate, type Node, type Task,
+  addressesIn, agenda, agendaOfDates, appointmentsOn, blocksOn, dateInside, DAY, dayOf, deadlineIn, deadlineInWords, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, moveTo,
+  nearDeadlines, openList, plainText, postpone, purge, schedule, setDone, tagsIn, titleOf, withAppointments, withDeadline, workDate, type Node, type Task,
 } from '@swanflowy/core';
 import { openBullet, openSettings, reveal } from '../address.ts';
 import { useAppointments } from '../appointments.ts';
@@ -34,9 +34,8 @@ export function later(node: Node, entry: HTMLElement, now?: Date) {
 }
 
 export function deadlineLabel(node: Node, now?: Date) {
-  if (!node.note.includes('Deadline @')) return;
-  const due = duesIn(node).find((d) => isDeadline(node, d));
-  return due && `Deadline ${dateInside(due.date, now)}`;
+  const due = deadlineIn(node);
+  return due && deadlineInWords(due.date, now);
 }
 
 /** One bullet outside the outline: check it off, change its date, or go to where it is. */
@@ -64,7 +63,7 @@ const Entry = memo(function Entry({ node, when, repeat, detail, path, done = fal
       )}
       <button className="what" onClick={() => (isIdea ? openBullet(node.id) : ui.set({ sheet: node.id }))}>
         {/* An idea has the first line of its note below. */}
-        <span>{title}{!isIdea && titleOf(node.note) && <i>&nbsp;<StickyNote size={13} aria-label="Has a note" /></i>}</span>
+        <span>{title}{!isIdea && titleOf(withDeadline(node.note, null)) && <i>&nbsp;<StickyNote size={13} aria-label="Has a note" /></i>}</span>
         {small && <small>{small}</small>}
       </button>
       {isOpen && (
@@ -105,7 +104,9 @@ function RemindersOff() {
 
 export function Today() {
   useOutlineVersion();
-  const { overdue, today } = agendaOfDates(outline);
+  const dated = agendaOfDates(outline);
+  const { overdue, today } = dated;
+  const deadlines = nearDeadlines(outline, dated);
   const finished = finishedToday(outline);
   const day = formatDate(new Date());
   const appointments = appointmentsOn([...(useAppointments()?.appointments ?? []), ...blocksOn(outline, day)], day);
@@ -130,12 +131,13 @@ export function Today() {
           {entries(overdue, (t) => describeDate(t.due!.date))}
         </section>
       )}
+      {deadlines.length > 0 && <section><h2>Deadlines</h2>{entries(deadlines, (t) => (t.due ? describeDate(t.due.date) : ''))}</section>}
       <section>
         <h2>{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
         <AppointmentsToday day={day} shown={appointments} task={inPlan} />
         {entries(today.filter(({ node, due }) => !planned.has(node.id) || due?.date !== dueIn(node)?.date))}
         {!today.length && (
-          overdue.length + appointments.length ? <p>Nothing else for today.</p>
+          overdue.length + deadlines.length + appointments.length ? <p>Nothing else for today.</p>
           : finished.length ? <Empty title="All done for today">{finished.length === 1 ? 'One thing finished.' : `${finished.length} things finished.`} The rest of the day is yours.</Empty>
           : <Empty title="Nothing is due today">Write the day into a to-do, like “Call Ana friday 3pm”, and it shows up here when it is time.</Empty>
         )}

@@ -50,8 +50,14 @@ else just passes, like a dinner that is over, and a search for `before:today -is
 
 To give several to-dos a day, choose *Select several* in a bullet’s menu, tap the others, then *More → Schedule open
 to-dos…*. Each keeps its place, time and repeat. Completed items and ordinary bullets stay as they were. *Undo* takes back
-the whole change. If a Todoist import has a separate deadline, choosing the day to do the work keeps that deadline and
-duration in the note. A line written exactly like `Deadline @2026-12-29` works the same way.
+the whole change.
+
+A to-do can have a deadline next to the day to work on it: "pay the taxes friday deadline apr 15" in Quick add, or
+*Deadline* in the box for its date. *Today* shows it from three days before, also when the work is planned for later. A new
+day to work on it leaves the deadline as it is. When a to-do that repeats is done or skipped, the deadline goes along to the
+next time, at the same distance. One that is not over by then stays, as in "every day" with a deadline on Friday. The
+deadline is a line in the note, exactly like `Deadline @2027-04-15`, and you can also write it there. A deadline or a
+duration from Todoist is there too.
 
 If you dismiss Quick add by accident, open it again from the same place in the same tab. It remembers the words,
 the kind you chose and which date phrases to leave as text. A journal answer stays with its day and question.

@@ -75,7 +75,7 @@ export function commandsFor(rows: Row[]): Command[] {
   const list: (Command | false | null)[] = [
     { id: 'done', icon: open ? Check : Undo2, group: 0, label: open ? 'Complete' : 'Reopen', words: 'done finish check uncomplete', keys: `${MOD}Enter`, run: toggleDoneRows },
     one && { id: 'note', icon: StickyNote, group: 0, label: node.note ? 'Edit note' : 'Add note', keys: `${SHIFT}Enter`, run: () => editNote(row) },
-    one && { id: 'date', icon: CalendarDays, group: 0, label: 'Date or reminder…', words: 'time due when', keys: '@', run: () => addDate(row) },
+    one && { id: 'date', icon: CalendarDays, group: 0, label: 'Date or reminder…', words: 'time due when deadline', keys: '@', run: () => addDate(row) },
     !one && tasks.length > 0 && { id: 'date', icon: CalendarDays, group: 0, label: 'Schedule open to-dos…', words: 'date when', run: () => addDate(row, tasks) },
     one && canGo && known.get().last?.adds !== undefined && { id: 'event', icon: CalendarPlus, group: 0, label: 'Add to Google Calendar…', words: 'event appointment', run: () => ui.set({ newEvent: row.cid }) },
     one && !!dueIn(node)?.repeat && !place && !logOf(outline, row.cid) && { id: 'log', icon: ListPlus, group: 0, label: 'Keep a log', words: 'history when done dates', run: () => keepLog(row) },
@@ -167,15 +167,15 @@ export function editNote(row: Row) {
   focusLater({ id: row.id, key: row.key, field: 'note' });
 }
 
-/** Choose a date for the bullet, or change the one it has. */
-export function addDate(row: Row, ids?: string[]) {
+/** Choose a date for the bullet, or change the one it has. With `atDeadline` it begins at its deadline. */
+export function addDate(row: Row, ids?: string[], atDeadline = false) {
   const node = outline.get(row.cid)!;
   const due = workDate(node);
   const end = node.text.length;
   ui.set({
     datePicker: ids ? { key: row.key, ids, field: 'text', seen: node.text, start: end, end, date: null, repeat: null }
-      : due ? { key: row.key, seen: node[due.field], ...due }
-      : { key: row.key, field: 'text', seen: node.text, start: end, end, date: null, repeat: null },
+      : due ? { key: row.key, seen: node[due.field], ...due, atDeadline }
+      : { key: row.key, field: 'text', seen: node.text, start: end, end, date: null, repeat: null, atDeadline },
   });
 }
 

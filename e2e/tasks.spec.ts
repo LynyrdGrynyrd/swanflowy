@@ -231,6 +231,84 @@ test('today, upcoming and catching up', async ({ app }) => {
   await expect(app.locator('.outline')).toBeVisible();
 });
 
+test('a deadline is typed next to the day to work on it, and shows on Today in time', async ({ app }) => {
+  await app.keyboard.press('ControlOrMeta+j');
+  await app.keyboard.type('pay the taxes in 9 days deadline in 2 days');
+  const chips = box(app).locator('.chips button');
+  await expect(chips).toHaveCount(2);
+  await expect(chips.last()).toHaveText(/^Deadline /);
+  // Left as text, and with that also its day.
+  await box(app).getByTitle('Keep “deadline in 2 days” as text').click();
+  await expect(chips).toHaveCount(1);
+  await expect(chips).not.toHaveText(/Deadline/);
+  await field(app).fill('pay the taxes in 9 days, deadline tomorrow');
+  await app.keyboard.press('Enter');
+  await app.keyboard.press('ControlOrMeta+j');
+  await app.keyboard.type('renew the passport deadline in 5 days');
+  await app.keyboard.press('Enter');
+  await expect(box(app)).toHaveCount(0);
+
+  await openSide(app);
+  await side(app, 'Today').click();
+  const near = app.locator('section', { has: app.getByRole('heading', { name: 'Deadlines' }) });
+  await expect(near.locator('.what')).toHaveText([/^pay the taxesDeadline tomorrow/]);
+  await expect(app.locator('.overdue')).toHaveCount(0);
+  await expect(side(app, 'Today').locator('small')).toHaveCount(0);
+  // Another day for the work leaves the deadline, and one box for the work and the deadline takes one step back.
+  await app.getByRole('button', { name: 'Work date for pay the taxes' }).click();
+  await app.locator('.soon').getByRole('button', { name: 'Today' }).click();
+  await expect(near).toHaveCount(0);
+  await expect(app.locator('.entry .what')).toHaveText([/^pay the taxesDeadline tomorrow/]);
+  await side(app, 'Inbox').click();
+  await expectOutline(app, `
+    renew the passport | Deadline @${day(5)}
+    pay the taxes @${day()}  | Deadline @${day(1)}`);
+});
+
+test('the date box sets, changes and removes a deadline without the day to work on it', async ({ app }) => {
+  await write(app, 'First');
+  await paste(app, `\n- [ ] Pay the taxes\n- [ ] Call Ana @${day(3)}\n- Milk`);
+  const dates = app.getByRole('dialog', { name: 'Date' });
+  const deadline = dates.getByLabel('Deadline', { exact: true });
+  const [save, status] = [dates.getByRole('button', { name: 'Save' }), dates.getByRole('status')];
+  await menu(app, 'Pay the taxes', 'Date or reminder…');
+  await expect(status).toHaveText('Today');
+  await deadline.fill(day(6));
+  await expect(status).toHaveText(/^Deadline /);
+  await expect(dates.locator('.grid [aria-pressed=true]')).toHaveCount(0);
+  await save.click();
+  await expectOutline(app, `
+    First
+    Pay the taxes | Deadline @${day(6)}
+    Call Ana @${day(3)}
+    Milk`);
+  // Both at once are one step for Undo.
+  await menu(app, 'Call Ana', 'Date or reminder…');
+  await deadline.fill(day(8));
+  await dates.getByLabel('Type a date').fill('in 4 days');
+  await expect(status).toHaveText(/ · Deadline /);
+  await app.keyboard.press('Enter');
+  await expect(bullet(app, 'Call Ana').locator('.line')).toHaveText(new RegExp(`@${day(4)}.*Deadline @${day(8)}`));
+  await app.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await outlineOf(app))[2]).toBe(`Call Ana @${day(3)}`);
+  // A click on the deadline itself opens the same box, and starts there.
+  await bullet(app, 'Pay the taxes').locator('.note .date').click();
+  await expect(deadline).toBeFocused();
+  await deadline.fill(day(7));
+  await app.keyboard.press('Enter');
+  await expect.poll(async () => (await outlineOf(app))[1]).toBe(`Pay the taxes | Deadline @${day(7)}`);
+  await bullet(app, 'Pay the taxes').locator('.note .date').click();
+  await dates.getByRole('button', { name: 'Remove deadline' }).click();
+  await expect(deadline).toBeFocused();
+  await expect(status).toHaveText('No deadline');
+  await save.click();
+  await expect.poll(async () => (await outlineOf(app))[1]).toBe('Pay the taxes');
+  // Only a to-do can have one.
+  await menu(app, 'Milk', 'Date or reminder…');
+  await expect(status).toBeVisible();
+  await expect(deadline).toHaveCount(0);
+});
+
 test('steps of what is planned are not to-dos without a date, but those of what has passed are', async ({ app }) => {
   await write(app, 'First');
   await paste(app, `\n- [ ] Plan the week @${day(3)} every week\n  - [ ] Empty the inbox\n- Meeting @${day(-3)}\n  - [ ] Send the notes\n- [ ] Paint the door`);

@@ -18,7 +18,6 @@ import { AddBubble, liftAboveKeyboard, PickBar, Sidebar, Toolbar, TopBar } from 
 import { ConnectForm, Welcome, type Ways } from './panels/Connect.tsx';
 import { ContextMenu, DatePicker, Enlarged, Picker, SuggestList, Toast } from './panels/overlays.tsx';
 import { NewYear } from './panels/NewYear.tsx';
-import { NewCardBox } from './panels/NewCard.tsx';
 import { MissingFiles, NotSynced } from './panels/NotSynced.tsx';
 import { OnlyHere } from './panels/OnlyHere.tsx';
 import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
@@ -120,6 +119,7 @@ function Main() {
   const showsHistory = useStore(ui, (s) => !!s.history);
   const newEvent = useStore(ui, (s) => s.newEvent);
   const atPump = useStore(ui, (s) => !!s.fillUp);
+  const newCard = useStore(ui, (s) => !!s.newCard);
   const root = useStore(ui, (s) => s.root);
   const sidebar = useStore(ui, (s) => s.sidebar);
   const quiet = useStore(ui, (s) => s.quiet);
@@ -188,7 +188,7 @@ function Main() {
       {showsHistory && <Later load={() => import('./panels/History.tsx')}>{({ History }) => <History />}</Later>}
       {editCheckIn && <Later load={() => import('./journal/CheckInDialog.tsx')}>{({ CheckInDialog }) => <CheckInDialog />}</Later>}
       {atPump && <Later load={() => import('./panels/FillUp.tsx')}>{({ FillUpBox }) => <FillUpBox />}</Later>}
-      <NewCardBox />
+      {newCard && <Later load={() => import('./panels/NewCard.tsx')}>{({ NewCardBox }) => <NewCardBox />}</Later>}
       {newEvent && <Later load={() => import('./panels/NewEvent.tsx')}>{({ NewEventBox }) => <NewEventBox bullet={newEvent} />}</Later>}
       <AddPage />
       <NewYear />
