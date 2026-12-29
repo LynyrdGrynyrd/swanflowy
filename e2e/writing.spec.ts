@@ -436,6 +436,9 @@ test('after bullets are deleted or cut, writing goes on in the one above', async
     three
       inside
   `);
+  await menu(app, 'four', 'Delete');
+  await expect.poll(() => focusedText(app)).toBe('one|');
+  await press('ControlOrMeta+z');
   // Nothing is above the first one.
   await caretIn(app, 'one');
   await press('Escape', 'Delete');

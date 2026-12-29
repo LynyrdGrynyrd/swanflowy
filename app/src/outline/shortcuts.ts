@@ -1,8 +1,8 @@
-import { siblingsBetween, type Row, type TextField } from '@swanflowy/core';
+import { siblingsBetween, type TextField } from '@swanflowy/core';
 import { hasMod, hasMove } from '../keys.ts';
 import { focusLater, isTitle, live, placeOf, rowOf, selectedRows, TITLE } from '../screen.ts';
 import { openBox, say, ui } from '../ui.ts';
-import { duplicateRows, indentRows, outdentRows, removeRows, shiftRows, toggleCollapsed, toggleDoneRows, toggleMark } from './actions.ts';
+import { duplicateRows, indentRows, outdentRows, removeRows, removeSelected, shiftRows, toggleCollapsed, toggleDoneRows, toggleMark } from './actions.ts';
 import { atEdgeLine, caretIn, caretRect, endIn, offsetNear, selectAll, setCaret } from './caret.ts';
 import { editNote } from './commands.ts';
 import { openLinkAt } from './links.ts';
@@ -164,12 +164,6 @@ export function attachFileKeys({ on }: Area) {
   });
 }
 
-/** Then writing goes on in the bullet above, or else in what comes next. */
-export function removeSelected(root: HTMLElement, rows: Row[]) {
-  const above = beyond(root, rows[0]!, -1);
-  removeRows(rows, above ?? beyond(root, rows.at(-1)!, 1), above ? 'end' : 0);
-}
-
 /** Keys pressed while whole bullets are selected. */
 export function attachSelectionKeys({ root, signal }: Area) {
   const selectionKey = (e: KeyboardEvent) => {
@@ -220,7 +214,7 @@ export function attachSelectionKeys({ root, signal }: Area) {
           return true;
         case 'Backspace':
         case 'Delete':
-          removeSelected(root, rows);
+          removeSelected(rows);
           return true;
         case 'd':
         case 'D': // with Caps Lock

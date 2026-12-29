@@ -8,6 +8,7 @@ import { caretNow, focusLater, isCard, isTitle, linger, live, outermost, placeOf
 import { fail, redraw, say, toast, ui, UNSELECTED } from '../ui.ts';
 import { unfolded } from './motion.ts';
 import { nameOf } from './names.ts';
+import { beyond } from './spot.ts';
 
 const nodeOf = (row: Row) => outline.get(row.cid)!;
 const newRowFocus = (id: string, near: Row | null) => ({ id, key: near ? childKey(near, id) : id, at: 0 });
@@ -266,6 +267,12 @@ export function removeRows(selected: Row[], focus?: Row, at: 'end' | 0 = 'end') 
   if (!focus) ui.set(UNSELECTED);
   // An empty bullet is no loss.
   if (count > 1 || rows.some(({ cid }) => !isBlank(outline.get(cid)!))) toast(count > 1 ? `Deleted ${count} bullets` : 'Deleted', { label: 'Undo', run: undo });
+}
+
+/** Then writing goes on in the bullet above, or else in what comes next. */
+export function removeSelected(rows: Row[]) {
+  const above = beyond(document, rows[0]!, -1);
+  removeRows(rows, above ?? beyond(document, rows.at(-1)!, 1), above ? 'end' : 0);
 }
 
 /** What was cut `at` that time is brought back, unless its words are edited in the same step. */

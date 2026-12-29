@@ -14,7 +14,7 @@ import { ADDED } from '../places.ts';
 import { focusLater, isTitle, outermost, placeOf, run } from '../screen.ts';
 import { fail, toast, ui } from '../ui.ts';
 import {
-  deleteColumn, duplicateRows, insertColumn, insertRow, isBroken, listOf, pickFiles, removeRows, setKind, setPriority, showAs, textOf, toggleDoneRows, toggleStar, undo,
+  deleteColumn, duplicateRows, insertColumn, insertRow, isBroken, listOf, pickFiles, removeRows, removeSelected, setKind, setPriority, showAs, textOf, toggleDoneRows, toggleStar, undo,
 } from './actions.ts';
 import { setQuiet } from './motion.ts';
 import { labelOf } from './names.ts';
@@ -115,7 +115,9 @@ export function commandsFor(rows: Row[]): Command[] {
     one && { id: 'link', icon: Link, group: 3, label: 'Copy link', words: 'url reference', run: () => copyLink(row) },
     one && { id: 'share', icon: Share2, group: 3, label: 'Share as a file', words: 'export html web page send print pdf zip photos', run: () => void share(row.cid) },
     one && connected() && { id: 'history', icon: History, group: 3, label: 'History…', words: 'versions earlier restore', run: () => ui.set({ history: row.key }) },
-    canDelete && { id: 'delete', icon: Trash2, group: 4, label: 'Delete', words: 'remove trash', keys: title ? undefined : `${MOD}${SHIFT}⌫`,  run: title ? () => removeOpened(row) : (r) => removeRows(r) },
+    canDelete && { id: 'delete', icon: Trash2, group: 4, label: 'Delete', words: 'remove trash', keys: title ? undefined : `${MOD}${SHIFT}⌫`,
+      // On a phone the keyboard would jump up for the caret.
+      run: title ? () => removeOpened(row) : matchMedia('(pointer: coarse)').matches ? (r) => removeRows(r) : removeSelected },
   ];
   const inOutline = ui.get().page === 'outline';
   const broken = rows.some(isBroken);

@@ -284,6 +284,15 @@ test('completing bullets that are apart, and the menu for them', async ({ device
   await expect(bar(phone)).toHaveCount(0);
 });
 
+test('deleting with the menu does not bring up the keyboard', async ({ device }) => {
+  const phone = await device(devices['Pixel 7']);
+  await write(phone, HOUSE);
+  await openMenu(phone, 'Salt');
+  await inMenu(phone, 'Delete').tap();
+  await expect(bullet(phone, 'Salt')).toHaveCount(0);
+  await expect(phone.locator('[contenteditable]:focus')).toHaveCount(0);
+});
+
 test('a tap only selects until that ends, and then edits again', async ({ device }) => {
   const phone = await device(devices['Pixel 7']);
   await write(phone, `

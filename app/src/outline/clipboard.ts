@@ -3,16 +3,15 @@ import { outline } from '../data/engine.ts';
 import { isTyping } from '../keys.ts';
 import { live, selectedRows } from '../screen.ts';
 import { openBox, toast, ui } from '../ui.ts';
-import { attachFiles, pasteTrees, replaceText, textOf } from './actions.ts';
+import { attachFiles, pasteTrees, removeSelected, replaceText, textOf } from './actions.ts';
 import { caretIn } from './caret.ts';
 import { rowAt, spotOf, type Area } from './spot.ts';
-import { removeSelected } from './shortcuts.ts';
 import { fromWebPage } from './webpage.ts';
 
 const OPML = 'text/x-opml';
 
 /** Copy, cut and paste, and files that are dropped. */
-export function attachClipboard({ root, on, signal }: Area) {
+export function attachClipboard({ on, signal }: Area) {
   const copy = (e: ClipboardEvent) => {
     if (!ui.get().selection || openBox() || isTyping(e.target)) return;
     const rows = selectedRows();
@@ -23,7 +22,7 @@ export function attachClipboard({ root, on, signal }: Area) {
     // For pasting here: with attachments and all. A copy does not go into the sidebar once more.
     let opml = toOpml(outline, rows.map((r) => r.id));
     if (e.type === 'cut') {
-      removeSelected(root, rows);
+      removeSelected(rows);
       // By that time, pasting finds what went into the trash just now.
       opml = opml.replace('<body>', `<body cut="${outline.trash(true)[0]?.deleted}">`);
     } else {
