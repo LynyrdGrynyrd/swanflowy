@@ -44,6 +44,7 @@ function usePlacement(x: number, top: number, bottom: number, deps: unknown[], c
 export function SuggestList() {
   const { items, index, x, y, top } = useStore(suggest, (s) => s);
   const ref = usePlacement(x, top, y, [items, x, y]);
+  const pressed = useRef<HTMLElement>(null);
   useEffect(() => void ref.current?.children[index]?.scrollIntoView({ block: 'nearest' }), [index]);
   useLayoutEffect(() => (items.length ? pointTo(index) : undefined), [items, index]);
   if (!items.length) return null;
@@ -51,11 +52,17 @@ export function SuggestList() {
     <div className="popup suggest" ref={ref} id="suggestions" role="listbox" aria-label="Suggestions">
       {items.map((item, i) => (
         <button
-          // Another line in its place is another button: one that was pressed meanwhile then does nothing.
+          // Another line in its place is another button. When that comes while this one is pressed, nothing is chosen.
           key={`${i} ${item.label} ${item.detail}`} id={`suggestion-${i}`} role="option" tabIndex={-1} aria-selected={i === index}
           // Without this the bullet would lose the caret before the choice is applied.
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={() => { suggest.set({ items: [] }); item.pick(); }}
+          onPointerDown={(e) => { e.preventDefault(); pressed.current = e.currentTarget; }}
+          onClick={() => {
+            const isGone = pressed.current?.isConnected === false;
+            pressed.current = null;
+            if (isGone) return;
+            suggest.set({ items: [] });
+            item.pick();
+          }}
         >
           {item.icon && <item.icon size={16} />}<span>{item.label}</span>{item.detail && <small>{item.detail}</small>}
         </button>

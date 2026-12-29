@@ -340,15 +340,21 @@ test('one line looks in all apps that are connected, and one that is slow or gon
   }
 });
 
-test('an answer that comes while a line is pressed does not change what that line does', async ({ app, server }) => {
+// The click after a finger goes to what is there by then, the one of a mouse only to what was pressed.
+for (const by of ['a mouse', 'a finger']) test(`an answer that comes while a line is pressed with ${by} does not change what that line does`, async ({ device, server }) => {
+  const app = await device(by === 'a finger' ? devices['Pixel 7'] : {});
+  const glass = await app.context().newCDPSession(app);
   const recipes = await mealie();
   try {
     await app.request.post(`${server.url}/api/services`, { data: { mealie: { url: recipes.url, key: 'm-123' } }, headers: { 'x-swanflowy': '1' } });
     const press = async (words: string) => {
       const box = (await suggestions(app).filter({ hasText: words }).boundingBox())!;
-      await app.mouse.move(box.x + 20, box.y + box.height / 2);
+      const [x, y] = [box.x + 20, box.y + box.height / 2];
+      if (by === 'a finger') return glass.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await app.mouse.move(x, y);
       await app.mouse.down();
     };
+    const letGo = () => (by === 'a finger' ? glass.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }) : app.mouse.up());
     let go = () => {};
     recipes.hold = new Promise((done) => { go = done; });
     await write(app, 'Cook');
@@ -357,7 +363,7 @@ test('an answer that comes while a line is pressed does not change what that lin
     await press('Looking in Mealie…');
     go();
     await expect(suggestions(app)).toHaveText(['Soup with leek']);
-    await app.mouse.up();
+    await letGo();
     await expect(suggestions(app)).toHaveText(['Soup with leek']);
     await expectOutline(app, 'Cook [[leek');
 
@@ -373,7 +379,7 @@ test('an answer that comes while a line is pressed does not change what that lin
     await press('in Paperless');
     release();
     await expect(suggestions(app).last()).toHaveText('Find “pie”in Mealie');
-    await app.mouse.up();
+    await letGo();
     await expect(suggestions(app).last()).toHaveText('Find “pie”in Mealie');
     expect(asked).toEqual([]);
   } finally {
