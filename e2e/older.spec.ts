@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { addTo, blankNode, checkIn, GOALS, IDEAS, INBOX, insertTrees, KINDS, MOMENTS, NOTES, Outline, PRIVATE, ROOT, SYNC_VERSION, VALUES, type Node } from '@swanflowy/core';
@@ -145,6 +146,41 @@ test('an update keeps an offline edit, its file and a draft that belongs only to
   await expect(dialog.getByRole('textbox')).toHaveValue('Just on this phone');
 });
 
+test('a table waits for a server that knows it, and is still there when the owner goes back to the last version', async ({ server, device, older }) => {
+  const update = async (what: Partial<typeof server.builtIn>) => {
+    await server.stop();
+    Object.assign(server.builtIn, what);
+    await server.start();
+  };
+  await update({ app: HERE });
+  const laptop = await device();
+  await write(laptop, 'Prices');
+  await laptop.keyboard.type(' /table');
+  await laptop.keyboard.press('Enter');
+  await laptop.keyboard.type('Bread');
+  await expect(laptop.locator('.sync')).toHaveAttribute('aria-label', /server still runs version/);
+  await update({ server: HERE });
+  await laptop.reload();
+  await synced(laptop);
+  await expect(laptop.locator('.cell .text').first()).toHaveText('Bread');
+
+  const command = (folder: string, ...what: string[]) =>
+    execFileSync(process.execPath, [join(folder, 'server/dist/server.js'), ...what], { encoding: 'utf8', env: { ...process.env, DATA_DIR: server.dir } });
+  const backup = command(HERE, 'backup').match(/Wrote (.+)/)![1]!;
+  expect(command(older[0]!, 'check-backup', backup)).toContain('All passed');
+  await update({ server: older[0]!, app: older[0]! });
+  const phone = await device();
+  await expect.poll(() => outlineOf(phone)).toEqual(expect.arrayContaining(['Prices', '  Bread']));
+  await caretIn(phone, 'Bread');
+  await phone.keyboard.type(' and milk');
+  await synced(phone);
+  await update({ server: HERE, app: HERE });
+  await expect(async () => {
+    await laptop.reload();
+    await expect(laptop.locator('.cell .text').first()).toHaveText('Bread and milk', { timeout: 3000 });
+  }).toPass();
+});
+
 for (const [age, name] of ['the last version that is out', 'a much older version'].entries()) {
   test.describe(name, () => {
     test.use({ age });
@@ -186,6 +222,7 @@ for (const [age, name] of ['the last version that is out', 'a much older version
       const addEverything = async () => {
         await send();
         o.run(insertTrees(o, KINDS.map((kind) => ({ text: `A ${kind}`, kind, children: [] })), ROOT, o.children(ROOT).at(-1)!).drafts);
+        o.run(insertTrees(o, [{ text: 'Prices', view: 'table', children: [{ text: 'Bread', children: [{ text: 'Three', children: [] }] }] }], ROOT, o.children(ROOT).at(-1)!).drafts);
         for (const list of [INBOX, IDEAS, NOTES, GOALS, VALUES, MOMENTS, PRIVATE]) o.run(addTo(o, list, [{ text: `In ${list}`, note: 'and a note', children: [] }]).drafts);
         o.run(checkIn(o, '2026-12-01', { key: 'mood', kind: 'count' }, 4));
         const [ana, passport] = ['Call Ana', 'Passport'].map((text) => [...o.walk()].find((n) => n.text === text)!.id) as [string, string];
@@ -208,9 +245,13 @@ for (const [age, name] of ['the last version that is out', 'a much older version
       await phone.keyboard.type(' again');
       await caretIn(phone, 'A quote');
       await phone.keyboard.type(', read on the phone');
+      // A table is a list there, and stays a table.
+      await caretIn(phone, 'Three');
+      await phone.keyboard.type(' euros');
+      expect(await outlineOf(phone)).toEqual(expect.arrayContaining(['Prices', '  Bread', '    Three euros']));
       await synced(phone);
       const expected = [
-        'Trip', '  Tickets', '  New Passport and visa', '  From the phone, offline', 'Work', '  Call Ana again', 'Old list', 'From the laptop',
+        'Trip', '  Tickets', '  New Passport and visa', '  From the phone, offline', 'Work', '  Call Ana again', 'Old list', 'From the laptop', 'Prices',
         ...KINDS.map((kind) => (kind === 'quote' ? 'A quote, read on the phone' : `A ${kind}`)),
       ];
       const same = async () => {
@@ -218,6 +259,8 @@ for (const [age, name] of ['the last version that is out', 'a much older version
         await send();
         for (const kind of KINDS) expect([...o.walk()].find((n) => n.text.startsWith(`A ${kind}`))).toMatchObject({ kind });
         expect([...o.walk()].find((n) => n.text === 'Call Ana again')).toMatchObject({ priority: 1, lastDone: 5 });
+        await expect(laptop.locator('.cell .text')).toHaveText(['Bread', 'Three euros']);
+        expect([...o.walk()].find((n) => n.text === 'Prices')).toMatchObject({ view: 'table' });
         const all = [...o.all()].sort((a, b) => (a.id < b.id ? -1 : 1));
         for (const page of [phone, laptop]) await expect.poll(async () => (await stored(page, 'nodes')).filter((n) => !n.purged)).toEqual(all);
       };

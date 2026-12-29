@@ -34,6 +34,7 @@ async function fill(page: Page, server: TestServer) {
       { text: 'npm test', kind: 'code', children: [] },
     ] },
     { text: 'Plan', kind: 'h2', view: 'board', children: [{ text: 'Later', children: [{ text: 'A `small` card', children: [] }] }, { text: 'Done', children: [{ text: 'A done card', done: 5, children: [] }] }] },
+    { text: 'Prices', view: 'table', children: [{ text: 'What', children: [{ text: 'Price', children: [] }, { text: 'Where', children: [] }] }, { text: 'Bread', children: [{ text: '3 #food', children: [{ text: 'Or less', children: [] }] }] }] },
     { text: 'Starred', kind: 'h3', starred: 5 }, { text: 'Folded', collapsed: true, children: [{ text: 'Inside', children: [] }] });
   add(INBOX, { text: 'A new lamp', kind: 'todo' });
   add(NOTES, { text: 'Recipe', children: [{ text: 'Flour and water', children: [] }] });

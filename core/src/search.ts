@@ -59,7 +59,7 @@ const A_DAY = 'a day such as 2026-12-25 or next_friday';
 const AN_AGE = 'an age such as 24h, 7d or 2w; -created:2w is what is older';
 /** What each filter takes, for those who get one wrong. */
 export const FILTERS: Record<string, string> = {
-  is: 'todo, idea, open, done, starred, repeating or board', priority: '1, 2, 3, any or none', has: 'note, file, image, date, reminder, tag or link',
+  is: 'todo, idea, open, done, starred, repeating, board or table', priority: '1, 2, 3, any or none', has: 'note, file, image, date, reminder, tag or link',
   date: `today, overdue, week or ${A_DAY}`, before: A_DAY, after: A_DAY, changed: AN_AGE, created: AN_AGE, by: 'agent or a name',
 };
 
@@ -74,7 +74,7 @@ function operator(name: string, value: string, now: Date): Test | null {
       if (/^ideas?$/.test(v)) return (n) => n.kind === 'idea';
       if (/^(repeating|recurring)$/.test(v)) return (n) => dueIn(n)?.repeat != null;
       if (/^(starred|star)$/.test(v)) return (n) => n.starred !== null;
-      if (v === 'board') return (n) => n.view === 'board';
+      if (v === 'board' || v === 'table') return (n) => n.view === v;
       return null;
     case 'priority':
     case 'p': {

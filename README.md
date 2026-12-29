@@ -15,7 +15,7 @@ If your phone holds the only copy, [save a backup somewhere else](#android).
 ## What you can do
 
 - **Organize a project.** Open any [bullet as a page](docs/guide.md#the-outline), add pictures and files, or turn
-  a list into a [board](docs/tour.md#see-the-trip-as-a-board). Link two bullets or show the same one in several places.
+  a list into a [board](docs/tour.md#see-the-trip-as-a-board) or a table. Link two bullets or show the same one in several places.
 - **Plan the day.** Type `Call Ana every Friday at 3pm p1` in [Quick add](docs/guide.md#to-dos). See what’s due in
   *Today* and *Upcoming* alongside your [calendars](docs/guide.md#calendars). [Close the day](docs/guide.md#close-the-day)
   when you’re ready.

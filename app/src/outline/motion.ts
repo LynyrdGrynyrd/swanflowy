@@ -38,7 +38,7 @@ export function arrive(root: string) {
     transformOrigin: `${box.left - at.left}px ${box.top - at.top}px`,
     transform: `translate(${start.box.left - box.left}px, ${start.box.top - box.top}px) scale(${scale})`,
   }, { transformOrigin: `${box.left - at.left}px ${box.top - at.top}px`, transform: 'none' }], { duration: 240, easing: EASE });
-  for (const other of onScreen(document.querySelectorAll<HTMLElement>('.outline > .rows > *, .outline > .board'))) {
+  for (const other of onScreen(document.querySelectorAll<HTMLElement>('.outline > .rows > *, .outline > :is(.board, .table)'))) {
     if (other !== mover) other.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease-out' });
   }
 }

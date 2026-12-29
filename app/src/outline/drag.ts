@@ -17,7 +17,7 @@ const THICK = 3;
 /** This close to the edge, or beyond it, it scrolls. */
 const EDGE = 60;
 
-/** Drag bullets by their dot, within lists, within boards and between them. */
+/** Drag bullets by their dot, within lists, boards and tables, and between them. */
 export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], onStart: () => void) {
   const off = new AbortController();
   const moving = new Set(rows.map((r) => r.key));
@@ -25,7 +25,7 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
   let drop: Drop | null = null;
   let last = down;
   let frame = 0;
-  /** The board it was last over. */
+  /** The board or the table it was last over. */
   let board: Element | null = null;
   const marker = document.createElement('div');
   marker.className = 'drop-line';
@@ -39,7 +39,10 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
     document.body.append(marker, ghost);
     document.body.classList.add('dragging');
     (document.activeElement as HTMLElement | null)?.blur();
-    for (const key of moving) root.querySelector(`[data-key="${CSS.escape(key)}"]`)?.classList.add('lifted');
+    for (const key of moving) {
+      const el = root.querySelector(`[data-key="${CSS.escape(key)}"]`);
+      (el?.closest('tr') ?? el)?.classList.add('lifted');
+    }
     navigator.vibrate?.(10);
     scroll();
   };
@@ -57,7 +60,7 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
   const scroll = () => {
     const by = (at: number, start: number, end: number) => (at < start + EDGE ? Math.max(-EDGE, at - start - EDGE) : Math.max(0, Math.min(EDGE, at - end + EDGE)));
     const down = by(last.clientY, 0, innerHeight);
-    board = document.elementFromPoint(last.clientX, last.clientY)?.closest('.board') ?? board;
+    board = document.elementFromPoint(last.clientX, last.clientY)?.closest('.board, .cells') ?? board;
     const box = board?.getBoundingClientRect();
     const across = box && last.clientY > box.top && last.clientY < box.bottom ? by(last.clientX, box.left, box.right) : 0;
     if (down || across) {
@@ -75,6 +78,8 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
     marker.remove();
     ghost.remove();
     document.body.classList.remove('dragging');
+    // Firefox selects words meanwhile, and would drag those the next time.
+    getSelection()?.removeAllRanges();
     for (const el of root.querySelectorAll('.lifted')) el.classList.remove('lifted');
     if (!apply || !drop) return;
     const drafts = moveTo(outline, rows.map((r) => r.id), drop.parent, drop.after);
@@ -106,9 +111,11 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
 
 function findDrop(root: HTMLElement, x: number, y: number, dragged: Row[]): Drop | null {
   const isMoving = (row: Row | null): boolean => row !== null && (dragged.some((r) => r.key === row.key) || isMoving(row.parent));
-  const under = document.elementsFromPoint(x, y).find((el) => root.contains(el) && el.closest('.board'));
+  const under = document.elementsFromPoint(x, y).find((el) => root.contains(el) && el.closest('.board, .cells'));
   const column = under?.closest<HTMLElement>('.column');
   if (column) return dropOnBoard(column, x, y, dragged[0]!, isMoving);
+  const table = under?.closest<HTMLElement>('.cells');
+  if (table) return dropInTable(table, y, isMoving);
 
   // Lines of the list, top to bottom, leaving out what is being dragged.
   const lines = [...root.querySelectorAll<HTMLElement>('.rows > .row')]
@@ -130,7 +137,7 @@ function findDrop(root: HTMLElement, x: number, y: number, dragged: Row[]): Drop
   const dot = first.el.querySelector('.bullet')!.getBoundingClientRect();
   const left = dot.left - first.row.depth * indent;
   // How far right the pointer is decides how deep the bullet goes, within what the neighbours allow.
-  const deepest = above ? above.row.depth + (above.row.loop || above.row.board ? 0 : 1) : 0;
+  const deepest = above ? above.row.depth + (above.row.loop || above.row.view !== 'list' ? 0 : 1) : 0;
   const shallowest = below ? Math.min(below.row.depth, deepest) : 0;
   const depth = Math.max(shallowest, Math.min(deepest, Math.floor((x - left) / indent)));
   const width = root.getBoundingClientRect().right - left - depth * indent - 8;
@@ -143,6 +150,21 @@ function findDrop(root: HTMLElement, x: number, y: number, dragged: Row[]): Drop
   let beside = above.row;
   while (beside.depth > depth) beside = beside.parent!;
   return { parent: outline.get(beside.id)!.parent, holder: null, after: beside.id, line };
+}
+
+/** Between two rows of a table, where it becomes a row as well. */
+function dropInTable(table: HTMLElement, y: number, isMoving: (row: Row | null) => boolean): Drop | null {
+  const lines = [...table.querySelectorAll('tr')]
+    .map((el) => ({ box: el.getBoundingClientRect(), row: live.layout.byKey.get(el.querySelector<HTMLElement>('[data-key]')!.dataset.key!)! }))
+    .filter((l) => !isMoving(l.row));
+  const first = lines[0];
+  if (!first || isMoving(first.row.parent)) return null;
+  const above = lines.findLast(({ box }) => y > box.top + box.height / 2);
+  const { left, width } = table.getBoundingClientRect();
+  return {
+    parent: outline.get(first.row.id)!.parent, holder: null, after: above?.row.id ?? null,
+    line: { x: left, y: (above ? above.box.bottom : first.box.top) - THICK / 2, width: Math.min(width, first.box.width), height: THICK },
+  };
 }
 
 function dropOnBoard(column: HTMLElement, x: number, y: number, dragged: Row, isMoving: (row: Row | null) => boolean): Drop | null {

@@ -1,6 +1,6 @@
 import { datesWritten, oneLine, setDone, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
-import { focusLater, isTitle, lastPlace, linger, live, run } from '../screen.ts';
+import { focusLater, isTitle, lastPlace, linger, live, placeOf, run } from '../screen.ts';
 import { redraw, ui, UNSELECTED } from '../ui.ts';
 import { enter, joinUp, redo, undo } from './actions.ts';
 import { caretIn, endIn, openDates, setCaret } from './caret.ts';
@@ -91,7 +91,7 @@ export function join(root: HTMLElement, spot: Spot, forward: boolean): boolean {
     return true;
   }
   const other = rowBeside(root, spot.row.key, forward ? 1 : -1);
-  if (forward) return other !== null && !isTitle(spot.row) && !outline.get(spot.row.cid)!.note && joinUp(other.row, spot.row);
+  if (forward) return other !== null && !placeOf(other.row) && !placeOf(spot.row) && !isTitle(spot.row) && !outline.get(spot.row.cid)!.note && joinUp(other.row, spot.row);
   return joinUp(spot.row, other?.row);
 }
 

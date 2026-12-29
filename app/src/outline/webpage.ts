@@ -52,6 +52,20 @@ export function fromWebPage(html: string): Tree[] | null {
     for (const child of parent.childNodes) read(child, marks, href);
   };
 
+  /** All that is in a cell, or in the title of a table, as one line. */
+  const lineOf = (cell: Element): string => {
+    inRow = true;
+    all(cell, []);
+    inRow = false;
+    const text = written(line);
+    line = [];
+    return text;
+  };
+
+  /** The cells of a row, also the ones that a wide cell goes across. */
+  const cellsOf = (row: HTMLTableRowElement): Tree[] =>
+    [...row.cells].flatMap((cell) => [lineOf(cell), ...Array<string>(Math.min(cell.colSpan, 100) - 1).fill('')]).map((text) => ({ text, children: [] }));
+
   const read = (node: Node, marks: readonly string[], href?: string): void => {
     if (node.nodeType === Node.TEXT_NODE) return void line.push({ text: node.nodeValue!, marks, href });
     if (!(node instanceof Element)) return;
@@ -112,6 +126,14 @@ export function fromWebPage(html: string): Tree[] | null {
       all(node, marks, href);
       endLine();
       kind = 'bullet';
+    } else if (tag === 'TABLE' && !inRow && isGrid(node)) {
+      endLine();
+      const { caption, rows } = node as HTMLTableElement;
+      const children = [...rows].map((row) => {
+        const [first, ...children] = cellsOf(row);
+        return { text: first?.text ?? '', children };
+      });
+      list.push({ text: caption ? lineOf(caption) : '', view: 'table', children });
     } else if (tag === 'TR' && !inRow && isPlainRow(node)) {
       endLine();
       inRow = true;
@@ -144,6 +166,12 @@ function setBox(tree: Tree, isDone: boolean) {
 /** Tables are also used to lay out whole pages. */
 const isPlainRow = (row: Element) =>
   [...row.children].every((cell) => !cell.querySelector('ul, ol, table, pre, h1, h2, h3, h4, h5, h6') && cell.querySelectorAll('p, div').length < 2);
+
+/** One with rows and columns. A cell across several rows has no place in a table of ours. */
+function isGrid(table: Element): boolean {
+  const rows = [...(table as HTMLTableElement).rows];
+  return rows.length > 1 && rows.some((row) => row.cells.length > 1) && rows.every((row) => isPlainRow(row) && [...row.cells].every((cell) => cell.rowSpan === 1));
+}
 
 const styled = (style: CSSStyleDeclaration) => [
   Number(style.fontWeight) >= 600 ? '**' : '', style.fontStyle === 'italic' ? '*' : '', style.textDecoration.includes('line-through') ? '~~' : '',

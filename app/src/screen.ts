@@ -1,12 +1,12 @@
 import type { LucideIcon } from 'lucide-react';
-import { LISTS, ROOT, siblingsBetween, type Draft, type Layout, type Row, type SearchResult, type TextField } from '@swanflowy/core';
+import { LISTS, ROOT, siblingsBetween, type Draft, type Layout, type Row, type SearchResult, type TableRow, type TextField } from '@swanflowy/core';
 import { outline } from './data/engine.ts';
 import { createStore } from './store.ts';
 import { redraw, toast, ui } from './ui.ts';
 
 /** What is on screen right now. Set by the outline view; read by keyboard and pointer handlers. */
 export const live: { layout: Layout; search: SearchResult | null } = {
-  layout: { rows: [], boards: new Map(), byKey: new Map() }, search: null,
+  layout: { rows: [], boards: new Map(), tables: new Map(), byKey: new Map() }, search: null,
 };
 
 export interface Suggestion {
@@ -26,7 +26,7 @@ export const TITLE = 'title';
 /** It can be edited like any other, but it has no place among the rows: it cannot be moved, selected or deleted there. */
 export const isTitle = (row: Row) => row.key === TITLE;
 export const titleRow = (id: string): Row =>
-  ({ key: TITLE, id, cid: id, depth: -1, parent: null, hasChildren: false, open: true, loop: false, board: false });
+  ({ key: TITLE, id, cid: id, depth: -1, parent: null, hasChildren: false, open: true, loop: false, view: 'list' });
 
 // ---- rows -----------------------------------------------------------------------
 
@@ -47,7 +47,7 @@ export function rowOf(key: string): Row | undefined {
   const { root, page } = ui.get();
   if (page !== 'outline') {
     // Lists such as Today name a bullet by its id, and what is in the trash is on none of them. The actions for rows work on this.
-    return outline.isDeleted(key) ? undefined : { key, id: key, cid: key, depth: 0, parent: null, hasChildren: false, open: false, loop: false, board: false };
+    return outline.isDeleted(key) ? undefined : { key, id: key, cid: key, depth: 0, parent: null, hasChildren: false, open: false, loop: false, view: 'list' };
   }
   return key === TITLE ? titleRow(root) : live.layout.byKey.get(key);
 }
@@ -56,11 +56,29 @@ export function rowOf(key: string): Row | undefined {
 export const isColumn = (row: Row) => live.layout.boards.get(row.parent?.key ?? '')?.some((c) => c.row.key === row.key) ?? false;
 export const isCard = (row: Row) => row.parent !== null && isColumn(row.parent);
 
+export interface Place {
+  rows: TableRow[];
+  /** Which row of the table, and which cell in it: 0 is the text of the row itself. */
+  at: number;
+  column: number;
+}
+/** Where a bullet is in the table that it is drawn in, as a row or as a cell; null for all others. */
+export function placeOf(row: Row): Place | null {
+  for (const line of [row, row.parent]) {
+    const rows = (line && live.layout.tables.get(line.parent?.key ?? '')) ?? [];
+    const at = rows.findIndex((r) => r.row.key === line?.key);
+    // A row is not one of its own cells, which gives 0.
+    if (at >= 0) return { rows, at, column: 1 + rows[at]!.cells.findIndex((c) => c.key === row.key) };
+  }
+  return null;
+}
+export const widthOf = (rows: TableRow[]) => 1 + Math.max(0, ...rows.map((r) => r.cells.length));
+
 /** What is picked, in the order of the page: `byKey` has all children of a bullet before what is in them. */
 function pickedRows(picked: ReadonlySet<string>): Row[] {
-  const { rows, boards } = live.layout;
-  const onBoard = (key: string) => (boards.get(key) ?? []).flatMap((c) => [c.row, ...c.cards]);
-  return [...onBoard(''), ...rows.flatMap((r) => [r, ...onBoard(r.key)])].filter((r) => picked.has(r.key));
+  const { rows, boards, tables } = live.layout;
+  const below = (key: string) => [...(boards.get(key) ?? []).flatMap((c) => [c.row, ...c.cards]), ...(tables.get(key) ?? []).flatMap((r) => [r.row, ...r.cells])];
+  return [...below(''), ...rows.flatMap((r) => [r, ...below(r.key)])].filter((r) => picked.has(r.key));
 }
 
 /** The bullets that are selected as a whole. Those that were picked can be anywhere on the page. */

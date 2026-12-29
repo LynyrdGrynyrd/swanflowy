@@ -1,9 +1,10 @@
 import { describeDue, dueIn, joinDue, linksWritten, type Kind, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
-import { isCard, isColumn, isTitle } from '../screen.ts';
+import { isCard, isColumn, isTitle, placeOf, type Place } from '../screen.ts';
 import { ui } from '../ui.ts';
 import { isBroken } from './actions.ts';
 import { kindName } from './commands.ts';
+import { nameOf } from './names.ts';
 import { activeSpot, spotOf, type Area } from './spot.ts';
 
 const count = (n: number, what: string) => n > 0 && `${n} ${what}${n > 1 ? 's' : ''}`;
@@ -13,28 +14,36 @@ const hasMark = (kind: Kind) => kind === 'todo' || kind === 'idea';
 /** What the text of a bullet is called. The other kinds say it here, so that it is also heard when the caret is elsewhere. */
 export const textName = (kind: Kind) => (kind === 'bullet' || hasMark(kind) ? 'Bullet' : kindName(kind));
 
+const columnName = ({ rows, column }: Place) => {
+  const { row, cells } = rows[0]!;
+  const header = column ? cells[column - 1] : row;
+  return header && outline.get(header.cid)?.text ? nameOf(header.cid) : `column ${column + 1}`;
+};
+
 /** What can be seen of a bullet besides its text, in words. A plain one at the top level has nothing to say. */
 function describe(row: Row): string {
   const node = outline.get(row.cid);
   if (!node) return '';
   const inside = outline.children(row.cid).length;
-  const isOnBoard = isColumn(row) || isCard(row);
+  const place = placeOf(row);
+  const isFixed = isColumn(row) || isCard(row) || place !== null;
   const due = dueIn(node);
   return [
     isTitle(row) && 'title of this page',
     isColumn(row) && 'column',
+    place && (place.at ? `row ${place.at + 1}, ${columnName(place)}` : `header of column ${place.column + 1}`),
     hasMark(node.kind) && kindName(node.kind),
     node.done !== null && 'completed',
     due && describeDue(joinDue(due.date, due.repeat)),
     node.starred !== null && 'starred',
     node.priority && `priority ${node.priority}`,
     isBroken(row) ? 'mirror, the original is in the trash' : row.id !== row.cid && 'mirror',
-    node.view === 'board' && 'board',
-    row.hasChildren && !row.open && !isOnBoard && 'collapsed',
-    inside > 0 && (!row.open || isOnBoard) && `${inside} inside`,
+    node.view !== 'list' && node.view,
+    row.hasChildren && !row.open && !isFixed && 'collapsed',
+    inside > 0 && (!row.open || isFixed) && place?.column !== 0 && `${inside} inside`,
     node.kind !== 'code' && count(linksWritten(node.text).length, 'link'),
     count(node.files.length, 'file'),
-    row.depth > 0 && !isOnBoard && `level ${row.depth + 1}`,
+    row.depth > 0 && !isFixed && `level ${row.depth + 1}`,
   ].filter(Boolean).join(', ');
 }
 

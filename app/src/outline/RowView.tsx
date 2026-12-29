@@ -20,7 +20,7 @@ export function useNode(id: string): Node | undefined {
 
 const same = (a: { row: Row; look: string }, b: { row: Row; look: string }) =>
   a.look === b.look && a.row.key === b.row.key && a.row.cid === b.row.cid && a.row.depth === b.row.depth &&
-  a.row.hasChildren === b.row.hasChildren && a.row.open === b.row.open && a.row.loop === b.row.loop && a.row.board === b.row.board;
+  a.row.hasChildren === b.row.hasChildren && a.row.open === b.row.open && a.row.loop === b.row.loop && a.row.view === b.row.view;
 
 /** Bullet dot, toggle, text, note and files of one row. Events are handled by the outline as a whole. */
 export const RowView = memo(function RowView({ row, look }: { row: Row; look: string }) {

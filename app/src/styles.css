@@ -111,8 +111,8 @@ aside .foot > div > a { flex: 1; }
 .switch input, .settings fieldset input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
 
 main { --edge: max(20px, env(safe-area-inset-right)); max-width: 860px; margin: 0 auto; padding: 8px var(--edge) 45vh max(20px, env(safe-area-inset-left)); }
-/* A board gets the width it can use. */
-main:has(> .outline > .board) { max-width: 1500px; }
+/* A board or a table gets the width it can use. */
+main:has(> .outline > :is(.board, .table)) { max-width: 1500px; }
 @media (min-width: 901px) {
   .shell { transition: padding-left 0.18s ease; }
   .shell.with-side { padding-left: var(--side); }
@@ -310,6 +310,29 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .next span { overflow: hidden; text-overflow: ellipsis; padding-right: 14px; }
 .next span + span { margin-left: -14px; padding: 0; }
 .next i { display: inline-block; width: 14px; text-align: center; font-style: normal; }
+/* ---- tables ------------------------------------------------------------------- */
+
+.table { padding: 4px 0 12px; }
+.rows > .table { margin-left: calc(var(--gutter) + var(--reach) + (var(--depth) + 1) * var(--indent)); }
+.cells { overflow-x: auto; scrollbar-width: thin; }
+.cells table { border-collapse: collapse; }
+.cells :is(th, td) { position: relative; min-width: 7rem; height: calc(1.5rem + 7px); padding: 0; border: 1px solid var(--line); vertical-align: top; text-align: left; font-weight: inherit; }
+.cells th { background: var(--panel); }
+.cells th .text { font-weight: 650; }
+.cell { cursor: text; }
+.cell > .line { max-width: 22rem; padding-left: 9px; padding-right: 26px; }
+.cell:first-child > .line { padding-left: 4px; }
+/* From 0, as elsewhere, long words would not make their column wider. */
+.cell > .line > .body { flex-basis: auto; }
+.cells tr:has(> :is(.selected, .along):first-child) > *, .cell.selected { background: var(--select); }
+.cell.along > .line { background: none; }
+/* Only a cell with more to it than its words has a dot. */
+.cell:not(:first-child) > .line:not(:has(> .count), .starred, .mirror, .p1, .p2, .p3) > .bullet { display: none; }
+.cell .count { align-self: center; margin-left: 8px; padding: 0 6px; border-radius: 20px; background: var(--panel); color: var(--soft); font-size: 12px; }
+.blank { position: absolute; inset: 0; width: 100%; cursor: text; }
+.blank:hover { background: var(--hover); }
+.more-cells { display: flex; gap: 4px; margin-left: -4px; }
+
 .add { font-size: 14px; padding: 6px 9px; }
 .add:hover { background: var(--hover); color: var(--ink); }
 .add-column { flex: none; background: var(--panel); padding: 10px 14px; border-radius: 12px; }
@@ -583,8 +606,10 @@ kbd { font: inherit; }
   .shell:has(> .bubble):not(:has(> .veil:not(.side))) .toast { bottom: calc(94px + env(safe-area-inset-bottom)); }
   /* Nothing hovers on a phone: what is needed is always there, the rest is in the toolbar and long-press menu. */
   .toggle { opacity: 0.8; width: 38px; left: -36px; padding-left: 4px; }
-  .rows .more, .board .more { display: none; }
-  .rows .line, .board .line { padding-right: 0; }
+  :is(.rows, .board, .table) .more { display: none; }
+  :is(.rows, .board) .line { padding-right: 0; }
+  .cell > .line { padding-right: 9px; }
+  .cells :is(th, td) { height: calc(1.5rem + 15px); }
   .next { margin-right: 38px; }
   .line { padding-block: 7px; }
   .rows > .row { contain-intrinsic-size: auto 38px; }
@@ -631,6 +656,9 @@ kbd { font: inherit; }
   .search:not(:focus-within, .active) { background: none; }
   .search:not(:focus-within, .active) input { opacity: 0; }
   .column { flex-basis: min(264px, 74vw); }
+  /* It scrolls to the side, so its columns need not be narrow. */
+  .cells table { width: max-content; }
+  .cell > .line { max-width: 66vw; }
   /* Outside Focus there is only room to turn it off. */
   .shell:not(.quiet) .player > :not(:first-child) { display: none; }
 }
@@ -938,6 +966,8 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
   .shell { padding: 0 !important; }
   main { max-width: none !important; padding: 0 !important; }
   .rows > .row, .entry, .day { content-visibility: visible; break-inside: avoid; }
+  .cells { overflow: visible; }
+  .cells tr { break-inside: avoid; }
   .calendar, .check-line, .feeling { print-color-adjust: exact; }
 }
 /* A contrast theme takes all backgrounds and shadows away. What they say has to be said in its own colors. */

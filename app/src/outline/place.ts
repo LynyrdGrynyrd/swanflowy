@@ -1,7 +1,7 @@
 import { insertTrees, isBlank, mirror, moveTo, openList, remove, type Draft, type Row } from '@swanflowy/core';
 import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
-import { isTitle, run } from '../screen.ts';
+import { isTitle, placeOf, run } from '../screen.ts';
 import { toast, ui, UNSELECTED } from '../ui.ts';
 import { nameOf } from './names.ts';
 
@@ -10,11 +10,13 @@ export function mirrorInto(row: Row, text: string, source: string) {
   const node = outline.get(row.cid)!;
   const parent = outline.get(row.id)?.parent;
   if (parent === undefined || isTitle(row)) return toast('Start a new bullet for the mirror');
-  if (outline.isInside(parent, outline.contentId(source))) return toast('A bullet can’t be mirrored inside itself');
-  const made = mirror(outline, source, parent, row.id);
   const empty = isBlank({ ...node, text }) && !outline.children(row.cid).length && row.id === row.cid;
+  // A cell with words of its own keeps its place, and gets the mirror inside.
+  const inCell = !!placeOf(row)?.column && !empty;
+  if (outline.isInside(inCell ? row.cid : parent, outline.contentId(source))) return toast('A bullet can’t be mirrored inside itself');
+  const made = inCell ? mirror(outline, source, row.cid, null) : mirror(outline, source, parent, row.id);
   // Without its text first, or what was typed to find the other one would be in the trash.
-  const tidy: Draft[] = [{ t: 'text', id: row.cid, f: 'text', base: node.text, v: text }, ...empty ? remove(outline, [row.id]) : []];
+  const tidy: Draft[] = [{ t: 'text', id: row.cid, f: 'text', base: node.text, v: text }, ...empty ? remove(outline, [row.id], true) : []];
   run([...made.drafts, ...tidy], { id: made.id, at: 'end' });
 }
 

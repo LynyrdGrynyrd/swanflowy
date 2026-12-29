@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import {
-  ArrowDown, ArrowUp, CalendarDays, CloudAlert, CloudCheck, CloudOff, Heart, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CalendarDays, CloudAlert, CloudCheck, CloudOff, Heart, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
   Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
 } from 'lucide-react';
 import { agenda, INBOX, isDay, LISTS, MOMENTS, nodeLink, NOTES, openIn, ROOT, searchLink, searchOf, type Node } from '@swanflowy/core';
@@ -14,7 +14,7 @@ import { setQuiet } from '../outline/motion.ts';
 import { nameOf } from '../outline/names.ts';
 import { spotOf } from '../outline/spot.ts';
 import { ADDED, FIXED, PLACES, type Page } from '../places.ts';
-import { caretNow, focusLater, isTitle, lastPlace, live, rowOf, selectedRows } from '../screen.ts';
+import { caretNow, focusLater, isTitle, lastPlace, live, placeOf, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { NARROW, openCapture, say, setPreference, toast, ui, UNSELECTED } from '../ui.ts';
 import { useFocusIn } from '../Veil.tsx';
@@ -282,8 +282,13 @@ export function Toolbar() {
   const todo = outline.get(row.cid)?.kind === 'todo';
   return (
     <div className="toolbar" role="toolbar" aria-label="Edit bullet" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
-      {button('Outdent', <IndentDecrease size={20} />, () => outdentRows([row]), title || !row.parent)}
-      {button('Indent', <IndentIncrease size={20} />, () => indentRows([row]), title)}
+      {placeOf(row) ? <>
+        {button('Previous cell', <ArrowLeft size={20} />, () => outdentRows([row]))}
+        {button('Next cell', <ArrowRight size={20} />, () => indentRows([row]))}
+      </> : <>
+        {button('Outdent', <IndentDecrease size={20} />, () => outdentRows([row]), title || !row.parent)}
+        {button('Indent', <IndentIncrease size={20} />, () => indentRows([row]), title)}
+      </>}
       {button('Move up', <ArrowUp size={20} />, () => shiftRows([row], -1), title)}
       {button('Move down', <ArrowDown size={20} />, () => shiftRows([row], 1), title)}
       {button('To-do', <SquareCheck size={20} />, () => setKind(row, todo ? 'bullet' : 'todo'), broken, todo)}

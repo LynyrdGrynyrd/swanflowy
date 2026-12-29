@@ -96,7 +96,7 @@ function* readingOpml(xml: string): Steps<Tree[]> {
     if (/^(true|1)$/i.test(attrs._complete ?? attrs.complete ?? '')) tree.done = now;
     if (attrs._starred) tree.starred = now;
     if (attrs._collapsed) tree.collapsed = true;
-    if (attrs._view === 'board') tree.view = 'board';
+    if (attrs._view === 'board' || attrs._view === 'table') tree.view = attrs._view;
     if (isKind(attrs._kind)) tree.kind = attrs._kind;
     if (/^[123]$/.test(attrs._priority ?? '')) tree.priority = Number(attrs._priority) as Priority;
     if (attrs._id) tree.ref = attrs._id;

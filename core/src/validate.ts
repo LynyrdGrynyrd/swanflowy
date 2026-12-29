@@ -16,7 +16,7 @@ const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 const SCALARS: Record<ScalarField, (v: unknown) => boolean> = {
   done: isTimeOrNull, starred: isTimeOrNull, deleted: isTimeOrNull, collapsed: isBool,
   kind: isKind,
-  view: (v) => v === 'list' || v === 'board',
+  view: (v) => v === 'list' || v === 'board' || v === 'table',
   // Older apps do not know these, and send none.
   priority: (v) => v === undefined || v === null || v === 1 || v === 2 || v === 3,
   lastDone: (v) => v === undefined || isTimeOrNull(v),

@@ -116,6 +116,6 @@ describe('a copy of everything', () => {
     const cycle = fromCopy(new Outline(), JSON.stringify({ ...data, nodes: [a, b] }));
     expect(cycle).toMatchObject({ drafts: [], damaged: 2 });
     for (const wrong of ['', 'null', '[]', '{"app":"other","copy":1,"nodes":[]}']) expect(() => fromCopy(o, wrong)).toThrow('not a copy');
-    expect(() => fromCopy(o, '{"app":"swanflowy","copy":2,"nodes":[]}')).toThrow('newer version');
+    expect(() => fromCopy(o, '{"app":"swanflowy","copy":3,"nodes":[]}')).toThrow('newer version');
   });
 });

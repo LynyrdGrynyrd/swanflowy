@@ -15,7 +15,6 @@ import { activeSpot } from './outline/spot.ts';
 import { AddPage } from './panels/AddPage.tsx';
 import { CaptureBox } from './panels/Capture.tsx';
 import { AddBubble, liftAboveKeyboard, PickBar, Sidebar, Toolbar, TopBar } from './panels/chrome.tsx';
-import { CloseDay } from './panels/CloseDay.tsx';
 import { ConnectForm, Welcome, type Ways } from './panels/Connect.tsx';
 import { ContextMenu, DatePicker, Enlarged, Help, History, Picker, SuggestList, Toast } from './panels/overlays.tsx';
 import { NewYear } from './panels/NewYear.tsx';
@@ -117,6 +116,7 @@ const PAGES: Record<Page, (day: string) => React.ReactNode> = {
 function Main() {
   const page = useStore(ui, (s) => s.page);
   const editCheckIn = useStore(ui, (s) => !!s.checkIn);
+  const isClosing = useStore(ui, (s) => !!s.closing);
   const root = useStore(ui, (s) => s.root);
   const sidebar = useStore(ui, (s) => s.sidebar);
   const quiet = useStore(ui, (s) => s.quiet);
@@ -176,7 +176,7 @@ function Main() {
       <SuggestList />
       <AddBubble />
       <ContextMenu />
-      <CloseDay />
+      {isClosing && <Later load={() => import('./panels/CloseDay.tsx')}>{({ CloseDay }) => <CloseDay />}</Later>}
       <CaptureBox />
       <Sheet />
       <Picker />
