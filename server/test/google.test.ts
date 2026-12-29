@@ -556,6 +556,22 @@ describe('adding to the calendar', () => {
     expect([there.events.size, (await justAdded()).length]).toEqual([1, 1]);
   });
 
+  it('counts what was asked for last, also when the answer to the one before comes later', async () => {
+    await connect();
+    let go = () => {};
+    there.wait = new Promise((done) => { go = done; });
+    const first = add();
+    await vi.waitFor(() => expect(there.events.size).toBe(1));
+    there.wait = Promise.resolve();
+    // The phone lost its connection, and its owner chose another time before trying again.
+    const second = add({ start: NINE + 120 * MINUTE, end: NINE + 180 * MINUTE });
+    await Promise.race([second, new Promise((done) => setTimeout(done, 300))]);
+    go();
+    expect([await first, await second]).toEqual(['added', 'added']);
+    expect([...there.events.values()]).toMatchObject([{ start: { dateTime: '2026-12-28T16:00:00.000Z' } }]);
+    expect(await justAdded()).toMatchObject([{ start: NINE + 120 * MINUTE }]);
+  });
+
   it('shows what was just added until a calendar has it, or for a day', async () => {
     const lines = (uid: string, title: string) => ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', `UID:${uid}`, `SUMMARY:${title}`, 'DTSTART:20261228T140000Z', 'DTEND:20261228T150000Z', 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
     let feed = lines('other', 'Lunch');
@@ -614,6 +630,18 @@ describe('adding to the calendar', () => {
     expect([await names(), (await days()).adds, await add()]).toEqual([['Ana Souza'], true, 'added']);
   });
 
+  it('can be signed in again while the contacts still don’t work', async () => {
+    there.isOn = false;
+    const says = 'Google is connected  But the contacts can’t be read yet.';
+    expect((await comeBack(await agree())).says).toContain(says);
+    expect(await add()).toBe('added');
+    // Such a key can last for a week only.
+    there.lasting.clear();
+    expect(await add()).toMatch(/Sign in again/);
+    expect((await comeBack(await agree('Allow', { id: '', secret: '' }))).says).toContain(says);
+    expect(await add()).toBe('added');
+  });
+
   it('says why it did not work, and nothing was added then', async () => {
     expect(await add()).toBe('Sign in with Google in the settings, and allow the calendar there');
     await connect();
@@ -650,11 +678,12 @@ describe('adding to the calendar', () => {
     there.wait = new Promise((done) => { go = done; });
     const late = add({ id: 'b2'.repeat(16) });
     await vi.waitFor(() => expect(there.asked.filter((it) => it.includes('/calendar/'))).toHaveLength(2));
+    there.wait = Promise.resolve();
     await call('DELETE', '/api/google');
-    go();
-    expect(await late).toBe('added');
     expect(await days()).toEqual({ calendars: [], appointments: [] });
     await connect();
+    go();
+    expect(await late).toBe('added');
     expect(await justAdded()).toEqual([]);
   });
 

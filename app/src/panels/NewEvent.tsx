@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { addDays, formatDate, parseDate, splitDue, titleOf, workDate, type NewEvent } from '@swanflowy/core';
 import { openSettings } from '../address.ts';
 import { askForAppointments, useAppointments } from '../appointments.ts';
@@ -42,14 +42,16 @@ export function NewEventBox({ bullet }: { bullet: string }) {
 
 function Fields({ bullet }: { bullet: string }) {
   const [filled] = useState(() => {
-    const node = outline.get(bullet)!;
-    return { title: titleOf(node.text).slice(0, 1000), ...splitDue(workDate(node)?.date ?? formatDate(new Date())) };
+    // Another device can delete it while this is loading.
+    const node = outline.get(bullet);
+    return { title: titleOf(node?.text ?? '').slice(0, 1000), ...splitDue((node && workDate(node)?.date) ?? formatDate(new Date())) };
   });
   const [isAllDay, setAllDay] = useState(!filled.time);
   const [from, setFrom] = useState(filled.time || '09:00');
   // It follows the time before it, until it is changed.
   const [to, setTo] = useState<string | null>(null);
   const { busy, error, attempt } = useAttempt();
+  const form = useRef<HTMLFormElement>(null);
 
   const add = async ({ title, day, from, to }: Record<string, string>) => {
     const at = (time?: string) => parseDate(`${day} ${time}`).getTime();
@@ -58,9 +60,9 @@ function Fields({ bullet }: { bullet: string }) {
       ...(isAllDay ? { start: day!, end: formatDate(addDays(parseDate(day!), 1)) } : { start: at(from), end: at(to) }),
     };
     await api.send('/api/google/events', { json: event });
-    ids.delete(bullet);
-    // Not another one that was opened meanwhile.
-    if (ui.get().newEvent === bullet) close();
+    // The answer can be late: by then there can be another event, or another box.
+    if (ids.get(bullet) === event.id) ids.delete(bullet);
+    if (form.current) close();
     toast('Added to Google Calendar');
     void askForAppointments();
   };
@@ -72,7 +74,7 @@ function Fields({ bullet }: { bullet: string }) {
   };
 
   return (
-    <form className="stack" onSubmit={submit}>
+    <form className="stack" ref={form} onSubmit={submit}>
       <h2>Add to Google Calendar</h2>
       <label>Title<input name="title" required pattern=".*\S.*" title="A name, such as Dentist" maxLength={1000} autoFocus autoComplete="off" defaultValue={filled.title} /></label>
       <div className="pair">

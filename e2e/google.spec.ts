@@ -782,6 +782,47 @@ withRoutes('an event is added once when the answer got lost, also after closing 
   expect(google.there.events.size).toBe(2);
 });
 
+withRoutes('an answer that comes late changes nothing in a box that was opened since', async ({ app, google }) => {
+  await connect(app);
+  await open(app, '');
+  await write(app, 'Flight');
+  const dialog = adding(app);
+  const add = async (title: string) => {
+    await menu(app, 'Flight', ADD);
+    await dialog.getByLabel('Title').fill(title);
+    await dialog.getByRole('button', { name: 'Add' }).click();
+  };
+  let answer = () => {};
+  const isTime = new Promise<void>((done) => { answer = done; });
+  let count = 0;
+  await app.route('**/api/google/events', async (r) => {
+    const nth = ++count;
+    const response = await r.fetch();
+    if (nth === 1) await isTime;
+    if (nth === 3) await r.abort();
+    else await r.fulfill({ response });
+  });
+  // The first answer is slow, so its owner tries again. After that they add the way back, and this answer gets lost.
+  await add('Flight out');
+  await expect.poll(() => google.there.events.size).toBe(1);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await add('Flight out');
+  await expect(dialog).toHaveCount(0);
+  await add('Flight back');
+  await expect(dialog.getByRole('alert')).toContainText('Can’t reach the server');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await menu(app, 'Flight', ADD);
+  await dialog.getByLabel('Title').fill('Flight back');
+  // The app asks for the appointments once it has dealt with the answer.
+  const isDone = app.waitForRequest('**/api/appointments*');
+  answer();
+  await isDone;
+  await expect(dialog.getByLabel('Title')).toHaveValue('Flight back');
+  await dialog.getByRole('button', { name: 'Add' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect([...google.there.events.values()].map((it) => it.summary)).toEqual(['Flight out', 'Flight back']);
+});
+
 test('who left the calendar out at Google keeps the contacts, and is told how to turn it on', async ({ app, google }) => {
   google.there.people = PEOPLE;
   await connect(app, 'Only contacts');

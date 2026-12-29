@@ -54,6 +54,7 @@ export class Google {
   #known = nothing();
   /** Events that were added here, as long as no calendar that is read has them. */
   #added: { uid: string; at: number; event: Appointment }[] = [];
+  #adding: Promise<void> = Promise.resolve();
   /** Goes up whenever the connection changes. A sign-in that was begun before that is worth nothing. */
   #turn = 0;
   /** The sign-ins that are under way, by what Google brings back. */
@@ -160,8 +161,8 @@ export class Google {
     const known = nothing();
     if (may.includes('contacts')) await this.#read(kept, known);
     check();
-    // What there was stays until this one works. The new key is not taken back at Google: that would take the old one along.
-    if (this.#kept?.key && known.problem) throw new HttpError(424, known.problem);
+    // What worked stays until this one works. The new key is not taken back at Google: that would take the old one along.
+    if (this.#kept?.key && !this.#known.problem && known.problem) throw new HttpError(424, known.problem);
     this.#keep(kept, known);
     return { ...known, may };
   }
@@ -214,7 +215,14 @@ export class Google {
    * it has one with this id, which only the device can have made. That one then becomes what is asked for now.
    */
   async addEvent(typed: Record<string, unknown>): Promise<void> {
-    const { id, title, start, end, zone } = eventIn(typed);
+    const event = eventIn(typed);
+    // One after the other, so that what was asked for last counts.
+    const adding = this.#adding.then(() => this.#add(event));
+    this.#adding = adding.catch(() => {});
+    await adding;
+  }
+
+  async #add({ id, title, start, end, zone }: NewEvent): Promise<void> {
     const kept = this.#kept;
     if (!kept || !this.#may.includes('events')) throw new HttpError(409, 'Sign in with Google in the settings, and allow the calendar there');
     const signal = AbortSignal.timeout(PATIENCE);
@@ -227,8 +235,8 @@ export class Google {
     if (status === 409) ({ status, answer } = await ask('PUT', `/${id}`));
     if (status !== 200 || !isObject(answer)) throw new HttpError(424, whyNot(status, answer, 'Google Calendar API', 'add events to your calendar'));
     const uid = textOf(answer.iCalUID);
-    // After signing in anew, what came late is forgotten too: see #keep.
-    this.#added = [...this.#added.filter((it) => it.uid !== uid), { uid, at: Date.now(), event: { calendar: JUST_ADDED, title, start, end } }];
+    // What comes after disconnecting or signing in anew belongs to the connection before.
+    if (this.#kept === kept) this.#added = [...this.#added.filter((it) => it.uid !== uid), { uid, at: Date.now(), event: { calendar: JUST_ADDED, title, start, end } }];
   }
 
   /** Reads the contacts when they are old. */
