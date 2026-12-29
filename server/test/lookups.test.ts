@@ -9,6 +9,7 @@ import { Auth } from '../src/auth.ts';
 import { makeBackup } from '../src/backups.ts';
 import { Database } from '../src/db.ts';
 import { LookUp } from '../src/lookups.ts';
+import { homeOf } from '../src/service.ts';
 import { listen, OPTIONS, problem, shut } from './helpers.ts';
 
 // What is the same for all of them is in paperless.test.ts.
@@ -136,7 +137,17 @@ describe.each(Object.keys(REAL) as Id[])('%s', (which) => {
     expect(await problem(app.find('soup'))).toBe(`424 ${host} does not let this ${word} see ${things}`);
     status = 500;
     expect(await problem(app.find('soup'))).toBe(`424 ${host} answered with error 500`);
+    status = 400;
+    expect(await problem(app.find('soup'))).toBe(`424 ${host} does not understand that search. Try it with words only`);
+    // Nobody searched for anything yet.
+    expect(await problem(app.change({ url, key: KEY }))).toBe(`424 ${host} answered with error 400`);
   });
+});
+
+it('a host may be called like one of the pages', () => {
+  const pages = /\/(home|items?|api)(\/.*)?$/i;
+  for (const typed of ['http://home', 'http://home/item/3', 'http://home/api/']) expect(homeOf(new URL(typed), pages)).toBe('http://home');
+  expect(homeOf(new URL('https://nas.example.com/homebox/item/3'), pages)).toBe('https://nas.example.com/homebox');
 });
 
 it('a group of Mealie that can’t be part of an address is no Mealie', async () => {

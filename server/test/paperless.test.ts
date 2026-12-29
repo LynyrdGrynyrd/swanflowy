@@ -100,7 +100,7 @@ describe('Paperless', () => {
     // Nothing to look for is not a wish for everything.
     expect(await paperless.find('  ')).toEqual([]);
     expect(there.asked).toHaveLength(1);
-    expect(await problem(paperless.find('car ['))).toBe('424 Paperless does not understand that search. Try it with words only');
+    expect(await problem(paperless.find('car ['))).toBe(`424 ${host} does not understand that search. Try it with words only`);
   });
 
   it('keeps the path where it is', async () => {

@@ -106,7 +106,7 @@ export function updateSuggest(spot: Spot | null) {
       // The answer can come after the last letter, and say something else than last time. Only change the list that is still open.
       void checkingLookUps?.then(() => {
         const now = withFind();
-        if (suggest.get().items === shown && now.at(-1)?.detail !== items.at(-1)?.detail) suggest.set({ items: now });
+        if (suggest.get().items === shown && now.at(-1)?.detail !== items.at(-1)?.detail) suggest.set({ items: now, index: Math.min(suggest.get().index, now.length - 1) });
       });
     }
   } else if ((m = before.match(/(?:^|[\s(])(#[\p{L}\p{N}_:-]*)$/u))) {

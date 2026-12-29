@@ -336,13 +336,19 @@ test('one line looks in all apps that are connected, and one that is slow or gon
 
 test('with a server that knows nothing of Paperless, there is no such part and no such line', async ({ app, server }) => {
   await app.evaluate(() => localStorage.setItem('swanflowy.paperless', 'yes'));
-  await app.route('**/api/services', (route) => route.fulfill({ json: { titles: true } }));
+  let release!: () => void;
+  const waiting = new Promise<void>((done) => { release = done; });
+  await app.route('**/api/services', async (route) => {
+    await waiting;
+    await route.fulfill({ json: { titles: true } });
+  });
   await write(app, 'Pay');
-  const told = app.waitForResponse('**/api/services');
-  await app.keyboard.type(' [[');
-  await told;
-  await app.keyboard.type('insurance');
+  await app.keyboard.type(' [[insurance');
+  await expect(suggestions(app)).toHaveText(['New page “insurance”Notes', 'Find “insurance”in Paperless']);
+  await app.keyboard.press('ArrowUp');
+  release();
   await expect(suggestions(app)).toHaveText(['New page “insurance”Notes']);
+  await expect(suggestions(app)).toHaveAttribute('aria-selected', 'true');
   await app.goto(`${server.url}/#/settings`);
   await part(app, 'Voice notes');
   await expect(app.getByRole('heading', { name: 'Links' })).toBeVisible();

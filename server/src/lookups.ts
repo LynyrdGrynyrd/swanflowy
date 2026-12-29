@@ -113,7 +113,7 @@ export class LookUp {
   }
 
   async #look(kept: Kept, words: string, most: number): Promise<FoundThing[]> {
-    const [list, read] = await this.#app.find((path, query) => this.#ask(kept, path, query), words, String(most));
+    const [list, read] = await this.#app.find((path, query) => this.#ask(kept, words, path, query), words, String(most));
     if (!Array.isArray(list)) throw this.#isOther(kept);
     return list.filter(isObject).flatMap((it) => {
       const { title, created, at } = read(it);
@@ -125,13 +125,13 @@ export class LookUp {
   }
 
   /** What it says went wrong is not passed on: it could have anything in it. */
-  async #ask(kept: Kept, path: string, query?: Record<string, string>): Promise<Thing> {
+  async #ask(kept: Kept, words: string, path: string, query?: Record<string, string>): Promise<Thing> {
     const { key: word, scheme, things } = this.#app;
     const { status, answer } = await askService(`${kept.url}${path}${query ? `?${new URLSearchParams(query)}` : ''}`, kept.key ? { Authorization: `${scheme} ${kept.key}` } : {});
     if (status === 200 && isObject(answer)) return answer;
     const { host } = new URL(kept.url);
     if (status === 200 || status === 404) throw this.#isOther(kept);
-    throw new HttpError(424, status === 400 ? `${this.#name} does not understand that search. Try it with words only`
+    throw new HttpError(424, status === 400 && words ? `${host} does not understand that search. Try it with words only`
       : status === 401 ? `${host} ${kept.key ? `does not accept the ${word}` : `asks for a ${word}`}`
       : status === 403 ? `${host} does not let this ${word} see ${things}`
       : `${host} answered with error ${status}`);
