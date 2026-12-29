@@ -644,6 +644,10 @@ async function unstored(app: Page, text: string) {
   await app.keyboard.type(text);
   await expect(bullet(app, text)).toBeVisible();
 }
+const show = (app: Page, state: 'hidden' | 'visible') => app.evaluate((state) => {
+  Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+}, state);
 /** How many pages left words behind that are not stored yet. */
 const left = (app: Page) => app.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('swanflowy.left.')).length);
 
@@ -794,11 +798,7 @@ withRoutes('a page that comes back with the Back button and the one that took it
   await app.keyboard.press('Enter');
   await app.keyboard.type('Milk');
   await expectOutline(app, 'Known\nMilk');
-  const show = (state: string) => app.evaluate((state) => {
-    Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
-    document.dispatchEvent(new Event('visibilitychange'));
-  }, state);
-  await show('hidden');
+  await show(app, 'hidden');
   expect(await left(app)).toBe(1);
   await app.evaluate(() => {
     dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
@@ -812,8 +812,8 @@ withRoutes('a page that comes back with the Back button and the one that took it
   await expectOutline(other, 'Known\nOat Milk');
   // It comes back, and goes away again before it can hear that the other one has seen to its words.
   await expect.poll(() => left(app)).toBe(0);
-  await show('visible');
-  await show('hidden');
+  await show(app, 'visible');
+  await show(app, 'hidden');
   expect(await left(app)).toBe(0);
   await app.evaluate(() => {
     sessionStorage.release = '1';
@@ -822,9 +822,59 @@ withRoutes('a page that comes back with the Back button and the one that took it
   await caretIn(app, 'Milk');
   await app.keyboard.type(' and tea');
   await app.unroute('**/api/sync');
-  await show('visible');
+  await show(app, 'visible');
   for (const page of [app, next, other]) await expectOutline(page, 'Known\nOat Milk and tea');
   await expect.poll(() => left(app)).toBe(0);
+});
+
+withRoutes('words that another tab got to the server are not left behind', async ({ app }) => {
+  await write(app, 'Known');
+  await synced(app);
+  const second = await app.context().newPage();
+  await second.goto(app.url());
+  await synced(second);
+  await second.evaluate(() => {
+    const ids: string[] = [];
+    const channel = new BroadcastChannel('swanflowy');
+    channel.onmessage = ({ data }) => { for (const p of data.ops ?? []) ids.push(p.op.op); };
+    Object.assign(window, { confirm: () => { channel.postMessage({ ops: [], confirmed: ids }); return ids.length; } });
+  });
+  await unstored(app, 'Milk');
+  const heard = app.evaluate(() => new Promise<void>((done) => {
+    new BroadcastChannel('swanflowy').onmessage = ({ data }) => { if (data.confirmed?.length) setTimeout(done); };
+  }));
+  expect(await second.evaluate(() => (window as unknown as { confirm: () => number }).confirm())).toBeGreaterThan(0);
+  await heard;
+  await show(app, 'hidden');
+  expect(await left(app)).toBe(0);
+});
+
+withRoutes('an edit that the server refused is kept as it is now, and not as it was when the page got out of sight', async ({ app }) => {
+  await write(app, 'Known');
+  await synced(app);
+  await app.route('**/api/sync', async (route) => {
+    const body = route.request().postDataJSON() as { ops: { op: string }[] };
+    const refused = body.ops.map((o) => o.op);
+    const response = await route.fetch({ postData: { ...body, ops: [] } });
+    await route.fulfill({ json: { ...await response.json(), refused, acked: refused } });
+  });
+  await holdWrites(app);
+  await caretIn(app, 'Known');
+  const answer = app.waitForResponse('**/api/sync');
+  await app.keyboard.insertText(' one');
+  await answer;
+  // The app says that it was refused only when it can read the database again.
+  await app.waitForTimeout(100);
+  await show(app, 'hidden');
+  expect(await left(app)).toBe(1);
+  await app.evaluate(() => { sessionStorage.release = '1'; });
+  await expect.poll(() => left(app)).toBe(0);
+  await app.evaluate(() => { delete sessionStorage.release; });
+  await holdWrites(app);
+  await app.keyboard.insertText(' two');
+  await expectOutline(app, 'Known one two');
+  await app.reload();
+  await expectOutline(app, 'Known one two');
 });
 
 withRoutes('edits wait for a server that is too old, and those it does not accept stay here', async ({ app, device }) => {

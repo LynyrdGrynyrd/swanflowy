@@ -49,8 +49,8 @@ export class Disk {
   /** Edits on their way to the database. */
   private unsaved = new Map<string, Pending>();
   private readonly page = newId();
-  /** Those among them that this page left behind the last time. */
-  private kept: string[] = [];
+  /** Those among them that this page left behind the last time, as they were. */
+  private kept = new Map<string, Pending>();
   /** Something was not written. After that single changes are no use any more, only everything. */
   private behind = false;
   private again = false;
@@ -79,8 +79,14 @@ export class Disk {
     if (this.stopped) return;
     // What is gone from there since then, another page has stored or sent. Behind the Back button this one does not hear of it.
     const still = new Set(left().map((p) => p.op.op));
-    for (const id of this.kept) if (!still.has(id)) this.unsaved.delete(id);
-    if (this.unsaved.size && leave(this.page, [...this.unsaved.values()])) this.kept = [...this.unsaved.keys()];
+    for (const [id, p] of this.kept) if (this.unsaved.get(id) === p && !still.has(id)) this.unsaved.delete(id);
+    if (this.unsaved.size && leave(this.page, [...this.unsaved.values()])) this.kept = new Map(this.unsaved);
+  }
+
+  /** The database or the server has these: when this page goes, it need not leave them behind. */
+  forget(ids: string[]): void {
+    for (const id of ids) this.unsaved.delete(id);
+    if (ids.length) forget(ids);
   }
 
   private connect(): Promise<IDBPDatabase<Schema>> {
@@ -188,8 +194,7 @@ export class Disk {
   save(change: Change): void {
     if (this.stopped) return;
     if (change.clearRows) this.reupload = true;
-    for (const id of change.delOps) this.unsaved.delete(id);
-    if (change.delOps.length) forget(change.delOps);
+    this.forget(change.delOps);
     // As they are now: more typing changes an edit that was not sent yet.
     const edits = change.putOps.map((p) => ({ ...p }));
     for (const p of edits) this.unsaved.set(p.op.op, p);
@@ -207,9 +212,7 @@ export class Disk {
       // partial batch if a later request fails, so let the browser commit batches.
       if (change.putOps.length + change.delOps.length === 1) tx.commit?.();
     }, { durability: 'relaxed' }).then(() => {
-      const done = edits.filter((p) => this.unsaved.get(p.op.op) === p).map((p) => p.op.op);
-      for (const id of done) this.unsaved.delete(id);
-      if (done.length) forget(done);
+      this.forget(edits.filter((p) => this.unsaved.get(p.op.op) === p).map((p) => p.op.op));
     }).catch((error: unknown) => this.failed(error));
     if (change.clearRows) void this.reuploadAll();
   }
@@ -249,8 +252,7 @@ export class Disk {
         });
       }
       this.behind = false;
-      forget(this.unsaved.keys());
-      this.unsaved.clear();
+      this.forget([...this.unsaved.keys()]);
       this.failures = 0;
       this.onRecovered();
     })().catch((error: unknown) => {
