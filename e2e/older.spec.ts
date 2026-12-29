@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { addTo, blankNode, checkIn, GOALS, IDEAS, INBOX, insertTrees, KINDS, MOMENTS, NOTES, Outline, PRIVATE, ROOT, SYNC_VERSION, VALUES, type Node } from '@swanflowy/core';
@@ -163,6 +164,10 @@ test('a table waits for a server that knows it, and is still there when the owne
   await synced(laptop);
   await expect(laptop.locator('.cell .text').first()).toHaveText('Bread');
 
+  const command = (folder: string, ...what: string[]) =>
+    execFileSync(process.execPath, [join(folder, 'server/dist/server.js'), ...what], { encoding: 'utf8', env: { ...process.env, DATA_DIR: server.dir } });
+  const backup = command(HERE, 'backup').match(/Wrote (.+)/)![1]!;
+  expect(command(older[0]!, 'check-backup', backup)).toContain('All passed');
   await update({ server: older[0]!, app: older[0]! });
   const phone = await device();
   await expect.poll(() => outlineOf(phone)).toEqual(expect.arrayContaining(['Prices', '  Bread']));

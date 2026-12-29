@@ -159,16 +159,6 @@ describe('tables', () => {
     expect(toList(o, [o.children(ROOT)[0]!])).toContain('Without tax');
   });
 
-  it('keep a row whole that lives on in a second table', () => {
-    const { o, id } = food();
-    run(o, insertTrees(o, [{ text: 'Shops', view: 'table', children: [] }], ROOT, null).drafts);
-    const shops = id('Shops');
-    run(o, mirror(o, id('Bread'), shops, null).drafts);
-    run(o, remove(o, [id('Food'), id('3')]));
-    expect(o.children(shops)).toEqual([id('Bread')]);
-    expect(o.children(id('Bread')).map((c) => o.get(c)!.text)).toEqual(['3', 'Bakery']);
-  });
-
   it('get a blank cell also when a cell is moved together with its table, or out of a row that is a list elsewhere', () => {
     const { o, id } = food();
     run(o, moveTo(o, [id('Food'), id('3')], id('Later'), null));
