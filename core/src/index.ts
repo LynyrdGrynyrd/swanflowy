@@ -29,3 +29,4 @@ export * from './speech.ts';
 export * from './imports.ts';
 export * from './answers.ts';
 export * from './appointments.ts';
+export * from './contacts.ts';

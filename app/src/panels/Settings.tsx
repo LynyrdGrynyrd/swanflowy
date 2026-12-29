@@ -10,7 +10,8 @@ import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
 import { Agents } from './Agents.tsx';
 import { Calendars } from './Calendars.tsx';
 import { ConnectForm } from './Connect.tsx';
-import { DraftRecovery } from './DraftRecovery.tsx';
+import { DraftRecovery } from './DraftSettings.tsx';
+import { Google } from './Google.tsx';
 import { Links } from './Links.tsx';
 import { LubeLogger } from './LubeLogger.tsx';
 import { copies } from './OnlyHere.tsx';
@@ -62,7 +63,7 @@ export function SettingsPage() {
         {hasServer && <Backups />}
         <Part title="Copy and export" now={missing ? <Attention /> : hasServer ? undefined : lastCopy}>{() => <Export />}</Part>
         <Part title="Import and restore">{() => <Later load={() => import('./BringOver.tsx')}>{({ BringOver }) => <BringOver hasServer={hasServer} />}</Later>}</Part>
-        {hasServer && <Part title="Other services" now="Calendars, weather, voice…" holds={['Calendars', 'Weather', 'Links', 'Voice notes', 'LubeLogger', 'Paperless']}>{() => <OtherServices />}</Part>}
+        {hasServer && <Part title="Other services" now="Calendars, weather, voice…" holds={['Calendars', 'Google', 'Weather', 'Links', 'Voice notes', 'LubeLogger', 'Paperless']}>{() => <OtherServices />}</Part>}
       </Group>
       {hasServer && (
         <Group title="Who can get in">
@@ -84,6 +85,7 @@ function OtherServices() {
   return (
     <>
       <Calendars />
+      <Google />
       <Weather {...services} />
       <Links {...services} />
       <Part title="Voice notes">{() => <VoiceNotes onChange={services.load} />}</Part>

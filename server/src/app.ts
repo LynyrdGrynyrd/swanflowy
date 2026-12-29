@@ -9,6 +9,7 @@ import { Calendars } from './calendar.ts';
 import { FULL, isFull, type Database } from './db.ts';
 import { Desk } from './desk.ts';
 import { Files } from './files.ts';
+import { Google, type GoogleOptions } from './google.ts';
 import { bearerOf, HttpError, isSecure, json, readBody, readJson, textOf } from './http.ts';
 import { Keys } from './keys.ts';
 import { Links, type LinkOptions } from './links.ts';
@@ -43,6 +44,7 @@ export interface AppOptions {
   links?: LinkOptions;
   weather?: WeatherOptions;
   lubelogger?: LubeLoggerOptions;
+  google?: GoogleOptions;
   push?: PushOptions;
 }
 
@@ -51,6 +53,8 @@ const APP_ORIGINS = new Set(['https://localhost', 'capacitor://localhost']);
 const COOKIE = 'swanflowy';
 const COOKIE_DAYS = 180;
 const MAX_JSON = 32 * 1024 * 1024;
+/** Where Google sends the owner back to. They entered that there, so it can't change. */
+const GOOGLE_BACK = '/api/google/back';
 
 /** What a request brings to its route. `id` is what the address has in place of the parentheses. */
 interface Visit<S> { req: IncomingMessage; res: ServerResponse; url: URL; session: S; id: string }
@@ -80,6 +84,7 @@ export function createApp(options: AppOptions): Server {
   const files = new Files(db.dir);
   const keys = new Keys(db.dir);
   const calendars = new Calendars(db.dir);
+  const google = new Google(db.dir, options.google);
   const links = new Links(db, desk, keys, options.links);
   const passkeys = new Passkeys(db);
   const proof: Proof = {
@@ -121,6 +126,8 @@ export function createApp(options: AppOptions): Server {
       else await guard(req, () => phone.redeem(body.code, body.verifier), 'That took too long. Sign in again.');
       return signIn(req, res, body);
     },
+    // Coming from Google, the browser leaves the cookie out. What it brings along instead says that this is the owner.
+    [`GET ${GOOGLE_BACK}`]: ({ res, url }) => google.back(res, url.searchParams, (id) => auth.sessions().some((s) => s.id === id)),
   };
 
   /** What the owner's devices may ask. */
@@ -248,7 +255,17 @@ export function createApp(options: AppOptions): Server {
     'GET /api/services/documents': ({ url }) => paperless.find(url.searchParams.get('q') ?? ''),
     'GET /api/calendars': () => calendars.list,
     'POST /api/calendars': async ({ req }) => calendars.change(await readJson(req)),
-    'GET /api/appointments': ({ url }) => calendars.appointments(url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''),
+    'GET /api/appointments': async ({ url }) => {
+      const [from, to] = [url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''];
+      return google.withBirthdays(await calendars.appointments(from, to), from, to);
+    },
+    'GET /api/google': ({ req }) => google.settings(addressAsked(req) + GOOGLE_BACK),
+    'POST /api/google': async ({ req, session }) => google.start(await readJson(req), addressAsked(req) + GOOGLE_BACK, session.id),
+    'DELETE /api/google': async ({ req }) => {
+      await google.disconnect();
+      return google.settings(addressAsked(req) + GOOGLE_BACK);
+    },
+    'GET /api/contacts': () => google.contacts(),
     'POST /api/import/todoist': async ({ req }) => readTodoist(textOf((await readJson(req)).token).trim(), options.todoist),
   };
 
@@ -256,11 +273,13 @@ export function createApp(options: AppOptions): Server {
     handle(req, res).catch((error: unknown) => {
       if (res.headersSent) return res.destroy();
       if (error instanceof HttpError) return json(req, res, error.status, { error: error.message }, error.headers);
+      // Without what is behind the "?": that can be what somebody looked for, or the code of a sign-in.
+      const asked = `${req.method} ${req.url?.split('?')[0]}`;
       if (isFull(error)) {
-        console.error(`${req.method} ${req.url} failed: the disk is full. Make room where ${db.dir} is.`);
+        console.error(`${asked} failed: the disk is full. Make room where ${db.dir} is.`);
         return json(req, res, 507, { error: FULL });
       }
-      console.error(`${req.method} ${req.url} failed:`, error);
+      console.error(`${asked} failed:`, error);
       json(req, res, 500, { error: 'Something went wrong on the server. Its log has the details.' });
     });
   });

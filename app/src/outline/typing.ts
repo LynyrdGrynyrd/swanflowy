@@ -6,7 +6,7 @@ import { enter, joinUp, redo, undo } from './actions.ts';
 import { caretIn, endIn, openDates, setCaret } from './caret.ts';
 import { composition, refreshEditable, shown } from './Editable.tsx';
 import { activeSpot, rowBeside, spotOf, type Area, type Spot } from './spot.ts';
-import { suggestKey, updateSuggest } from './suggest.ts';
+import { checkSuggest, suggestKey, updateSuggest } from './suggest.ts';
 
 /** Typed at the start, as in Markdown, this makes a to-do; with an x, one that is done. */
 const BOX = /^\[([ x]?)\]\s/i;
@@ -100,12 +100,14 @@ export function attachTyping({ root, signal, on }: Area) {
   document.addEventListener('selectionchange', () => {
     const spot = !composition.active && activeSpot();
     if (!spot) return;
+    checkSuggest();
     openDates(spot.el);
     // In Firefox, the key End goes behind the label of a date.
     const length = spot.el.textContent!.length;
     const end = endIn(spot.el);
     if (end && end < length && caretIn(spot.el)?.start === length) setCaret(spot.el, length - spot.el.lastElementChild!.textContent!.length);
   }, { signal });
+  signal.addEventListener('abort', outline.subscribe(checkSuggest));
   on('compositionstart', () => { composition.active = true; });
   on('compositionend', (e) => {
     composition.active = false;

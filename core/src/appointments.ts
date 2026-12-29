@@ -5,6 +5,9 @@ import type { AgendaDay } from './tasks.ts';
 /** For how many days ahead Upcoming has them. */
 export const DAYS_AHEAD = 28;
 
+/** The calendar with the birthdays of the owner's contacts. */
+export const BIRTHDAYS = 'birthdays';
+
 /** An appointment as it is on one day, where this device is. */
 export interface Shown extends Appointment {
   /** Present only for a linked time block in the local plan. */
