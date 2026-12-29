@@ -119,6 +119,7 @@ function Main() {
   const isClosing = useStore(ui, (s) => !!s.closing);
   const needsHelp = useStore(ui, (s) => s.help);
   const showsHistory = useStore(ui, (s) => !!s.history);
+  const newEvent = useStore(ui, (s) => s.newEvent);
   const root = useStore(ui, (s) => s.root);
   const sidebar = useStore(ui, (s) => s.sidebar);
   const quiet = useStore(ui, (s) => s.quiet);
@@ -188,6 +189,7 @@ function Main() {
       {editCheckIn && <Later load={() => import('./journal/CheckInDialog.tsx')}>{({ CheckInDialog }) => <CheckInDialog />}</Later>}
       <FillUpBox />
       <NewCardBox />
+      {newEvent && <Later load={() => import('./panels/NewEvent.tsx')}>{({ NewEventBox }) => <NewEventBox bullet={newEvent} />}</Later>}
       <AddPage />
       <NewYear />
       {needsHelp && <Later load={() => import('./panels/Help.tsx')}>{({ Help }) => <Help />}</Later>}

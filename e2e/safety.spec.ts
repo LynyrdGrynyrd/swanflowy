@@ -3,11 +3,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { Outline, ROOT } from '@swanflowy/core';
-import { attach, bullet, caretIn, choose, exchange, expect, expectOutline, HERE, menu, outlineOf, part, PASSWORD, synced, test, withFiles, write } from './fixtures.ts';
+import { attach, bullet, caretIn, choose, exchange, expect, expectOutline, HERE, holdWrites, menu, outlineOf, part, PASSWORD, synced, test, withFiles, write } from './fixtures.ts';
 
 const withRoutes = test.extend({ webkitProfile: 'routes' });
 
 const attachNotes = (app: Page, text: string, buffer = Buffer.from('hello')) => attach(app, text, { name: 'notes.txt', mimeType: 'text/plain', buffer });
+/** The bullets in the database of this device. The answer waits for everything that was written before. */
+const stored = (app: Page) => app.evaluate(() => new Promise<string[]>((done, fail) => {
+  const open = indexedDB.open('swanflowy');
+  open.onerror = () => fail(open.error);
+  open.onsuccess = () => {
+    const nodes = open.result.transaction('nodes').objectStore('nodes').getAll();
+    nodes.onsuccess = () => { open.result.close(); done((nodes.result as { text: string }[]).map((n) => n.text)); };
+  };
+}));
 /** Starts again from what is stored on the device, without help from the server. */
 const restartOffline = async (app: Page) => {
   await app.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -303,11 +312,14 @@ test('signing out empties the device, also with another tab open', async ({ app 
   await second.goto(app.url());
   await expectOutline(second, all);
   await synced(second);
+  // From a page that was closed, when there was no room to store it since.
+  await second.evaluate(() => localStorage.setItem('swanflowy.left.closed', '[]'));
   await app.locator('aside').getByText('Settings').click();
   await part(app, 'Signed-in devices');
   await app.getByRole('button', { name: 'Sign out here' }).click();
   await app.getByRole('button', { name: 'Sign out', exact: true }).click();
   for (const page of [app, second]) await expect(page.locator('.welcome')).toBeVisible();
+  expect(await second.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('swanflowy.left.')))).toEqual([]);
   expect(await second.evaluate(() => new Promise((done, fail) => {
     const open = indexedDB.open('swanflowy');
     open.onerror = fail;
@@ -600,10 +612,34 @@ for (const messages of [true, false]) {
   });
 }
 
+withRoutes('words that wait for a slow disk are still there when the page goes away', async ({ app, device }) => {
+  const other = await device();
+  await write(app, 'Known');
+  await synced(app);
+  await app.route('**/api/sync', (r) => r.abort());
+  await holdWrites(app);
+  await caretIn(app, 'Known');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('Waiting');
+  await expectOutline(app, 'Known\nWaiting');
+  // The app asks before it goes, where the browser lets it. Playwright answers at once that it may.
+  await app.reload();
+  await expectOutline(app, 'Known\nWaiting');
+  await app.reload();
+  await expectOutline(app, 'Known\nWaiting');
+  expect(await outlineOf(other)).toEqual(['Known']);
+  await app.unroute('**/api/sync');
+  await app.locator('.sync').click();
+  await synced(app);
+  for (const page of [app, other]) await expectOutline(page, 'Known\nWaiting');
+});
+
 withRoutes('edits wait for a server that is too old, and those it does not accept stay here', async ({ app, device }) => {
   const other = await device();
   await write(app, 'Known');
   await synced(app);
+  // The server has it, but this one will not be asked for it again.
+  await expect.poll(() => stored(app)).toEqual(['Known']);
   await app.route('**/api/status', (r) => r.fulfill({ json: { app: 'swanflowy', version: '0.1.0', setUp: true, signedIn: true } }));
   await app.reload();
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /server still runs version 0\.1\.0/);

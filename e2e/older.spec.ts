@@ -173,7 +173,7 @@ test.describe('Google', () => {
       }, older[2]);
     },
   });
-  withOldApp('an app from before it shows the birthdays among the appointments', async ({ device }) => {
+  withOldApp('an app from before it shows the birthdays among the appointments, and what was just added to the calendar', async ({ device }) => {
     const phone = await device();
     await phone.evaluate(async (client) => {
       const headers = { 'x-swanflowy': '1', 'content-type': 'application/json' };
@@ -184,8 +184,15 @@ test.describe('Google', () => {
     await phone.getByRole('link', { name: 'Back to Swanflowy' }).click();
     await expect(phone.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
     await expect(phone.getByRole('heading', { name: 'Google' })).toHaveCount(0);
+    // As a newer app does it on another device.
+    const status = await phone.evaluate(async (at) => (await fetch('/api/google/events', {
+      method: 'POST', headers: { 'x-swanflowy': '1', 'content-type': 'application/json' }, body: JSON.stringify({ id: 'a1'.repeat(16), title: 'Dentist', start: at, end: at + 60_000, zone: 'UTC' }),
+    })).status, Date.now());
+    expect(status).toBe(200);
+    await phone.reload();
     await phone.evaluate(() => { location.hash = '#/today'; });
     await expect(phone.getByRole('list', { name: 'Appointments' })).toContainText('Ana Souza’s birthday');
+    await expect(phone.getByRole('list', { name: 'Appointments' })).toContainText('Dentist');
   });
 });
 

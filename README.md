@@ -32,6 +32,7 @@ If your phone holds the only copy, [save a backup somewhere else](#android).
   Turn [voice notes](docs/guide.md#voice-notes) into text.
 - Collapse, drag and undo in the outline. Search as you type, even with a typo, or follow a `#tag`.
 - Mention people from your [Google contacts](docs/guide.md#google-contacts) with `@`, and see their birthdays.
+  Add a bullet to your [Google Calendar](docs/guide.md#adding-to-google-calendar).
 - Keep [goals, values and moments](docs/guide.md#goals-values-and-moments), track [fill-ups](docs/guide.md#fill-ups)
   or write on a [private page](docs/guide.md#the-private-page-and-pages-to-give-away) that agents can’t see.
 - Connect [agents](#agents) through MCP or the web API. Choose what each agent can do and undo its changes.

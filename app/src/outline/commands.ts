@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { addTo, dueIn, workDate, filesOnPage, isDay, link, LISTS, logOf, nodeLink, nodesOnPage, remove, ROOT, setCollapsedDeep, tracksIn, unfold, YEARLY, yearToEnd, type Kind, type Row } from '@swanflowy/core';
 import { go, linkTo, openBullet, reveal } from '../address.ts';
+import { known } from '../appointments.ts';
 import { isNative } from '../data/api.ts';
 import { connected, outline } from '../data/engine.ts';
 import { shareAll, sharePage } from '../data/page.ts';
@@ -41,7 +42,7 @@ const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board'
 const FOR_BROKEN = new Set(['several', 'move', 'copy', 'delete']);
 
 /** What the menu of a bullet shows at first, in this order; `share` only on its own page, and `copy` when it is selected. *More…* shows everything. */
-export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'music', 'star', 'row', 'column', 'no-column', 'several', 'move', 'copy', 'year', 'quiet', 'share', 'more', 'delete'];
+export const FIRST = ['done', 'todo', 'note', 'date', 'event', 'file', 'music', 'star', 'row', 'column', 'no-column', 'several', 'move', 'copy', 'year', 'quiet', 'share', 'more', 'delete'];
 
 const KINDS: [Kind, string, LucideIcon, string][] = [
   ['bullet', 'Plain bullet', Dot, 'text normal'], ['todo', 'To-do', SquareCheck, 'todo checkbox task'], ['idea', 'Idea', Lightbulb, 'interesting someday maybe'],
@@ -76,6 +77,7 @@ export function commandsFor(rows: Row[]): Command[] {
     one && { id: 'note', icon: StickyNote, group: 0, label: node.note ? 'Edit note' : 'Add note', keys: `${SHIFT}Enter`, run: () => editNote(row) },
     one && { id: 'date', icon: CalendarDays, group: 0, label: 'Date or reminder…', words: 'time due when', keys: '@', run: () => addDate(row) },
     !one && tasks.length > 0 && { id: 'date', icon: CalendarDays, group: 0, label: 'Schedule open to-dos…', words: 'date when', run: () => addDate(row, tasks) },
+    one && canGo && known.get().last?.adds !== undefined && { id: 'event', icon: CalendarPlus, group: 0, label: 'Add to Google Calendar…', words: 'event appointment', run: () => ui.set({ newEvent: row.cid }) },
     one && !!dueIn(node)?.repeat && !place && !logOf(outline, row.cid) && { id: 'log', icon: ListPlus, group: 0, label: 'Keep a log', words: 'history when done dates', run: () => keepLog(row) },
     one && { id: 'file', icon: Paperclip, group: 0, label: 'Attach file…', words: 'image picture photo upload', run: () => pickFiles(row) },
     one && (isMusic || tracksIn(outline, row.cid).length > 0) && {
@@ -113,7 +115,7 @@ export function commandsFor(rows: Row[]): Command[] {
     one && { id: 'link', icon: Link, group: 3, label: 'Copy link', words: 'url reference', run: () => copyLink(row) },
     one && { id: 'share', icon: Share2, group: 3, label: 'Share as a file', words: 'export html web page send print pdf zip photos', run: () => void share(row.cid) },
     one && connected() && { id: 'history', icon: History, group: 3, label: 'History…', words: 'versions earlier restore', run: () => ui.set({ history: row.key }) },
-    canDelete && { id: 'delete', icon: Trash2, group: 4, label: 'Delete', words: 'remove trash', keys: title ? undefined : `${MOD}${SHIFT}⌫`, run: title ? () => removeOpened(row) : (r) => removeRows(r) },
+    canDelete && { id: 'delete', icon: Trash2, group: 4, label: 'Delete', words: 'remove trash', keys: title ? undefined : `${MOD}${SHIFT}⌫`,  run: title ? () => removeOpened(row) : (r) => removeRows(r) },
   ];
   const inOutline = ui.get().page === 'outline';
   const broken = rows.some(isBroken);

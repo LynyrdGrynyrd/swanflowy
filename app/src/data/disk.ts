@@ -1,5 +1,5 @@
 import { openDB, unwrap, wrap, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
-import { DAY, type Change, type Node, type Pending, type Snapshot } from '@swanflowy/core';
+import { DAY, newId, type Change, type Node, type Pending, type Snapshot } from '@swanflowy/core';
 
 export interface StoredBlob {
   hash: string;
@@ -8,6 +8,16 @@ export interface StoredBlob {
   upload: 0 | 1;
   used: number;
 }
+
+/** Edits of a page that went away before they were in the database. Not all browsers allow this. */
+const LEFT = 'swanflowy.left.';
+const leftBehind = () => {
+  try {
+    return Object.keys(localStorage).filter((key) => key.startsWith(LEFT));
+  } catch {
+    return [];
+  }
+};
 
 interface Schema extends DBSchema {
   nodes: { key: string; value: Node };
@@ -45,7 +55,9 @@ export class Disk {
   private db: IDBPDatabase<Schema> | null = null;
   private connecting: Promise<IDBPDatabase<Schema>> | null = null;
   private last: Promise<unknown> = Promise.resolve();
-  private writing = 0;
+  /** Edits on their way to the database. */
+  private unsaved = new Map<string, Pending>();
+  private readonly left = LEFT + newId();
   /** Something was not written. After that single changes are no use any more, only everything. */
   private behind = false;
   private again = false;
@@ -64,6 +76,9 @@ export class Disk {
   static async open(): Promise<Disk> {
     const disk = new Disk();
     await disk.connect();
+    addEventListener('pagehide', () => disk.leave());
+    // Behind the Back button it was not gone, and writes its edits itself.
+    addEventListener('pageshow', () => leftBehind().includes(disk.left) && localStorage.removeItem(disk.left));
     return disk;
   }
 
@@ -105,8 +120,38 @@ export class Disk {
     return (await this.connect()).getAllKeys('ops');
   }
 
+  /**
+   * With the page, a browser drops the writes that wait for another one. WebKit writes each letter to the disk before it
+   * begins with the next, so on a slow one that can be seconds of typing. Nothing but localStorage is quick enough then.
+   */
+  private leave(): void {
+    if (this.stopped || !this.unsaved.size) return;
+    try {
+      localStorage.setItem(this.left, JSON.stringify([...this.unsaved.values()]));
+    } catch { /* too much for it, or not allowed */ }
+  }
+
+  /** The server takes each edit once, also when it got there after all. */
+  private async storeLeftBehind(db: IDBPDatabase<Schema>): Promise<void> {
+    const keys = leftBehind();
+    if (!keys.length) return;
+    try {
+      const left = keys.flatMap((key) => JSON.parse(localStorage.getItem(key) ?? '[]') as Pending[]);
+      await writeBatch(db, (tx) => {
+        const ops = unwrap(tx.objectStore('ops'));
+        for (const p of left) ops.put({ ...p, key: p.op.op });
+      });
+      for (const key of keys) localStorage.removeItem(key);
+    } catch (error) {
+      // They stay where they are, for the next time.
+      this.onError(error);
+    }
+  }
+
   async load(): Promise<Snapshot> {
-    const tx = (await this.connect()).transaction(['nodes', 'ops', 'meta']);
+    const db = await this.connect();
+    await this.storeLeftBehind(db);
+    const tx = db.transaction(['nodes', 'ops', 'meta']);
     const meta = tx.objectStore('meta');
     const [rows, ops, cursor, epoch, reupload] = await Promise.all([
       tx.objectStore('nodes').getAll(), tx.objectStore('ops').getAll(), meta.get('cursor'), meta.get('epoch'), meta.get('reupload'),
@@ -161,7 +206,7 @@ export class Disk {
 
   /** A reload can cancel a queued edit even after all its requests have been handed to IndexedDB. */
   get savingEdits(): boolean {
-    return !this.stopped && (this.writing > 0 || this.behind);
+    return !this.stopped && (this.unsaved.size > 0 || this.behind);
   }
 
   /**
@@ -171,6 +216,10 @@ export class Disk {
   save(change: Change): void {
     if (this.stopped) return;
     if (change.clearRows) this.reupload = true;
+    for (const id of change.delOps) this.unsaved.delete(id);
+    // As they are now: more typing changes an edit that was not sent yet.
+    const edits = change.putOps.map((p) => ({ ...p }));
+    for (const p of edits) this.unsaved.set(p.op.op, p);
     if (this.behind || !this.db) this.catchUp();
     else this.last = writeBatch(this.db, (tx) => {
       const ops = unwrap(tx.objectStore('ops'));
@@ -184,11 +233,9 @@ export class Disk {
       // Hand off a keystroke immediately. With an explicit commit Firefox can keep a
       // partial batch if a later request fails, so let the browser commit batches.
       if (change.putOps.length + change.delOps.length === 1) tx.commit?.();
-    }, { durability: 'relaxed' }).catch((error: unknown) => this.failed(error));
-    if (change.putOps.length) {
-      this.writing++;
-      void this.last.finally(() => { this.writing--; });
-    }
+    }, { durability: 'relaxed' }).then(() => {
+      for (const p of edits) if (this.unsaved.get(p.op.op) === p) this.unsaved.delete(p.op.op);
+    }).catch((error: unknown) => this.failed(error));
     if (change.clearRows) void this.reuploadAll();
   }
 
@@ -227,6 +274,7 @@ export class Disk {
         });
       }
       this.behind = false;
+      this.unsaved.clear();
       this.failures = 0;
       this.onRecovered();
     })().catch((error: unknown) => {
@@ -295,6 +343,7 @@ export class Disk {
     await this.last;
     const tx = (await this.connect()).transaction(['nodes', 'ops', 'meta', 'blobs'], 'readwrite');
     await Promise.all([...(['nodes', 'ops', 'meta', 'blobs'] as const).map((s) => tx.objectStore(s).clear()), tx.done]);
+    for (const key of leftBehind()) localStorage.removeItem(key);
   }
 
   // ---- attachments ----------------------------------------------------------

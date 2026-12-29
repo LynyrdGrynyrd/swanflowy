@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { caretIn, expect, expectOutline, synced, test } from './fixtures.ts';
+import { caretIn, expect, expectOutline, holdWrites, synced, test } from './fixtures.ts';
 
 async function offline(page: Page) {
   await synced(page);
@@ -104,19 +104,7 @@ test('closing the day survives an offline restart at each step with double-size 
   await press('Next');
   await at('How was today?');
   // A read can keep the first check-in (creating the day and writing the note) waiting.
-  await app.evaluate(() => new Promise<void>((resolve, reject) => {
-    const open = indexedDB.open('swanflowy');
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const ops = open.result.transaction('ops').objectStore('ops');
-      const hold = () => {
-        if (!sessionStorage.release) ops.get('unused').onsuccess = hold;
-        else open.result.close();
-      };
-      hold();
-      resolve();
-    };
-  }));
+  await holdWrites(app);
   await press('Walk');
   await expect(box.getByRole('button', { name: 'Walk' })).toHaveAttribute('aria-pressed', 'true');
   await stay(app);

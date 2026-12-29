@@ -1,6 +1,6 @@
-import { createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import type { Server } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +10,7 @@ import { Auth } from '../src/auth.ts';
 import { makeBackup } from '../src/backups.ts';
 import { Database } from '../src/db.ts';
 import { listen, OPTIONS, PASSWORD, shut } from './helpers.ts';
-import { CLIENT, MadeUpGoogle, person } from './made-up-google.ts';
+import { CLIENT, MadeUpGoogle, OTHER, person } from './made-up-google.ts';
 
 const MINUTE = 60_000;
 /** Nobody but the owner may ever get to see one of these. */
@@ -64,6 +64,12 @@ async function stop() {
 }
 const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
 const file = (name = 'google.json') => join(dir, 'data', name);
+const sealKey = () => Buffer.from(JSON.parse(readFileSync(file('google.key'), 'utf8')).key, 'base64url');
+/** What is kept for Google. */
+const opened = () => {
+  const all = Buffer.from(JSON.parse(readFileSync(file(), 'utf8')).sealed, 'base64url');
+  return JSON.parse(createDecipheriv('aes-256-gcm', sealKey(), all.subarray(0, 12)).setAuthTag(all.subarray(-16)).update(all.subarray(12, -16)).toString());
+};
 
 const call = async (method: string, path: string, json?: unknown, token: string | null = owner) => {
   const r = await fetch(base + path, {
@@ -92,11 +98,11 @@ const days = async (from = '2026-12-25', to = '2027-01-22') => (await call('GET'
 describe('signing in with Google', () => {
   it('gives the owner their contacts, and still does after a restart', async () => {
     const back = `${base}/api/google/back`;
-    expect((await call('GET', '/api/google')).body).toEqual({ back, hasClient: false, count: 0, read: null });
+    expect((await call('GET', '/api/google')).body).toEqual({ back, hasClient: false, count: 0, read: null, may: [] });
     expect((await call('GET', '/api/contacts')).body).toBe(null);
     const answer = await connect();
-    expect([answer.status, answer.says]).toEqual([200, 'Google is connected  It has 1 contact.']);
-    expect((await call('GET', '/api/google')).body).toEqual({ back, connected: back, hasClient: true, count: 1, read: Date.now() });
+    expect([answer.status, answer.says]).toEqual([200, 'Google is connected  It has 1 contact. You can add events to your calendar.']);
+    expect((await call('GET', '/api/google')).body).toEqual({ back, connected: back, hasClient: true, count: 1, read: Date.now(), may: ['contacts', 'events'] });
     expect((await call('GET', '/api/contacts')).body).toEqual({ read: Date.now(), contacts: [{
       name: 'Ana Souza', first: 'Ana', phones: [{ value: '+1 330 555 0142', type: 'Mobile' }], mails: [{ value: 'ana@example.com', type: 'Home' }], birthday: { year: 1990, month: 12, day: 26 },
     }] });
@@ -162,12 +168,10 @@ describe('signing in with Google', () => {
     expect((await call('POST', '/api/google', { ...CLIENT, id: 'two words' })).status).toBe(400);
     expect(existsSync(file())).toBe(false);
     expect((await comeBack(await agree('Cancel'))).says).toContain('Google was not allowed to share anything');
-    there.isTicked = false;
     // Google shows the secret only once.
-    expect((await comeBack(await agree('Allow', {}))).says).toContain('The contacts were not ticked at Google');
+    expect((await comeBack(await agree('Nothing ticked', {}))).says).toContain('Nothing was ticked at Google, so nothing has changed.');
     expect((await call('GET', '/api/google')).body).toMatchObject({ hasClient: true, count: 0 });
     expect((await call('GET', '/api/google')).body.connected).toBeUndefined();
-    there.isTicked = true;
     expect((await comeBack(await agree('Allow', { id: '', secret: '' }))).status).toBe(200);
     // Now there is one that works, and that stays, whatever is tried.
     const kept = readFileSync(file(), 'utf8');
@@ -175,12 +179,17 @@ describe('signing in with Google', () => {
     // The secret goes only with its own client ID.
     expect((await call('POST', '/api/google', { id: 'another' })).status).toBe(400);
     expect((await comeBack(await agree('Cancel'))).says).toBe('Google is connected as before  Google was not allowed to share anything, so nothing has changed.');
-    there.isTicked = false;
-    await comeBack(await agree());
-    // Neither does one with which the contacts can't be read.
-    Object.assign(there, { isTicked: true, isOn: false });
-    expect((await comeBack(await agree())).says).toMatch(/^Google is connected as before  The People API is off/);
+    await comeBack(await agree('Nothing ticked'));
+    // Neither does one of another project, with which the contacts can't be read, also when Google had a bad moment before that.
+    there.isOn = false;
+    expect((await comeBack(await agree('Allow', OTHER))).says).toMatch(/^Google is connected as before  The People API is off/);
+    later(61 * MINUTE);
+    expect(await names()).toEqual(['Ana Souza']);
+    expect((await call('GET', '/api/google')).body.problem).toMatch(/People API is off/);
+    expect((await comeBack(await agree('Allow', OTHER))).says).toMatch(/^Google is connected as before  The People API is off/);
     there.isOn = true;
+    later(6 * MINUTE);
+    expect(await names()).toEqual(['Ana Souza']);
     expect(readFileSync(file(), 'utf8')).toBe(kept);
     expect((await call('GET', '/api/google')).body.problem).toBeUndefined();
     // Whoever comes without having been asked does not get to know that there is one.
@@ -327,7 +336,7 @@ describe('the contacts', () => {
 
   it('say at once that the People API is off, and are there once it is on', async () => {
     there.isOn = false;
-    expect((await connect()).says).toBe('Google is connected  But the contacts can’t be read yet. The People API is off for your project at Google. Turn it on there, and wait a few minutes.');
+    expect((await connect()).says).toBe('Google is connected  But the contacts can’t be read yet. The People API is off for your project at Google. Turn it on there, and wait a few minutes. You can add events to your calendar.');
     there.isOn = true;
     later(6 * MINUTE);
     expect(await names()).toEqual(['Ana Souza']);
@@ -364,6 +373,7 @@ describe('the contacts', () => {
       appointments: [
         { calendar: 'birthdays', title: 'Ana Souza’s birthday (36)', start: '2026-12-26', end: '2026-12-27' }, { calendar: 'birthdays', title: 'Li Wei’s birthday', start: '2027-01-01', end: '2027-01-02' },
       ],
+      adds: true,
     });
     // The settings of the calendars don't list it: it can't be taken away there.
     expect((await call('GET', '/api/calendars')).body).toEqual([]);
@@ -384,9 +394,7 @@ describe('what is only for the owner', () => {
     const starts = [first!, both()[0]!].map((it) => JSON.parse(it).sealed.slice(0, 16));
     expect(starts[0]).not.toBe(starts[1]);
     // The key is of 32 bytes, and what it opens is this.
-    const all = Buffer.from(JSON.parse(both()[0]!).sealed, 'base64url');
-    const opened = createDecipheriv('aes-256-gcm', Buffer.from(JSON.parse(key!).key, 'base64url'), all.subarray(0, 12)).setAuthTag(all.subarray(-16)).update(all.subarray(12, -16)).toString();
-    expect(JSON.parse(opened)).toEqual({ ...CLIENT, back: `${base}/api/google/back`, key: [...there.lasting].at(-1) });
+    expect(opened()).toEqual({ ...CLIENT, back: `${base}/api/google/back`, key: [...there.lasting].at(-1), may: ['contacts', 'events'] });
   });
 
   it('has to be signed in to again when the key on the disk is gone, damaged or another one', async () => {
@@ -399,7 +407,7 @@ describe('what is only for the owner', () => {
       else writeFileSync(file('google.key'), now);
       await start();
       const { body } = await call('GET', '/api/google');
-      expect(body, String(now)).toEqual({ back: `${base}/api/google/back`, hasClient: false, count: 0, read: null, problem: 'What your server kept for Google can’t be read. Sign in again' });
+      expect(body, String(now)).toEqual({ back: `${base}/api/google/back`, hasClient: false, count: 0, read: null, may: [], problem: 'What your server kept for Google can’t be read. Sign in again' });
       expect([(await call('GET', '/api/contacts')).body, await days()]).toEqual([null, { calendars: [], appointments: [] }]);
       expect(logged.join()).toContain('sign in with Google again');
       // That works as the first time does.
@@ -444,7 +452,7 @@ describe('what is only for the owner', () => {
   it('is gone here and at Google after disconnecting', async () => {
     await connect();
     const { body } = await call('DELETE', '/api/google');
-    expect(body).toEqual({ back: `${base}/api/google/back`, hasClient: false, count: 0, read: null });
+    expect(body).toEqual({ back: `${base}/api/google/back`, hasClient: false, count: 0, read: null, may: [] });
     expect([there.lasting.size, existsSync(file()), existsSync(file('google.key'))]).toEqual([0, false, false]);
     expect((await call('GET', '/api/contacts')).body).toBe(null);
     expect(await days()).toEqual({ calendars: [], appointments: [] });
@@ -514,5 +522,219 @@ describe('what is only for the owner', () => {
       await stop();
     }
     await start();
+  });
+});
+
+describe('adding to the calendar', () => {
+  const NINE = Date.parse('2026-12-28T14:00:00Z');
+  const event = (changes: object = {}) => ({ id: 'a1'.repeat(16), title: 'Dentist', start: NINE, end: NINE + 60 * MINUTE, zone: 'America/New_York', ...changes });
+  const add = async (changes?: object) => {
+    const { status, body } = await call('POST', '/api/google/events', event(changes));
+    return status === 200 ? 'added' : body.error;
+  };
+  const justAdded = async () => (await days()).appointments.filter((it: { calendar: string }) => it.calendar === 'just-added');
+
+  it('makes an event at Google, at a time or for whole days', async () => {
+    await connect();
+    expect(await add()).toBe('added');
+    expect(await add({ id: 'b2'.repeat(16), title: ' Trip\nto Lisbon ', start: '2026-12-30', end: '2027-01-02' })).toBe('added');
+    expect([...there.events.values()]).toEqual([
+      { id: 'a1'.repeat(16), summary: 'Dentist', status: 'confirmed', start: { dateTime: '2026-12-28T14:00:00.000Z', timeZone: 'America/New_York' }, end: { dateTime: '2026-12-28T15:00:00.000Z', timeZone: 'America/New_York' } },
+      { id: 'b2'.repeat(16), summary: 'Trip to Lisbon', status: 'confirmed', start: { date: '2026-12-30' }, end: { date: '2027-01-02' } },
+    ]);
+    expect(await justAdded()).toEqual([
+      { calendar: 'just-added', title: 'Dentist', start: NINE, end: NINE + 60 * MINUTE }, { calendar: 'just-added', title: 'Trip to Lisbon', start: '2026-12-30', end: '2027-01-02' },
+    ]);
+    for (const [from, to, titles] of [['2026-12-28', '2026-12-28', ['Dentist']], ['2027-01-01', '2027-01-05', ['Trip to Lisbon']], ['2027-01-10', '2027-01-20', []], ['2026-12-01', '2026-12-20', []]] as const) {
+      expect((await days(from, to)).appointments.filter((it: { calendar: string }) => it.calendar === 'just-added').map((it: { title: string }) => it.title), from).toEqual(titles);
+    }
+  });
+
+  it('makes one event when the answer got lost and it is asked for again', async () => {
+    await connect();
+    there.loses = 1;
+    expect(await add()).toMatch(/127\.0\.0\.1/);
+    expect([there.events.size, await justAdded()]).toEqual([1, []]);
+    // What was typed meanwhile counts.
+    expect(await add({ title: 'Dentist, with the x-rays' })).toBe('added');
+    expect([...there.events.values()].map((it) => it.summary)).toEqual(['Dentist, with the x-rays']);
+    expect(await add({ title: 'Dentist, with the x-rays' })).toBe('added');
+    expect([there.events.size, (await justAdded()).length]).toEqual([1, 1]);
+  });
+
+  it('counts what was asked for last, also when the answer to the one before comes later', async () => {
+    await connect();
+    let go = () => {};
+    there.wait = new Promise((done) => { go = done; });
+    const first = add();
+    await vi.waitFor(() => expect(there.events.size).toBe(1));
+    there.wait = Promise.resolve();
+    // The phone lost its connection, and its owner chose another time before trying again.
+    const second = add({ start: NINE + 120 * MINUTE, end: NINE + 180 * MINUTE });
+    await Promise.race([second, new Promise((done) => setTimeout(done, 300))]);
+    go();
+    expect([await first, await second]).toEqual(['added', 'added']);
+    expect([...there.events.values()]).toMatchObject([{ start: { dateTime: '2026-12-28T16:00:00.000Z' } }]);
+    expect(await justAdded()).toMatchObject([{ start: NINE + 120 * MINUTE }]);
+  });
+
+  it('does not add later what waited for another one, when it took too long or the connection has changed', async () => {
+    const until = AbortSignal.timeout.bind(AbortSignal);
+    let patience = 20_000;
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => until(patience));
+    const slowly = async (meanwhile: () => Promise<unknown>, patienceThen = patience) => {
+      await connect();
+      there.events.clear();
+      there.asked.length = 0;
+      let go = () => {};
+      there.wait = new Promise((done) => { go = done; });
+      const first = add();
+      await vi.waitFor(() => expect(there.events.size).toBe(1));
+      there.wait = Promise.resolve();
+      patience = patienceThen;
+      const second = add({ id: 'b2'.repeat(16) });
+      // Until it has arrived here.
+      await new Promise((done) => setTimeout(done, 100));
+      await meanwhile();
+      go();
+      const says = [await first, await second];
+      expect(there.events.size).toBe(1);
+      return says;
+    };
+    expect(await slowly(async () => comeBack(await agree('Only events')))).toEqual(['added', 'Google was connected anew or disconnected meanwhile. Try again']);
+    expect(await slowly(() => new Promise((done) => setTimeout(done, 300)), 200)).toEqual(['added', expect.stringContaining('127.0.0.1')]);
+  });
+
+  it('shows what was just added until a calendar has it, or for a day', async () => {
+    const lines = (uid: string, title: string) => ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', `UID:${uid}`, `SUMMARY:${title}`, 'DTSTART:20261228T140000Z', 'DTEND:20261228T150000Z', 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+    let feed = lines('other', 'Lunch');
+    const calendar = createServer((_, res) => res.writeHead(200, { 'content-type': 'text/calendar' }).end(feed));
+    const address = `${await listen(calendar)}/basic.ics`;
+    try {
+      expect((await call('POST', '/api/calendars', { address })).status).toBe(200);
+      await connect();
+      await add();
+      const titles = async () => (await days()).appointments.filter((it: { calendar: string }) => it.calendar !== 'birthdays').map((it: { title: string }) => it.title);
+      expect(await titles()).toEqual(['Lunch', 'Dentist']);
+      // It was given another name at Google, and still it is the same one.
+      feed = lines(`${'a1'.repeat(16)}@google.com`, 'Dentist (moved)');
+      later(61 * MINUTE);
+      expect(await titles()).toEqual(['Dentist (moved)']);
+      // Taken away there: it does not come back.
+      feed = lines('other', 'Lunch');
+      later(61 * MINUTE);
+      expect(await titles()).toEqual(['Lunch']);
+      await add({ id: 'c3'.repeat(16) });
+      expect(await titles()).toEqual(['Lunch', 'Dentist']);
+      later(24 * 60 * MINUTE + 1);
+      expect(await titles()).toEqual(['Lunch']);
+    } finally {
+      await shut(calendar);
+    }
+  });
+
+  it('is off for who left it out at Google, and so are the contacts', async () => {
+    expect((await comeBack(await agree('Only contacts'))).says).toBe('Google is connected  It has 1 contact. Adding events to your calendar is off, because it was not ticked at Google.');
+    expect([(await call('GET', '/api/google')).body.may, (await days()).adds]).toEqual([['contacts'], false]);
+    expect(await add()).toBe('Sign in with Google in the settings, and allow the calendar there');
+    expect(there.asked.filter((it) => it.includes('/calendar/'))).toEqual([]);
+    there.asked.length = 0;
+    expect((await comeBack(await agree('Only events', { id: '', secret: '' }))).says).toBe('Google is connected  The contacts are off, because they were not ticked at Google. You can add events to your calendar.');
+    later(61 * MINUTE);
+    expect([(await call('GET', '/api/google')).body, (await call('GET', '/api/contacts')).body]).toMatchObject([{ may: ['events'], count: 0, read: null }, null]);
+    expect(await days()).toEqual({ calendars: [], appointments: [], adds: true });
+    // Google was not even asked for them.
+    expect(there.asked.filter((it) => it.includes('/people/'))).toEqual([]);
+    expect(await add()).toBe('added');
+    expect((await days()).appointments).toHaveLength(1);
+  });
+
+  it('needs one more sign-in after version 0.22, and the contacts stay until then', async () => {
+    await comeBack(await agree('Only contacts'));
+    await stop();
+    // What that version kept says nothing about it.
+    const { may: _, ...old } = opened();
+    const nonce = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', sealKey(), nonce);
+    writeFileSync(file(), JSON.stringify({ sealed: Buffer.concat([nonce, cipher.update(JSON.stringify(old)), cipher.final(), cipher.getAuthTag()]).toString('base64url') }));
+    await start();
+    expect([await names(), (await call('GET', '/api/google')).body.may, (await days()).adds]).toEqual([['Ana Souza'], ['contacts'], false]);
+    await comeBack(await agree('Allow', { id: '', secret: '' }));
+    expect([await names(), (await days()).adds, await add()]).toEqual([['Ana Souza'], true, 'added']);
+  });
+
+  it('can be signed in again while the contacts still don’t work', async () => {
+    there.isOn = false;
+    const says = 'Google is connected  But the contacts can’t be read yet.';
+    expect((await comeBack(await agree())).says).toContain(says);
+    expect(await add()).toBe('added');
+    // Such a key can last for a week only.
+    there.lasting.clear();
+    expect(await add()).toMatch(/Sign in again/);
+    expect((await comeBack(await agree('Allow', { id: '', secret: '' }))).says).toContain(says);
+    expect(await add()).toBe('added');
+    // Also when the contacts are new in it.
+    await comeBack(await agree('Only events', { id: '', secret: '' }));
+    there.lasting.clear();
+    expect((await comeBack(await agree('Allow', { id: '', secret: '' }))).says).toContain(says);
+    expect(await add()).toBe('added');
+  });
+
+  it('says why it did not work, and nothing was added then', async () => {
+    expect(await add()).toBe('Sign in with Google in the settings, and allow the calendar there');
+    await connect();
+    there.isCalendarOn = false;
+    expect(await add()).toBe('The Google Calendar API is off for your project at Google. Turn it on there, and wait a few minutes');
+    there.isCalendarOn = true;
+    for (const [reason, says] of [['ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'Google does not let this key add events to your calendar. Sign in again'], ['rateLimitExceeded', 'Google answered with error 403']] as const) {
+      there.reason = reason;
+      expect(await add()).toBe(says);
+    }
+    there.reason = '';
+    there.lasting.clear();
+    expect(await add()).toMatch(/Sign in again/);
+    expect([there.events.size, await justAdded()]).toEqual([0, []]);
+    // The contacts are not affected by any of it.
+    expect(await names()).toEqual(['Ana Souza']);
+  });
+
+  it('asks Google for nothing that makes no sense', async () => {
+    await connect();
+    there.asked.length = 0;
+    for (const odd of [
+      { id: '' }, { id: 'A1'.repeat(16) }, { id: 'a1' }, { id: '../'.repeat(11).slice(1) }, { title: ' \n ' }, { title: 'x'.repeat(1001) }, { zone: 'Mars/Olympus' }, { zone: '' },
+      { end: NINE }, { end: NINE - 1 }, { start: '2026-12-28' }, { start: '2026-12-28', end: '2026-12-28' }, { start: '2026-02-30', end: '2026-03-02' }, { start: NINE + 0.5 }, { start: -1 }, { end: 1e300 }, { start: null }, { start: [NINE], end: [NINE + 1] },
+    ]) expect((await call('POST', '/api/google/events', event(odd))).status, JSON.stringify(odd)).toBe(400);
+    expect((await call('POST', '/api/google/events', event(), null)).status).toBe(401);
+    expect(there.asked).toEqual([]);
+  });
+
+  it('is forgotten with the connection, also when the answer comes later', async () => {
+    await connect();
+    await add();
+    let go = () => {};
+    there.wait = new Promise((done) => { go = done; });
+    const late = add({ id: 'b2'.repeat(16) });
+    await vi.waitFor(() => expect(there.asked.filter((it) => it.includes('/calendar/'))).toHaveLength(2));
+    there.wait = Promise.resolve();
+    await call('DELETE', '/api/google');
+    expect(await days()).toEqual({ calendars: [], appointments: [] });
+    await connect();
+    go();
+    expect(await late).toBe('added');
+    expect(await justAdded()).toEqual([]);
+  });
+
+  it('is not for agents', async () => {
+    await connect();
+    await add();
+    const agents = new Agents(db);
+    const { agent, token } = agents.create('Robo', 'write');
+    agents.showJournal(agent.id, true);
+    expect((await call('POST', '/api/google/events', event({ id: 'b2'.repeat(16) }), token)).status).toBe(401);
+    const mcp = (method: string, params: object = {}) => call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method, params }, token);
+    const said = [await call('GET', '/api/v1/openapi.json', undefined, token), await mcp('tools/list'), await call('POST', '/api/v1/tasks', {}, token), await call('POST', '/api/v1/fetch', { id: 'top' }, token), await call('POST', '/api/v1/search', { query: 'Dentist' }, token)];
+    for (const { status, text } of said) expect([status, /Dentist|google/i.test(text)]).toEqual([200, false]);
+    expect(there.events.size).toBe(1);
   });
 });
