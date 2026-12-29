@@ -433,10 +433,11 @@ test('what another device writes in a note stays apart from what is being writte
   await expect(button).toHaveText('Deadline tomorrow');
   await app.keyboard.type('Call');
   await expect(note).toHaveValue('Call');
-  // One that is typed takes its place.
+  // One that is typed takes its place, and goes when it is taken out there.
   await app.keyboard.type('\nDeadline @2035-12-30');
   await expect(button).toHaveText(/2035/);
-  await expect(note).toHaveValue('Call');
+  await note.fill('Call');
+  await expect(button).toHaveCount(0);
   // On a new line, which is not kept yet next to a date. The deadline is on the same day.
   note = await open(app, 'Call the bank');
   await expect(note).toHaveValue('Ask Ana');
@@ -460,12 +461,12 @@ test('what another device writes in a note stays apart from what is being writte
   await synced(app);
   await app.keyboard.press('Escape');
   await app.evaluate(() => { location.hash = '#/'; });
-  await expect.poll(() => outlineOf(app)).toEqual(['First', `Pay the taxes @${day()} | Call\nDeadline @2035-12-30`, `Call the bank | Ask Bob\nTell Ana\nor Bob @${day()}\nDeadline @${day()}`]);
+  await expect.poll(() => outlineOf(app)).toEqual(['First', `Pay the taxes @${day()} | Call`, `Call the bank | Ask Bob\nTell Ana\nor Bob @${day()}\nDeadline @${day()}`]);
 });
 
 test('writing in the note of the sheet leaves the deadline and the other dates as they are', async ({ app }) => {
   await write(app, 'First');
-  await paste(app, `\n- [ ] Pay the taxes\n  > Ask Ana @${day()}\n  > Deadline @2035-04-15\n- [ ] Call the bank @${day()}\n  > Deadline @2035-04-15\n  > Asked @2035-04-08\n- [ ] Order the cake @${day()}\n  > Ask Bob\n  > or Ana\n- [ ] Paint the door\n  > Deadline @${day(1)}\n- [ ] Buy paint\n  > Dad @${day()}`);
+  await paste(app, `\n- [ ] Pay the taxes\n  > Ask Ana @${day()}\n  > Deadline @2035-04-15\n- [ ] Call the bank @${day()}\n  > Deadline @2035-04-15\n  > Asked @2035-04-08\n- [ ] Order the cake @${day()}\n  > Ask Bob\n- [ ] Paint the door\n  > Deadline @${day(1)}\n- [ ] Buy paint\n  > Dad @${day()}`);
   const [note, button] = [sheet(app).getByRole('textbox', { name: 'Note' }), sheet(app).getByRole('button', { name: /^Deadline / })];
   const open = async (name: string) => {
     await app.keyboard.press('Escape');
@@ -481,17 +482,17 @@ test('writing in the note of the sheet leaves the deadline and the other dates a
   await app.keyboard.press('Backspace');
   await app.keyboard.type('9');
   await expect(note).toHaveValue('Asked @2035-04-09');
-  // One that is typed goes to its button, and the caret to where its line was.
+  // One that is typed gives way to one that is chosen after that.
   await open('Order the cake');
-  await note.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(7, 7));
   await app.keyboard.type('\nDeadline @2035-04-15');
-  await expect(note).toHaveValue('Ask Bob\nor Ana');
-  await app.keyboard.type(' now');
-  await expect(note).toHaveValue('Ask Bob now\nor Ana');
-  await expect(button).toHaveText('Deadline Sun, Apr 15, 2035');
+  await expect(note).toHaveValue('Ask Bob\nDeadline @2035-04-15');
   await button.click();
   await app.getByLabel('Deadline', { exact: true }).fill('2035-04-20');
   await app.getByRole('dialog', { name: 'Date' }).getByRole('button', { name: 'Save' }).click();
+  await expect(note).toHaveValue('Ask Bob');
+  await note.focus();
+  await note.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(7, 7));
+  await app.keyboard.type(' now');
   // So does a day to work on it.
   await open('Paint the door');
   await sheet(app).getByRole('textbox', { name: 'To-do' }).fill(`Paint the door @${day()}`);
@@ -505,11 +506,11 @@ test('writing in the note of the sheet leaves the deadline and the other dates a
   await app.keyboard.type(`\nDeadline @${day()}`);
   await note.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 3));
   await app.keyboard.type(' red');
-  await expect(note).toHaveValue('Dad red');
+  await expect(note).toHaveValue(`Dad red\nDeadline @${day()}`);
   await app.keyboard.press('Escape');
   await app.evaluate(() => { location.hash = '#/'; });
   await expect.poll(() => outlineOf(app)).toEqual(['First', `Pay the taxes | @${day()} Ask Ana\nDeadline moved\nDeadline @2035-04-15`,
-    `Call the bank @${day()} | Deadline @2035-04-15\nAsked @2035-04-09`, `Order the cake @${day()} | Ask Bob now\nor Ana\nDeadline @2035-04-20`,
+    `Call the bank @${day()} | Deadline @2035-04-15\nAsked @2035-04-09`, `Order the cake @${day()} | Ask Bob now\nDeadline @2035-04-20`,
     `Paint the doors @${day(1)} | Deadline @${day(1)}`, `Buy paint | @${day()} Dad red\nDeadline @${day()}`]);
 });
 

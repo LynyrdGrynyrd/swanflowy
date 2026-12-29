@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { CalendarDays, CornerDownRight, Trash2, X } from 'lucide-react';
-import { bareNote, deadlineIn, deadlineInWords, describeDue, joinDue, oneLine, withDue, withNote, withWords, workDate, type Node, type Row, type TextField } from '@swanflowy/core';
+import { deadlineIn, deadlineInWords, describeDue, joinDue, oneLine, withDeadline, withDue, withNote, withWords, workDate, type Node, type Row, type TextField } from '@swanflowy/core';
 import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, toggleDoneRows } from '../outline/actions.ts';
@@ -87,16 +87,10 @@ function Words({ node, field, label }: { node: Node; field: TextField; label: st
   // On a phone the keyboard would cover what the sheet was opened for.
   useEffect(() => { if (field === 'text' && !matchMedia('(pointer: coarse)').matches) el.current!.focus(); }, []);
   const change = (typed: string) => {
+    const v = field === 'text' ? oneLine(typed) : typed;
+    setText(v);
     const now = outline.get(node.id)!;
-    const line = oneLine(typed);
-    const { note: next, shown } = field === 'note' ? withNote(now, text, typed) : { note: withWords(now.text, text, line), shown: line };
-    // A deadline that was typed is on its button now. The caret stays where its line was.
-    if (field === 'note' && shown !== typed) {
-      const at = Math.max(0, el.current!.selectionStart + shown.length - typed.length);
-      el.current!.value = shown;
-      el.current!.setSelectionRange(at, at);
-    }
-    setText(shown);
+    const next = field === 'note' ? withNote(now, text, v) : withWords(now.text, text, v);
     if (next !== now[field]) outline.run([{ t: 'text', id: node.id, f: field, base: now[field], v: next }], { typing: true });
     setSeen(outline.get(node.id)![field]);
   };
@@ -112,7 +106,7 @@ function Words({ node, field, label }: { node: Node; field: TextField; label: st
 }
 
 const wordsOf = (node: Node, field: TextField) => {
-  const own = { text: node.text, note: bareNote(node.note) };
+  const own = { text: node.text, note: withDeadline(node.note, null) };
   if (!workDate(node)) return own[field];
   const without = withDue(own, null);
   return without.field === field ? without.v : own[field];
