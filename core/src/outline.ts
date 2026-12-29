@@ -324,14 +324,15 @@ export class Outline {
   /**
    * Apply edits. They show at once, are queued for the server, and form a
    * single undo step. `typing` joins consecutive keystrokes into one step.
+   * `focus` is where the caret was, if that is not where it is now.
    * Returns the edits that would undo them.
    */
-  run(drafts: Draft[], options: { undo?: boolean; typing?: boolean } = {}): Draft[] {
+  run(drafts: Draft[], options: { undo?: boolean; typing?: boolean; focus?: unknown } = {}): Draft[] {
     if (!drafts.length) return [];
     // Like Undo, bringing a row back from Trash can rejoin a former tie.
     const undeletes = (d: Draft) => d.t === 'set' && d.f === 'deleted' && d.v === null;
     const inverse = this.perform(drafts.some(undeletes) ? drafts.flatMap((d) => undeletes(d) ? this.returning(d) : d) : drafts);
-    if (options.undo !== false && inverse.length) this.remember(drafts, inverse, options.typing);
+    if (options.undo !== false && inverse.length) this.remember(drafts, inverse, options.typing, options.focus);
     return inverse;
   }
 
@@ -404,7 +405,7 @@ export class Outline {
     });
   }
 
-  private remember(drafts: Draft[], inverse: Draft[], isTyping = false) {
+  private remember(drafts: Draft[], inverse: Draft[], isTyping = false, focus: unknown = null) {
     this.redoStack = [];
     const now = this.now();
     const first = drafts[0]!;
@@ -423,7 +424,7 @@ export class Outline {
       top.typing.last = now;
       return;
     }
-    this.undoStack.push({ drafts: inverse, focus: this.focusProbe(), typing });
+    this.undoStack.push({ drafts: inverse, focus: focus ?? this.focusProbe(), typing });
     if (this.undoStack.length > 500) this.undoStack.shift();
   }
 

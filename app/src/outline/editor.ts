@@ -14,7 +14,7 @@ export function attachEditor(root: HTMLElement): () => void {
   outline.focusProbe = () => {
     const spot = activeSpot();
     const caret = spot && caretIn(spot.el);
-    return spot && caret ? { id: spot.row.id, key: spot.row.key, field: spot.field, at: caret.start } : null;
+    return spot && caret ? { id: spot.row.id, key: spot.row.key, field: spot.field, at: caret.start, to: caret.end } : null;
   };
 
   attachTyping(area);

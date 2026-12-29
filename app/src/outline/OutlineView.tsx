@@ -180,7 +180,7 @@ export function OutlineView() {
     if (!el) return;
     ui.set(UNSELECTED);
     if (document.activeElement !== el) el.focus({ preventScroll: true });
-    setCaret(el, focus.at === undefined || focus.at === 'end' ? endIn(el) : focus.at);
+    setCaret(el, focus.at === undefined || focus.at === 'end' ? endIn(el) : focus.at, focus.to);
     el.scrollIntoView({ block: 'nearest' });
   });
 

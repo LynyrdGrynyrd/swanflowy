@@ -47,6 +47,15 @@ export function rowBeside(root: ParentNode, key: string, dir: -1 | 1): Spot | nu
   return to && spotOf(to.el.closest('tr')?.querySelector('[data-field=text]') ?? to.el);
 }
 
+/** The bullet above this one, or the first one below it that is not inside of it. */
+export function beyond(root: ParentNode, top: Row, dir: -1 | 1): Row | undefined {
+  const inside = dir < 0 ? [] : [...root.querySelectorAll('[data-field=text]')].map((el) => rowAt(el)!).filter((row) => topOf(row, [top]) === top);
+  return rowBeside(root, (inside.at(-1) ?? top).key, dir)?.row;
+}
+
+/** The selected bullet that this one is, or is inside of. */
+export const topOf = (row: Row, rows: Row[]): Row => (row.parent && !rows.includes(row) ? topOf(row.parent, rows) : row);
+
 /** Selects whole bullets, from one to another. The title of the page is not one of them. */
 export function selectBetween(root: HTMLElement, anchor: string, head: string, scroll = true) {
   if (anchor === TITLE || head === TITLE) return;
@@ -54,10 +63,7 @@ export function selectBetween(root: HTMLElement, anchor: string, head: string, s
   getSelection()?.removeAllRanges();
   ui.set({ selection: { anchor, head } });
   const rows = selectedRows();
-  // The head can be inside of one that is selected as a whole.
-  let last = rowOf(head)!;
-  while (last.parent && !rows.includes(last)) last = last.parent;
-  say(`${nameOf(last.cid)}, ${rows.length} selected`);
+  say(`${nameOf(topOf(rowOf(head)!, rows).cid)}, ${rows.length} selected`);
   // Not the row: Tab goes on from what was scrolled to, and the text of the first row would be next, again and again.
   if (scroll) editableOf(root, head, 'text')?.scrollIntoView({ block: 'nearest' });
 }

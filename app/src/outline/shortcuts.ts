@@ -1,4 +1,4 @@
-import type { TextField } from '@swanflowy/core';
+import { siblingsBetween, type Row, type TextField } from '@swanflowy/core';
 import { hasMod, hasMove } from '../keys.ts';
 import { focusLater, isTitle, live, placeOf, rowOf, selectedRows, TITLE } from '../screen.ts';
 import { openBox, say, ui } from '../ui.ts';
@@ -6,13 +6,17 @@ import { duplicateRows, indentRows, outdentRows, removeRows, shiftRows, toggleCo
 import { atEdgeLine, caretIn, caretRect, endIn, offsetNear, selectAll, setCaret } from './caret.ts';
 import { editNote } from './commands.ts';
 import { openLinkAt } from './links.ts';
-import { editableOf, rowAt, rowBeside, selectBetween, spotOf, textBeside, type Area, type Spot } from './spot.ts';
+import { beyond, editableOf, rowAt, rowBeside, selectBetween, spotOf, textBeside, topOf, type Area, type Spot } from './spot.ts';
 import { suggestKey } from './suggest.ts';
 import { join, pressEnter, removeDate } from './typing.ts';
 
+/** Where the arrows put the caret last, and how far across they set out for: a short bullet on the way does not change that. */
+let going: { el: HTMLElement; at: number; x: number } | null = null;
+
 /** To the line above or below, at about the same place across. */
-function moveCaret(root: HTMLElement, spot: Spot, dir: -1 | 1, x: number) {
-  const { row, field } = spot;
+function moveCaret(root: HTMLElement, spot: Spot, dir: -1 | 1, from: number | undefined) {
+  const { row, field, el } = spot;
+  const x = going?.el === el && going.at === from ? going.x : caretRect(el, from).left;
   const own = (f: TextField) => editableOf(root, row.key, f);
   const beside = () => {
     const to = rowBeside(root, row.key, dir);
@@ -33,7 +37,9 @@ function moveCaret(root: HTMLElement, spot: Spot, dir: -1 | 1, x: number) {
     return;
   }
   to.focus();
-  setCaret(to, offsetNear(to, x, dir > 0 ? 'first' : 'last'));
+  const at = offsetNear(to, x, dir > 0 ? 'first' : 'last');
+  setCaret(to, at);
+  going = { el: to, at, x };
   to.scrollIntoView({ block: 'nearest' });
 }
 
@@ -77,6 +83,7 @@ export function attachTextKeys({ root, on }: Area) {
       if (e.key === 'Delete' && caret && !mod && caret.start === caret.end && caret.start === length) return join(root, spot, true);
 
       const dir = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+      if (!dir) going = null;
       if (dir && mod && !e.shiftKey && !e.altKey) {
         toggleCollapsed(row, dir > 0);
         return true;
@@ -93,7 +100,7 @@ export function attachTextKeys({ root, on }: Area) {
           selectBetween(root, row.key, row.key);
           return true;
         }
-        moveCaret(root, spot, dir, caretRect(el, dir < 0 ? caret?.start : caret?.end).left);
+        moveCaret(root, spot, dir, dir < 0 ? caret?.start : caret?.end);
         return true;
       }
       if (caret && caret.start === caret.end && !e.shiftKey && !mod && !e.altKey) {
@@ -158,6 +165,12 @@ export function attachFileKeys({ on }: Area) {
   });
 }
 
+/** Then writing goes on in the bullet above, or else in what comes next. */
+export function removeSelected(root: HTMLElement, rows: Row[]) {
+  const above = beyond(root, rows[0]!, -1);
+  removeRows(rows, above ?? beyond(root, rows.at(-1)!, 1), above ? 'end' : 0);
+}
+
 /** Keys pressed while whole bullets are selected. */
 export function attachSelectionKeys({ root, signal }: Area) {
   const selectionKey = (e: KeyboardEvent) => {
@@ -175,7 +188,10 @@ export function attachSelectionKeys({ root, signal }: Area) {
         return true;
       }
       if (dir && e.shiftKey) {
-        const next = rowBeside(root, head.key, dir)?.row;
+        let next = rowBeside(root, head.key, dir)?.row;
+        const between = next && siblingsBetween(live.layout.byKey.values(), live.layout.byKey.get(selection.anchor)!, next);
+        // What is inside of a selected one goes along already.
+        if (between?.length === rows.length && between[0]!.key === rows[0]!.key) next = beyond(root, topOf(head, rows), dir);
         if (next) selectBetween(root, selection.anchor, next.key);
         return true;
       }
@@ -205,7 +221,7 @@ export function attachSelectionKeys({ root, signal }: Area) {
           return true;
         case 'Backspace':
         case 'Delete':
-          removeRows(rows);
+          removeSelected(root, rows);
           return true;
         case 'd':
         case 'D': // with Caps Lock

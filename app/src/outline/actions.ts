@@ -1,10 +1,10 @@
 import {
-  addColumn, blankCell, cellAt, childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, isBlank, moveTo, orderAfter, outdent, remove, removeColumn, restore, ROOT, shift,
+  addColumn, blankCell, bringBack, cellAt, childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, isBlank, moveTo, oneLine, orderAfter, outdent, remove, removeColumn, restore, ROOT, shift,
   toggleDone, toList, toText, toTree, unfold, type Draft, type FileRef, type Kind, type Priority, type Row, type TableRow, type TextField, type Tree, type ViewMode,
 } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { chooseFiles, storeFile } from '../data/files.ts';
-import { focusLater, isCard, isTitle, linger, live, outermost, placeOf, run, visible, widthOf, type FocusTarget, type Place } from '../screen.ts';
+import { caretNow, focusLater, isCard, isTitle, linger, live, outermost, placeOf, run, visible, widthOf, type FocusTarget, type Place } from '../screen.ts';
 import { fail, redraw, say, toast, ui, UNSELECTED } from '../ui.ts';
 import { unfolded } from './motion.ts';
 import { nameOf } from './names.ts';
@@ -69,11 +69,11 @@ export function enter(row: Row, offset: number, text: string) {
   run([...becomes(isCode ? text.slice(0, offset).replace(/\n$/, '') : text.slice(0, offset)), ...repairs, made.draft], newRowFocus(made.id, inside ? row : row.parent));
 }
 
-/** Backspace at the start: join with the bullet above. Returns false when that would lose something. */
-export function joinUp(row: Row, above: Row | undefined): boolean {
+/** Backspace at the start: join with the bullet above. Returns false when that would lose something. With `forward` it is Delete at the end of that one. */
+export function joinUp(row: Row, above: Row | undefined, forward = false): boolean {
   const node = nodeOf(row);
   if (isTitle(row)) return false;
-  if (node.kind !== 'bullet' && !isBroken(row)) {
+  if (!forward && node.kind !== 'bullet' && !isBroken(row)) {
     const plain: Draft[] = [{ t: 'set', id: row.cid, f: 'kind', v: 'bullet' }];
     // Without its box it would only look crossed out.
     if (node.kind === 'todo' && node.done !== null) plain.push({ t: 'set', id: row.cid, f: 'done', v: null });
@@ -97,7 +97,7 @@ export function joinUp(row: Row, above: Row | undefined): boolean {
   }
   const kids = outline.children(row.cid);
   if (kids.length && !(isSibling && !outline.children(above.cid).length)) return false;
-  const drafts: Draft[] = [{ t: 'text', id: above.cid, f: 'text', base: target.text, v: target.text + node.text }];
+  const drafts: Draft[] = [{ t: 'text', id: above.cid, f: 'text', base: target.text, v: target.text + (target.kind === 'code' ? node.text : oneLine(node.text)) }];
   if (node.note) drafts.push({ t: 'text', id: above.cid, f: 'note', base: target.note, v: [target.note, node.note].filter(Boolean).join('\n') });
   for (const file of node.files) drafts.push({ t: 'file+', id: above.cid, file });
   drafts.push(...moveTo(outline, kids, above.cid, null));
@@ -164,6 +164,13 @@ function tabInTable(rows: Row[], dir: -1 | 1): boolean {
 /** For what is done with a whole row, whichever of its cells the caret is in. */
 const wholeRows = (rows: Row[]) => [...new Set(rows.map((r) => (placeOf(r)?.column ? r.parent! : r)))];
 
+/** An empty row below this one. */
+export function insertRow({ rows, at }: Place) {
+  const { row } = rows[at]!;
+  const { drafts, ids: [made] } = insertTrees(outline, [blankCell()], parentId(row), row.id);
+  run(drafts, newRowFocus(made!, row.parent));
+}
+
 /** A column to the right of this one, or at the end. */
 export function insertColumn(rows: TableRow[], column = widthOf(rows)) {
   const header = rows[0]!.row;
@@ -190,7 +197,8 @@ const ids = (rows: Row[]) => rows.map((r) => r.id);
 const keepFocus = (rows: Row[]) => {
   const { editing, selection } = ui.get();
   const { id, key } = rows[0]!;
-  if (editing && !selection) focusLater({ id, key, field: editing.field });
+  // Nothing is drawn yet, so the caret is still where it was.
+  if (editing && !selection) focusLater(caretNow() ?? { id, key, field: editing.field });
 };
 
 export function indentRows(rows: Row[]) {
@@ -243,22 +251,22 @@ export function toggleDoneRows(rows: Row[]) {
   else say('Completed');
 }
 
-export function removeRows(selected: Row[], focus?: Row) {
+export function removeRows(selected: Row[], focus?: Row, at: 'end' | 0 = 'end') {
   if (selected.some(isTitle)) return;
   const rows = outermost(selected);
   const count = rows.reduce((n, r) => n + 1 + (r.id === r.cid ? [...outline.walk(r.id)].length : 0), 0);
   const drafts = remove(outline, ids(rows));
   // The caret stays in a cell that is blank now.
   const blank = drafts.find((d) => d.t === 'create')?.id;
-  run(drafts, focus && (blank ? { id: blank, at: 0 } : { id: focus.id, key: focus.key, at: 'end' }));
+  run(drafts, focus && (blank ? { id: blank, at: 0 } : { id: focus.id, key: focus.key, at }));
   if (!focus) ui.set(UNSELECTED);
   // An empty bullet is no loss.
   if (count > 1 || rows.some(({ cid }) => !isBlank(outline.get(cid)!))) toast(count > 1 ? `Deleted ${count} bullets` : 'Deleted', { label: 'Undo', run: undo });
 }
 
-function tryInsert(trees: Tree[], parent: string, after: string | null) {
+function tryInsert(trees: Tree[], parent: string, after: string | null, isCut = false) {
   try {
-    return insertTrees(outline, trees, parent, after);
+    return (isCut && bringBack(outline, trees, parent, after)) || insertTrees(outline, trees, parent, after);
   } catch (error) {
     fail(error);
   }
@@ -331,33 +339,48 @@ export function textOf(rows: Row[]): string {
 /** The same as a list or a table, for documents and mails. */
 export const listOf = (rows: Row[]) => toList(outline, ids(outermost(rows)));
 
-/** Put a parsed tree where the caret is. An empty bullet is replaced. */
-export function pasteTrees(row: Row, trees: Tree[]) {
+/**
+ * Puts a parsed tree where the caret is. An empty bullet is replaced, and so are the selected words: as with Enter, what is behind
+ * them goes on below. What was cut comes back from the trash, if it is still there.
+ */
+export function pasteTrees(row: Row, trees: Tree[], caret: { start: number; end: number } | null, isCut = false) {
   if (!trees.length) return;
-  const place = placeOf(row);
-  if (place) return pasteRows(place, trees);
   const node = nodeOf(row);
-  const replace = !isTitle(row) && isBlank(node) && !row.hasChildren && row.id === row.cid;
-  const inside = isTitle(row) || (row.open && row.view === 'list');
-  const inserted = tryInsert(trees, inside ? row.cid : parentId(row), inside ? null : row.id);
+  const place = placeOf(row);
+  const canSplit = !isTitle(row) && !place;
+  const [before, behind] = [node.text.slice(0, caret?.start), node.text.slice(caret?.end)];
+  let { text } = node;
+  if (caret && caret.start < caret.end) text = !canSplit ? before + behind : before.trim() ? before.trimEnd() : behind.trimStart();
+  const isSplit = text !== node.text && canSplit && behind.trim() !== '';
+  const above = isSplit && !before.trim();
+  const replace = canSplit && isBlank({ ...node, text }) && !row.hasChildren && row.id === row.cid;
+  // A bullet that has to stay keeps its words when nothing would be left of them.
+  if (!replace && !text.trim()) text = node.text;
+  const first: Draft[] = text === node.text ? [] : [{ t: 'text', id: row.cid, f: 'text', base: node.text, v: text }];
+  if (place) return pasteRows(place, trees, first, isCut);
+  const rest: Tree[] = isSplit && !above ? [{ text: behind.trimStart(), kind: node.kind === 'todo' ? 'todo' : 'bullet', children: [] }] : [];
+  const inside = !above && (isTitle(row) || (row.open && row.view === 'list'));
+  const parent = inside ? row.cid : parentId(row);
+  const siblings = outline.children(parent);
+  const inserted = tryInsert([...trees, ...rest], parent, inside ? null : above ? siblings[siblings.indexOf(row.id) - 1] ?? null : row.id, isCut);
   if (!inserted) return;
   const { drafts, ids: made } = inserted;
   if (replace) drafts.push(...remove(outline, [row.id], true));
-  run(drafts, { ...newRowFocus(made.at(-1)!, inside ? (isTitle(row) ? null : row) : row.parent), at: 'end' });
+  run([...first, ...drafts], { ...newRowFocus(made[trees.length - 1]!, inside ? (isTitle(row) ? null : row) : row.parent), at: 'end' });
 }
 
 /** In a table, each line becomes a row, and another table gives the rows it has, below its title. */
-function pasteRows({ rows, at }: Place, trees: Tree[]) {
+function pasteRows({ rows, at }: Place, trees: Tree[], first: Draft[], isCut: boolean) {
   const line = rows[at]!;
   const inserted = tryInsert(trees.flatMap((t) => {
     if (t.view !== 'table') return [t];
     const isBare = !t.text && !t.note && !t.files?.length && t.children.length > 0;
     return isBare ? t.children : [{ ...t, view: 'list' as const, children: [] }, ...t.children];
-  }), parentId(line.row), line.row.id);
+  }), parentId(line.row), line.row.id, isCut && trees.every((t) => t.view !== 'table'));
   if (!inserted) return;
   const { drafts, ids: made } = inserted;
   if (isBlankRow(line)) drafts.push(...remove(outline, [line.row.id]));
-  run(drafts, { ...newRowFocus(made.at(-1)!, line.row.parent), at: 'end' });
+  run([...first, ...drafts], { ...newRowFocus(made.at(-1)!, line.row.parent), at: 'end' });
 }
 
 export async function attachFiles(row: Pick<Row, 'cid'>, files: Iterable<File>) {

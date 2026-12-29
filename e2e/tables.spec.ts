@@ -188,6 +188,20 @@ test('columns come and go, and a cell that is deleted leaves its place', async (
   await expectOutline(app, 'Or the market');
 });
 
+test('an empty row between two others', async ({ app }) => {
+  await food(app);
+  await menu(app, 'Bakery', 'Add row');
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', ', ·, ·', 'Milk, 2, ·');
+  await app.keyboard.type('Eggs');
+  await press(app, 'Tab');
+  await app.keyboard.type('4');
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', 'Eggs, 4, ·', 'Milk, 2, ·');
+  await menu(app, 'What', 'Add row');
+  await expectCells(app, 'What, Price, Where', ', ·, ·', 'Bread, 3, Bakery', 'Eggs, 4, ·', 'Milk, 2, ·');
+  await press(app, 'ControlOrMeta+z');
+  await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', 'Eggs, 4, ·', 'Milk, 2, ·');
+});
+
 test('whole rows are moved, by the keys and by their dot', async ({ app }) => {
   await food(app);
   const [up, down] = process.platform === 'darwin' ? ['Meta+Shift+ArrowUp', 'Meta+Shift+ArrowDown'] : ['Alt+Shift+ArrowUp', 'Alt+Shift+ArrowDown'];

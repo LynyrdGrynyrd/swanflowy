@@ -1,8 +1,8 @@
 import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  blocksOn, checkIn, create, indent, insertTrees, JOURNAL, link, makePlan, merge3, mirror, moveTo, newId, nodeLink, openList, orderAfter, Outline, outdent, plainText, planOf, PRIVATE, purge, remove, restore, ROOT, shift,
-  toggleDone, type Change, type Node, type Op, type Pending, type Snapshot, type SyncRequest,
+  blocksOn, bringBack, checkIn, create, fromOpml, indent, insertTrees, JOURNAL, link, makePlan, merge3, mirror, moveTo, newId, nodeLink, openList, orderAfter, Outline, outdent, plainText, planOf, PRIVATE, purge, remove, restore, ROOT, shift,
+  toggleDone, toOpml, type Change, type Node, type Op, type Pending, type Snapshot, type SyncRequest, type Tree,
 } from '../src/index.ts';
 import { MemoryServer, settle as settleOne } from './memory-server.ts';
 
@@ -12,6 +12,7 @@ class Device {
   disk = { rows: new Map<string, Node>(), ops: new Map<string, Pending>(), cursor: 0, epoch: null as string | null };
   now: () => number;
   server: MemoryServer;
+  clipboard: Tree[] = [];
   constructor(server: MemoryServer, now: () => number) {
     this.server = server;
     this.now = now;
@@ -66,7 +67,7 @@ const step = fc.record({
   who: fc.nat(2),
   what: fc.constantFrom(
     'add', 'add', 'add', 'type', 'type', 'type', 'move', 'move', 'indent', 'outdent', 'shift', 'done', 'delete', 'undo', 'redo',
-    'mirror', 'restore', 'purge', 'sync', 'sync', 'lost', 'reopen', 'star', 'check', 'check', 'look', 'look',
+    'mirror', 'restore', 'purge', 'sync', 'sync', 'lost', 'reopen', 'star', 'check', 'check', 'look', 'look', 'cut', 'paste',
   ),
   a: fc.nat(1000), b: fc.nat(1000),
 });
@@ -108,6 +109,19 @@ function act(d: Device, { what, a, b }: { what: string; a: number; b: number }, 
     // Opens a day, or goes away from it.
     case 'look': o.preview(() => (b % 3 ? openList(o, `2026-12-0${1 + (a % 3)}`) : [])); break;
     case 'delete': if (pick) o.run(remove(o, [pick.id])); break;
+    case 'cut': {
+      if (!pick) break;
+      d.clipboard = fromOpml(toOpml(o, [pick.id]));
+      o.run(remove(o, [pick.id]));
+      break;
+    }
+    case 'paste': {
+      if (other?.mirrorOf) break;
+      const to = other?.id ?? ROOT;
+      const drafts = (bringBack(o, d.clipboard, to, null) ?? insertTrees(o, d.clipboard, to, null)).drafts;
+      if (all.length < 200) o.run(drafts);
+      break;
+    }
     case 'undo': o.undo(); break;
     case 'redo': o.redo(); break;
     case 'mirror': if (pick && other && !other.mirrorOf && !o.isInside(other.id, o.contentId(pick.id)))

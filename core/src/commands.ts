@@ -457,6 +457,47 @@ export function* preparingTrees(
   return { drafts: repairs.length ? repairs.concat(drafts) : drafts, ids: roots.map((node) => node.id) };
 }
 
+/**
+ * What was cut goes to another place, as `trees` says it was. They are the same bullets, so links and mirrors still lead to them. One
+ * that lives on where a mirror of it was (see `remove`) comes back too. Null when one is elsewhere by now, such as pasted once already.
+ */
+export function bringBack(o: Outline, trees: Tree[], parent: string, after: string | null): { drafts: Draft[]; ids: string[] } | null {
+  const drafts: Draft[] = [];
+  const trash = o.trash(true);
+  const undelete = (id: string): Draft => ({ t: 'set', id, f: 'deleted', v: null });
+  /** Whether it can come here from where it is. */
+  const bring = (id: string, to: string, order: string): boolean => {
+    const node = o.get(id);
+    const left = node?.deleted !== null ? node : trash.find((n) => n.mirrorOf === id && n.parent === node.parent && n.order === node.order);
+    // Not into itself.
+    if (!left || !canMove(o, [id], parent)) return false;
+    // It moves while it is still deleted, see `restore`.
+    drafts.push({ t: 'move', id, parent: to, order }, undelete(left.id));
+    return true;
+  };
+  const isWhole = ({ ref, children }: Tree): boolean => {
+    let last: string | null = null;
+    return children.every((child, i) => {
+      const own = o.get(child.ref!);
+      if (own && own.parent === ref) last = own.order;
+      else {
+        const next = children.slice(i + 1).map((c) => o.get(c.ref!)).find((n) => n?.parent === ref)?.order ?? null;
+        if (last !== null && next !== null && last >= next) return false;
+        if (!bring(child.ref!, ref!, (last = orderBetween(last, next)))) return false;
+      }
+      return isWhole(child);
+    });
+  };
+  const orders = ordersAt(o, parent, after, trees.length, undefined, drafts);
+  const ids = trees.map(({ ref, children: _, ...init }, i) => {
+    if (ref) return bring(ref, parent, orders[i]!) && isWhole(trees[i]!) ? ref : null;
+    const { id, draft } = create(parent, orders[i]!, init);
+    drafts.push(draft);
+    return id;
+  });
+  return ids.includes(null) ? null : { drafts, ids: ids as string[] };
+}
+
 /** Copy of a bullet with everything under it, ready for insertTrees. */
 export function toTree(o: Outline, id: string): Tree {
   const { id: _i, parent: _p, order: _o, seq: _s, st: _st, ...rest } = o.get(id)!;

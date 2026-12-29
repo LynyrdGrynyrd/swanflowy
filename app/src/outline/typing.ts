@@ -1,6 +1,6 @@
 import { datesWritten, oneLine, setDone, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
-import { focusLater, isTitle, lastPlace, linger, live, placeOf, run } from '../screen.ts';
+import { caretNow, focusLater, isTitle, lastPlace, linger, live, placeOf, run } from '../screen.ts';
 import { redraw, ui, UNSELECTED } from '../ui.ts';
 import { enter, joinUp, redo, undo } from './actions.ts';
 import { caretIn, endIn, openDates, setCaret } from './caret.ts';
@@ -34,6 +34,9 @@ function makeTodo(row: Row, v: string, [box, x]: RegExpMatchArray) {
 const apart = (v: string, base: string) =>
   (datesWritten(v).length < datesWritten(base).length ? v.replace(/(?<=[\p{L}\p{N}_@/&])(?=@\d{4}-\d\d-\d\d)/gu, ' ') : v);
 
+/** Where the caret was before what is typed now, for Undo. */
+let before: unknown = null;
+
 /** Takes over what the browser just put in a text. */
 function store({ el, row, field }: Spot) {
   const node = outline.get(row.cid);
@@ -44,7 +47,8 @@ function store({ el, row, field }: Spot) {
   if (node.kind !== 'code') v = apart(v, base);
   if (v !== base) {
     live.search?.keep.add(row.id);
-    outline.run([{ t: 'text', id: row.cid, f: field, base, v }], { typing: true });
+    outline.run([{ t: 'text', id: row.cid, f: field, base, v }], { typing: true, focus: before });
+    before = null;
     shown.set(el, v);
     // On its own, so that Undo gives back what was typed.
     const box = field === 'text' && (node.kind === 'bullet' || node.kind === 'todo') && !BOX.test(base) && v.match(BOX);
@@ -91,7 +95,7 @@ export function join(root: HTMLElement, spot: Spot, forward: boolean): boolean {
     return true;
   }
   const other = rowBeside(root, spot.row.key, forward ? 1 : -1);
-  if (forward) return other !== null && !placeOf(other.row) && !placeOf(spot.row) && !isTitle(spot.row) && !outline.get(spot.row.cid)!.note && joinUp(other.row, spot.row);
+  if (forward) return other !== null && !placeOf(other.row) && !placeOf(spot.row) && !isTitle(spot.row) && !outline.get(spot.row.cid)!.note && joinUp(other.row, spot.row, true);
   return joinUp(spot.row, other?.row);
 }
 
@@ -108,7 +112,10 @@ export function attachTyping({ root, signal, on }: Area) {
     if (end && end < length && caretIn(spot.el)?.start === length) setCaret(spot.el, length - spot.el.lastElementChild!.textContent!.length);
   }, { signal });
   signal.addEventListener('abort', outline.subscribe(checkSuggest));
-  on('compositionstart', () => { composition.active = true; });
+  on('compositionstart', () => {
+    before = caretNow();
+    composition.active = true;
+  });
   on('compositionend', (e) => {
     composition.active = false;
     const spot = spotOf(e.target);
@@ -128,6 +135,7 @@ export function attachTyping({ root, signal, on }: Area) {
   on('beforeinput', (e) => {
     const spot = spotOf(e.target);
     if (!spot) return;
+    if (!composition.active) before = caretNow();
     if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') {
       e.preventDefault();
       if (!suggestKey('Enter')) pressEnter(spot);

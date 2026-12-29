@@ -13,7 +13,7 @@ import { ADDED } from '../places.ts';
 import { focusLater, isTitle, outermost, placeOf, run } from '../screen.ts';
 import { fail, toast, ui } from '../ui.ts';
 import {
-  deleteColumn, duplicateRows, insertColumn, isBroken, listOf, pickFiles, removeRows, setKind, setPriority, showAs, textOf, toggleDoneRows, toggleStar, undo,
+  deleteColumn, duplicateRows, insertColumn, insertRow, isBroken, listOf, pickFiles, removeRows, setKind, setPriority, showAs, textOf, toggleDoneRows, toggleStar, undo,
 } from './actions.ts';
 import { setQuiet } from './motion.ts';
 import { labelOf } from './names.ts';
@@ -35,13 +35,13 @@ export interface Command {
 }
 
 /** These need the bullet to be in its place in the outline. */
-const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'table', 'column', 'no-column', 'expand', 'collapse', 'several', 'duplicate', 'quiet']);
+const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'table', 'row', 'column', 'no-column', 'expand', 'collapse', 'several', 'duplicate', 'quiet']);
 
 /** What is left to do with a mirror whose original is in the trash. The row itself offers to restore that. */
 const FOR_BROKEN = new Set(['several', 'move', 'copy', 'delete']);
 
 /** What the menu of a bullet shows at first, in this order; `share` only on its own page, and `copy` when it is selected. *More…* shows everything. */
-export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'music', 'star', 'column', 'no-column', 'several', 'move', 'copy', 'year', 'quiet', 'share', 'more', 'delete'];
+export const FIRST = ['done', 'todo', 'note', 'date', 'file', 'music', 'star', 'row', 'column', 'no-column', 'several', 'move', 'copy', 'year', 'quiet', 'share', 'more', 'delete'];
 
 const KINDS: [Kind, string, LucideIcon, string][] = [
   ['bullet', 'Plain bullet', Dot, 'text normal'], ['todo', 'To-do', SquareCheck, 'todo checkbox task'], ['idea', 'Idea', Lightbulb, 'interesting someday maybe'],
@@ -92,6 +92,7 @@ export function commandsFor(rows: Row[]): Command[] {
     })),
     one && { id: 'board', icon: node.view === 'board' ? List : Columns3, group: 1, label: node.view === 'board' ? 'Show as list' : 'Show as board', words: 'kanban columns cards', run: () => showAs(row, node.view === 'board' ? 'list' : 'board') },
     one && { id: 'table', icon: node.view === 'table' ? List : Table2, group: 1, label: node.view === 'table' ? 'Show as list' : 'Show as table', words: 'grid rows columns cells spreadsheet', run: () => showAs(row, node.view === 'table' ? 'list' : 'table') },
+    place && { id: 'row', icon: ListPlus, group: 1, label: 'Add row', words: 'table insert below', run: () => insertRow(place) },
     place && { id: 'column', icon: Grid2x2Plus, group: 1, label: 'Add column', words: 'table insert right', run: () => insertColumn(place.rows, place.column + 1) },
     place && place.column > 0 && { id: 'no-column', icon: Grid2x2X, group: 1, label: 'Delete column', words: 'table remove', run: () => deleteColumn(row) },
 
