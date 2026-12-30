@@ -1,6 +1,7 @@
 import type { Row, TextField } from '@swanflowy/core';
 import { rowOf, selectedRows, takeFocus, TITLE } from '../screen.ts';
 import { say, ui } from '../ui.ts';
+import { drawGap } from './Grid.tsx';
 import { nameOf } from './names.ts';
 
 /** The part of the page with the outline in it, and how to listen to it for as long as it is there. */
@@ -35,9 +36,14 @@ export const editableOf = (root: ParentNode, key: string, field: TextField): HTM
 
 /** The text before or after this one on the page, boards and tables included. */
 export function textBeside(root: ParentNode, key: string, dir: -1 | 1): Spot | null {
-  const all = [...root.querySelectorAll<HTMLElement>('[data-field=text]')];
+  const all = [...root.querySelectorAll<HTMLElement>('[data-field=text], [data-gap]')];
   const own = editableOf(root, key, 'text');
-  return own && spotOf(all[all.indexOf(own) + dir] ?? null);
+  if (!own) return null;
+  const next = all[all.indexOf(own) + dir];
+  if (!next?.hasAttribute('data-gap')) return spotOf(next ?? null);
+  drawGap(next);
+  const texts = [...root.querySelectorAll('[data-field=text]')];
+  return spotOf(texts[texts.indexOf(own) + dir] ?? null);
 }
 
 /** The bullet above or below. In a table, that is the row above or below. */

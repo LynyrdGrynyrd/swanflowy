@@ -24,6 +24,9 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
   Tab goes to the next cell and Enter to the one below, or to a new row at the end; Enter in an empty last row ends the table.
   Rows and columns are added in the menu of a cell, and columns are deleted there; *More…* also moves one to the left or right.
   *Show as list* turns it back, with nothing lost
+- Large tables and board columns load in sections as you scroll. Use *Show all* below the table or column to
+  read everything at once with a screen reader or the browser’s Find command. Swanflowy search and printing
+  always include the whole grid.
 - What has an end, such as a new kitchen, is a project. What goes on, such as recipes or books, is a notebook: a bullet in
   *Notes*. *New notebook* there makes one, and quick add on its page puts notes into it. A star, after *More…* in the menu of any
   bullet, puts it in the menu at the side
