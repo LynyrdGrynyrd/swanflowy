@@ -465,9 +465,10 @@ button.danger { background: var(--danger); color: var(--bg); }
 .capture .place svg { flex: none; }
 .draft-recovery { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--soft); font-size: .875rem; }
 .draft-recovery button { color: var(--accent); }
-.capture .draft-recovery { padding: 0 18px 8px; }
+.capture .hint, .capture .draft-recovery { padding: 0 18px 8px; }
 .draft-copy p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .capture .added { display: flex; align-items: center; gap: 7px; padding: 0 18px 8px; color: var(--accent); font-weight: 550; text-wrap: balance; }
+.capture .added svg { flex: none; }
 .sheet { width: min(520px, 100%); padding: 14px 14px 16px 18px; }
 .sheet .first { display: flex; align-items: flex-start; --lh: 44px; }
 .sheet .first .check { margin-right: 12px; }
@@ -564,7 +565,7 @@ button.danger { background: var(--danger); color: var(--bg); }
   .capture .kinds button { min-width: 44px; justify-content: center; padding: 3px; }
   .capture-head .icon { margin: 6px 6px 0 0; }
   .capture textarea { max-height: 33vh; padding-block: 6px; }
-  .capture .chips { padding-inline: 10px; }
+  .capture .chips, .capture .hint { padding-inline: 10px; }
 }
 
 .help { width: min(860px, 100%); max-height: 80vh; padding: 22px 26px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 22px 36px; }
