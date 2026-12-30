@@ -218,6 +218,31 @@ describe('a note that is shown without its dates', () => {
     expect(withNote({ text, note }, note, 'Follow up')).toBe('Follow up');
   });
 
+  it('does not put a visible date back after the words around it changed elsewhere', () => {
+    const node = { text: 'Pay @2027-04-02', note: 'Email Ana @2027-04-01' };
+    expect(withNote(node, 'Call Ana @2027-04-01', 'Call Ana')).toBe('Call Ana');
+  });
+
+  it('keeps the separate deadline while a time on the same day is erased letter by letter', () => {
+    const day = 'Deadline @2027-04-15';
+    const timed = day + ' 09:00';
+    expect(withNote({ text: 'Pay', note: day }, '', day)).toBe(day);
+    for (const note of [day + '\n' + timed, timed + '\n' + day]) {
+      const node = { text: 'Pay @2027-04-10', note };
+      for (let shown = timed; shown; shown = shown.slice(0, -1)) {
+        node.note = withNote(node, shown, shown.slice(0, -1));
+        expect(deadlineIn(node)?.date).toBe('2027-04-15');
+      }
+      expect(node.note).toBe(day);
+    }
+  });
+
+  it('clears the visible copy of a repeated date without losing the hidden one or the deadline', () => {
+    const day = '@2027-04-12';
+    const note = day + '\nDeadline @2027-04-15';
+    expect(withNote({ text: 'Pay', note: note + '\n' + day }, day, '')).toBe(note);
+  });
+
   it('keeps exactly the deadline line that was left in the sheet', () => {
     const a = 'Deadline @2027-04-15';
     const b = 'Deadline @2027-04-20';

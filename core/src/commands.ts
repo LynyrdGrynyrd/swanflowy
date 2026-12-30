@@ -373,13 +373,17 @@ export function withDeadline(note: string, day: string | null): string {
 export function keepDeadline(words: string, note: string): string {
   const deadline = deadlineIn({ note });
   if (!deadline || deadlineIn({ note: words })) return words;
+  return putDeadline(words, note, deadline);
+}
+
+function putDeadline(words: string, note: string, deadline: Due) {
   const line = `Deadline @${deadline.date}`;
   const above = note.slice(0, deadline.start - 'Deadline '.length);
   const below = note.slice(deadline.end).replace(/^ *\n?/, '');
   if (below && `${words}\n`.startsWith(above)) return [above + line, words.slice(above.length)].filter(Boolean).join('\n');
   if (below && `\n${words}`.endsWith(`\n${below}`)) return `${words.slice(0, words.length - below.length)}${line}\n${below}`;
   const isAbove = words && !workDate({ text: '', note }) && dueIn({ text: '', note: below });
-  return isAbove ? `${line}\n${words}` : withDeadline(words, deadline.date);
+  return isAbove ? `${line}\n${words}` : [words, line].filter(Boolean).join('\n');
 }
 
 /** A note without its deadline, which is shown apart. Several of them are words like any others. */
@@ -392,12 +396,20 @@ export function bareNote(note: string): string {
 export function withNote(node: Words, shown: string, typed: string): string {
   const [was, before, stripped] = [bareNote(node.note), bareNote(shown), bareNote(typed)];
   // Adding a date to the title doesn't reveal the date the sheet hid in the note.
-  const hidden = was.trim() !== before.trim() ? workDate({ text: '', note: node.note }) : null;
+  const own = { text: '', note: was };
+  const hidden = was.trim() !== before.trim() && (!dueIn({ text: node.text, note: '' }) || withDue(own, null).v === before.trim())
+    ? workDate({ text: '', note: node.note }) : null;
+  const [original, visible, next] = [deadlineIn(node), deadlineIn({ note: shown }), deadlineIn({ note: typed })];
+  // Erasing the time on another line can briefly make it identical to the hidden deadline. Keep both lines distinct.
+  if (original && (visible?.date === original.date || (next?.date === original.date && shown.includes(`Deadline @${original.date}`))) &&
+      withDeadline(node.note, null).trim() === shown.trim()) {
+    return putDeadline(typed, node.note, original);
+  }
   // Several deadline lines are edited as ordinary text, even when just one is left.
   const several = deadlineIn({ note: was }) || deadlineIn({ note: stripped });
   const plain = several ? typed : stripped;
   // One that was typed goes when it is taken out again.
-  const deadline = several ? undefined : deadlineIn({ note: typed }) ?? (deadlineIn({ note: shown }) ? undefined : deadlineIn(node));
+  const deadline = several ? undefined : next ?? (visible ? undefined : original);
   const join = (words: string) => (deadline ? withDeadline(keepDeadline(words, node.note), deadline.date) : words);
   if (!hidden) return join(plain);
   // The day to work on it stays at the end of its line when others are written below.
