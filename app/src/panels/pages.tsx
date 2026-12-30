@@ -1,18 +1,18 @@
 import { memo, useEffect, useState } from 'react';
 import { CalendarDays, ExternalLink, Lightbulb, Plus, Repeat, StickyNote } from 'lucide-react';
 import {
-  addressesIn, agenda, agendaOfDates, appointmentsOn, blocksOn, dateInside, DAY, dayOf, deadlineIn, deadlineInWords, describeDate, describeMoment, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, moveTo,
-  nearDeadlines, openList, plainText, postpone, purge, schedule, setDone, tagsIn, titleOf, withAppointments, withDeadline, workDate, type Node, type Task,
+  addressesIn, agenda, agendaOfDates, appointmentsOn, blocksOn, dateInside, DAY, dayOf, deadlineIn, deadlineInWords, describeDate, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, moveTo,
+  nearDeadlines, openList, plainText, postpone, schedule, setDone, tagsIn, titleOf, withAppointments, withDeadline, workDate, type Node, type Task,
 } from '@swanflowy/core';
 import { openBullet, openSettings, reveal } from '../address.ts';
 import { useAppointments } from '../appointments.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { Empty } from '../Empty.tsx';
-import { removeRows, restoreFromTrash, toggleDoneRows, undo } from '../outline/actions.ts';
+import { removeRows, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
 import { Fold } from '../outline/Fold.tsx';
 import { leave } from '../outline/motion.ts';
-import { labelOf, nameOf, pathOf } from '../outline/names.ts';
+import { labelOf, pathOf } from '../outline/names.ts';
 import { CheckMark } from '../outline/RowView.tsx';
 import { AboutToday } from '../journal/CheckLine.tsx';
 import { askPermission, declineReminders, permissionState, reminderProblem } from '../reminders.ts';
@@ -236,39 +236,3 @@ const size = (n: Node) => {
   const kids = outline.children(n.id).length;
   return kids ? `${kids} inside` : undefined;
 };
-
-export function Trash() {
-  useOutlineVersion();
-  const [sure, setSure] = useState<string | null>(null);
-  const items = outline.trash();
-  const forever = (ids: string[]) => {
-    for (const id of ids) if (outline.get(id)) outline.run(purge(outline, id), { undo: false });
-    setSure(null);
-  };
-  const ask = (key: string, label: string, act: () => void, name = '') => sure === key
-    ? <button className="danger" aria-label={`Really delete${name}`} onClick={act} onBlur={() => setSure(null)}
-        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setSure(null); } }}>Really delete</button>
-    : <button aria-label={`${label}${name}`} onClick={() => setSure(key)}>{label}</button>;
-  return (
-    <div className="page trash">
-      <h1>Trash</h1>
-      {items.length === 0 ? <Empty title="The trash is empty">Deleted bullets wait here until you restore them or delete them forever.</Empty>
-        : <div className="page-actions">{ask('all', 'Empty trash', () => forever(outline.trash(true).map((n) => n.id)))}</div>}
-      {items.map((n) => {
-        const shown = outline.content(n.id) ?? n;
-        const inside = n.mirrorOf ? 0 : [...outline.walk(n.id)].length;
-        const name = nameOf(shown.id);
-        return (
-          <div className="entry" key={n.id}>
-            <div className="what">
-              <span>{name}{n.mirrorOf && ' (mirror)'}</span>
-              <small>{[inside && `${inside} inside`, describeMoment(n.deleted!)].filter(Boolean).join('  ·  ')}</small>
-            </div>
-            <button aria-label={`Restore: ${name}`} onClick={() => { restoreFromTrash(n.id); toast('Restored', { label: 'Show', run: () => reveal(n.id) }); }}>Restore</button>
-            {ask(n.id, 'Delete forever', () => forever([n.id]), `: ${name}`)}
-          </div>
-        );
-      })}
-    </div>
-  );
-}

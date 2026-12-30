@@ -19,7 +19,7 @@ import { ContextMenu, DatePicker, Enlarged, Picker, SuggestList, Toast } from '.
 import { NewYear } from './panels/NewYear.tsx';
 import { MissingFiles, NotSynced } from './panels/NotSynced.tsx';
 import { OnlyHere } from './panels/OnlyHere.tsx';
-import { Ideas, Today, Trash, Upcoming } from './panels/pages.tsx';
+import { Ideas, Today, Upcoming } from './panels/pages.tsx';
 import { Later } from './panels/Part.tsx';
 import { Sheet } from './panels/Sheet.tsx';
 import { PLACES, type Page } from './places.ts';
@@ -106,7 +106,7 @@ const PAGES: Record<Page, (day: string) => React.ReactNode> = {
   // Later keeps the loaded module. Give each page its own instance when going straight from one to the next.
   journal: (day) => <Later key="journal" load={() => import('./journal/JournalPage.tsx')}>{({ JournalPage }) => <JournalPage key={day} />}</Later>,
   trends: (day) => <Later key="trends" load={() => import('./journal/Trends.tsx')}>{({ Trends }) => <Trends key={day} />}</Later>,
-  trash: () => <Trash />,
+  trash: () => <Later key="trash" load={() => import('./panels/Trash.tsx')}>{({ Trash }) => <Trash />}</Later>,
   settings: () => <Later key="settings" load={() => import('./panels/Settings.tsx')}>{({ SettingsPage }) => <SettingsPage />}</Later>,
 };
 
@@ -151,7 +151,7 @@ function Main() {
       }
       return true;
     };
-    if (focusTitle() || (page !== 'journal' && page !== 'trends' && page !== 'settings')) return;
+    if (focusTitle() || !['journal', 'trends', 'trash', 'settings'].includes(page)) return;
     const changes = new MutationObserver(() => { if (focusTitle()) changes.disconnect(); });
     changes.observe(main, { childList: true });
     return () => changes.disconnect();

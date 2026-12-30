@@ -255,6 +255,44 @@ test('works offline, starts offline, and catches up', async ({ app, device, serv
   await expect.poll(async () => (await outlineOf(other))[0], { timeout: 20_000 }).toBe('List x');
 });
 
+test('Empty trash only deletes what was reviewed, even when another device adds a list', async ({ app, device }) => {
+  const other = await device();
+  await write(app, 'Milk\nBread');
+  await menu(app, 'Milk', 'Delete');
+  await other.locator('aside').getByRole('link', { name: 'Trash' }).click();
+  const empty = other.getByRole('button', { name: 'Empty trash' });
+  await empty.click();
+  await other.getByRole('button', { name: 'Really delete' }).focus();
+  await menu(app, 'Bread', 'Delete');
+  const items = other.getByRole('button', { name: /^Restore:/ });
+  await expect(items).toHaveCount(2);
+  await expect(other.getByRole('dialog').getByRole('alert')).toContainText('Review Trash again');
+  await expect(other.getByRole('button', { name: 'Really delete' })).toHaveCount(0);
+  await other.keyboard.press('Enter');
+  await expect(items).toHaveCount(2);
+  await empty.click();
+  await expect(other.getByRole('dialog')).toContainText('2 items');
+  await other.getByRole('button', { name: 'Really delete' }).click();
+  await expect(items).toHaveCount(0);
+});
+
+test('confirming a local deletion leaves the Trash review open', async ({ app }) => {
+  await write(app, 'Milk');
+  await synced(app);
+  const links = app.locator('aside');
+  await links.getByRole('link', { name: 'Trash' }).click();
+  await expect(app.getByText('The trash is empty')).toBeVisible();
+  await app.goBack();
+  await app.context().setOffline(true);
+  await menu(app, 'Milk', 'Delete');
+  await links.getByRole('link', { name: 'Trash' }).click();
+  await app.getByRole('button', { name: 'Empty trash' }).click();
+  await app.context().setOffline(false);
+  await synced(app);
+  await expect(app.getByRole('dialog')).toContainText('1 item');
+  await expect(app.getByRole('button', { name: 'Really delete' })).toBeEnabled();
+});
+
 test('what was moved out of a list offline stays when another device deletes that list for good', async ({ app, device }) => {
   const other = await device();
   await write(app, `
