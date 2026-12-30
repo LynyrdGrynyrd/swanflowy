@@ -55,6 +55,32 @@ async function connect(page: Page, ticked = 'Allow') {
   await expect.poll(() => stored(page)).toContain('"adds"');
 }
 
+test('Google setup fits a narrow page even with large text and long labels', async ({ device }) => {
+  const app = await device({ viewport: { width: 320, height: 720 } });
+  await open(app, 'settings');
+  await part(app, 'Google');
+  const signIn = app.getByRole('button', { name: 'Sign in with Google' });
+  const fits = () => app.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+  await expect(signIn).toBeVisible();
+  expect(await fits()).toBe(true);
+  await app.evaluate(() => document.documentElement.style.setProperty('--size', '32px'));
+  expect(await fits()).toBe(true);
+  await signIn.evaluate((el) => el.textContent += ' to connect your account');
+  await app.getByLabel('Client ID').focus();
+  for (const control of [app.getByLabel('Client ID'), app.getByLabel('Client secret'), signIn]) {
+    await expect(control).toBeFocused();
+    await control.scrollIntoViewIfNeeded();
+    await expect(control).toBeInViewport({ ratio: 0.99 });
+    await expect(control).toHaveCSS('outline-style', 'solid');
+    expect(await control.evaluate((el) => {
+      const bounds = el.getBoundingClientRect();
+      return bounds.left >= 4 && bounds.right <= innerWidth - 4;
+    })).toBe(true);
+    await app.keyboard.press('Tab');
+  }
+  expect(await fits()).toBe(true);
+});
+
 test('after signing in with Google, people are found with @, and their number, mail and birthday are at hand', async ({ app, server, google }) => {
   google.there.people = PEOPLE;
   await open(app, 'settings');
