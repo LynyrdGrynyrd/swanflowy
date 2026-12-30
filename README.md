@@ -410,8 +410,10 @@ curl https://<your server>/api/v1/add -H "Authorization: Bearer <key>" -H "Conte
   -d '{"text": "Compare heat pumps", "kind": "idea"}'
 ```
 
-The tools are `search`, `fetch`, `attachment`, `tasks`, `add`, `update`, `complete`, `move`, `delete` and `undo`. A date goes into
-`due` or behind an `@` in the text, in words such as "every friday 3pm"; without the `@` it stays text. Deleted bullets go to
+The tools are `search`, `fetch`, `attachment`, `tasks`, `add`, `update`, `complete`, `move`, `delete` and `undo`. A work date goes into
+`due` or behind an `@` in the text, in words such as "every friday 3pm". With `update`, `"due": "none"` clears that date.
+A separate line such as `Deadline @2027-04-15` stays in the note. Clients that used `due` to read or change that line
+should fetch the note and edit just the deadline there, sending back the full note. Deleted bullets go to
 the trash; agents cannot empty it. An agent that can read your outline can also be told things by it: be careful with one that
 can write here and also reads mail or web pages of strangers.
 
