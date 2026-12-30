@@ -66,7 +66,8 @@ a { color: inherit; text-decoration: none; -webkit-tap-highlight-color: transpar
 .icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; color: var(--soft); flex: none; }
 .icon:hover { background: var(--hover); color: var(--ink); }
 .sync.syncing svg { animation: spin 1.2s linear infinite; }
-.sync.offline { color: var(--faint); }
+.sync.offline { color: var(--faint); position: relative; }
+.sync.offline span { position: absolute; bottom: 0; right: 0; padding: 0 3px; border-radius: 5px; font-size: 12px; line-height: 1.2; font-weight: 650; color: var(--ink); background: var(--panel); }
 .sync.error, .sync.signed-out { color: var(--danger); }
 @keyframes spin { to { transform: rotate(1turn); } }
 

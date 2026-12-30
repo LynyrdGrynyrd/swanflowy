@@ -58,7 +58,11 @@ export function ConnectForm({ ways = { setUp: true }, onDone }: { ways?: Ways; o
           {isNative && <p>{found.url.replace('https://', '')} <button type="button" className="plain" onClick={() => setFound(null)}>Change</button></p>}
           {!found.setUp && (
             <>
-              <p>This server has no password yet. Enter the setup code from its log, to prove that it is yours, and choose a password.</p>
+              <p>Enter the setup code from your server and choose a password.</p>
+              <details>
+                <summary>Where is the setup code?</summary>
+                <p>Look at the end of the installer output. On a NAS, open the Swanflowy container’s log. With Docker Compose, run <code>docker compose logs</code> in the installation folder.</p>
+              </details>
               <label>Setup code<input name="code" autoComplete="off" autoCapitalize="characters" placeholder="ABCD-EFGH-JKLM" required autoFocus /></label>
             </>
           )}

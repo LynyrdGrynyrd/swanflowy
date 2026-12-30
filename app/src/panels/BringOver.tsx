@@ -5,6 +5,7 @@ import { go, openBullet } from '../address.ts';
 import { bringBack, reviewCopy, type CopyReview } from '../data/copy.ts';
 import { api, outline, saveImport } from '../data/engine.ts';
 import { chooseFiles } from '../data/files.ts';
+import { isLost } from '../focus.ts';
 import { readKeep } from '../data/keep.ts';
 import { undo } from '../outline/actions.ts';
 import { inPieces } from '../pieces.ts';
@@ -56,6 +57,14 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
   const [busy, setBusy] = useState('');
   const [plan, setPlan] = useState<CopyReview>();
   const restoreSection = useRef<HTMLDetailsElement>(null);
+  const reviewing = useRef(false);
+  useLayoutEffect(() => {
+    if (plan) reviewing.current = true;
+    else if (reviewing.current && !busy) {
+      reviewing.current = false;
+      if (isLost()) restoreSection.current?.querySelector('button')?.focus();
+    }
+  }, [plan, busy]);
   const openRestore = useStore(ui, (s) => s.part === 'Import and restore');
   // A missing-file warning can lead here even when Settings is already open.
   useLayoutEffect(() => {

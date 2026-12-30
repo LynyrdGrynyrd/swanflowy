@@ -3,6 +3,9 @@ import { bullet, caretIn, day, expect, expectOutline, focusedText, menu, OPEN, o
 
 test('first visit: setup code, password, and signing in again', async ({ page, server }) => {
   await page.goto(server.url);
+  await expect(page.getByLabel('Setup code')).toBeFocused();
+  await page.getByText('Where is the setup code?').click();
+  await expect(page.getByText('docker compose logs')).toBeVisible();
   await page.getByLabel('Setup code').fill('AAAA-AAAA-AAAA');
   await page.getByLabel(/password/i).fill(PASSWORD);
   await expect(page.getByLabel(/password/i)).toHaveAttribute('type', 'password');

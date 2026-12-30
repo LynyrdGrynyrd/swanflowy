@@ -57,6 +57,7 @@ withFiles('cancel a copy or restore it and undo just the new visible bullets', a
   await expect(dialog).toContainText('3 new bullets. 2 will go to Trash. 1 file in the ZIP.');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(app.getByRole('button', { name: 'Choose the copy' })).toBeFocused();
   expect(await storedFiles(app)).toBe(0);
   const other = new Outline();
   await exchange(other, app, server);
@@ -64,6 +65,7 @@ withFiles('cancel a copy or restore it and undo just the new visible bullets', a
   await reviewCopy(app, nodes, ticketZip);
   await confirmCopy(app);
   await expectOutline(app, 'Book hotel');
+  await expect(app.getByRole('heading', { name: 'Home', level: 1 })).toBeFocused();
   await synced(app);
   await app.locator('.toast').getByRole('button', { name: 'Undo' }).click();
   await expectOutline(app, '');
@@ -226,6 +228,7 @@ withFiles('an edit from another device invalidates a ZIP review before it can wr
   await expect(dialog.getByRole('button', { name: 'Restore from ZIP' })).toHaveCount(0);
   await app.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
+  await expect(app.getByRole('button', { name: 'Choose the copy' })).toBeFocused();
   expect(await storedFiles(app)).toBe(0);
   await app.goto(server.url + '/#/');
   await expectOutline(app, 'New work');
