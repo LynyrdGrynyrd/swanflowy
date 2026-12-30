@@ -337,7 +337,8 @@ the bullet repeats, the event still happens only once.
 
 The event is on *Today* and in *Upcoming* at once. After a day, when the server starts again, or when you sign in with
 Google again, it is only there if Swanflowy also [reads this calendar](#calendars) by its secret address. If Swanflowy can't tell whether it worked, choose
-*Add* again. As long as you don't reload the page in between, this makes no second event.
+*Add* again on the same device, even after restarting the app. A random request number stays on the device until the
+event is confirmed or you sign out. To make a different event after a lost reply, choose *Start a separate event* first.
 
 Google has no permission just for adding. The one that Swanflowy asks for also covers seeing, changing and deleting events in
 your own calendars. Swanflowy does not use it for that, except when you add an event again because the answer got lost: then
