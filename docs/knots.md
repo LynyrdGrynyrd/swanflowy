@@ -357,7 +357,9 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
   others, by their order. So a cell has no column of its own, and nothing may take one out of the middle: `remove` and
   `moveTo` put a blank bullet in its place, for the app and for agents. Only `removeColumn` does not.
 - A completed cell is shown where completed bullets are hidden, and so is the header. The others would move up.
-- A cell that comes back from the trash is one more: its blank stays. *Undo* takes that away as well.
+- A cell that comes back from the trash is one more. Its blank stays. *Undo* takes that away too, unless another device
+  has put something in it. Two devices clearing the same cell make the same replacement, so only one blank stays. Its
+  edits travel separately from its creation so that either device can fill it. An older writer still makes its own blank.
 - Going by order has its price. When two devices change the same row while one of them is offline, or an older app deletes a cell,
   what is behind it can end up a column further. No words are lost. A row that is mirrored in a second table has the same cells
   there, so a column that is added or deleted in one of them moves those in the other.

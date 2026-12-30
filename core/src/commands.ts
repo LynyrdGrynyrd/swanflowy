@@ -1,6 +1,6 @@
 import { generateNKeysBetween } from 'fractional-indexing';
 import { addDays, dayInWords, formatDate, joinDue, moveDeadline, moveDue, nextDue, parseDate, splitDue } from './dates.ts';
-import { blankNode, isBlank, lineId, newId } from './id.ts';
+import { blankNode, isBlank, lineId, newId, replacementId } from './id.ts';
 import { MAX_ORDER, orderBetween, ordersBetween, tiedOrder } from './order.ts';
 import type { Outline } from './outline.ts';
 import { finish, STEP, type Steps } from './steps.ts';
@@ -188,7 +188,15 @@ function blanksFor(o: Outline, ids: readonly string[], going: readonly string[] 
     if (parent === undefined || !isLine(o, parent) || going.some((top) => o.isInside(parent, top))) return [];
     const cells = o.children(parent);
     const isLast = cells.slice(cells.indexOf(id) + 1).every((c) => ids.includes(c));
-    return isLast ? [] : insertTrees(o, [blankCell()], parent, id).drafts;
+    if (isLast) return [];
+    const drafts: Draft[] = [];
+    const order = orderAfter(o, parent, id, drafts);
+    // Devices clearing the same cell make the same blank. After Undo or Restore the old blank belongs to the earlier edit.
+    const first = replacementId(parent, id);
+    let blank = first;
+    for (let n = 2; o.get(blank) || o.isPurged(blank); n++) blank = first + '_' + n;
+    drafts.push({ t: 'create', id: blank, node: blankNode(blank, parent, order) });
+    return drafts;
   });
 }
 

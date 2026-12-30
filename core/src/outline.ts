@@ -1,6 +1,6 @@
 import { makeAgain, offers } from './again.ts';
 import { applyToRow, isLive, isOffer, newest, sameContent, waitsFor } from './apply.ts';
-import { isMadeAlike, isShared, newId } from './id.ts';
+import { isBlank, isMadeAlike, isReplacement, isShared, newId } from './id.ts';
 import { compareSiblings, isOrder, tiedOrder } from './order.ts';
 import { nodeLink } from './text.ts';
 import { ROOT, type Draft, type FileRef, type Node, type Op, type ScalarField, type SyncRequest, type SyncResponse } from './types.ts';
@@ -34,6 +34,7 @@ export interface Snapshot {
 }
 
 interface UndoEntry {
+  replacements?: Set<string>;
   drafts: Draft[];
   focus: unknown;
   typing?: { id: string; field: string; since: number; last: number };
@@ -424,7 +425,9 @@ export class Outline {
       top.typing.last = now;
       return;
     }
-    this.undoStack.push({ drafts: inverse, focus: focus ?? this.focusProbe(), typing });
+    const blanks = drafts.filter((d) => d.t === 'create' && isReplacement(d.id));
+    const replacements = blanks.length ? new Set(blanks.map((d) => d.id)) : undefined;
+    this.undoStack.push({ drafts: inverse, focus: focus ?? this.focusProbe(), typing, replacements });
     if (this.undoStack.length > 500) this.undoStack.shift();
   }
 
@@ -441,7 +444,15 @@ export class Outline {
     const entry = from.pop();
     if (!entry) return undefined;
     const focus = this.focusProbe();
-    to.push({ drafts: this.perform(entry.drafts.flatMap((draft) => this.returning(draft))), focus });
+    const drafts = entry.drafts.flatMap((draft) => {
+      // Another device could have filled the same blank before we undid the deletion.
+      if (entry.replacements?.has(draft.id) && draft.t === 'set' && draft.f === 'deleted' && draft.v !== null) {
+        const cell = this.get(draft.id);
+        if (cell && (!isBlank(cell) || this.children(cell.id).length)) return [];
+      }
+      return this.returning(draft);
+    });
+    to.push({ drafts: this.perform(drafts), focus, replacements: entry.replacements });
     return { focus: entry.focus };
   }
 
@@ -549,11 +560,11 @@ export class Outline {
       if (entry.tab !== this.tab || this.inFlight.has(opId) || this.confirmedElsewhere.has(opId)) continue;
       const prev = entry.op;
       let folded: Op | null = null;
-      // Another device may have made the same day or list. Of two that are made one stays, so what is in it has to be an edit.
+      // Another device may have made the same day, list or replacement cell. Of two that are made one stays, so what is in it has to be an edit.
       // The same goes for what a server gets back that lost something: other devices have that too.
       // And for text that goes on from what another tab wrote: that arrives by itself.
       if (
-        prev.t === 'create' && !prev.again && !isMadeAlike(op.id) &&
+        prev.t === 'create' && !prev.again && !isMadeAlike(op.id) && !isReplacement(op.id) &&
         (op.t === 'text' ? prev.node[op.f] === op.base : op.t === 'set' || op.t === 'file+' || op.t === 'file-')
       ) {
         folded = { ...prev, node: applyToRow(prev.node, op)! };
