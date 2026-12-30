@@ -43,7 +43,12 @@ export function missingNames(refs: Missing): string[] {
 
 function showMissing(refs: Missing, saved = true) {
   const missing = new Map([...refs].filter(([hash, id]) => outline.get(id)?.files.some((f) => f.hash === hash)));
+  // The saved bullet is only one place a file was attached. Look for all replacements in a single pass.
+  if (missing.size < refs.size) for (const { id, files } of outline.all()) for (const { hash } of files) {
+    if (refs.has(hash) && !missing.has(hash)) missing.set(hash, id);
+  }
   sync.set({ missingAfterRestore: missing, restoreWarningSaved: saved });
+  return missing;
 }
 
 export async function loadMissingFiles() {
@@ -76,13 +81,12 @@ async function updateMissing(lost: Missing, found: Set<string>) {
 
 /** Other devices may have brought back the files. Check only when asked. */
 export async function checkMissingFiles() {
-  const found = new Set<string>();
-  for (const [hash, id] of sync.get().missingAfterRestore) {
+  const { missingAfterRestore: refs, restoreWarningSaved } = sync.get();
+  const missing = showMissing(refs, restoreWarningSaved);
+  const found = new Set([...refs.keys()].filter((hash) => !missing.has(hash)));
+  for (const [hash, id] of missing) {
     const file = outline.get(id)?.files.find((f) => f.hash === hash);
-    if (!file) {
-      found.add(hash);
-      continue;
-    }
+    if (!file) continue; // Removed while checking another file. Check again next time.
     // Read the bytes without caching them. A successful response can still be damaged.
     const blob = await loadFile(file, false).catch(() => null);
     if (blob && blob.size === file.size && await isWhole(blob, hash)) found.add(hash);

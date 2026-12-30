@@ -250,21 +250,35 @@ knows its address, such as a shared document, is sent like any other. Links that
 have a tag or a note are left alone. In December 2026, about forty pages cost a cent. *What they did* under *Settings →
 Agents* undoes one, or all of them at once.
 
-## Documents in Paperless
+## Documents, recipes, things and bookmarks
 
-Do you keep your documents in [Paperless-ngx](https://docs.paperless-ngx.com)? Enter its address and a token under
-*Settings → Other services → Paperless*. Then type `[[` and a few words, such as `[[car insurance`, and choose the last line
-of the list, *Find “car insurance” in Paperless*. The list then has up to eight documents with their dates, and `Enter` puts
-a link to one in the bullet. The document stays in Paperless. This needs a connection; the links are ordinary text.
+Swanflowy can look things up in four apps that you may run yourself: documents in [Paperless-ngx](https://docs.paperless-ngx.com),
+recipes in [Mealie](https://mealie.io), the things in your home in [Homebox](https://homebox.software), and bookmarks in
+[Linkding](https://linkding.link). Enter the address and a key of each that you have under *Settings → Other services*. Then
+type `[[` and a few words, such as `[[car insurance`, and choose the last line of the list, *Find “car insurance”*. The list
+then has up to eight results from each app, and `Enter` puts a link to one in the bullet. When one of the apps does not
+answer, a message says which, and the others still show what they have. This needs a connection; the links are ordinary text.
 
-Paperless finds whole words, in the title and in what the document says. `insur*` finds all that begin like that. The links
-go to the address that you entered, so take the one that also works when you are away.
+Nothing is written to any of them, and Swanflowy keeps nothing of what it found but the link that you choose. A link to a
+document, a recipe or a thing goes to the address that you entered, so take the one that also works when you are away. A link
+to a bookmark goes to the page itself.
 
-The token is behind *My Profile* in Paperless. Better make a user there for this that may only view documents, and take its
-token: then your server can't change anything. The token is kept in `data/paperless.json`, which only the server can read and
-which is not part of the nightly backups, and it is only ever sent to that address. Agents can't search in Paperless. They do
-see the links, with the titles, like any other text. This was made from the source of Paperless-ngx 2 and was not tried with
-the program itself yet.
+Paperless finds whole words, in the title and in what the document says. `insur*` finds all that begin like that.
+Homebox and Linkding, the way they are usually set up, find parts of words as it is. So does Mealie, unless it keeps its
+recipes in PostgreSQL: then it looks for words that are much alike.
+
+| | Where the key is made |
+|---|---|
+| Paperless | A token, under *My Profile*. Better make a user there for this that may only view documents, and take its token: then your server can't change anything. |
+| Mealie | A token, in your profile under *API Tokens*. |
+| Homebox | A key, under *Profile → API Keys*. Set an expiration date that is far away: without one, it ends after 30 days. |
+| Linkding | A token, under *Settings → Integrations*. |
+
+The keys of Mealie, Homebox and Linkding may do what their user may, also change things; Swanflowy only looks. Each is kept in a
+file of its own in `data`, such as `data/mealie.json`, which only the server can read and which is not part of the nightly
+backups, and it is only ever sent to the address that you entered for it. Agents can't search in these apps. They do see the
+links, with the titles, like any other text. This was tried with Paperless-ngx 3.6.3, Mealie 3.33.0, Homebox 0.27.1 and
+Linkding 1.47.0.
 
 ## Calendars
 

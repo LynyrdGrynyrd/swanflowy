@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import {
-  finishReminder, MIN_PASSWORD, parseDate, readAnswered, readOp, SYNC_VERSION, waitsFor, type AgentList, type BackupStatus, type Op, type ServerStatus, type Services, type Session, type SessionList,
+  finishReminder, LOOK_UP_IDS, MIN_PASSWORD, parseDate, readAnswered, readOp, SYNC_VERSION, waitsFor, type AgentList, type BackupStatus, type LookUpId, type Op, type ServerStatus, type Services, type Session, type SessionList,
 } from '@swanflowy/core';
 import { Agents, isAccess } from './agents.ts';
 import { Auth } from './auth.ts';
@@ -13,11 +13,11 @@ import { Google, type GoogleOptions } from './google.ts';
 import { bearerOf, HttpError, isSecure, json, readBody, readJson, textOf } from './http.ts';
 import { Keys } from './keys.ts';
 import { Links, type LinkOptions } from './links.ts';
+import { LookUp } from './lookups.ts';
 import { LubeLogger, type LubeLoggerOptions } from './lubelogger.ts';
 import { answer } from './mcp.ts';
 import { OAuth, type Proof } from './oauth.ts';
 import { openApi } from './openapi.ts';
-import { Paperless } from './paperless.ts';
 import { Passkeys } from './passkeys.ts';
 import { PhoneSignIn } from './phone.ts';
 import { Push, type PushOptions } from './push.ts';
@@ -95,9 +95,9 @@ export function createApp(options: AppOptions): Server {
   const phone = new PhoneSignIn(signIns);
   const weather = new Weather(db, desk, options.weather);
   const lubelogger = new LubeLogger(db, desk, options.lubelogger);
-  const paperless = new Paperless(db.dir);
+  const lookUps = Object.fromEntries(LOOK_UP_IDS.map((id) => [id, new LookUp(db.dir, id)])) as Record<LookUpId, LookUp>;
   const push = new Push(db, auth, options.push);
-  const services = (): Services => ({ ...links.settings, weather: weather.settings, lubelogger: lubelogger.settings, paperless: paperless.settings });
+  const services = (): Services => ({ ...links.settings, weather: weather.settings, lubelogger: lubelogger.settings, ...Object.fromEntries(LOOK_UP_IDS.map((id) => [id, lookUps[id].settings])) });
   let toldAboutProxy = false;
 
   /** What everybody may ask. A new route belongs in `signedIn`, where it is only for the owner. */
@@ -248,11 +248,15 @@ export function createApp(options: AppOptions): Server {
       if (body.titles !== undefined || body.tags !== undefined) links.change(body);
       if (body.weather !== undefined) weather.change(body.weather);
       if (body.lubelogger !== undefined) await lubelogger.change(body.lubelogger);
-      if (body.paperless !== undefined) await paperless.change(body.paperless);
+      for (const id of LOOK_UP_IDS) if (body[id] !== undefined) await lookUps[id].change(body[id]);
       return services();
     },
     'GET /api/services/places': ({ url }) => weather.places(url.searchParams.get('name') ?? ''),
-    'GET /api/services/documents': ({ url }) => paperless.find(url.searchParams.get('q') ?? ''),
+    'GET /api/services/documents': ({ url }) => {
+      const id = url.searchParams.get('in') ?? 'paperless';
+      if (!Object.hasOwn(lookUps, id)) throw new HttpError(400, 'Nothing can be looked up there');
+      return lookUps[id as LookUpId].find(url.searchParams.get('q') ?? '');
+    },
     'GET /api/calendars': () => calendars.list,
     'POST /api/calendars': async ({ req }) => calendars.change(await readJson(req)),
     'GET /api/appointments': async ({ url }) => {

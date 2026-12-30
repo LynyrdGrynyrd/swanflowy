@@ -101,6 +101,40 @@ withFiles('a ZIP with only deleted lists opens Trash and another device can rest
   expect(await (await other.request.get(server.url + '/api/files/' + ticket.hash)).text()).toBe('ticket');
 });
 
+for (const action of ['checking again', 'reloading']) {
+  withFiles('a shared file stays missing after removing one attachment and ' + action, async ({ app, server }) => {
+    const names = ['hotel.txt', 'train.txt'];
+    const nodes = names.map((name, i) => blankNode('trip' + i, ROOT, 'a' + i, {
+      text: i ? 'Train' : 'Hotel', files: [{ ...ticket, id: 'receipt' + i, name }],
+    }));
+    await openCopies(app, server);
+    await reviewCopy(app, nodes);
+    await confirmCopy(app);
+    const warning = app.locator('.banner[role=alert]');
+    const status = app.locator('.sync');
+    const check = () => warning.getByRole('button', { name: 'Check files again' }).click();
+    await expect(warning).toContainText(/(hotel|train)\.txt/);
+    await expect(status).toHaveAttribute('aria-label', /1 file still missing/);
+    const initial = await warning.innerText();
+    const removed = names.find((name) => initial.includes(name))!;
+    const kept = names.find((name) => name !== removed)!;
+    const remove = (name: string) => app.getByRole('button', { name: 'Remove ' + name });
+    await remove(removed).click();
+    await expect(remove(removed)).toHaveCount(0);
+    if (action === 'checking again') await check();
+    else await app.reload();
+    await expect(remove(kept)).toBeVisible();
+    expect((await app.request.get(server.url + '/api/files/' + ticket.hash)).status()).toBe(404);
+    await expect(warning).toContainText(kept);
+    await expect(status).toHaveAttribute('aria-label', /1 file still missing/);
+    if (action === 'checking again') await expect(app.locator('.toast')).toContainText('still missing');
+    await remove(kept).click();
+    await check();
+    await expect(warning).toHaveCount(0);
+    await synced(app);
+  });
+}
+
 const withRoutes = test.extend({ webkitProfile: 'routes' });
 withRoutes('an offline ZIP restore respects a deletion that only the other device knows about', async ({ app, server, device, browserName }) => {
   await write(app, 'Trip');
