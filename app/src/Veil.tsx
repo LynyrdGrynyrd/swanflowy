@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { Row } from '@swanflowy/core';
 import { outline, useOutlineVersion } from './data/engine.ts';
 import { stops } from './focus.ts';
@@ -53,8 +53,8 @@ export function useFocusIn(box: RefObject<HTMLElement | null>, escape: () => voi
   latest.current = escape;
   // Before anything inside takes the focus. When this one takes the place of another, that one knows where to go back to.
   const [goBack] = useState(() => keepPlace(boxes.at(-1)?.goBack));
-  // Wherever the focus is. What is inside may want the key first.
-  useEffect(() => {
+  // An asynchronously loaded dialog can receive Escape as soon as it is painted.
+  useLayoutEffect(() => {
     const me = { box: box.current!, goBack };
     boxes.push(me);
     const dialog = me.box.matches('[role=dialog]') ? me.box : me.box.querySelector<HTMLElement>('[role=dialog]');

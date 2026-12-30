@@ -79,6 +79,24 @@ test('the menu on a phone is a box like the others: the focus goes in, stays in 
   await expect(phone.getByRole('heading', { name: 'Today', level: 1 })).toBeFocused();
 });
 
+test('Escape works as soon as the date dialog appears', async ({ app }) => {
+  await write(app, 'Trip @2030-05-20');
+  await app.evaluate(() => {
+    // Observe the first render, before a visibility assertion can wait through another frame.
+    const observer = new MutationObserver(() => {
+      const dialog = document.querySelector('[role=dialog][aria-label=Date]');
+      if (!dialog) return;
+      observer.disconnect();
+      document.body.dataset.dateReady = String(dialog.contains(document.activeElement));
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  await app.locator('.row .date').click();
+  await expect(app.locator('body')).toHaveAttribute('data-date-ready', 'true');
+  await expect(app.getByRole('dialog', { name: 'Date' })).toHaveCount(0);
+});
+
 test('who presses twice at once means one thing', async ({ app, device }) => {
   // What the first press opened stays, and the second changes nothing in it: here it would be on a button of the box.
   await write(app, Array.from({ length: 12 }, (_, i) => `    Line ${i + 1} and some more words @2030-05-20`).join('\n'));
