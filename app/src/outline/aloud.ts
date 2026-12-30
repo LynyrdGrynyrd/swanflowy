@@ -1,10 +1,9 @@
 import { deadlineIn, deadlineInWords, describeDue, joinDue, linksWritten, workDate, type Kind, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
-import { isCard, isColumn, isTitle, placeOf, type Place } from '../screen.ts';
+import { isCard, isColumn, isTitle, placeOf } from '../screen.ts';
 import { ui } from '../ui.ts';
 import { isBroken } from './actions.ts';
 import { kindName } from './commands.ts';
-import { nameOf } from './names.ts';
 import { activeSpot, spotOf, type Area } from './spot.ts';
 
 const count = (n: number, what: string) => n > 0 && `${n} ${what}${n > 1 ? 's' : ''}`;
@@ -13,12 +12,6 @@ const count = (n: number, what: string) => n > 0 && `${n} ${what}${n > 1 ? 's' :
 const hasMark = (kind: Kind) => kind === 'todo' || kind === 'idea';
 /** What the text of a bullet is called. The other kinds say it here, so that it is also heard when the caret is elsewhere. */
 export const textName = (kind: Kind) => (kind === 'bullet' || hasMark(kind) ? 'Bullet' : kindName(kind));
-
-const columnName = ({ rows, column }: Place) => {
-  const { row, cells } = rows[0]!;
-  const header = column ? cells[column - 1] : row;
-  return header && outline.get(header.cid)?.text ? nameOf(header.cid) : `column ${column + 1}`;
-};
 
 /** What can be seen of a bullet besides its text, in words. A plain one at the top level has nothing to say. */
 function describe(row: Row): string {
@@ -31,8 +24,8 @@ function describe(row: Row): string {
   return [
     isTitle(row) && 'title of this page',
     isColumn(row) && 'column',
-    place && (place.at ? `row ${place.at + 1}, ${columnName(place)}` : `header of column ${place.column + 1}`),
-    hasMark(node.kind) && kindName(node.kind),
+    place && place.at > 0 && `row ${place.at + 1}`,
+    (hasMark(node.kind) || place && node.kind !== 'bullet') && kindName(node.kind),
     node.done !== null && 'completed',
     due && describeDue(joinDue(due.date, due.repeat)),
     deadline && deadlineInWords(deadline.date),

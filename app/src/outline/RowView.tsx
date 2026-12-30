@@ -41,7 +41,7 @@ export const Check = ({ node }: { node: Node }) => (
 
 export const More = ({ name }: { name: string }) => <button className="more" data-act="menu" tabIndex={-1} aria-label={`Actions for ${name}`}><i /><i /><i /></button>;
 
-export function RowParts({ row, count }: { row: Row; count?: boolean }) {
+export function RowParts({ row, count, cell }: { row: Row; count?: boolean; cell?: { name: string; show: boolean } }) {
   const node = useNode(row.cid);
   if (!node) return null;
   const name = labelOf(row.cid);
@@ -66,7 +66,8 @@ export function RowParts({ row, count }: { row: Row; count?: boolean }) {
       {node.kind === 'todo' && <Check node={node} />}
       {node.kind === 'idea' && <Lightbulb className="idea" size={17} aria-label="Idea" />}
       <div className="body">
-        <Texts row={row} node={node} readOnly={broken} />
+        {cell?.show && <small className="cell-name" aria-hidden>{cell.name}</small>}
+        <Texts row={row} node={node} readOnly={broken} cell={cell?.name} />
         {broken && <p className="hint">The original is in the trash. <button data-act="restore-original">Restore it</button></p>}
         <Files node={node} />
         {count && node.done === null && <NextStep of={row.cid} />}
@@ -77,7 +78,7 @@ export function RowParts({ row, count }: { row: Row; count?: boolean }) {
   );
 }
 
-export function Texts({ row, node, readOnly, title }: { row: Row; node: Node; readOnly?: boolean; title?: boolean }) {
+export function Texts({ row, node, readOnly, title, cell }: { row: Row; node: Node; readOnly?: boolean; title?: boolean; cell?: string }) {
   const editingNote = useStore(ui, (s) => s.editing?.key === row.key && s.editing.field === 'note');
   const day = formatDate(new Date());
   // What was checked in on a day is shown as buttons on its page, and in words in a search.
@@ -85,11 +86,11 @@ export function Texts({ row, node, readOnly, title }: { row: Row; node: Node; re
   return (
     <>
       {isMoments(outline, node.parent) && <small className="written-on">{describeDate(formatDate(new Date(node.created)))}</small>}
-      <Editable field="text" value={node.text} kind={node.kind} name={textName(node.kind)} readOnly={readOnly} day={day} placeholder={title ? 'Untitled' : undefined} />
+      <Editable field="text" value={node.text} kind={node.kind} name={cell ?? textName(node.kind)} readOnly={readOnly} day={day} placeholder={title ? 'Untitled' : undefined} />
       {!title && !row.open && row.hasChildren && outline.isInside(node.parent, NOTES) && <FirstLine of={row.cid} />}
       {isChecks && !title && !editingNote && <DayInWords day={node.id} />}
       {((node.note && !isChecks) || editingNote) && (
-        <Editable field="note" value={node.note} kind="bullet" name="Note" readOnly={readOnly} day={day} placeholder="Note" />
+        <Editable field="note" value={node.note} kind="bullet" name={cell ? `Note for ${cell}` : 'Note'} readOnly={readOnly} day={day} placeholder="Note" />
       )}
     </>
   );

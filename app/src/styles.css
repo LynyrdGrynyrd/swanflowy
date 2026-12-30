@@ -323,6 +323,7 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .cells th { background: var(--panel); }
 .cells th .text { font-weight: 650; }
 .cell { cursor: text; }
+.cell-name { display: none; }
 .cell > .line { max-width: 22rem; padding-left: 9px; padding-right: 26px; }
 .cell:first-child > .line { padding-left: 4px; }
 /* From 0, as elsewhere, long words would not make their column wider. */
@@ -675,6 +676,12 @@ kbd { font: inherit; }
   /* It scrolls to the side, so its columns need not be narrow. */
   .cells table { width: max-content; }
   .cell > .line { max-width: 66vw; }
+  /* The item can scroll out of sight. Its name must not make the column wider. */
+  .body:focus-within > .cell-name {
+    display: block; contain: inline-size; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--soft); font-size: max(14px, .625rem);
+  }
+  .cell .text { scroll-margin-top: 1rem; }
   /* Outside Focus there is only room to turn it off. */
   .shell:not(.quiet) .player > :not(:first-child) { display: none; }
 }
