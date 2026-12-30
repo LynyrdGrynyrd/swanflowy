@@ -25,7 +25,7 @@ function nextId(o: Outline, id: string): string {
 }
 
 /** What is in a copy and not here. What is here stays as it is, so bringing the same copy back twice is harmless. */
-export function fromCopy(o: Outline, json: string) {
+export function fromCopy(o: Outline, json: string, listedFiles?: Set<string>) {
   let copy: { app?: unknown; copy?: unknown; nodes?: unknown };
   try {
     copy = JSON.parse(json) ?? {};
@@ -87,6 +87,8 @@ export function fromCopy(o: Outline, json: string) {
     const texts = renamed.size ? { text: relink(source.text, renamed), note: relink(source.note, renamed) } : {};
     const node = { ...source, ...texts, id, parent: now(source.parent), mirrorOf: source.mirrorOf && now(source.mirrorOf) };
     if (existing) {
+      // A retry can recover a missing-file warning even if the first restore saved only the bullet.
+      for (const { hash } of node.files) listedFiles?.add(hash);
       // A known day may have been started on both devices. Fill only the gaps
       // we saw, and let the server check again before it changes anything.
       if (isShared(id) && node.deleted === null && !inBin(id)) {

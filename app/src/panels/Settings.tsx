@@ -63,7 +63,7 @@ export function SettingsPage() {
         {hasServer && <Backups />}
         <Part title="Copy and export" now={missing ? <Attention /> : hasServer ? undefined : lastCopy}>{() => <Export />}</Part>
         <Part title="Import and restore">{() => <Later load={() => import('./BringOver.tsx')}>{({ BringOver }) => <BringOver hasServer={hasServer} />}</Later>}</Part>
-        {hasServer && <Part title="Other services" now="Calendars, weather, voice…" holds={['Calendars', 'Google', 'Weather', 'Links', 'Voice notes', 'LubeLogger', ...Object.values(LOOK_UPS)]}>{() => <OtherServices />}</Part>}
+        {hasServer && <Part title="Other services" now="Calendars, lookups, weather, voice…" holds={['Calendars', 'Google', 'Weather', 'Links', 'Voice notes', 'LubeLogger', ...Object.values(LOOK_UPS)]}>{() => <OtherServices />}</Part>}
       </Group>
       {hasServer && (
         <Group title="Who can get in">

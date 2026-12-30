@@ -1,6 +1,6 @@
 import { makeAgain, offers } from './again.ts';
 import { applyToRow, isLive, isOffer, newest, sameContent, waitsFor } from './apply.ts';
-import { isMadeAlike, isShared, newId } from './id.ts';
+import { isBlank, isMadeAlike, isReplacement, isShared, newId } from './id.ts';
 import { compareSiblings, isOrder, tiedOrder } from './order.ts';
 import { nodeLink } from './text.ts';
 import { ROOT, type Draft, type FileRef, type Node, type Op, type ScalarField, type SyncRequest, type SyncResponse } from './types.ts';
@@ -34,6 +34,7 @@ export interface Snapshot {
 }
 
 interface UndoEntry {
+  replacements?: Set<string>;
   drafts: Draft[];
   focus: unknown;
   typing?: { id: string; field: string; since: number; last: number };
@@ -337,22 +338,24 @@ export class Outline {
   }
 
   /**
-   * A new tree with its own ids can be written in pieces before it becomes visible to undo, other tabs or sync.
-   * Nothing, even the clock, changes if the transaction is canceled.
+   * Save a new tree or ZIP restore before it becomes visible to undo, other tabs or sync.
+   * A ZIP can also repair files alone. Returns whether there is anything to undo.
    */
-  async runImport(drafts: Draft[], save: (entries: Iterable<Pending>) => Promise<'alone' | 'shared'>): Promise<void> {
-    if (!drafts.length) return;
+  async runImport(drafts: Draft[], save: (entries: Iterable<Pending>) => Promise<'alone' | 'shared'>): Promise<boolean> {
     const change = emptyChange();
     change.saved = await save(this.importEntries(drafts, change.putOps));
     if (change.putOps.length !== drafts.length) throw new Error('The file was not saved in full.');
-    this.remember(drafts, this.perform(drafts, change));
+    if (!drafts.length) return false;
+    const inverse = this.perform(drafts, change);
+    if (inverse.length) this.remember(drafts, inverse);
+    return inverse.length > 0;
   }
 
   private *importEntries(drafts: Draft[], saved: Pending[]) {
     let ts = this.lastTs;
     let n = this.lastN;
     for (const draft of drafts) {
-      if (draft.t !== 'create' || this.view.has(draft.id) || isShared(draft.id)) throw new Error('Expected a new bullet.');
+      if (draft.t !== 'restore' && (draft.t !== 'create' || this.view.has(draft.id) || isShared(draft.id))) throw new Error('Expected a new bullet.');
       ts = Math.max(this.now(), this.lastTs + 1, ts + 1);
       n = Math.max(this.lastN + 1, n + 1, ts);
       const entry = { n, tab: this.tab, op: { ...draft, op: newId(), ts } };
@@ -424,7 +427,9 @@ export class Outline {
       top.typing.last = now;
       return;
     }
-    this.undoStack.push({ drafts: inverse, focus: focus ?? this.focusProbe(), typing });
+    const blanks = drafts.filter((d) => d.t === 'create' && isReplacement(d.id));
+    const replacements = blanks.length ? new Set(blanks.map((d) => d.id)) : undefined;
+    this.undoStack.push({ drafts: inverse, focus: focus ?? this.focusProbe(), typing, replacements });
     if (this.undoStack.length > 500) this.undoStack.shift();
   }
 
@@ -441,7 +446,15 @@ export class Outline {
     const entry = from.pop();
     if (!entry) return undefined;
     const focus = this.focusProbe();
-    to.push({ drafts: this.perform(entry.drafts.flatMap((draft) => this.returning(draft))), focus });
+    const drafts = entry.drafts.flatMap((draft) => {
+      // Another device could have filled the same blank before we undid the deletion.
+      if (entry.replacements?.has(draft.id) && draft.t === 'set' && draft.f === 'deleted' && draft.v !== null) {
+        const cell = this.get(draft.id);
+        if (cell && (!isBlank(cell) || this.children(cell.id).length)) return [];
+      }
+      return this.returning(draft);
+    });
+    to.push({ drafts: this.perform(drafts), focus, replacements: entry.replacements });
     return { focus: entry.focus };
   }
 
@@ -492,6 +505,7 @@ export class Outline {
     const change = saved ?? emptyChange();
     let hidden: Map<string, boolean> | undefined;
     for (const [i, draft] of drafts.entries()) {
+      if (saved && draft.t === 'restore') this.unmade(draft);
       const before = draft.t === 'restore' && draft.purgedAt !== undefined ? this.latest(draft.id) : this.view.get(draft.id);
       if (draft.t === 'move' && this.isInside(draft.parent, draft.id)) continue;
       const entry = saved?.putOps[i];
@@ -505,6 +519,13 @@ export class Outline {
         op = { t: 'move', op: newId(), id: draft.id, parent: draft.parent, order: draft.order, ts: repair.at };
       } else op = entry?.op ?? { ...draft, op: newId(), ts: this.tick() } as Op;
       const after = applyToRow(before, op);
+      // A saved restore may have met another copy during commit. It still has to leave the journal.
+      if (entry) {
+        this.sawOp(entry);
+        this.addPending(entry);
+        this.lastEntry = entry;
+        touched.add(op.id);
+      }
       if (after === before) continue;
       // A child in a deleted list must not acquire a deletion of its own on Undo.
       let inTrash = false;
@@ -516,11 +537,7 @@ export class Outline {
       const undo = repair || inTrash ? null : invert(op, before, after!);
       if (undo) inverse.push(undo);
       this.setView(op.id, after);
-      if (entry) {
-        this.sawOp(entry);
-        this.addPending(entry);
-        this.lastEntry = entry;
-      } else this.enqueue(op, change);
+      if (!entry) this.enqueue(op, change);
       touched.add(op.id);
     }
     if (touched.size) {
@@ -549,11 +566,11 @@ export class Outline {
       if (entry.tab !== this.tab || this.inFlight.has(opId) || this.confirmedElsewhere.has(opId)) continue;
       const prev = entry.op;
       let folded: Op | null = null;
-      // Another device may have made the same day or list. Of two that are made one stays, so what is in it has to be an edit.
+      // Another device may have made the same day, list or replacement cell. Of two that are made one stays, so what is in it has to be an edit.
       // The same goes for what a server gets back that lost something: other devices have that too.
       // And for text that goes on from what another tab wrote: that arrives by itself.
       if (
-        prev.t === 'create' && !prev.again && !isMadeAlike(op.id) &&
+        prev.t === 'create' && !prev.again && !isMadeAlike(op.id) && !isReplacement(op.id) &&
         (op.t === 'text' ? prev.node[op.f] === op.base : op.t === 'set' || op.t === 'file+' || op.t === 'file-')
       ) {
         folded = { ...prev, node: applyToRow(prev.node, op)! };

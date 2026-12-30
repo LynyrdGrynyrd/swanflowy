@@ -29,6 +29,15 @@ export const isPlan = (id: string) => dayPlanned(id) !== null;
 /** Whether two devices can both have made it: also such a line, and a plan. Unlike a list or a day, those go when they are taken back. */
 export const isMadeAlike = (id: string) => isShared(id) || isDay(id.slice(-10));
 
+// An id can already be 64 characters, and a replacement can itself be replaced.
+// FNV-1a keeps the same row and cell on two devices within that limit.
+export function replacementId(row: string, cell: string): string {
+  let key = 0x6c62272e07bb014262b821756295c58dn;
+  for (const c of row + '/' + cell) key = BigInt.asUintN(128, (key ^ BigInt(c.charCodeAt(0))) * 0x1000000000000000000013bn);
+  return 'cell_' + key.toString(36);
+}
+export const isReplacement = (id: string) => id.startsWith('cell_');
+
 export function blankNode(id: string, parent: string, order: string, init: Partial<Node> = {}): Node {
   const now = Date.now();
   return {

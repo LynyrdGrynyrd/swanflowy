@@ -77,6 +77,7 @@ function SyncBadge() {
   return (
     <button className={`icon sync ${kind}`} title={detail} aria-label={detail} onClick={() => void check()}>
       <Icon size={18} />
+      {kind === 'offline' && waiting > 0 && <span aria-hidden="true">{waiting > 99 ? '99+' : waiting}</span>}
     </button>
   );
 }

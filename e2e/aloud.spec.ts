@@ -148,11 +148,13 @@ test('what changes where the caret stays is said once, and nothing while one typ
   await expect.poll(said).toEqual(['Offline. Your edits are kept here and will sync later.']);
   await caretIn(app, 'plants');
   await app.keyboard.type(' in the train');
+  await expect(app.locator('.sync.offline span')).toHaveText('1');
   // It is tried again meanwhile, and that is no news.
   await app.waitForTimeout(2500);
   expect(await said()).toEqual([]);
   await app.context().setOffline(false);
   await expect.poll(said, { timeout: 15_000 }).toEqual(['Everything is synced']);
+  await expect(app.locator('.sync span')).toHaveCount(0);
 });
 
 test('reconnecting announces an attachment that is still only on this device', async ({ app }) => {

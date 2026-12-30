@@ -15,6 +15,8 @@ test('the list of keys fits on a narrow screen, also of one that is enlarged', a
   await page.keyboard.press('ControlOrMeta+/');
   const help = page.getByRole('dialog', { name: 'Keyboard and search help' });
   await expect(help).toBeVisible();
+  await expect(help.getByText('[[recipe', { exact: true })).toBeVisible();
+  await expect(help.getByText('Settings → Other services')).toBeVisible();
   expect(await help.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 });
 
@@ -75,6 +77,24 @@ test('the menu on a phone is a box like the others: the focus goes in, stays in 
   await button.tap();
   await box.getByRole('link', { name: 'Today' }).tap();
   await expect(phone.getByRole('heading', { name: 'Today', level: 1 })).toBeFocused();
+});
+
+test('Escape works as soon as the date dialog appears', async ({ app }) => {
+  await write(app, 'Trip @2030-05-20');
+  await app.evaluate(() => {
+    // Observe the first render, before a visibility assertion can wait through another frame.
+    const observer = new MutationObserver(() => {
+      const dialog = document.querySelector('[role=dialog][aria-label=Date]');
+      if (!dialog) return;
+      observer.disconnect();
+      document.body.dataset.dateReady = String(dialog.contains(document.activeElement));
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  await app.locator('.row .date').click();
+  await expect(app.locator('body')).toHaveAttribute('data-date-ready', 'true');
+  await expect(app.getByRole('dialog', { name: 'Date' })).toHaveCount(0);
 });
 
 test('who presses twice at once means one thing', async ({ app, device }) => {

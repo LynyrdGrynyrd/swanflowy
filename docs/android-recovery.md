@@ -3,10 +3,12 @@
 Use test data on devices you can spare. Keep a copy outside the app before updating. Use APKs signed
 with the same key for an in-place upgrade. Uninstalling clears local data.
 
-1. In the older app create a list with a child and a photo. Let it sync, go offline, edit the child
-   and save a ZIP. Confirm another app can open the ZIP. Record the title and the file you expect.
-2. Install the update over that app. Open it offline, check the edit and photo, then close and reopen
-   it. Update the test server, reconnect and confirm both the edit and the file from a second device.
+1. Start with the previous release. Create a list with a child and a table. Let it sync. Go offline,
+   edit a cell, change the child’s text and add a photo and a timed reminder to it. Save a ZIP.
+   Share it with another app and open it there. Record the cell, file and reminder time you expect.
+2. Force-stop the app and install the update over it. Still offline, open the app twice, force-stopping
+   it between launches. Each time check the cell, open the photo and check the reminder. Update the
+   test server, reconnect and confirm exactly one of each from a second device. Let the reminder ring.
 3. Delete the list and save another ZIP. On a different device use a fresh profile connected to a
    second, empty test server. Go offline, choose this ZIP and cancel. Check that no list was added.
    Choose the same ZIP and select *Restore from ZIP*.
@@ -16,5 +18,18 @@ with the same key for an in-place upgrade. Uninstalling clears local data.
    the app and check that the edits are still waiting. Upgrade the server and repeat step 4.
 
 With TalkBack on, check the list names on *Restore* and *Delete forever*, the announcement after
-restore and where focus lands. With the keyboard open, check that you can edit the restored child,
-move the caret and close the keyboard without losing words. Record the Android and WebView versions.
+restore and where focus lands. In the restored child, compose a word using suggestions, move the caret
+and press Android Back to close the keyboard. Check that the new word is still there. Record the
+Android and WebView versions.
+
+## What runs automatically
+
+On each push, `scripts/try-apk.sh` tests updates from 0.19.0 and the newest release below the candidate.
+It checks the public certificate on recent downloads and signs test copies with a disposable key.
+An emulator saves an offline to-do, updates in place, restarts twice and adds a second to-do. Manual
+and monthly runs also install the original signed APKs for 0.19.0 to 0.19.1 and the latest two releases.
+
+For the recent update, Chromium loads the web files from the two APKs with a simulated Android bridge.
+The test edits a table, adds an attachment and a timed reminder offline, then reopens the updated app
+twice. After reconnecting it checks the rows and file contents on a second device. The steps above
+cover the real keyboard, notification, share sheet and TalkBack on a phone.

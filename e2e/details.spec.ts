@@ -181,10 +181,10 @@ test('settings: nothing moves when the server answers, also with large text', as
     await part(phone, 'Other services');
     await phone.getByRole('heading', { name: 'LubeLogger' }).waitFor();
     const deviceSettings = ['Like the device', 'Off', 'Off']; // Appearance, Reminders, Draft recovery.
-    await expect(values.filter({ hasText: /./ })).toHaveText([...deviceSettings, 'Calendars, weather, voice…']);
+    await expect(values.filter({ hasText: /./ })).toHaveText([...deviceSettings, 'Calendars, lookups, weather, voice…']);
     const before = await rows();
     answer();
-    await expect(values).toHaveText([...deviceSettings, 'On one disk', 'Calendars, weather, voice…', names.join(', '), 'Off', 'Off', 'On', 'Off', 'Off', 'Off', 'Off', 'Off', 'Password']);
+    await expect(values).toHaveText([...deviceSettings, 'On one disk', 'Calendars, lookups, weather, voice…', names.join(', '), 'Off', 'Off', 'On', 'Off', 'Off', 'Off', 'Off', 'Off', 'Password']);
     expect(await rows()).toEqual(before);
   }
   expect(await phone.locator('.settings').getByRole('heading', { level: 2 }).allTextContents()).toEqual(['This device', 'Your data', 'Who can get in']);

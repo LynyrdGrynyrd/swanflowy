@@ -441,11 +441,38 @@ test('on a phone: the buttons go from cell to cell, and a wide table scrolls by 
 
 test('what is heard in a table', async ({ app }) => {
   await food(app);
-  const about = () => app.evaluate(() => document.getElementById(document.activeElement!.getAttribute('aria-describedby') ?? '')?.textContent ?? '');
-  for (const [text, heard] of [['Food', 'table'], ['Price', 'header of column 2'], ['Bread', 'row 2, What'], ['3', 'row 2, Price']] as const) {
+  for (const [text, name, about] of [['Food', 'Bullet', 'table'], ['Price', 'Header of column 2', ''], ['Bread', 'Bread · What', 'row 2'], ['3', 'Bread · Price', 'row 2']] as const) {
     await caretIn(app, text);
-    expect(await about()).toBe(heard);
+    const field = bullet(app, text).getByRole('textbox');
+    await expect(field).toHaveAccessibleName(name);
+    await expect(field).toHaveAccessibleDescription(about);
   }
+  // Names follow the row and column, even if their titles are cleared.
+  const price = bullet(app, '3').getByRole('textbox');
+  await bullet(app, 'Bread').locator('.text').fill('Roll');
+  await expect(price).toHaveAccessibleName('Roll · Price');
+  await bullet(app, 'Roll').locator('.text').fill('');
+  await bullet(app, 'Price').locator('.text').fill('');
+  await expect(price).toHaveAccessibleName('Row 2 · Column 2');
+});
+
+test('the item and column stay in view while editing across a narrow table', async ({ device }) => {
+  const app = await device({ viewport: { width: 320, height: 720 } });
+  await food(app);
+  await app.evaluate(() => document.documentElement.style.setProperty('--size', '32px'));
+  await caretIn(app, 'Bread');
+  await press(app, 'Tab', 'Tab');
+  await expect(bullet(app, 'Bread')).not.toBeInViewport();
+  const context = app.locator('.cells .cell-name:visible');
+  await expect(context).toHaveText('Bread · Where');
+  await expect(context).toBeInViewport({ ratio: 0.99 });
+  expect(await context.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(app.getByRole('textbox', { name: 'Bread · Where' })).toBeFocused();
+  await press(app, 'Shift+Tab', 'Enter');
+  await expect(context).toHaveText('Milk · Price');
+  await expect(context).toBeInViewport({ ratio: 0.99 });
+  await expect(app.getByRole('textbox', { name: 'Milk · Price' })).toBeFocused();
+  expect(await app.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test('nothing is lost where a table ends, and in what is hidden', async ({ app }) => {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addColumn, cellAt, fromCopy, fromOpml, fromText, insertTrees, layout, mirror, moveTo, outdent, Outline, remove, removeColumn, ROOT, setDone, swapColumns, toCopy, toList, toOpml, toPage, toText, type Draft,
+  addColumn, cellAt, fromCopy, fromOpml, fromText, insertTrees, layout, mirror, moveTo, outdent, Outline, remove, removeColumn, restore, ROOT, setDone, swapColumns, toCopy, toList, toOpml, toPage, toText, type Draft,
 } from '../src/index.ts';
+import { MemoryServer, settle } from './memory-server.ts';
 
 /** A table called Food, with a row that is one cell short. */
 function food() {
@@ -59,6 +60,60 @@ describe('tables', () => {
     expect(cells()).toHaveLength(2);
     o.undo();
     expect(cells()[2]).toEqual(['Milk', '', '', 'b']);
+  });
+
+  it.each([false, true])('keeps one place when two devices clear the same price (reverse: %s)', (reverse) => {
+    const { o: a, id } = food();
+    const b = new Outline(), reader = new Outline(), server = new MemoryServer();
+    const row = id('Bread'), price = id('3');
+    const cells = (o: Outline) => o.children(row).map((c) => o.get(c)!.text);
+    settle(a, server);
+    settle(b, server);
+    for (const o of [a, b]) o.run(remove(o, [price]));
+    const order = reverse ? [b, a] : [a, b];
+    for (const o of [...order, order[0]!, reader]) settle(o, server);
+    for (const o of [a, b, reader]) expect(cells(o)).toEqual(['', 'Bakery']);
+  });
+
+  it.each([false, true])('keeps writing in the replacement if another device moves the same cell (reverse: %s)', (reverse) => {
+    const { o: a, id } = food();
+    const b = new Outline(), reader = new Outline(), server = new MemoryServer();
+    const row = id('Bread'), price = id('3');
+    settle(a, server);
+    settle(b, server);
+    a.run(moveTo(a, [price], ROOT, null));
+    b.run(remove(b, [price]));
+    b.run([{ t: 'text', id: b.children(row)[0]!, f: 'text', base: '', v: '4' }]);
+    for (const o of reverse ? [b, a, b, reader] : [a, b, a, reader]) settle(o, server);
+    for (const o of [a, b, reader]) expect(o.children(row).map((c) => o.get(c)!.text)).toEqual(['4', 'Bakery']);
+  });
+
+  it('keeps what the other device wrote when undoing the deletion that made the blank', () => {
+    const { o: a, id } = food();
+    const b = new Outline(), reader = new Outline(), server = new MemoryServer();
+    const row = id('Bread'), price = id('3');
+    settle(a, server);
+    settle(b, server);
+    for (const o of [a, b]) o.run(remove(o, [price]));
+    b.run([{ t: 'text', id: b.children(row)[0]!, f: 'text', base: '', v: '4' }]);
+    for (const o of [a, b, a]) settle(o, server);
+    a.undo();
+    for (const o of [a, reader]) settle(o, server);
+    expect(reader.children(row).map((c) => reader.get(c)!.text)).toEqual(['3', '4', 'Bakery']);
+  });
+
+  it('leaves separate blanks after undo, restoring from Trash and clearing an adjacent cell', () => {
+    const { o, id, cells } = food();
+    const row = id('Bread'), price = id('3');
+    o.run(remove(o, [price]));
+    o.undo();
+    expect(cells()[1]).toEqual(['Bread', '3', 'Bakery']);
+    o.run(remove(o, [price]));
+    expect(cells()[1]).toEqual(['Bread', '', 'Bakery']);
+    o.run(restore(o, price));
+    expect(cells()[1]).toEqual(['Bread', '3', '', 'Bakery']);
+    o.run(remove(o, [price, o.children(row)[1]!]));
+    expect(cells()[1]).toEqual(['Bread', '', '', 'Bakery']);
   });
 
   it('do the same for a row that is mirrored into one', () => {
