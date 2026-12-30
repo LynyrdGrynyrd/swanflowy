@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Ellipsis, X } from 'lucide-react';
-import { blankNode, CHECK_INS, describeMoment, findingBullets, indexing, JOURNAL, LIST_FOR, MOMENTS, respelling, ROOT, searchOf, type FileRef, type Node } from '@swanflowy/core';
+import { Ellipsis } from 'lucide-react';
+import { blankNode, CHECK_INS, describeMoment, findingBullets, indexing, JOURNAL, LIST_FOR, MOMENTS, respelling, ROOT, searchOf, type Node } from '@swanflowy/core';
 import { go, openBullet, placeFor, reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
-import { useFileUrl } from '../data/files.ts';
 import { commandsFor, FIRST, type Command } from '../outline/commands.ts';
 import { labelOf, nameOf, pathOf } from '../outline/names.ts';
 import { mirrorTo, moveInto } from '../outline/place.ts';
@@ -14,7 +13,6 @@ import { focusLater, isTitle, selectedRows, suggest } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { said, ui, type PickerRequest } from '../ui.ts';
 import { useRowOf, Veil } from '../Veil.tsx';
-import { pinch } from './pinch.ts';
 
 /**
  * Keeps a floating box inside the part of the screen that the keyboard leaves free. With `cover` it may lie over the
@@ -238,25 +236,6 @@ export function Picker() {
           {!found.length && <p>{busy ? 'Searching…' : 'No bullet has that name.'}</p>}
         </div>
       </div>
-    </Veil>
-  );
-}
-
-/** A picture over the whole screen. Two fingers make it larger, and a tap anywhere closes it. */
-export function Enlarged() {
-  const file = useStore(ui, (s) => s.picture);
-  return file && <Large file={file} />;
-}
-
-function Large({ file }: { file: FileRef }) {
-  const { url, error } = useFileUrl(file);
-  const close = () => ui.set({ picture: null });
-  return (
-    <Veil close={close}>
-      <figure className="enlarged" ref={pinch} role="dialog" aria-label={file.name} onClick={close}>
-        {url ? <img src={url} alt={file.name} /> : <span>{error ?? 'Loading…'}</span>}
-        <button aria-label="Close" autoFocus><X size={20} /></button>
-      </figure>
     </Veil>
   );
 }
