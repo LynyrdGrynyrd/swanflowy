@@ -69,7 +69,7 @@ function Fields({ bullet }: { bullet: string }) {
   const form = useRef<HTMLFormElement>(null);
 
   // Null while checking, undefined for a new event.
-  const [retry, setRetry] = useState<string | null>(null);
+  const [retry, setRetry] = useState<string | null | undefined>(null);
   useEffect(() => {
     if (sending.has(bullet)) setRetry(undefined);
     else void disk.getMeta<string>(keyOf(bullet)).then(setRetry, () => setRetry(undefined));
