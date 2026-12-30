@@ -412,6 +412,26 @@ for (const by of ['a mouse', 'a finger']) test(`an answer that comes while a lin
   }
 });
 
+test('a pasted search on an older server only asks Paperless once, even with other apps remembered', async ({ app }) => {
+  await write(app, 'Cook');
+  await app.evaluate(() => {
+    for (const id of ['paperless', 'mealie']) localStorage.setItem('swanflowy.' + id, 'yes');
+  });
+  // Before 0.25 the server ignores "in" and always answers with documents.
+  await app.route('**/api/services', (route) => route.fulfill({ json: { paperless: { url: 'https://papers.example.com' } } }));
+  const asked: string[] = [];
+  await app.route('**/api/services/documents?*', (route) => {
+    asked.push(new URL(route.request().url()).searchParams.get('in')!);
+    return route.fulfill({ json: [{ title: 'Car insurance', url: 'https://papers.example.com/1' }] });
+  });
+  await app.keyboard.insertText(' [[insurance');
+  await suggestions(app).filter({ hasText: 'in Paperless, Mealie' }).click();
+  await expect(suggestions(app)).toHaveText(['Car insurancePaperless']);
+  expect(asked).toEqual(['paperless']);
+  await expect(app.locator('.toast')).toContainText('Mealie');
+  await expectOutline(app, 'Cook [[insurance');
+});
+
 test('with a server that knows nothing of Paperless, there is no such part and no such line', async ({ app, server }) => {
   await app.evaluate(() => localStorage.setItem('swanflowy.paperless', 'yes'));
   let release!: () => void;

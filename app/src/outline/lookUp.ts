@@ -1,5 +1,6 @@
-import { describeMoment, link, LOOK_UPS, parseDate, type FoundThing, type LookUpId } from '@swanflowy/core';
+import { describeMoment, link, LOOK_UPS, parseDate, type FoundThing, type LookUpId, type Services } from '@swanflowy/core';
 import { api, outline } from '../data/engine.ts';
+import { rememberLookUps } from '../lookups.ts';
 import { suggest, type Suggestion } from '../screen.ts';
 import { toast } from '../ui.ts';
 import { caretIn } from './caret.ts';
@@ -27,8 +28,22 @@ export async function lookUp({ row, field }: Spot, before: string, words: string
   if (suggest.get().items.length || isOver()) return;
   suggest.set({ index: 0 });
   show();
+  // A pasted query can skip the refresh at "[[". Older servers ignore "in" and would send every query to Paperless.
+  let services: Promise<Services> | undefined;
+  const find = async (id: LookUpId) => {
+    if (id !== 'paperless') {
+      services ??= api.json<Services>('/api/services', { timeout: 5000 }).then((now) => {
+        rememberLookUps(now);
+        return now;
+      });
+      const now = await services;
+      if (suggest.get().items !== items || isOver()) return [];
+      if (!now[id]?.url) throw new Error(`${LOOK_UPS[id]} is no longer connected to this server.`);
+    }
+    return api.json<FoundThing[]>(`/api/services/documents?${new URLSearchParams({ in: id, q: words.slice(0, 500) })}`);
+  };
   await Promise.all(apps.map(async (id) => {
-    const answer = await api.json<FoundThing[]>(`/api/services/documents?${new URLSearchParams({ in: id, q: words.slice(0, 500) })}`).catch((error: Error) => error);
+    const answer = await find(id).catch((error: Error) => error);
     if (suggest.get().items !== items) return;
     if (isOver()) return suggest.set({ items: [] });
     waiting.delete(id);
