@@ -18,7 +18,7 @@ export function useNode(id: string): Node | undefined {
   return useSyncExternalStore(subscribe, () => outline.get(id));
 }
 
-const same = (a: { row: Row; look: string }, b: { row: Row; look: string }) =>
+const same = (a: { row: Row; look?: string }, b: { row: Row; look?: string }) =>
   a.look === b.look && a.row.key === b.row.key && a.row.cid === b.row.cid && a.row.depth === b.row.depth &&
   a.row.hasChildren === b.row.hasChildren && a.row.open === b.row.open && a.row.loop === b.row.loop && a.row.view === b.row.view;
 
@@ -41,7 +41,22 @@ export const Check = ({ node }: { node: Node }) => (
 
 export const More = ({ name }: { name: string }) => <button className="more" data-act="menu" tabIndex={-1} aria-label={`Actions for ${name}`}><i /><i /><i /></button>;
 
-export function RowParts({ row, count, cell }: { row: Row; count?: boolean; cell?: { name: string; show: boolean } }) {
+interface Parts {
+  row: Row;
+  count?: boolean;
+  cell?: { name: string; show: boolean };
+}
+
+// Pasting and Undo place the caret again. Keep the editors of the other cards and cells
+// unless the tree changed too, which can affect a child count or a mirrored row.
+const Kept = memo(RowParts, (a, b) =>
+  a.tree === b.tree && same(a, b) && a.count === b.count && a.cell?.name === b.cell?.name && a.cell?.show === b.cell?.show);
+
+export function GridParts(props: Parts) {
+  return <Kept {...props} tree={outline.treeVersion} />;
+}
+
+function RowParts({ row, count, cell }: Parts & { tree?: number }) {
   const node = useNode(row.cid);
   if (!node) return null;
   const name = labelOf(row.cid);

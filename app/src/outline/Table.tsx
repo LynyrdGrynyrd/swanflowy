@@ -3,7 +3,7 @@ import type { Row } from '@swanflowy/core';
 import { live, widthOf, type Place } from '../screen.ts';
 import { addChild, goToCell, insertColumn } from './actions.ts';
 import { nameOf } from './names.ts';
-import { RowParts, useNode } from './RowView.tsx';
+import { GridParts, useNode } from './RowView.tsx';
 
 /** A change to the first cell or the heading also changes what the other cells are called. */
 function Contents({ rows, at, column, cell }: Place & { cell: Row }) {
@@ -13,7 +13,7 @@ function Contents({ rows, at, column, cell }: Place & { cell: Row }) {
   const what = item?.text.trim() ? nameOf(item.id) : `Row ${at + 1}`;
   const where = heading?.text.trim() ? nameOf(heading.id) : `Column ${column + 1}`;
   const name = at ? `${what} · ${where}` : `Header of column ${column + 1}`;
-  return <RowParts row={{ ...cell, hasChildren: false }} count={column > 0} cell={{ name, show: at > 0 && column > 0 }} />;
+  return <GridParts row={{ ...cell, hasChildren: false }} count={column > 0} cell={{ name, show: at > 0 && column > 0 }} />;
 }
 
 /** A bullet's children as rows. The text of a row is its first cell, and what is in it are the others. The first row is the header. */

@@ -3,7 +3,7 @@ import type { Row } from '@swanflowy/core';
 import { live } from '../screen.ts';
 import { addChild } from './actions.ts';
 import { nameOf } from './names.ts';
-import { RowParts, useNode } from './RowView.tsx';
+import { GridParts, useNode } from './RowView.tsx';
 
 /** Its name says in which column a card is. */
 function Column({ row, children }: { row: Row; children: React.ReactNode }) {
@@ -19,12 +19,12 @@ export function Board({ row, cid, lookOf }: { row: Row | null; cid: string; look
       {columns.map(({ row: column, cards }) => (
         <Column key={column.key} row={column}>
           <div className={`row column-title${lookOf(column)}`} data-key={column.key}>
-            <RowParts row={{ ...column, hasChildren: false }} />
+            <GridParts row={{ ...column, hasChildren: false }} />
           </div>
           <div className="cards">
             {cards.map((card) => (
               <div className={`row card${lookOf(card)}`} key={card.key} data-key={card.key}>
-                <RowParts row={card} count />
+                <GridParts row={card} count />
               </div>
             ))}
           </div>
