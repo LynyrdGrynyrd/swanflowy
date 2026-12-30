@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Starts the Android app on an emulator, with a network and without one, then updates an older app with an unsynced to-do.
+# Starts the Android app on an emulator, with a network and without one, then upgrades older apps offline.
 # What makes the app small can take out a class that is only looked up by its name. Such an app builds, passes the unit tests,
 # and closes when it is opened.
 #
 # It takes what `./gradlew assembleRelease` made without the signing key, and signs it with one that is thrown away. Needs
 # Java, Python 3, the Android SDK (ANDROID_HOME) and a machine with KVM. The first time it downloads an Android of 2 GB.
-# To also try a published update, set TEST_SIGNED_UPDATE to the absolute path of its downloaded APK.
+# The app and server must be built, and Playwright Chromium installed, as for the browser tests.
+# To also try a published update and the two latest releases, set TEST_SIGNED_UPDATE to the absolute path of a published APK.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 apk=app/android/app/build/outputs/apk/release/app-release-unsigned.apk
@@ -95,50 +96,87 @@ keyboard_open() {
   state=$(adb shell dumpsys input_method) || return 1
   grep -Fq 'packageName=app.swanflowy' <<< "$state" && grep -Eq '(mInputShown|mIsInputViewShown)=true' <<< "$state"
 }
+# The same numbering as app/android/app/build.gradle.
+version_code() { awk -F. '{print ($1 * 100 + $2) * 100 + $3}' <<< "$1"; }
 upgrade() {
+  local before=$3 task=$4 after=${5:-} code
   # Start this trial from scratch. Only the in-place update below may follow the edit.
   adb uninstall app.swanflowy
   adb install "$1"
-  [ "$(version)" = 1900 ] || stop 'Expected 0.19.0'
-  start '0.19.0 without a network'
+  [ "$(version)" = "$(version_code "$before")" ] || stop "Expected $before"
+  start "$before without a network"
   tap "$welcome"
   wait_for 60 'Today' shows_words 'Add to-do'
   tap 'Add to-do'
   wait_for 60 'the keyboard for Quick add' keyboard_open
-  adb shell input text "$3"
+  adb shell input text "$task"
   adb shell input keyevent KEYCODE_ENTER
   # Quick add stays open for a second task. Check the first one on Today, then after a cold start.
   adb shell input keyevent KEYCODE_ESCAPE
-  wait_for 60 'the saved to-do' shows_words "$3"
-  start 'the to-do after restarting 0.19.0' "$3"
+  wait_for 60 'the saved to-do' shows_words "$task"
+  start "the to-do after restarting $before" "$task"
 
+  adb shell am force-stop app.swanflowy
   adb install -r "$2"
-  local code
   code=$(version)
-  [ "$code" -gt 1900 ] || stop 'The app was not updated'
+  [ "$code" -gt "$(version_code "$before")" ] || stop "The app was not updated from $before"
+  if [ -n "$after" ]; then
+    [ "$code" = "$(version_code "$after")" ] || stop "Expected $after after updating"
+  fi
   is_offline || stop 'The network came back'
-  start "the to-do after updating to $code offline" "$3"
-  start 'the to-do after restarting the updated app' "$3"
+  start "the to-do after updating to $code offline" "$task"
+  start 'the to-do after restarting the updated app' "$task"
   tap 'Add to-do'
   wait_for 60 'the keyboard after updating' keyboard_open
-  adb shell input text "Fresh$3"
+  adb shell input text "Fresh$task"
   adb shell input keyevent KEYCODE_ENTER
   adb shell input keyevent KEYCODE_ESCAPE
-  wait_for 60 'a new to-do while still offline' shows_words "Fresh$3"
-  start 'the new to-do after restarting' "Fresh$3"
+  wait_for 60 'a new to-do while still offline' shows_words "Fresh$task"
+  start 'the new to-do after restarting' "Fresh$task"
   is_offline || stop 'The network came back'
 }
 
-# A known version of the phone app, before the changes being tested.
-curl -fsSL --retry 2 --max-time 90 -o "$temp/old.apk" https://github.com/LynyrdGrynyrd/swanflowy/releases/download/v0.19.0/swanflowy-0.19.0.apk
+# When the candidate is already out, start one release earlier. Exclude prereleases and newer versions.
+repository=https://github.com/LynyrdGrynyrd/swanflowy
+releases=$(git ls-remote --tags --refs "$repository.git" 'v*' | sed -nE 's|.*/v([0-9]+\.[0-9]+\.[0-9]+)$|\1|p' | sort -V)
+candidate=$(node -p "require('./package.json').version")
+previous=$(printf '%s\n' "$releases" "$candidate" | sort -Vu | awk -v target="$candidate" '$0 == target {print last} {last=$0}')
+[ -n "$previous" ] || stop "No published version before $candidate"
+
+# As in scripts/publish.sh, check the public certificate before using a downloaded app.
+published() {
+  local file=$temp/$1.apk
+  if [ -f "$file" ]; then return; fi
+  curl -fsSL --retry 2 --max-time 90 -o "$file" "$repository/releases/download/v$1/swanflowy-$1.apk"
+  "$signer" verify --print-certs "$file" | grep -F 'certificate SHA-256 digest: ae021b3819c2056bef3e2b9934bc52d18b389de11bd57ae2b893cde575a97435'
+}
+published "$previous"
+if [ -n "${TEST_SIGNED_UPDATE:-}" ]; then
+  latest=$(tail -n 1 <<< "$releases")
+  earlier=$(tail -n 2 <<< "$releases" | head -n 1)
+  published "$earlier"
+  published "$latest"
+fi
+
+# Keep the long jump from 0.19.0 as well.
+curl -fsSL --retry 2 --max-time 90 -o "$temp/old.apk" "$repository/releases/download/v0.19.0/swanflowy-0.19.0.apk"
 echo "ef9cae720f2c9cf962256557b78fadb0b8f343438174c8d7ba4a1553fbe89c8f  $temp/old.apk" | sha256sum --check
 
 keytool -genkeypair -keystore "$temp/key.jks" -storetype PKCS12 -storepass throwaway -alias test -keyalg RSA -dname CN=Test
-"$signer" sign --ks "$temp/key.jks" --ks-pass pass:throwaway --out "$temp/app.apk" "$apk"
-"$signer" verify "$temp/app.apk"
 # Only the test copies use this key. Android requires the same signer on both sides of an update.
-"$signer" sign --ks "$temp/key.jks" --ks-pass pass:throwaway --out "$temp/test-old.apk" "$temp/old.apk"
-"$signer" verify "$temp/test-old.apk"
+test_copy() {
+  "$signer" sign --ks "$temp/key.jks" --ks-pass pass:throwaway --out "$temp/$2.apk" "$1"
+  "$signer" verify "$temp/$2.apk"
+}
+test_copy "$apk" app
+test_copy "$temp/old.apk" test-old
+test_copy "$temp/$previous.apk" test-previous
+
+# Exercise the two bundled apps with the same storage and a second device, before starting the emulator.
+echo "Checking offline edits from $previous to $candidate"
+unzip -q "$temp/test-previous.apk" 'assets/public/*' -d "$temp/before"
+unzip -q "$temp/app.apk" 'assets/public/*' -d "$temp/after"
+APK_UPGRADE="$temp" npm run e2e -- firstday.spec.ts -g 'an APK update'
 
 if [ ! -x "$ANDROID_HOME/emulator/emulator" ] || [ ! -d "$ANDROID_HOME/${image//;//}" ]; then
   # Says yes to the licenses.
@@ -163,6 +201,8 @@ adb shell cmd connectivity airplane-mode enable
 wait_for 60 'the network to be gone' is_offline
 start 'without a network'
 if [ -n "${TEST_SIGNED_UPDATE:-}" ]; then
-  upgrade "$temp/old.apk" "$TEST_SIGNED_UPDATE" HazelOrchard
+  upgrade "$temp/old.apk" "$TEST_SIGNED_UPDATE" 0.19.0 HazelOrchard
+  upgrade "$temp/$earlier.apk" "$temp/$latest.apk" "$earlier" ApricotBasket "$latest"
 fi
-upgrade "$temp/test-old.apk" "$temp/app.apk" CiderParcel
+upgrade "$temp/test-old.apk" "$temp/app.apk" 0.19.0 CiderParcel "$candidate"
+upgrade "$temp/test-previous.apk" "$temp/app.apk" "$previous" CherryGrove "$candidate"

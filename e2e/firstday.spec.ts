@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { devices } from '@playwright/test';
-import { bullet, caretIn, day, expect, expectOutline, focusedText, outlineOf, PASSWORD, pasteFiles, synced, test, withFiles, write } from './fixtures.ts';
+import { Outline } from '@swanflowy/core';
+import { bullet, caretIn, day, exchange, expect, expectOutline, focusedText, menu, outlineOf, PASSWORD, pasteFiles, synced, test, withFiles, write } from './fixtures.ts';
 
 // What people ran into who used it for the first time, and what went wrong on a bad day.
 
@@ -400,6 +402,84 @@ test('the phone says when it may know less than the server, and keeps a â€œDoneâ
   await caretIn(phone, 'Medicine');
   await phone.keyboard.type('!');
   await expect.poll(last).toMatchObject({ unsent: true, behind: true });
+  await context.unrouteAll({ behavior: 'ignoreErrors' });
+  await context.close();
+});
+
+// scripts/try-apk.sh extracts the exact WebView assets on either side of the in-place install.
+const apks = process.env.APK_UPGRADE;
+if (apks) test('an APK update keeps an offline table edit, file and reminder across two restarts', async ({ app, server, browser }) => {
+  test.slow();
+  await write(app, 'Groceries\n  Item\n    Count\n  Apples\n    1\nErrands');
+  await menu(app, 'Groceries', 'Show as table');
+  await synced(app);
+
+  // The phone always has its own files, even when it cannot reach the server.
+  const context = await browser.newContext({ ...devices['Pixel 7'], serviceWorkers: 'block' });
+  await context.addInitScript(madeUpAndroid);
+  let version = 'before';
+  let offline = false;
+  await context.route('https://localhost/**', async (route) => {
+    const { pathname, search } = new URL(route.request().url());
+    if (pathname.startsWith('/api/')) {
+      if (offline) return route.abort();
+      return route.fulfill({ response: await route.fetch({ url: server.url + pathname + search }) });
+    }
+    return route.fulfill({ path: join(apks, version, 'assets/public', pathname === '/' ? 'index.html' : pathname) });
+  });
+  const start = async () => {
+    const page = await context.newPage();
+    await page.goto('https://localhost/#/');
+    return page;
+  };
+  let phone = await start();
+  await phone.getByLabel('Server address').fill('localhost');
+  await phone.getByRole('button', { name: 'Continue' }).click();
+  await phone.getByLabel('Password').fill(PASSWORD);
+  await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
+  const cells = ['Item', 'Count', 'Apples'];
+  await expect(phone.locator('.cell .text')).toHaveText([...cells, '1']);
+  await synced(phone);
+
+  offline = true;
+  await caretIn(phone, '1');
+  await phone.keyboard.type('2');
+  await caretIn(phone, 'Errands');
+  await phone.keyboard.press('Enter');
+  const at = day(1) + ' 09:00';
+  await phone.keyboard.type('Collect order @' + at);
+  await pasteFiles(phone, 'order.txt');
+  const reminder = { title: 'Collect order', at };
+  const saved = async () => {
+    await expect(phone.locator('.cell .text')).toHaveText([...cells, '12']);
+    await expect(phone.locator('.attachment')).toHaveText([/order\.txt/]);
+    await expect.poll(async () => (await handedOver(phone)).at(-1)).toMatchObject({ reminders: [reminder], unsent: true });
+  };
+  await saved();
+
+  for (let i = 0; i < 2; i++) {
+    await phone.close();
+    version = 'after';
+    phone = await start();
+    await saved();
+  }
+  await expect(app.locator('.cell .text')).toHaveText([...cells, '1']);
+  await expect(app.locator('.attachment')).toHaveCount(0);
+
+  offline = false;
+  await phone.evaluate(() => dispatchEvent(new Event('online')));
+  await synced(phone);
+  await expect.poll(async () => (await handedOver(phone)).at(-1)).toMatchObject({ reminders: [reminder], unsent: false });
+  await expect(app.locator('.cell .text')).toHaveText([...cells, '12']);
+  await expect(app.locator('.attachment')).toHaveText([/order\.txt/]);
+  const copy = new Outline();
+  await exchange(copy, app, server);
+  const rows = [...copy.walk()];
+  expect(rows.map((r) => r.text)).toEqual(['Groceries', ...cells, '12', 'Errands', 'Collect order @' + at]);
+  expect(rows.flatMap((r) => r.files)).toMatchObject([{ name: 'order.txt' }]);
+  const file = rows.at(-1)!.files[0]!;
+  expect(await (await app.request.get(server.url + '/api/files/' + file.hash)).text()).toBe('milk');
+  // The long poll for the next edit is still waiting.
   await context.unrouteAll({ behavior: 'ignoreErrors' });
   await context.close();
 });

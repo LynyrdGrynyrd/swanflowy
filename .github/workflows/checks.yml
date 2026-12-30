@@ -75,7 +75,8 @@ jobs:
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 21, cache: gradle }
       - run: npm ci
-      - run: npm run build -w app
+      - run: npm run build
+      - run: npx playwright install --only-shell chromium
       - run: npx cap sync android
         working-directory: app
       # Without the signing key, which only the owner has: no phone would take this as an update.
@@ -88,13 +89,13 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Fetch the published 0.19.1 for a signed upgrade check
-        # The candidate is tested on every push. Also replay the published pair on manual and monthly runs.
+        # Also replay 0.19.0 → 0.19.1 and the two latest published APKs on manual and monthly runs.
         if: github.event_name != 'push'
         run: |
           curl -fsSL --retry 2 --max-time 90 -o "$RUNNER_TEMP/published.apk" https://github.com/LynyrdGrynyrd/swanflowy/releases/download/v0.19.1/swanflowy-0.19.1.apk
           echo "427b34136fcf5b941302dcfa562992724c9d6110fba01ec8675a4c69b952c5d9  $RUNNER_TEMP/published.apk" | sha256sum --check
           echo "TEST_SIGNED_UPDATE=$RUNNER_TEMP/published.apk" >> "$GITHUB_ENV"
-      - name: It starts on an emulator and keeps an offline to-do through an update
+      - name: Offline edits survive recent and older Android updates
         run: scripts/try-apk.sh
 
   install:
