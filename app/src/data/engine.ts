@@ -4,6 +4,7 @@ import { createStore } from '../store.ts';
 import { Api, ApiError, deviceName, isNative, messageOf } from './api.ts';
 import { Disk } from './disk.ts';
 import { Drafts } from './drafts.ts';
+import { handover } from './handover.ts';
 import { left } from './left.ts';
 
 export type SyncState =
@@ -167,7 +168,7 @@ export async function openEngine(onEdit: () => void): Promise<void> {
 const untilClosed = new Promise<never>(() => {});
 /** Only for the synchronous change from outline.adopt. New edits always go to disk. */
 let adopting: ((entry: Pending) => boolean) | undefined;
-function adopt(isGone: (tab: string) => boolean, needsWrite = (_: Pending) => true) {
+function adopt(isGone: (tab: string) => boolean, needsWrite: (entry: Pending) => boolean) {
   adopting = needsWrite;
   try {
     outline.adopt(isGone);
@@ -218,16 +219,10 @@ async function adoptClosedTabs(when: 'startup' | 'before' | 'after') {
   }
   if (!gone.size) return;
 
-  // Read after taking ownership. A lost message can leave the disk ahead, while
-  // a write interrupted on close can leave the message ahead. Keep the newer edit.
-  const saved = new Map<string, Pending>();
-  for (const p of await disk.journal()) if (gone.has(p.tab)) saved.set(p.op.op, p);
-  // What the page left behind is not in there yet. Now that it is ours, it gets there.
-  outline.importPending([...saved.values(), ...left().filter((p) => gone.has(p.tab))]);
-  adopt((tab) => gone.has(tab), ({ n, op }) => {
-    const was = saved.get(op.op);
-    return !was || !held.has(was.tab) || was.n !== n || JSON.stringify(was.op) !== JSON.stringify(op);
-  });
+  // Read only after taking ownership. The writer could have closed with one more edit.
+  const { entries, needsWrite } = handover(gone, held, await disk.journal(), left());
+  outline.importPending(entries);
+  adopt((tab) => gone.has(tab), needsWrite);
   return true;
 }
 const answers = new Set<string>();
