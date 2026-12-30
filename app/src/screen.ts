@@ -120,9 +120,13 @@ let wanted: FocusTarget | null = null;
 
 export function focusLater(target: FocusTarget) {
   // Only the outline has a caret to place.
-  if (ui.get().page !== 'outline') return;
+  const { page, editing, refocus } = ui.get();
+  if (page !== 'outline') return;
   wanted = target;
-  redraw();
+  // A different editor may have to be drawn first. A search can also have new matches to keep.
+  if (!live.search && editing && editing.key === target.key && editing.field === (target.field ?? 'text')) {
+    ui.set({ refocus: refocus + 1 });
+  } else redraw();
 }
 
 export function takeFocus(): FocusTarget | null {
