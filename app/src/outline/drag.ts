@@ -112,6 +112,7 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
 function findDrop(root: HTMLElement, x: number, y: number, dragged: Row[]): Drop | null {
   const isMoving = (row: Row | null): boolean => row !== null && (dragged.some((r) => r.key === row.key) || isMoving(row.parent));
   const under = document.elementsFromPoint(x, y).find((el) => root.contains(el) && el.closest('.board, .cells'));
+  if (under?.closest('[data-gap]')) return null;
   const column = under?.closest<HTMLElement>('.column');
   if (column) return dropOnBoard(column, x, y, dragged[0]!, isMoving);
   const table = under?.closest<HTMLElement>('.cells');
@@ -154,7 +155,7 @@ function findDrop(root: HTMLElement, x: number, y: number, dragged: Row[]): Drop
 
 /** Between two rows of a table, where it becomes a row as well. */
 function dropInTable(table: HTMLElement, y: number, isMoving: (row: Row | null) => boolean): Drop | null {
-  const lines = [...table.querySelectorAll('tr')]
+  const lines = [...table.querySelectorAll('tr:not([data-gap])')]
     .map((el) => ({ box: el.getBoundingClientRect(), row: live.layout.byKey.get(el.querySelector<HTMLElement>('[data-key]')!.dataset.key!)! }))
     .filter((l) => !isMoving(l.row));
   const first = lines[0];

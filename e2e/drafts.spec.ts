@@ -116,6 +116,27 @@ test('two tabs keep separate drafts and clearing one leaves the other alone', as
   await expect(words(other)).toHaveValue('');
 });
 
+test('the heading cannot take focus back from the first priority as the dialog opens', async ({ app }) => {
+  await enable(app);
+  await app.getByRole('link', { name: 'Today' }).click();
+  await app.evaluate(() => {
+    // Take the first opportunity to write, without waiting for a second frame.
+    const observer = new MutationObserver(() => {
+      const field = document.querySelector<HTMLInputElement>('[aria-label="Something new for tomorrow"]');
+      if (!field) return;
+      observer.disconnect();
+      document.body.dataset.headingReady = String(document.activeElement === document.querySelector('.closing h2'));
+      field.focus();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  await app.getByRole('button', { name: 'Close the day…' }).click();
+  await expect(app.locator('body')).toHaveAttribute('data-heading-ready', 'true');
+  await expect(app.getByLabel('Something new for tomorrow')).toBeFocused();
+  await app.keyboard.type('Train');
+  await expect.poll(() => saved(app)).toEqual(['Train']);
+});
+
 test('the unfinished priority is offered for its own day and is only added once', async ({ app }) => {
   await enable(app);
   await app.clock.setFixedTime(new Date('2027-06-11T19:00:00'));

@@ -2,6 +2,7 @@ import { Plus } from 'lucide-react';
 import type { Row } from '@swanflowy/core';
 import { live, widthOf, type Place } from '../screen.ts';
 import { addChild, goToCell, insertColumn } from './actions.ts';
+import { useGrid } from './Grid.tsx';
 import { nameOf } from './names.ts';
 import { GridParts, useNode } from './RowView.tsx';
 
@@ -20,14 +21,15 @@ function Contents({ rows, at, column, cell }: Place & { cell: Row }) {
 export function Table({ row, cid, lookOf }: { row: Row | null; cid: string; lookOf: (row: Row) => string }) {
   const rows = live.layout.tables.get(row?.key ?? '') ?? [];
   const columns = Array.from({ length: widthOf(rows) }, (_, i) => i);
+  const { draw, more } = useGrid(rows, columns.length);
   return (
     <div className="table" {...(row && { role: 'listitem', 'aria-level': row.depth + 2 })} style={{ '--depth': row?.depth ?? -1 } as React.CSSProperties}>
       {rows.length > 0 && (
         <div className="cells">
-          <table>
+          <table aria-rowcount={rows.length}>
             <tbody>
-              {rows.map(({ row: line, cells }, at) => (
-                <tr key={line.key}>
+              {draw(({ row: line, cells }, at, props) => (
+                <tr key={line.key} {...props} aria-rowindex={at + 1}>
                   {columns.map((column) => {
                     const Cell = at ? 'td' : 'th';
                     const cell = column ? cells[column - 1] : line;
@@ -49,6 +51,7 @@ export function Table({ row, cid, lookOf }: { row: Row | null; cid: string; look
       <div className="more-cells">
         <button className="add" onClick={() => addChild(row, cid, 'last')}><Plus size={15} />Row</button>
         {rows.length > 0 && <button className="add" onClick={() => insertColumn(rows)}><Plus size={15} />Column</button>}
+        {more}
       </div>
     </div>
   );
