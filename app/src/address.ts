@@ -177,7 +177,12 @@ export const comesFrom = (place: FocusTarget | null) => { if (!ui.get().query) b
 /** Clears the search, and puts the caret back. */
 export function endSearch() {
   setQuery('');
-  const back = () => before && focusLater(before);
+  const back = () => {
+    if (!before) return;
+    // An empty note only has an editor while it is being written in.
+    if (before.field === 'note' && before.key) ui.set({ editing: { key: before.key, field: 'note' } });
+    focusLater(before);
+  };
   // When clearing it means to go back in the history, that takes a moment.
   if (ui.get().query) addEventListener('popstate', back, { once: true });
   else back();
