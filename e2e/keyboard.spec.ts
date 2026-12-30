@@ -15,6 +15,8 @@ test('the list of keys fits on a narrow screen, also of one that is enlarged', a
   await page.keyboard.press('ControlOrMeta+/');
   const help = page.getByRole('dialog', { name: 'Keyboard and search help' });
   await expect(help).toBeVisible();
+  await expect(help.getByText('[[recipe', { exact: true })).toBeVisible();
+  await expect(help.getByText('Settings → Other services')).toBeVisible();
   expect(await help.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 });
 
