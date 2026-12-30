@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { addDays, formatDate, parseDate, splitDue, titleOf, workDate, type NewEvent } from '@swanflowy/core';
 import { openSettings } from '../address.ts';
 import { askForAppointments, known } from '../appointments.ts';
-import { api, outline } from '../data/engine.ts';
+import { api, disk, outline } from '../data/engine.ts';
 import { toast, ui } from '../ui.ts';
 import { Veil } from '../Veil.tsx';
 import { useAttempt } from './Part.tsx';
@@ -11,13 +11,24 @@ export const CALENDAR_API = 'https://console.cloud.google.com/apis/library/calen
 
 const close = () => ui.set({ newEvent: null });
 
-/** The ids of events that Google may have, though its answer got lost. With the same one, trying again makes no second event. */
-const ids = new Map<string, string>();
-function idFor(bullet: string): string {
-  // The server may be without https, where there is no randomUUID.
-  if (!ids.has(bullet)) ids.set(bullet, Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join(''));
-  return ids.get(bullet)!;
+// Remember the request before sending it. A lost reply can outlive this tab.
+// Keep the random id only. Signing out clears it with the other device settings.
+const keyOf = (bullet: string) => 'calendarAttempt.' + bullet;
+async function reserve(bullet: string, retry: string | undefined) {
+  let id = '';
+  await disk.changeMeta<string>(keyOf(bullet), (was) => {
+    // A retry shown in this dialog may have finished on another tab. Never turn it into a new event.
+    if (retry && retry !== was) throw new Error('The request changed in another tab. Check Calendar before adding a separate event.');
+    id = was ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('');
+    return id;
+  });
+  if (!id) throw new Error('Sign in again before adding an event.');
+  return id;
 }
+
+const release = (bullet: string, id: string) =>
+  disk.changeMeta<string>(keyOf(bullet), (was) => was === id ? undefined : was);
+const sending = new Map<string, Promise<unknown>>();
 
 /** One after the other: one that was slow to arrive must not undo what was corrected after it. */
 let last: Promise<unknown> = Promise.resolve();
@@ -57,20 +68,32 @@ function Fields({ bullet }: { bullet: string }) {
   const { busy, error, attempt } = useAttempt();
   const form = useRef<HTMLFormElement>(null);
 
+  // Null while checking, undefined for a new event.
+  const [retry, setRetry] = useState<string | null | undefined>(null);
+  useEffect(() => {
+    if (sending.has(bullet)) setRetry(undefined);
+    else void disk.getMeta<string>(keyOf(bullet)).then(setRetry, () => setRetry(undefined));
+  }, [bullet]);
+
   const add = async ({ title, day, from, to }: Record<string, string>) => {
+    if (retry === null) return;
     const at = (time?: string) => parseDate(`${day} ${time}`).getTime();
     const event: NewEvent = {
-      id: idFor(bullet), title: title!, zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      id: await reserve(bullet, retry), title: title!, zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       ...(isAllDay ? { start: day!, end: formatDate(addDays(parseDate(day!), 1)) } : { start: at(from), end: at(to) }),
     };
-    const sending = last.then(() => {
-      // When the one before went well, it took the id away.
-      ids.set(bullet, event.id);
-      return api.send('/api/google/events', { json: event });
-    });
-    last = sending.catch(() => {});
-    await sending;
-    ids.delete(bullet);
+    const request = last.then(() => api.send('/api/google/events', { json: event }));
+    sending.set(bullet, request);
+    last = request.catch(() => {});
+    try {
+      await request;
+      if (sending.get(bullet) === request) await release(bullet, event.id);
+    } catch (error) {
+      setRetry(event.id);
+      throw error;
+    } finally {
+      if (sending.get(bullet) === request) sending.delete(bullet);
+    }
     // Not another box that was opened meanwhile.
     if (form.current) close();
     toast('Added to Google Calendar');
@@ -86,6 +109,12 @@ function Fields({ bullet }: { bullet: string }) {
   return (
     <form className="stack" ref={form} onSubmit={submit}>
       <h2>Add to Google Calendar</h2>
+      {retry && <p>The last event may already be in Google Calendar. Add tries again in the connected account.{' '}
+        <button type="button" className="plain" disabled={busy} onClick={() => void attempt(async () => {
+          await release(bullet, retry);
+          setRetry(undefined);
+        })}>Start a separate event</button>
+      </p>}
       <label>Title<input name="title" required pattern=".*\S.*" title="A name, such as Dentist" maxLength={1000} autoFocus autoComplete="off" defaultValue={filled.title} /></label>
       <div className="pair">
         <label>Day<input name="day" type="date" required min="1980-01-01" max="2999-12-31" defaultValue={filled.day} /></label>
@@ -100,7 +129,7 @@ function Fields({ bullet }: { bullet: string }) {
       {error && <p className="error" role="alert">{error}{error.includes('Google Calendar API') && <>. <a href={CALENDAR_API} target="_blank" rel="noreferrer">Open it at Google</a></>}</p>}
       <div className="actions">
         <button type="button" onClick={close}>Cancel</button>
-        <button className="primary" disabled={busy}>{busy ? 'One moment…' : 'Add'}</button>
+        <button className="primary" disabled={busy || retry === null}>{busy ? 'One moment…' : 'Add'}</button>
       </div>
     </form>
   );

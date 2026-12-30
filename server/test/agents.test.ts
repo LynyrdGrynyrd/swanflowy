@@ -786,6 +786,30 @@ describe('tools', () => {
     expect(JSON.stringify(added)).not.toContain(IDEAS);
   });
 
+  it('sets and clears a work date without rewriting a deadline in the note', async () => {
+    const act = use(await newKey('write'));
+    const deadline = 'Deadline @2099-04-15';
+    const due = '2099-04-12';
+    const add = async (text: string, when?: string) => (await act('add', { text, kind: 'todo', due: when })).added[0];
+    const change = async (id: string, due: string) => (await act('update', { id, due })).updated;
+    const only = await add(`Pay taxes\n  > ${deadline}`);
+    expect(only).not.toHaveProperty('due');
+    expect(await change(only.id, 'none')).toMatchObject({ text: 'Pay taxes', note: deadline });
+    expect(await change(only.id, due)).toMatchObject({ text: 'Pay taxes @2099-04-12', due, note: deadline });
+    expect(await change(only.id, 'none')).toMatchObject({ text: 'Pay taxes', note: deadline });
+    const both = await add(`Send form\n  > ${deadline}`, due);
+    expect(both).toMatchObject({ text: 'Send form @2099-04-12', due, note: deadline });
+    expect(await change(both.id, 'every fri 15:00')).toMatchObject({ repeat: 'every fri', note: deadline });
+    const cleared = await change(both.id, 'none');
+    expect(cleared).not.toHaveProperty('due');
+    expect(cleared).not.toHaveProperty('repeat');
+    const title = await add('Ship @2099-04-09');
+    expect(await change(title.id, due)).toMatchObject({ text: 'Ship @2099-04-12', due });
+    expect(await change(title.id, 'none')).toMatchObject({ text: 'Ship' });
+    const me = await new Device().sync();
+    for (const id of [only.id, both.id]) expect(me.o.get(id)?.note).toBe(deadline);
+  });
+
   it('make a date of what an agent writes behind an @, however it does that', async () => {
     const act = use(await newKey('write'));
     const add = async (text: string) => (await act('add', { text: `- [ ] ${text}` })).added[0];
@@ -810,6 +834,7 @@ describe('tools', () => {
     const said = async (args: object, by = act) => (await by('add', args)).text.split('\n\n').slice(1, -1);
     const text = '- [ ] Water plants every friday 3pm p1';
     expect(await said({ text })).toEqual(['Only words in the text, so not set: “p1”, “every friday 3pm”. If you mean them, give them as due and priority with update.']);
+    expect(await said({ text: '- [ ] Water plants every friday 3pm\n  > Deadline @2099-04-15' })).toEqual([expect.stringContaining('“every friday 3pm”')]);
     expect(await said({ text }, adder)).toEqual([expect.stringMatching(/as due and priority next time\.$/)]);
     expect(await said({ text: '- [ ] Dentist @2099-12-31 09:00-10:00' })).toEqual([expect.stringContaining('“09:00-10:00”')]);
     for (const args of [{ text, due: 'every fri 15:00', priority: 1 }, { text: 'We met on friday' }, { text: '- [ ] !1 Milk @2099-12-31 09:00' }]) expect(await said(args)).toEqual([]);

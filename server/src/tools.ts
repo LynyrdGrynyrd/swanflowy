@@ -1,6 +1,6 @@
 import {
-  addDays, addTo, agenda, blankNode, canMove, CHECK_INS, checkIn, checkIns, dueIn, FILTERS, finish, fold, formatDate, fromText, hasTime, hiddenFrom, INBOX, isAnswer, isDay, isId, isWithin, joinDue, JOURNAL, lineOf, LIST_FOR, LISTS, MOMENTS, moveTo,
-  nameOfList, nodeLink, NEVER, oneLine, openList, parseDate, parseDue, parseInline, parseQuery, plainText, readCheckIn, readNumber, readTask, remove, respelling, ROOT, setDone, splitDue, titleOf, withDue, type Access, type Agent, type Capture, type CheckIn,
+  addDays, addTo, agenda, blankNode, canMove, CHECK_INS, checkIn, checkIns, FILTERS, finish, fold, formatDate, fromText, hasTime, hiddenFrom, INBOX, isAnswer, isDay, isId, isWithin, joinDue, JOURNAL, lineOf, LIST_FOR, LISTS, MOMENTS, moveTo,
+  nameOfList, nodeLink, NEVER, oneLine, openList, parseDate, parseDue, parseInline, parseQuery, plainText, readCheckIn, readNumber, readTask, remove, respelling, ROOT, setDone, splitDue, titleOf, withWorkDate, workDate, type Access, type Agent, type Capture, type CheckIn,
   type CheckKind, type Draft, type Kind, type Node, type Outline, type Priority, type Query, type Task, type TextField, type Tree,
 } from '@swanflowy/core';
 import { allows } from './agents.ts';
@@ -164,7 +164,7 @@ const withoutId = (o: Outline, text: string) => text.replace(/ \{([\w-]{7,})\}$/
 const minute = (at: number) => formatDate(new Date(at), true);
 
 function details(o: Outline, node: Node, address: string): Record<string, unknown> {
-  const due = dueIn(node);
+  const due = workDate(node);
   shown(node, 'text', 'note');
   return {
     id: node.id, text: node.text, ...(node.note ? { note: node.note } : {}), kind: node.kind === 'bullet' ? 'note' : node.kind,
@@ -306,7 +306,7 @@ function withDates(text: string, now: Date, before = ''): string {
 /** What reads like a date or a priority and sets nothing, because it is only written in the text. */
 function onlyWords({ text = '', note = '', kind, priority }: Partial<Node>, now: Date): string[] {
   const start = text.slice(0, 300);
-  const due = dueIn({ text: start, note });
+  const due = workDate({ text: start, note });
   const time = due?.field === 'text' && !hasTime(due.date) && start.slice(due.end).match(/^(?:T|,? \(?)(\d{1,2}(?::\d\d| ?[ap]m)[^\s.,;)]*)/i);
   if (time) return [time[1]!];
   if (kind !== 'todo') return [];
@@ -572,7 +572,7 @@ a mix goes to the inbox. Search first when it could already be there.`.replace(/
       kind: { type: 'string', enum: ['note', 'todo', 'idea'], description: 'What the top lines are when they do not say it themselves. Default note; what has to be done is a todo.' },
       to: { type: 'string', description: `Where to put it: ${WHERE}` },
       position: { type: 'string', enum: ['first', 'last'], description: 'Place among what is there. Default: first in the inbox, the notes and the ideas, last elsewhere.' },
-      due: { type: 'string', description: 'A date for each top line: "2026-12-25 09:00", "tomorrow 5pm", "every other fri"' },
+      due: { type: 'string', description: 'A work date for each top line. A separate Deadline line in the note stays as written. Examples include "2026-12-25 09:00", "tomorrow 5pm", "every other fri"' },
       priority: { type: 'integer', minimum: 1, maximum: 3, description: 'Priority of each top line; 1 is the most urgent' },
     }, ['text']),
     journal: {
@@ -612,7 +612,7 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
         if (args.kind !== undefined && t.kind === undefined) t.kind = KINDS[args.kind as string]!;
         if (args.priority !== undefined) t.priority = args.priority as Priority;
         if (!due) continue;
-        const { field, v } = withDue({ text: t.text ?? '', note: t.note ?? '' }, due);
+        const { field, v } = withWorkDate({ text: t.text ?? '', note: t.note ?? '' }, due);
         t[field] = v;
       }
       const kinds = new Set(trees.map((t): Capture => (t.kind === 'todo' || t.kind === 'idea' ? t.kind : 'note')));
@@ -646,7 +646,7 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
       text: { type: 'string', description: 'The new text in full, without "- [ ]" in front. Dates in the old text are lost unless they are repeated here.' },
       note: { type: 'string', description: 'The new note in full; empty to remove it' },
       kind: { type: 'string', enum: Object.keys(KINDS), description: 'What it is; "note" is a plain bullet' },
-      due: { type: 'string', description: 'The new date: "2026-12-25 09:00", "tomorrow 5pm", "every mon 9:00"; "none" removes it' },
+      due: { type: 'string', description: 'The new work date, for example "2026-12-25 09:00", "tomorrow 5pm", "every mon 9:00" or "none" to remove it. A separate Deadline line in the note stays as written.' },
       priority: { type: 'integer', minimum: 0, maximum: 3, description: '1 is the most urgent, 0 is none' },
       starred: { type: 'boolean', description: 'Whether it is in the sidebar for quick access' },
     }, ['id']),
@@ -662,7 +662,7 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
       }
       if (args.note !== undefined) next.note = withDates((args.note as string).trim(), now, node.note);
       if (args.due !== undefined) {
-        const { field, v } = withDue(next, readDue(args.due as string, now));
+        const { field, v } = withWorkDate(next, readDue(args.due as string, now));
         next[field] = v;
       }
       checkLength(next.text, next.note);
@@ -682,7 +682,7 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
       const change = desk.change(agent.name, `Changed “${title(node)}”`, drafts, id);
       const after = o.get(id)!;
       const notes = args.text === undefined ? [] : sayOnlyWords(onlyWords(after, now).filter((w) => !node.text.includes(w)), agent);
-      const [gone, left] = [dueIn(node), dueIn(after)];
+      const [gone, left] = [workDate(node), workDate(after)];
       if (gone && args.due === undefined && (!left || (gone.field === 'text' && left.field === 'note'))) {
         notes.push(`Its date @${joinDue(gone.date, gone.repeat)} is gone. Set it again with due.`);
       }
@@ -706,7 +706,7 @@ alone. "to" is the day, such as 2026-12-25; default today.`.replace(/\n/g, ' '),
       const change = desk.change(agent.name, `${done ? 'Completed' : 'Reopened'} ${quoted(o, ids)}`, (whole) => setDone(whole, ids, done, now), ids[0]!);
       const lines = ids.map((id) => {
         const node = o.get(id)!;
-        const due = dueIn(node);
+        const due = workDate(node);
         const open = due?.repeat ? `repeats; next ${due.date}` : 'open again, with what repeats around it';
         return `${tagged(node)}${done && node.done === null ? ` (${open})` : ''}`;
       });

@@ -439,9 +439,14 @@ export function workDate(node: Words) {
   return due && isDeadline(node, due) ? null : due;
 }
 
+// A deadline on its own stays in the note, even when the work date is cleared.
+export function withWorkDate(node: Words, due: string | null) {
+  return withDue(workDate(node) ? node : { text: node.text, note: '' }, due);
+}
+
 /** Gives a bullet another date; `due` is what goes behind the @. */
 export function redate(node: Node, due: string | null): Extract<Draft, { t: 'text' }> {
-  const { field, v } = withDue(workDate(node) ? node : { text: node.text, note: '' }, due);
+  const { field, v } = withWorkDate(node, due);
   return { t: 'text', id: node.id, f: field, base: node[field], v };
 }
 

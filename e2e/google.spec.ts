@@ -810,6 +810,102 @@ withRoutes('an event is added once when the answer got lost, also after closing 
   expect(google.there.events.size).toBe(2);
 });
 
+withRoutes('an event survives a lost reply and a restart without a duplicate', async ({ app, google }) => {
+  await connect(app);
+  await open(app, '');
+  await write(app, 'Optician');
+  const dialog = adding(app);
+  await app.route('**/api/google/events', async (r) => {
+    await r.fetch();
+    await r.abort();
+  }, { times: 1 });
+  const add = async () => {
+    await menu(app, 'Optician', ADD);
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  };
+  await add();
+  await expect(dialog.getByRole('alert')).toContainText('Can’t reach the server');
+  expect(google.there.events.size).toBe(1);
+  await app.reload();
+  await add();
+  await expect(dialog).toHaveCount(0);
+  expect(google.there.events.size).toBe(1);
+  await app.reload();
+  await add();
+  await expect(dialog).toHaveCount(0);
+  expect(google.there.events.size).toBe(2);
+});
+
+withRoutes('a separate event can be requested after an unconfirmed one', async ({ app, google }) => {
+  await connect(app);
+  await open(app, '');
+  await write(app, 'Lunch');
+  const dialog = adding(app);
+  await app.route('**/api/google/events', async (r) => {
+    await r.fetch();
+    await r.abort();
+  }, { times: 1 });
+  await menu(app, 'Lunch', ADD);
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Can’t reach the server');
+  await app.reload();
+  await menu(app, 'Lunch', ADD);
+  const separate = dialog.getByRole('button', { name: 'Start a separate event' });
+  await separate.click();
+  await expect(separate).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(google.there.events.size).toBe(2);
+});
+
+withRoutes('two tabs share one Calendar retry and an old dialog cannot add it again', async ({ app, google }) => {
+  await connect(app);
+  await open(app, '');
+  await write(app, 'Ferry');
+  await synced(app);
+  const other = await app.context().newPage();
+  await other.goto(app.url());
+  await app.route('**/api/google/events', async (route) => {
+    await route.fetch();
+    await route.abort();
+  }, { times: 1 });
+  const add = (page: Page) => adding(page).getByRole('button', { name: 'Add', exact: true }).click();
+  await menu(app, 'Ferry', ADD);
+  await add(app);
+  await expect(adding(app).getByRole('alert')).toContainText('Can’t reach the server');
+  await menu(other, 'Ferry', ADD);
+  await expect(adding(other).getByText('Start a separate event')).toBeVisible();
+  await add(other);
+  await expect(adding(other)).toHaveCount(0);
+  await add(app);
+  await expect(adding(app).getByRole('alert')).toContainText('another tab');
+  expect(google.there.events.size).toBe(1);
+});
+
+test('nothing goes to Calendar if the device cannot remember the request', async ({ app, google }) => {
+  await connect(app);
+  await open(app, '');
+  await write(app, 'Interview');
+  await menu(app, 'Interview', ADD);
+  await app.evaluate(() => {
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'meta' && String(args[1]).startsWith('calendarAttempt.')) {
+        IDBObjectStore.prototype.put = put;
+        throw new DOMException('The disk is full', 'QuotaExceededError');
+      }
+      return put.apply(this, args);
+    };
+  });
+  const dialog = adding(app);
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  expect(google.there.events.size).toBe(0);
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(google.there.events.size).toBe(1);
+});
+
 withRoutes('an answer that comes late closes no box that was opened since', async ({ app, google }) => {
   await connect(app);
   await open(app, '');

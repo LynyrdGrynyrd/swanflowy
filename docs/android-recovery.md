@@ -27,7 +27,10 @@ Android and WebView versions.
 On each push, `scripts/try-apk.sh` tests updates from 0.19.0 and the newest release below the candidate.
 It checks the public certificate on recent downloads and signs test copies with a disposable key.
 An emulator saves an offline to-do, updates in place, restarts twice and adds a second to-do. Manual
-and monthly runs also install the original signed APKs for 0.19.0 to 0.19.1 and the latest two releases.
+and monthly runs also install the original signed APKs for 0.19.0 to 0.19.1 and the latest four releases.
+The latter go on one emulator in order without clearing app data. It checks the original and new
+to-dos across the remaining updates and inserts a word at the start of a third one with Android key
+events. It then checks the new text after another cold start.
 
 For the recent update, Chromium loads the web files from the two APKs with a simulated Android bridge.
 The test edits a table, adds an attachment and a timed reminder offline, then reopens the updated app

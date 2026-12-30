@@ -6,7 +6,7 @@
 # It takes what `./gradlew assembleRelease` made without the signing key, and signs it with one that is thrown away. Needs
 # Java, Python 3, the Android SDK (ANDROID_HOME) and a machine with KVM. The first time it downloads an Android of 2 GB.
 # The app and server must be built, and Playwright Chromium installed, as for the browser tests.
-# To also try a published update and the two latest releases, set TEST_SIGNED_UPDATE to the absolute path of a published APK.
+# To also try a published update and the four latest releases, set TEST_SIGNED_UPDATE to the absolute path of a published APK.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 apk=app/android/app/build/outputs/apk/release/app-release-unsigned.apk
@@ -99,7 +99,7 @@ keyboard_open() {
 # The same numbering as app/android/app/build.gradle.
 version_code() { awk -F. '{print ($1 * 100 + $2) * 100 + $3}' <<< "$1"; }
 upgrade() {
-  local before=$3 task=$4 after=${5:-} code
+  local before=$3 task=$4
   # Start this trial from scratch. Only the in-place update below may follow the edit.
   adb uninstall app.swanflowy
   adb install "$1"
@@ -116,8 +116,23 @@ upgrade() {
   wait_for 60 'the saved to-do' shows_words "$task"
   start "the to-do after restarting $before" "$task"
 
+  install_over "$2" "$before" "$task" "${5:-}"
+  tap 'Add to-do'
+  wait_for 60 'the keyboard after updating' keyboard_open
+  adb shell input text FreshOrder
+  adb shell input keyevent KEYCODE_ENTER
+  adb shell input keyevent KEYCODE_ESCAPE
+  wait_for 60 'a new to-do while still offline' shows_words FreshOrder
+  start 'the new to-do after restarting' FreshOrder
+  wait_for 60 'the original to-do after adding another' shows_words "$task"
+  is_offline || stop 'The network came back'
+}
+
+# No uninstall or clearing data between any of the releases on a signed upgrade path.
+install_over() {
+  local before=$2 task=$3 after=$4 code
   adb shell am force-stop app.swanflowy
-  adb install -r "$2"
+  adb install -r "$1"
   code=$(version)
   [ "$code" -gt "$(version_code "$before")" ] || stop "The app was not updated from $before"
   if [ -n "$after" ]; then
@@ -126,14 +141,6 @@ upgrade() {
   is_offline || stop 'The network came back'
   start "the to-do after updating to $code offline" "$task"
   start 'the to-do after restarting the updated app' "$task"
-  tap 'Add to-do'
-  wait_for 60 'the keyboard after updating' keyboard_open
-  adb shell input text "Fresh$task"
-  adb shell input keyevent KEYCODE_ENTER
-  adb shell input keyevent KEYCODE_ESCAPE
-  wait_for 60 'a new to-do while still offline' shows_words "Fresh$task"
-  start 'the new to-do after restarting' "Fresh$task"
-  is_offline || stop 'The network came back'
 }
 
 # When the candidate is already out, start one release earlier. Exclude prereleases and newer versions.
@@ -152,10 +159,9 @@ published() {
 }
 published "$previous"
 if [ -n "${TEST_SIGNED_UPDATE:-}" ]; then
-  latest=$(tail -n 1 <<< "$releases")
-  earlier=$(tail -n 2 <<< "$releases" | head -n 1)
-  published "$earlier"
-  published "$latest"
+  mapfile -t recent < <(tail -n 4 <<< "$releases")
+  [ "${#recent[@]}" = 4 ] || stop 'The last four published versions are needed'
+  for v in "${recent[@]}"; do published "$v"; done
 fi
 
 # Keep the long jump from 0.19.0 as well.
@@ -202,7 +208,23 @@ wait_for 60 'the network to be gone' is_offline
 start 'without a network'
 if [ -n "${TEST_SIGNED_UPDATE:-}" ]; then
   upgrade "$temp/old.apk" "$TEST_SIGNED_UPDATE" 0.19.0 HazelOrchard
-  upgrade "$temp/$earlier.apk" "$temp/$latest.apk" "$earlier" ApricotBasket "$latest"
+  echo "Checking the signed upgrades through ${recent[*]}"
+  upgrade "$temp/${recent[0]}.apk" "$temp/${recent[1]}.apk" "${recent[0]}" ApricotBasket "${recent[1]}"
+  for i in 2 3; do
+    install_over "$temp/${recent[i]}.apk" "${recent[i-1]}" ApricotBasket "${recent[i]}"
+    wait_for 60 "the second to-do on ${recent[i]}" shows_words FreshOrder
+  done
+  # Hardware key events through the upgraded WebView. Insert at the start, not just at the end.
+  tap 'Add to-do'
+  wait_for 60 'the keyboard after the signed upgrades' keyboard_open
+  adb shell input text Train
+  adb shell input keyevent KEYCODE_MOVE_HOME
+  adb shell input text Early
+  adb shell input keyevent KEYCODE_ENTER
+  adb shell input keyevent KEYCODE_ESCAPE
+  wait_for 60 'the word at the beginning' shows_words EarlyTrain
+  start 'the edited to-do after the signed upgrades' EarlyTrain
+  is_offline || stop 'The network came back'
 fi
 upgrade "$temp/test-old.apk" "$temp/app.apk" 0.19.0 CiderParcel "$candidate"
 upgrade "$temp/test-previous.apk" "$temp/app.apk" "$previous" CherryGrove "$candidate"
