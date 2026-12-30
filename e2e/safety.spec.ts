@@ -890,6 +890,8 @@ withRoutes('an edit that the server refused is kept as it is now, and not as it 
   await expectOutline(app, 'Known one two');
   await app.reload();
   await expectOutline(app, 'Known one two');
+  // The reload can show the saved words while a sync response is still on its way.
+  await app.unrouteAll({ behavior: 'wait' });
 });
 
 withRoutes('edits wait for a server that is too old, and those it does not accept stay here', async ({ app, device }) => {
