@@ -15,6 +15,7 @@ import { activeSpot } from './outline/spot.ts';
 import { CaptureBox } from './panels/Capture.tsx';
 import { AddBubble, liftAboveKeyboard, PickBar, Sidebar, Toolbar, TopBar } from './panels/chrome.tsx';
 import { ConnectForm, Welcome, type Ways } from './panels/Connect.tsx';
+import { Enlarged } from './panels/Enlarged.tsx';
 import { ContextMenu, Picker, SuggestList, Toast } from './panels/overlays.tsx';
 import { NewYear } from './panels/NewYear.tsx';
 import { MissingFiles, NotSynced } from './panels/NotSynced.tsx';
@@ -186,7 +187,7 @@ function Main() {
       <Sheet />
       <Picker />
       {picksDate && <Later load={() => import('./panels/DatePicker.tsx')}>{({ DatePicker }) => <DatePicker />}</Later>}
-      {picture && <Later load={() => import('./panels/Enlarged.tsx')}>{({ Enlarged }) => <Enlarged file={picture} />}</Later>}
+      {picture && <Enlarged file={picture} />}
       {showsHistory && <Later load={() => import('./panels/History.tsx')}>{({ History }) => <History />}</Later>}
       {editCheckIn && <Later load={() => import('./journal/CheckInDialog.tsx')}>{({ CheckInDialog }) => <CheckInDialog />}</Later>}
       {atPump && <Later load={() => import('./panels/FillUp.tsx')}>{({ FillUpBox }) => <FillUpBox />}</Later>}

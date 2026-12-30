@@ -86,6 +86,26 @@ test('an opened to-do can be checked off, and has its menu', async ({ app }) => 
   await expect(app.locator('.title').getByRole('checkbox', { name: 'Paint the fence, priority 2' })).toBeVisible();
 });
 
+withFiles('Escape closes a picture even when more code cannot load', async ({ app }) => {
+  // Keep the service worker from answering requests for code from its cache.
+  await app.context().addInitScript(() => Reflect.deleteProperty(Navigator.prototype, 'serviceWorker'));
+  await app.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.unregister());
+  await app.reload();
+  await write(app, 'Holiday');
+  await caretIn(app, 'Holiday');
+  await pasteFiles(app, 'red.png');
+  const photo = app.getByRole('button', { name: 'Enlarge red.png' });
+  await expect(photo).toBeVisible();
+  await app.route('**/assets/*.js', (route) => route.fulfill({ status: 404 }));
+  await photo.focus();
+  await app.keyboard.press('Enter');
+  const large = app.getByRole('dialog', { name: 'red.png' });
+  await expect(large.getByRole('button', { name: 'Close' })).toBeFocused();
+  await app.keyboard.press('Escape');
+  await expect(large).toHaveCount(0);
+  await expect(photo).toBeFocused();
+});
+
 withFiles('a picture opens on the whole screen, and a tap closes it', async ({ app }) => {
   await write(app, 'Holiday');
   await caretIn(app, 'Holiday');
