@@ -236,16 +236,26 @@ test('a deadline is typed next to the day to work on it, and shows on Today in t
   await app.keyboard.type('pay the taxes in 9 days deadline in 2 days');
   const chips = box(app).locator('.chips button');
   await expect(chips).toHaveCount(2);
+  await expect(chips.first()).toHaveText(/^Work date /);
   await expect(chips.last()).toHaveText(/^Deadline /);
+  const warning = box(app).getByText('The work date is after the deadline.', { exact: true });
+  await expect(warning).toBeVisible();
   // Left as text, and with that also its day.
   await box(app).getByTitle('Keep “deadline in 2 days” as text').click();
   await expect(chips).toHaveCount(1);
   await expect(chips).not.toHaveText(/Deadline/);
+  await expect(warning).toHaveCount(0);
+  await field(app).fill('pay the taxes tomorrow, deadline tomorrow');
+  await expect(chips).toHaveCount(2);
+  await expect(warning).toHaveCount(0);
   await field(app).fill('pay the taxes in 9 days, deadline tomorrow');
   await app.keyboard.press('Enter');
+  await expect(app.locator('.toast')).toContainText('Deadline tomorrow. Planned for');
   await app.keyboard.press('ControlOrMeta+j');
   await app.keyboard.type('renew the passport deadline in 5 days');
   await app.keyboard.press('Enter');
+  await expect(app.locator('.toast')).toContainText('Added to Inbox. Deadline');
+  await expect(app.locator('.toast')).not.toContainText('Planned for');
   await expect(box(app)).toHaveCount(0);
 
   await openSide(app);
