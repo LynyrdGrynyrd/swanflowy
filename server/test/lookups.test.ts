@@ -193,7 +193,7 @@ it('only the owner can look things up, each where it was asked for, and no answe
     expect((await ask('/api/services', { mealie: { url, key: 'wrong' } })).body.error).toBe(`${host} does not accept the token`);
     expect((await ask('/api/services', { mealie: { url, key: KEY } })).body).toMatchObject({ mealie: { url, hasKey: true }, homebox: none });
     expect((await ask('/api/services/documents?in=mealie&q=soup')).body).toHaveLength(2);
-    // An app before version 0.26 only knows Paperless, and says nothing of where.
+    // An app before version 0.25 only knows Paperless, and says nothing of where.
     for (const q of ['?q=soup', '?in=paperless&q=soup']) expect((await ask(`/api/services/documents${q}`)).body.error).toBe('Paperless is not set up yet. Add it in the settings.');
     for (const odd of ['', 'toString', '../keys']) expect((await ask(`/api/services/documents?in=${odd}&q=soup`)).status).toBe(400);
 

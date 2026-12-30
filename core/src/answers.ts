@@ -148,7 +148,7 @@ export const LOOK_UP_IDS = Object.keys(LOOK_UPS) as LookUpId[];
 
 /**
  * GET and POST /api/services: what the server may open that is not its own. Servers before version 0.17 don't have
- * Paperless, and those before 0.26 none of the other look-ups.
+ * Paperless, and those before 0.25 none of the other look-ups.
  */
 export interface Services extends Partial<Record<LookUpId, LookUpSettings>> {
   /** Whether it looks up what the pages are called that are saved as ideas. */
@@ -169,7 +169,7 @@ export interface LookUpSettings {
   hasKey: boolean;
 }
 
-/** GET /api/services/documents?in=mealie&q=… has a list of these: what is found there. Without `in`, and before version 0.26, that is Paperless. */
+/** GET /api/services/documents?in=mealie&q=… has a list of these: what is found there. Without `in`, and before version 0.25, that is Paperless. */
 export interface FoundThing {
   title: string;
   /** The day that is on it, "2026-12-25", or empty. */
