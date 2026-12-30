@@ -207,6 +207,30 @@ describe('a deadline next to the day to work on it', () => {
 });
 
 describe('a note that is shown without its dates', () => {
+  it('keeps a hidden reminder across edits after a date was added to the title', () => {
+    const text = 'Call Ana @2027-04-10';
+    const reminder = '@2027-04-12 09:00 every week';
+    const note = 'Follow up ' + reminder;
+    const changed = withNote({ text, note }, 'Follow up', 'Follow up!');
+    expect(changed).toBe('Follow up! ' + reminder);
+    expect(withNote({ text, note: changed }, 'Follow up!', 'Please follow up')).toBe('Please follow up ' + reminder);
+    // Reopening the sheet shows the reminder. Removing it on purpose still works.
+    expect(withNote({ text, note }, note, 'Follow up')).toBe('Follow up');
+  });
+
+  it('keeps exactly the deadline line that was left in the sheet', () => {
+    const a = 'Deadline @2027-04-15';
+    const b = 'Deadline @2027-04-20';
+    const note = a + '\nCall Ana\n' + b;
+    for (const typed of [a + '\nCall Ana', 'Call Ana\n' + b, 'Call Ana', '']) {
+      expect(withNote({ text: 'Pay', note }, note, typed)).toBe(typed);
+    }
+    const when = 'Prep @2027-04-12 09:00 every week\n';
+    const shown = 'Prep\n' + a + '\n' + b;
+    const node = { text: 'Pay', note: when + a + '\n' + b };
+    for (const left of [a, b]) expect(withNote(node, shown, 'Prep\n' + left)).toBe(when + left);
+  });
+
   /** Letter by letter, as in the sheet of a to-do. */
   const type = (note: string, shown: string, typed: string, at = shown.length) => {
     for (const letter of typed) {

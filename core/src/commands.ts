@@ -390,10 +390,12 @@ export function bareNote(note: string): string {
 
 /** A note that was shown without its deadline and the day to work on it, typed anew. */
 export function withNote(node: Words, shown: string, typed: string): string {
-  const [was, before, plain] = [bareNote(node.note), bareNote(shown), bareNote(typed)];
-  const due = workDate(node);
-  const hidden = due?.field === 'note' && was.trim() !== before.trim() ? due : undefined;
-  const several = deadlineIn({ note: was }) || deadlineIn({ note: plain });
+  const [was, before, stripped] = [bareNote(node.note), bareNote(shown), bareNote(typed)];
+  // Adding a date to the title doesn't reveal the date the sheet hid in the note.
+  const hidden = was.trim() !== before.trim() ? workDate({ text: '', note: node.note }) : null;
+  // Several deadline lines are edited as ordinary text, even when just one is left.
+  const several = deadlineIn({ note: was }) || deadlineIn({ note: stripped });
+  const plain = several ? typed : stripped;
   // One that was typed goes when it is taken out again.
   const deadline = several ? undefined : deadlineIn({ note: typed }) ?? (deadlineIn({ note: shown }) ? undefined : deadlineIn(node));
   const join = (words: string) => (deadline ? withDeadline(keepDeadline(words, node.note), deadline.date) : words);
@@ -405,7 +407,7 @@ export function withNote(node: Words, shown: string, typed: string): string {
   const words = isBelow ? was.slice(0, hidden.start) + date + plain.slice(start.length) : withWords(was, before, plain, hidden);
   // Another date, or the word "Deadline", can get in front of it. Then it goes to the front, in a line of its own: a time
   // behind it would make a reminder of it.
-  const isKept = dueText(workDate({ text: node.text, note: words })) === dueText(hidden) && (several || !deadlineIn({ note: words }));
+  const isKept = dueText(workDate({ text: '', note: words })) === dueText(hidden) && (several || !deadlineIn({ note: words }));
   return join(isKept ? words : `${date}\n${plain}`);
 }
 const dueText = (due: Due | null) => due && joinDue(due.date, due.repeat);
