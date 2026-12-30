@@ -75,6 +75,44 @@ test('quick add keeps the date, destination and Add in view above a phone keyboa
   await expect(box(phone).getByRole('status')).toContainText('Added to Inbox');
 });
 
+test('quick add keeps the active end of a draft in sight when the keyboard comes and goes', async ({ device }) => {
+  const phone = await device({ ...devices['Pixel 7'], viewport: { width: 320, height: 720 } });
+  await phone.evaluate(() => document.documentElement.style.setProperty('--size', '32px'));
+  await phone.getByRole('button', { name: 'Quick add' }).last().tap();
+  const draft = field(phone);
+  const resize = (height: number) => phone.setViewportSize({ width: 320, height });
+  const text = 'Register the children for the winter swimming club and pay by Friday 5pm';
+  await draft.fill(text);
+  const atEnd = () => draft.evaluate((el) => el.scrollTop > 0 && el.scrollHeight - el.scrollTop - el.clientHeight <= 1);
+  await resize(408);
+  await expect.poll(atEnd).toBe(true);
+  await expect(draft).toHaveJSProperty('selectionStart', text.length);
+  const add = box(phone).getByRole('button', { name: 'Add', exact: true });
+  await expect(add).toBeInViewport({ ratio: 1 });
+  await resize(720);
+  await expect.poll(() => draft.evaluate((el) => el.scrollTop)).toBe(0);
+  // The same space left by a keyboard that overlays the page.
+  await phone.evaluate(() => document.documentElement.style.setProperty('--lift', '312px'));
+  await expect.poll(atEnd).toBe(true);
+  expect(await add.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(408);
+  await phone.evaluate(() => document.documentElement.style.removeProperty('--lift'));
+  await expect.poll(() => draft.evaluate((el) => el.scrollTop)).toBe(0);
+
+  // A backward selection ends on the fourth line. Scrolling to the bottom would hide it.
+  await draft.fill('one\ntwo\nthree\nfour\nfive\nsix');
+  await draft.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(14, 25, 'backward'));
+  await resize(408);
+  await expect.poll(() => draft.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const line = parseFloat(style.lineHeight);
+    const top = parseFloat(style.paddingTop) + 3 * line - el.scrollTop;
+    return top >= 0 && top + line <= el.clientHeight;
+  })).toBe(true);
+  await expect(draft).toHaveJSProperty('selectionDirection', 'backward');
+  await phone.keyboard.type('z');
+  await expect(draft).toHaveValue('one\ntwo\nthree\nzix');
+});
+
 test('quick add says which date it understood once the typing is over, and at once where it went', async ({ device }) => {
   const phone = await device(devices['Pixel 7']);
   await phone.getByRole('button', { name: 'Quick add' }).last().tap();

@@ -4,6 +4,7 @@ import { bareNote, deadlineIn, deadlineInWords, describeDue, joinDue, oneLine, w
 import { reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { removeRows, toggleDoneRows } from '../outline/actions.ts';
+import { caretRect } from '../outline/caret.ts';
 import { addDate } from '../outline/commands.ts';
 import { nameOf } from '../outline/names.ts';
 import { CheckMark } from '../outline/RowView.tsx';
@@ -11,13 +12,43 @@ import { useStore } from '../store.ts';
 import { ui } from '../ui.ts';
 import { useRowOf, Veil } from '../Veil.tsx';
 
-/** Makes a text field as high as what is in it. */
+function fit(el: HTMLTextAreaElement) {
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight}px`;
+}
+
+/** A textarea has no range to measure. Wrap the same words without moving the selection. */
+function showCaret(el: HTMLTextAreaElement) {
+  const at = el.selectionDirection === 'backward' ? el.selectionStart : el.selectionEnd;
+  if (at === el.value.length) {
+    el.scrollTop = el.scrollHeight;
+    return;
+  }
+  const copy = document.createElement('div');
+  const style = getComputedStyle(el);
+  copy.style.cssText = `position:fixed; visibility:hidden; white-space:pre-wrap; overflow-wrap:break-word; width:${el.clientWidth}px; padding:${style.padding}; font:${style.font}`;
+  copy.textContent = el.value;
+  document.body.append(copy);
+  const caret = caretRect(copy, at);
+  el.scrollTop = caret.top - copy.getBoundingClientRect().top + (caret.height - el.clientHeight) / 2;
+  copy.remove();
+}
+
+/** Makes a text field as high as what is in it, up to the space left by a phone keyboard. */
 export function useHeight(field: RefObject<HTMLTextAreaElement | null>, text: string) {
+  useLayoutEffect(() => fit(field.current!), [text]);
   useLayoutEffect(() => {
     const el = field.current!;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-  }, [text]);
+    let frame: number;
+    const observer = new ResizeObserver(() => {
+      frame = requestAnimationFrame(() => {
+        fit(el);
+        if (el === document.activeElement && el.scrollHeight > el.clientHeight) showCaret(el);
+      });
+    });
+    observer.observe(el);
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+  }, []);
 }
 
 /** A to-do of a page like Today, to change it without leaving that page. */
