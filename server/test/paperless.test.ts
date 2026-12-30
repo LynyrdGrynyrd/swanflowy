@@ -8,7 +8,7 @@ import { createApp } from '../src/app.ts';
 import { Auth } from '../src/auth.ts';
 import { makeBackup } from '../src/backups.ts';
 import { Database } from '../src/db.ts';
-import { Paperless } from '../src/paperless.ts';
+import { LookUp } from '../src/lookups.ts';
 import { listen, OPTIONS, problem, shut } from './helpers.ts';
 
 const TOKEN = 'f00dfeed1234';
@@ -43,7 +43,7 @@ let dir: string;
 let there: StandIn;
 let url: string;
 let host: string;
-let paperless: Paperless;
+let paperless: LookUp;
 let said: ReturnType<typeof vi.spyOn>;
 
 beforeEach(async () => {
@@ -51,7 +51,7 @@ beforeEach(async () => {
   there = new StandIn();
   url = await listen(there.server);
   ({ host } = new URL(url));
-  paperless = new Paperless(dir);
+  paperless = new LookUp(dir, 'paperless');
   said = vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(async () => {
@@ -80,7 +80,7 @@ describe('Paperless', () => {
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ url, key: TOKEN });
     // It is there after a restart, and what does not work leaves it as it was.
-    paperless = new Paperless(dir);
+    paperless = new LookUp(dir, 'paperless');
     expect(await problem(paperless.change({ url, key: 'wrong' }))).toMatch(/^424/);
     await paperless.change({ url: `${url}/dashboard` });
     expect(await paperless.find('car')).toHaveLength(2);
@@ -100,7 +100,7 @@ describe('Paperless', () => {
     // Nothing to look for is not a wish for everything.
     expect(await paperless.find('  ')).toEqual([]);
     expect(there.asked).toHaveLength(1);
-    expect(await problem(paperless.find('car ['))).toBe('424 Paperless does not understand that search. Try it with words only');
+    expect(await problem(paperless.find('car ['))).toBe(`424 ${host} does not understand that search. Try it with words only`);
   });
 
   it('keeps the path where it is', async () => {
@@ -171,7 +171,7 @@ describe('Paperless', () => {
   it('is not used when its file is damaged', () => {
     for (const odd of ['{"url":', '{"key":"k"}', '{"url":7,"key":"k"}', '[]']) {
       writeFileSync(join(dir, 'paperless.json'), odd);
-      expect(new Paperless(dir).settings, odd).toEqual({ url: '', hasKey: false });
+      expect(new LookUp(dir, 'paperless').settings, odd).toEqual({ url: '', hasKey: false });
     }
     expect(said.mock.calls.at(-1)![0]).toContain('set up Paperless again');
   });

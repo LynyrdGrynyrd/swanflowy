@@ -107,7 +107,7 @@ export function TopBar() {
         <input
           ref={field} type="search" placeholder="Search" aria-label="Search" defaultValue={query} enterKeyHint="search" autoCapitalize="none"
           onChange={(e) => setQuery(e.target.value)}
-          onFocus={(e) => comesFrom(spotOf(e.relatedTarget)?.row ?? null)}
+          onFocus={(e) => { if (!spotOf(e.relatedTarget)) comesFrom(null); }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
             if (e.key === 'Escape') {

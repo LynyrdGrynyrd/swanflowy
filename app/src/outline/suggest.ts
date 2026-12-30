@@ -1,12 +1,12 @@
 import { Plus } from 'lucide-react';
 import {
-  addTo, describeDue, describeMoment, findBullets, fold, link, nodeLink, NOTES, parseDate, parseDue, PRIVATE, splitDue, tagsIn, type Node, type Row, type TextField,
+  addTo, describeDue, findBullets, fold, link, LOOK_UPS, nodeLink, NOTES, parseDue, PRIVATE, splitDue, tagsIn, type Node, type Row, type TextField,
 } from '@swanflowy/core';
 import { hasContacts } from '../appointments.ts';
 import { outline } from '../data/engine.ts';
-import { askForPaperless, findDocuments, hasPaperless } from '../paperless.ts';
+import { askForLookUps, lookUps } from '../lookups.ts';
 import { run, suggest, type Suggestion } from '../screen.ts';
-import { fail, say, toast, ui } from '../ui.ts';
+import { say, toast, ui } from '../ui.ts';
 import { replaceText } from './actions.ts';
 import { caretIn, caretRect } from './caret.ts';
 import { commandsFor } from './commands.ts';
@@ -28,7 +28,7 @@ export function checkSuggest() {
   const isElsewhere = caret && (spot.row.key !== madeFor.key || spot.field !== madeFor.field || caret.start !== madeFor.at || caret.end !== madeFor.at);
   if (isElsewhere || outline.get(madeFor.id)?.[madeFor.field] !== madeFor.text) hide();
 }
-let checkingPaperless: Promise<void> | undefined;
+let checkingLookUps: Promise<void> | undefined;
 let contacts: typeof import('../contacts.ts') | undefined;
 
 /** The commands besides those of the strips that leave the caret where it is and show what they did only to the eye. */
@@ -79,7 +79,7 @@ export function updateSuggest(spot: Spot | null) {
       pick: mirror ? () => mirrorHere(row, field, from, at, n.id)
         : put(from, link(labelOf(n.id), nodeLink(n.id))),
     }));
-    if (m[0] === '[[') checkingPaperless ??= askForPaperless()?.finally(() => { checkingPaperless = undefined; });
+    if (m[0] === '[[') checkingLookUps ??= askForLookUps()?.finally(() => { checkingLookUps = undefined; });
     // Code has [[ too, and what begins with a space is no name.
     const name = m[1]!.trim();
     if (!mirror && outline.get(row.cid)!.kind !== 'code' && /^\S.{0,79}$/.test(m[1]!)) {
@@ -94,11 +94,20 @@ export function updateSuggest(spot: Spot | null) {
           },
         });
       }
-      const find = { label: `Find “${name}” in Paperless`, pick: () => void lookUp(spot, before, name, (link) => put(from, link)()) };
-      if (hasPaperless()) items.push(find);
-      // The first answer can come after the last letter. Only extend the list that is still open.
-      else void checkingPaperless?.then(() => {
-        if (suggest.get().items === items && hasPaperless()) suggest.set({ items: [...items, find] });
+      const rest = items;
+      const withFind = () => {
+        const apps = lookUps();
+        return !apps.length ? rest : [...rest, {
+          label: `Find “${name}”`, detail: `in ${apps.map((id) => LOOK_UPS[id]).join(', ')}`,
+          pick: () => void import('./lookUp.ts').then((it) => it.lookUp(spot, before, name, apps, (link) => put(from, link)()), () => toast('Can’t reach the server')),
+        }];
+      };
+      items = withFind();
+      // The answer can come after the last letter, and say something else than last time. Only change the list that is still open,
+      // and take nothing away: Enter would then do something else than what was chosen.
+      void checkingLookUps?.then(() => {
+        const now = withFind();
+        if (suggest.get().items === shown && now !== rest && now.at(-1)!.detail !== items.at(-1)?.detail) suggest.set({ items: now });
       });
     }
   } else if ((m = before.match(/(?:^|[\s(])(#[\p{L}\p{N}_:-]*)$/u))) {
@@ -162,21 +171,6 @@ export function updateSuggest(spot: Spot | null) {
     suggest.set({ items, index: complete ? -1 : 0, chosen: false, x: rect.left, y: rect.bottom, top: rect.top });
   } else hide();
   shown = suggest.get().items;
-}
-
-/** Fills the list with what Paperless finds, unless somebody closed it or went on typing meanwhile. */
-async function lookUp({ row, field }: Spot, before: string, words: string, insert: (link: string) => void) {
-  const show = (items: Suggestion[]) => suggest.set({ items, index: 0 });
-  const waiting: Suggestion[] = [{ label: 'Looking in Paperless…', pick: () => show(waiting) }];
-  show(waiting);
-  const found = await findDocuments(words).catch((error: Error) => error);
-  if (suggest.get().items !== waiting) return;
-  hide();
-  const spot = activeSpot();
-  if (spot?.row.key !== row.key || spot.field !== field || outline.get(row.cid)?.[field].slice(0, caretIn(spot.el)?.end) !== before) return;
-  if (found instanceof Error) fail(found);
-  else if (!found.length) toast(`Paperless has nothing for “${words}”.${words.includes('*') ? '' : ` It looks for whole words; ${words.split(' ')[0]}* finds what begins like that.`}`);
-  else show(found.map(({ title, created, url }) => ({ label: title, detail: created && describeMoment(parseDate(created).getTime(), false), pick: () => insert(link(title, url)) })));
 }
 
 function mirrorHere(row: Row, field: TextField, from: number, to: number, source: string) {

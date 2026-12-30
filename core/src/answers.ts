@@ -141,8 +141,16 @@ export interface VoiceSettings {
   services?: VoiceService[];
 }
 
-/** GET and POST /api/services: what the server may open that is not its own. */
-export interface Services {
+/** The apps of the owner in which something is looked up, to link it. */
+export const LOOK_UPS = { paperless: 'Paperless', mealie: 'Mealie', homebox: 'Homebox', linkding: 'Linkding' } as const;
+export type LookUpId = keyof typeof LOOK_UPS;
+export const LOOK_UP_IDS = Object.keys(LOOK_UPS) as LookUpId[];
+
+/**
+ * GET and POST /api/services: what the server may open that is not its own. Servers before version 0.17 don't have
+ * Paperless, and those before 0.25 none of the other look-ups.
+ */
+export interface Services extends Partial<Record<LookUpId, LookUpSettings>> {
   /** Whether it looks up what the pages are called that are saved as ideas. */
   titles: boolean;
   /** Whether it then has OpenAI write a tag and a line about the page, and whether there is a key for that. */
@@ -151,25 +159,22 @@ export interface Services {
   /** What went wrong with that the last time. */
   problem?: string;
   weather?: WeatherSettings;
-  /** POST takes `{ url, key }`, or null to forget it. Without a key the one that is there stays. */
+  /** POST takes `{ url, key }`, or null to forget it. Without a key the one that is there stays. The look-ups are the same. */
   lubelogger?: LubeLoggerSettings;
-  /** The same goes for this one. Servers before version 0.17 don't have it. */
-  paperless?: PaperlessSettings;
 }
 
-/** The Paperless-ngx in which documents are looked up, to link them. */
-export interface PaperlessSettings {
+export interface LookUpSettings {
   /** Empty when there is none. */
   url: string;
   hasKey: boolean;
 }
 
-/** GET /api/services/documents?q=… has a list of these: what Paperless finds for it. */
-export interface FoundDocument {
+/** GET /api/services/documents?in=mealie&q=… has a list of these: what is found there. Without `in`, and before version 0.25, that is Paperless. */
+export interface FoundThing {
   title: string;
   /** The day that is on it, "2026-12-25", or empty. */
   created: string;
-  /** Its page there. */
+  /** Its page there. For a bookmark, the page that it is of. */
   url: string;
 }
 

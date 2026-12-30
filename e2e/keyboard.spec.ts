@@ -239,9 +239,28 @@ test('a message stays while the mouse or the focus is on it, and each button of 
   await go(app, '#/trash');
   await expect(app.getByRole('button', { name: 'Restore: Milk' })).toBeVisible();
   await press(app.getByRole('button', { name: 'Delete forever: Milk' }));
-  await expect(app.getByRole('button', { name: 'Really delete: Milk' })).toBeFocused();
+  const review = app.getByRole('dialog');
+  await expect(review.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(review).toContainText('cannot be undone');
+  await app.keyboard.press('Tab');
+  await expect(review.getByRole('button', { name: 'Really delete: Milk' })).toBeFocused();
   await app.keyboard.press('Escape');
   await expect(app.getByRole('button', { name: 'Delete forever: Milk' })).toBeFocused();
+});
+
+test('tapping Delete forever twice on a phone only opens the review', async ({ app, device }) => {
+  const phone = await device(PHONE);
+  await write(app, 'Milk');
+  await menu(app, 'Milk', 'Delete');
+  await go(phone, '#/trash');
+  const remove = phone.getByRole('button', { name: 'Delete forever: Milk' });
+  await expect(remove).toBeVisible();
+  const { x, y, width, height } = (await remove.boundingBox())!;
+  for (let i = 0; i < 2; i++) await phone.touchscreen.tap(x + width / 2, y + height / 2);
+  await expect(phone.getByRole('button', { name: 'Restore: Milk' })).toBeVisible();
+  await expect(phone.getByRole('dialog').getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await phone.keyboard.press('Enter');
+  await expect(remove).toBeVisible();
 });
 
 test('restoring the last one in the trash does not lead to the button that deletes another one', async ({ app }) => {
@@ -304,4 +323,44 @@ test('in a search, Tab only goes under what can be seen, and Escape puts the car
   await app.keyboard.press('ControlOrMeta+f');
   await app.keyboard.press('Escape');
   await expect.poll(() => focusedText(app)).toContain('Car');
+});
+
+test('Escape from search restores the note caret, even in an empty note', async ({ app }) => {
+  await write(app, 'Booking hostel rooms\nRail tickets');
+  await caretIn(app, 'Booking hostel rooms');
+  await app.keyboard.press('Shift+Enter');
+  const back = async () => {
+    await app.keyboard.press('ControlOrMeta+f');
+    await app.keyboard.type('rail');
+    await expect(bullet(app, 'Booking')).toHaveCount(0);
+    await app.keyboard.press('Escape');
+    await expect(app.getByRole('textbox', { name: 'Note', exact: true })).toBeFocused();
+  };
+  await app.keyboard.type('Pay online');
+  await caretIn(app, 'Booking', 1, 'note');
+  await back();
+  expect(await focusedText(app)).toBe('P|ay online');
+  await app.keyboard.press('ControlOrMeta+a');
+  await app.keyboard.press('Backspace');
+  await back();
+  await app.keyboard.type('Call first');
+  expect(await focusedText(app)).toBe('Call first|');
+  await expectOutline(app, 'Booking hostel rooms | Call first\nRail tickets');
+});
+
+test('Escape from search returns the selection to the same mirror', async ({ app }) => {
+  await write(app, 'Booking hostel rooms\nRail tickets');
+  await menu(app, 'Booking', 'Mirror to');
+  await app.keyboard.type('rail');
+  await app.keyboard.press('Enter');
+  const mirror = app.locator('.mirror .text');
+  await mirror.focus();
+  await app.keyboard.press('Home');
+  for (let i = 0; i < 7; i++) await app.keyboard.press('Shift+ArrowRight');
+  await app.getByRole('searchbox').click();
+  await app.keyboard.type('rail');
+  await expect(mirror).toHaveCount(0);
+  await app.keyboard.press('Escape');
+  await expect(mirror).toBeFocused();
+  expect(await app.evaluate(() => getSelection()?.toString())).toBe('Booking');
 });
