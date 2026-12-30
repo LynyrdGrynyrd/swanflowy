@@ -1,10 +1,10 @@
 import { generateNKeysBetween } from 'fractional-indexing';
-import { addDays, dayInWords, formatDate, joinDue, moveDue, nextDue, parseDate, splitDue } from './dates.ts';
+import { addDays, dayInWords, formatDate, joinDue, moveDeadline, moveDue, nextDue, parseDate, splitDue } from './dates.ts';
 import { blankNode, isBlank, lineId, newId } from './id.ts';
 import { MAX_ORDER, orderBetween, ordersBetween, tiedOrder } from './order.ts';
 import type { Outline } from './outline.ts';
 import { finish, STEP, type Steps } from './steps.ts';
-import { dueIn, fold, relink, remindersIn, titleOf, withDue, type Due, type Reminder } from './text.ts';
+import { dueIn, duesIn, fold, relink, remindersIn, titleOf, withDue, withWords, type Due, type Reminder } from './text.ts';
 import { ROOT, type Draft, type Node } from './types.ts';
 
 /** Which completed bullets to skip over: moves should follow what is on screen. */
@@ -298,7 +298,7 @@ export function setDone(o: Outline, ids: readonly string[], done: boolean, now =
     const log = logOf(o, id);
     const inside = done ? [...o.walk(id)].filter((n) => n.done !== null && !(log && o.isInside(n.id, log))) : [];
     again.set(id, [
-      redate(node, next), { t: 'set', id, f: 'lastDone', v: done ? at : null }, ...inside.map((n): Draft => ({ t: 'set', id: n.id, f: 'done', v: null })),
+      ...toNext(node, next, !done), { t: 'set', id, f: 'lastDone', v: done ? at : null }, ...inside.map((n): Draft => ({ t: 'set', id: n.id, f: 'done', v: null })),
       ...(log ? writeLog(o, log, formatDate(now), done) : []),
     ]);
   }
@@ -347,22 +347,105 @@ export function finishedOn(node: Node, now: Date): number | null {
   return at && at >= new Date(now).setHours(0, 0, 0, 0) ? at : null;
 }
 
-/** Only the separate, date-only line that Todoist imports. */
-export function isDeadline(node: Node, due: Due): boolean {
+type Words = Pick<Node, 'text' | 'note'>;
+
+/** By when it has to be finished is a line of its own in the note, "Deadline @2026-12-25", without a time. */
+export function isDeadline(node: Words, due: Due): boolean {
   return due.field === 'note' && !due.repeat && due.date.length === 10 &&
-    (due.end === node.note.length || node.note[due.end] === '\n') && /(?:^|\n)Deadline $/.test(node.note.slice(0, due.start));
+    /^ *(?:\n|$)/.test(node.note.slice(due.end)) && /(?:^|\n)Deadline $/.test(node.note.slice(0, due.start));
 }
 
+export const deadlineIn = ({ note }: Pick<Node, 'note'>): Due | undefined =>
+  note.includes('Deadline @') ? duesIn({ text: '', note }).find((due) => isDeadline({ text: '', note }, due)) : undefined;
+
+/** The note with another deadline, or (null) without one. */
+export function withDeadline(note: string, day: string | null): string {
+  const now = deadlineIn({ note });
+  if (!now) return day ? `${note && `${note}\n`}Deadline @${day}` : note;
+  if (day) return `${note.slice(0, now.start)}@${day}${note.slice(now.end)}`;
+  // The line goes with one of the line breaks around it.
+  const start = note.lastIndexOf('\n', now.start);
+  const below = note.slice(now.end).replace(/^ *\n?/, '');
+  return start < 0 ? below : note.slice(0, start) + (below && `\n${below}`);
+}
+
+/** New words for a note, with the deadline it had: below or above the same lines. With a date below it, it stays above that. */
+export function keepDeadline(words: string, note: string): string {
+  const deadline = deadlineIn({ note });
+  if (!deadline || deadlineIn({ note: words })) return words;
+  return putDeadline(words, note, deadline);
+}
+
+function putDeadline(words: string, note: string, deadline: Due) {
+  const line = `Deadline @${deadline.date}`;
+  const above = note.slice(0, deadline.start - 'Deadline '.length);
+  const below = note.slice(deadline.end).replace(/^ *\n?/, '');
+  if (below && `${words}\n`.startsWith(above)) return [above + line, words.slice(above.length)].filter(Boolean).join('\n');
+  if (below && `\n${words}`.endsWith(`\n${below}`)) return `${words.slice(0, words.length - below.length)}${line}\n${below}`;
+  const isAbove = words && !workDate({ text: '', note }) && dueIn({ text: '', note: below });
+  return isAbove ? `${line}\n${words}` : [words, line].filter(Boolean).join('\n');
+}
+
+/** A note without its deadline, which is shown apart. Several of them are words like any others. */
+export function bareNote(note: string): string {
+  const rest = withDeadline(note, null);
+  return deadlineIn({ note: rest }) ? note : rest;
+}
+
+/** A note that was shown without its deadline and the day to work on it, typed anew. */
+export function withNote(node: Words, shown: string, typed: string): string {
+  const [was, before, stripped] = [bareNote(node.note), bareNote(shown), bareNote(typed)];
+  // Adding a date to the title doesn't reveal the date the sheet hid in the note.
+  const due = was.trim() !== before.trim() ? workDate({ text: '', note: node.note }) : null;
+  // Compare occurrences, since the same day can also be visible and the surrounding words and spaces can change.
+  const count = (note: string) => duesIn({ text: '', note }).filter((d) => d.date === due?.date && d.repeat === due.repeat).length;
+  const hidden = due && count(was) > count(before) ? due : null;
+  const [original, visible, next] = [deadlineIn(node), deadlineIn({ note: shown }), deadlineIn({ note: typed })];
+  // Erasing the time on another line can briefly make it identical to the hidden deadline. Keep both lines distinct.
+  if (original && (visible?.date === original.date || (next?.date === original.date && shown.includes(`Deadline @${original.date}`))) &&
+      withDeadline(node.note, null).trim() === shown.trim()) {
+    return putDeadline(typed, node.note, original);
+  }
+  // Several deadline lines are edited as ordinary text, even when just one is left.
+  const several = deadlineIn({ note: was }) || deadlineIn({ note: stripped });
+  const plain = several ? typed : stripped;
+  // One that was typed goes when it is taken out again.
+  const deadline = several ? undefined : next ?? (visible ? undefined : original);
+  const join = (words: string) => (deadline ? withDeadline(keepDeadline(words, node.note), deadline.date) : words);
+  if (!hidden) return join(plain);
+  // The day to work on it stays at the end of its line when others are written below.
+  const date = `@${dueText(hidden)}`;
+  const start = was.slice(0, hidden.start).trimEnd();
+  const isBelow = plain.startsWith(start) && /^\s*\n\s*\S/.test(plain.slice(start.length)) && /^ *(\n|$)/.test(was.slice(hidden.end));
+  const words = isBelow ? was.slice(0, hidden.start) + date + plain.slice(start.length) : withWords(was, before, plain, hidden);
+  // Another date, or the word "Deadline", can get in front of it. Then it goes to the front, in a line of its own: a time
+  // behind it would make a reminder of it.
+  const isKept = dueText(workDate({ text: '', note: words })) === dueText(hidden) && (several || !deadlineIn({ note: words }));
+  return join(isKept ? words : `${date}\n${plain}`);
+}
+const dueText = (due: Due | null) => due && joinDue(due.date, due.repeat);
+
 /** The day to work on something can change without moving its deadline. */
-export function workDate(node: Node) {
+export function workDate(node: Words) {
   const due = dueIn(node);
   return due && isDeadline(node, due) ? null : due;
 }
 
 /** Gives a bullet another date; `due` is what goes behind the @. */
-export function redate(node: Node, due: string | null): Draft {
+export function redate(node: Node, due: string | null): Extract<Draft, { t: 'text' }> {
   const { field, v } = withDue(workDate(node) ? node : { text: node.text, note: '' }, due);
   return { t: 'text', id: node.id, f: field, base: node[field], v };
+}
+
+/** To another time of what repeats, or `back` to the last one. Its deadline goes along. */
+export function toNext(node: Node, next: string, back = false): Draft[] {
+  const draft = redate(node, next);
+  const [due, deadline] = [workDate(node), deadlineIn(node)];
+  if (!due || !deadline) return [draft];
+  const words = { note: node.note, [draft.f]: draft.v };
+  const v = withDeadline(words.note, moveDeadline(deadline.date, joinDue(due.date, due.repeat), next, back));
+  if (v === words.note) return [draft];
+  return draft.f === 'note' ? [{ ...draft, v }] : [draft, { t: 'text', id: node.id, f: 'note', base: node.note, v }];
 }
 
 /** Move just the first date. Its time and the rule for the following dates stay with it. */

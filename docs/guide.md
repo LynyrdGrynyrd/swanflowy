@@ -44,14 +44,21 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
 
 Quick add is `Ctrl` `J`, or the + on a phone. It understands a date, a time, a repeat and a priority: "call Ana every friday
 3pm p1". *Today* and *Upcoming* show to-dos with a date from everywhere in the outline. Tap one there to change it, or swipe
-it: to the right it is done, to the left it is for tomorrow. A phone starts on *Today*.
+it: to the right it is done, to the left it is for tomorrow, or a day later when it is planned for a later day. A phone
+starts on *Today*.
 Make a to-do of what has to happen: it stays under *Overdue* until it is done, and so does what repeats. A date on anything
 else just passes, like a dinner that is over, and a search for `before:today -is:todo` finds it.
 
 To give several to-dos a day, choose *Select several* in a bullet’s menu, tap the others, then *More → Schedule open
 to-dos…*. Each keeps its place, time and repeat. Completed items and ordinary bullets stay as they were. *Undo* takes back
-the whole change. If a Todoist import has a separate deadline, choosing the day to do the work keeps that deadline and
-duration in the note. A line written exactly like `Deadline @2026-12-29` works the same way.
+the whole change.
+
+A to-do can have a deadline next to the day to work on it: "pay the taxes friday deadline apr 15" in Quick add, or
+*Deadline* in the box for its date. *Today* shows it from three days before, also when the work is planned for later. A new
+day to work on it leaves the deadline as it is. When a to-do that repeats is done or skipped, the deadline goes along to the
+next time, at the same distance. One that is not over by then stays, as in "every day" with a deadline on Friday. The
+deadline is a line in the note, exactly like `Deadline @2027-04-15`, and you can also write it there. A deadline or a
+duration from Todoist is there too.
 
 If you dismiss Quick add by accident, open it again from the same place in the same tab. It remembers the words,
 the kind you chose and which date phrases to leave as text. A journal answer stays with its day and question.

@@ -218,12 +218,12 @@ export function withDue(node: { text: string; note: string }, due: string | null
   return { field: 'text', v: due === null ? text : `${text.trimEnd()} @${due}`.trimStart() };
 }
 
-/** The words of a text that was shown without its date, typed anew: the date stays where it was between them. */
-export function withWords(text: string, shown: string, typed: string): string {
+/** The words of a text that was shown without its date, typed anew: the date stays where it was between them. `hidden` is that date, if it is known. */
+export function withWords(text: string, shown: string, typed: string, hidden?: DateInText): string {
   if (shown.trim() === text.trim()) return typed;
   const all = datesWritten(text).filter((d) => isRealDate(d.date)).map((d) => around(text, d));
   // With several dates, it is the one that is missing in what was shown.
-  const it = all.find((a) => a.words === shown.trim()) ?? all.find((a) => !typed.includes(a.date.trim()));
+  const it = hidden ? around(text, hidden) : all.find((a) => a.words === shown.trim()) ?? all.find((a) => !typed.includes(a.date.trim()));
   if (!it) return typed;
   const { before, after, date } = it;
   const words = typed.trimEnd();
@@ -231,7 +231,9 @@ export function withWords(text: string, shown: string, typed: string): string {
   const end = words.length - after.length;
   const at = !after ? words.length : words.endsWith(after) && isBetween(end) ? end : words.startsWith(before) && isBetween(before.length) ? before.length : words.length;
   const left = words.slice(0, at).trimEnd();
-  return `${left}${left && !before ? ' ' : ''}${date}${words.slice(at).trimStart()}`.trim();
+  // Next to a word it would be no date.
+  const gap = left && (!before || (date.startsWith('@') && /\w$/.test(left))) ? ' ' : '';
+  return `${left}${gap}${date}${words.slice(at).trimStart()}`.trim();
 }
 
 /** What is left of a text without one of its dates, and that date with the space around it. */

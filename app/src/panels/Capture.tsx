@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, FileText, Fuel, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, cars, dateInside, dayOf, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, isPlan, LIST_FOR, merge3, readTask, spoken, withoutSaved, type Capture, type Tree, type Found } from '@swanflowy/core';
+import { addTo, captured, cars, dateInside, dayOf, deadlineIn, deadlineInWords, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, isPlan, LIST_FOR, merge3, readTodo, spoken, withoutSaved, workDate, type Capture, type Tree, type Found } from '@swanflowy/core';
 import { go, openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { outline } from '../data/engine.ts';
@@ -22,7 +22,7 @@ const KINDS: [Capture, string, typeof FileText, string][] = [
   ['idea', 'Idea', Lightbulb, 'Something to come back to'],
 ];
 
-const dueOf = (t: Tree) => dueIn({ text: t.text ?? '', note: t.note ?? '' });
+const dueOf = (t: Tree) => workDate({ text: t.text ?? '', note: t.note ?? '' });
 
 /** On a phone, one thing often comes after another. A line for a day or a person is one, and so is what was shared or said to the phone from outside. */
 const staysOpen = ({ to, text, files, voice }: CaptureRequest, as: Capture) =>
@@ -59,10 +59,14 @@ function Box({ request }: { request: CaptureRequest }) {
     update({ text: v });
   };
   const close = () => ui.set({ capture: null });
-  const lines = as === 'todo' ? text.split('\n').filter((l) => l.trim()).map((l) => readTask(l, now, keep)) : [];
+  const lines = as === 'todo' ? text.split('\n').filter((l) => l.trim()).map((l) => readTodo(l, now, keep)) : [];
   const found: Found[] = lines.flatMap((l) => l.found);
-  const inWords = (f: Found) => (f.due ? describeDue(f.due, now) : `Priority ${f.priority}`);
+  const limit = lines.length === 1 && lines[0]!.deadline;
+  const inWords = (f: Found) => (f.deadline ? deadlineInWords(f.deadline, now) : f.due ? (limit ? 'Work date · ' : '') + describeDue(f.due, now) : `Priority ${f.priority}`);
   const usesToday = as === 'todo' && today && (!lines.length || lines.some((l) => !dueIn({ text: l.text, note: '' })));
+
+  const warning = limit && dayOf(dueIn({ text: lines[0]!.text, note: '' })?.date ?? (usesToday ? formatDate(now) : '')) > limit
+    ? 'The work date is after the deadline.' : '';
 
   // The list that a bullet opened from the page belongs to is only right for as long as that is what is being added.
   const destination = request.to ?? chosen;
@@ -79,7 +83,7 @@ function Box({ request }: { request: CaptureRequest }) {
 
   /** The chips below the text, for who can't see them. Once the typing is over, and not while the voice has something of its own to say. */
   const chips = [...found.map(inWords), ...(usesToday ? ['Today'] : []), ...files.map((f) => f.name)].join(', ');
-  const message = [chips, notice].filter(Boolean).join('. ');
+  const message = [chips, warning, notice].filter(Boolean).join('. ');
   const understood = useAfterTyping(text, message, !!added || voice.state !== 'off');
 
   const save = () => {
@@ -105,9 +109,12 @@ function Box({ request }: { request: CaptureRequest }) {
     // What is due today is easier to find there than in the inbox.
     const isToday = !destination && as === 'todo' && trees.every((t) => dayOf(dueOf(t)?.date ?? '9') <= formatDate(now));
     const due = as === 'todo' && trees.length === 1 && dueOf(trees[0]!)?.date;
+    const deadline = as === 'todo' && trees.length === 1 && deadlineIn({ note: trees[0]!.note ?? '' })?.date;
+    const when = deadline ? `. ${deadlineInWords(deadline, now)}${due ? `. Planned for ${dateInside(due, now)}` : ''}`
+      : isToday ? ', for today' : due ? `, for ${dateInside(due, now)}` : '';
     const count = as === 'idea' && trees.length > 1 ? `${trees.length} ` : '';
     const left = known.length ? `. ${known.length} ${known.length > 1 ? 'were' : 'was'} there already` : '';
-    const said = `Added ${count}to ${place}${isToday ? ', for today' : due ? `, for ${dateInside(due, now)}` : ''}${left}`;
+    const said = `Added ${count}to ${place}${when}${left}`;
     forget();
     if (staysOpen({ ...request, to: destination }, as)) {
       setFiles([]);
@@ -159,8 +166,8 @@ function Box({ request }: { request: CaptureRequest }) {
         />
         {(found.length > 0 || (usesToday && !added) || files.length > 0) && (
           <div className="chips" onClick={() => field.current?.focus()}>
-            {found.map((f) => (
-              <button key={f.phrase} type="button" className={f.priority ? `p${f.priority}` : ''} title={`Keep “${f.phrase}” as text`} onClick={() => update({ keep: [...keep, f.phrase] })}>
+            {found.map((f, i) => (
+              <button key={i} type="button" className={f.priority ? `p${f.priority}` : ''} title={`Keep “${f.phrase}” as text`} onClick={() => update({ keep: [...keep, f.phrase] })}>
                 {inWords(f)}<X size={13} />
               </button>
             ))}
@@ -168,6 +175,7 @@ function Box({ request }: { request: CaptureRequest }) {
             {files.map((f, i) => <button key={i} type="button" title="Remove" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((x) => x !== f))}><Paperclip size={13} />{f.name}<X size={13} /></button>)}
           </div>
         )}
+        {warning && <p className="hint">{warning}</p>}
         {!text && recovery}
         {added && <p className="added"><Check size={16} />{added}</p>}
         {voice.state === 'off' && <p className="unseen" role="status">{added || (!text && notice ? message : understood)}</p>}

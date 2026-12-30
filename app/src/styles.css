@@ -388,7 +388,9 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .results p { padding: 12px; color: var(--soft); }
 .struck { text-decoration: line-through; color: var(--soft); }
 
-.dates { width: min(344px, 100%); }
+.dates { width: min(344px, 100%); scroll-padding-bottom: 124px; }
+/* On a small screen the rest slides under them. */
+.dates .actions { position: sticky; bottom: 0; background: var(--raised); }
 .soon { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 12px 4px; }
 .soon button { flex: 1 0 calc(25% - 5px); padding: 6px 0; border-radius: 9px; background: var(--panel); font-size: 13px; font-weight: 550; line-height: 1.3; white-space: nowrap; }
 .soon button:hover { background: var(--hover); }
@@ -416,6 +418,8 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 .time { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 8px 18px; }
 .time :is(input, select) { max-width: 100%; min-height: 38px; padding: 5px 12px; border: 0; border-radius: 9px; background: var(--panel); font-weight: 550; text-align: right; }
 .time :is(input, select):hover { background: var(--hover); }
+.time > span { display: flex; align-items: center; gap: 4px; max-width: 100%; }
+.time > span input { min-width: 0; }
 .time .none { color: var(--soft); font-weight: 400; }
 .time ::-webkit-calendar-picker-indicator { opacity: 0.55; margin-left: 8px; }
 .chosen { padding: 6px 18px; font-weight: 550; }
@@ -461,9 +465,10 @@ button.danger { background: var(--danger); color: var(--bg); }
 .capture .place svg { flex: none; }
 .draft-recovery { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--soft); font-size: .875rem; }
 .draft-recovery button { color: var(--accent); }
-.capture .draft-recovery { padding: 0 18px 8px; }
+.capture .hint, .capture .draft-recovery { padding: 0 18px 8px; }
 .draft-copy p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .capture .added { display: flex; align-items: center; gap: 7px; padding: 0 18px 8px; color: var(--accent); font-weight: 550; text-wrap: balance; }
+.capture .added svg { flex: none; }
 .sheet { width: min(520px, 100%); padding: 14px 14px 16px 18px; }
 .sheet .first { display: flex; align-items: flex-start; --lh: 44px; }
 .sheet .first .check { margin-right: 12px; }
@@ -560,7 +565,7 @@ button.danger { background: var(--danger); color: var(--bg); }
   .capture .kinds button { min-width: 44px; justify-content: center; padding: 3px; }
   .capture-head .icon { margin: 6px 6px 0 0; }
   .capture textarea { max-height: 33vh; padding-block: 6px; }
-  .capture .chips { padding-inline: 10px; }
+  .capture .chips, .capture .hint { padding-inline: 10px; }
 }
 
 .help { width: min(860px, 100%); max-height: 80vh; padding: 22px 26px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 22px 36px; }
@@ -693,7 +698,7 @@ kbd { font: inherit; }
 .entry .what label { display: inline-flex; align-items: center; gap: 7px; margin-top: 4px; font-size: 14px; }
 .entry .what label input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .entry .what small { display: block; color: var(--soft); font-size: 13px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
-.part .entry .what small { white-space: pre-wrap; }
+:is(.part .entry .what small, .entry .what small.whole) { white-space: pre-wrap; }
 @media (max-width: 540px) {
   .trash .entry { row-gap: 8px; padding-block: 12px; }
   .trash .entry .what { flex-basis: 100%; }
@@ -1012,7 +1017,7 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
   aside a, aside button, .switch { min-height: 46px; }
   summary { min-height: 44px; }
   .entry { padding-block: 9px; contain-intrinsic-size: auto 63px; }
-  .entry button.what { margin-block: -9px; padding-block: 9px; }
+  .entry button.what { flex-basis: 10ch; margin-block: -9px; padding-block: 9px; }
   .entry .check { margin-left: 2px; }
   .entry .when { min-height: 44px; }
   .entry > button.more { width: 44px; height: 44px; margin: 0 -6px 0 -8px; }

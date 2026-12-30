@@ -55,7 +55,7 @@ function Steps({ now }: { now: Date }) {
   const drop = (node: Node, entry: HTMLElement) => {
     gone.add(node.id);
     leave(entry, false);
-    run([letGo(node, now)]);
+    run(letGo(node, now));
     const after = outline.get(node.id)!;
     const due = workDate(after);
     toast(due ? `Skipped. Next: ${describeDate(due.date, now)}` : deadlineLabel(after, now) ?? `No date any more. It is still in ${nameOf(node.parent)}`, { label: 'Undo', run: undo });

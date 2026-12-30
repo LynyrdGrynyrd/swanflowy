@@ -52,7 +52,7 @@ export interface UiState {
   menu: { key: string; x: number; y: number; all?: boolean; back?: () => void } | null;
   picker: PickerRequest | null;
   /** `seen` is the text that `start` and `end` are about; it may change while the dialog is open. */
-  datePicker: { ids?: string[]; key: string; field: TextField; seen: string; start: number; end: number; date: string | null; repeat: string | null } | null;
+  datePicker: { ids?: string[]; key: string; field: TextField; seen: string; start: number; end: number; date: string | null; repeat: string | null; atDeadline?: boolean } | null;
   /** The key of the row whose earlier versions are shown. */
   history: string | null;
   /** The to-do that is changed on a page like Today. */

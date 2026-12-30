@@ -2,7 +2,7 @@ import {
   ArrowLeft, ArrowRight, CalendarDays, CalendarPlus, Check, ChevronsDownUp, ChevronsUpDown, ClipboardCopy, Code, Columns3, Copy, CornerDownRight, CornerUpLeft, Diamond, Dot, Flag, FlagOff, Focus, Grid2x2Plus, Grid2x2X,
   Heading1, Heading2, Heading3, History, Lightbulb, Link, List, ListChecks, ListPlus, Music, Paperclip, Quote, Share2, SquareCheck, Star, StarOff, StickyNote, Table2, Trash2, Undo2, ZoomIn, type LucideIcon,
 } from 'lucide-react';
-import { addTo, dueIn, workDate, filesOnPage, isDay, link, LISTS, logOf, nodeLink, nodesOnPage, remove, ROOT, setCollapsedDeep, tracksIn, unfold, YEARLY, yearToEnd, type Kind, type Row } from '@swanflowy/core';
+import { addTo, deadlineIn, dueIn, withDeadline, workDate, filesOnPage, isDay, link, LISTS, logOf, nodeLink, nodesOnPage, remove, ROOT, setCollapsedDeep, tracksIn, unfold, YEARLY, yearToEnd, type Kind, type Row } from '@swanflowy/core';
 import { go, linkTo, openBullet, reveal } from '../address.ts';
 import { known } from '../appointments.ts';
 import { isNative } from '../data/api.ts';
@@ -75,7 +75,7 @@ export function commandsFor(rows: Row[]): Command[] {
   const list: (Command | false | null)[] = [
     { id: 'done', icon: open ? Check : Undo2, group: 0, label: open ? 'Complete' : 'Reopen', words: 'done finish check uncomplete', keys: `${MOD}Enter`, run: toggleDoneRows },
     one && { id: 'note', icon: StickyNote, group: 0, label: node.note ? 'Edit note' : 'Add note', keys: `${SHIFT}Enter`, run: () => editNote(row) },
-    one && { id: 'date', icon: CalendarDays, group: 0, label: 'Date or reminder…', words: 'time due when', keys: '@', run: () => addDate(row) },
+    one && { id: 'date', icon: CalendarDays, group: 0, label: 'Date or reminder…', words: 'time due when deadline', keys: '@', run: () => addDate(row) },
     !one && tasks.length > 0 && { id: 'date', icon: CalendarDays, group: 0, label: 'Schedule open to-dos…', words: 'date when', run: () => addDate(row, tasks) },
     one && canGo && known.get().last?.adds !== undefined && { id: 'event', icon: CalendarPlus, group: 0, label: 'Add to Google Calendar…', words: 'event appointment', run: () => ui.set({ newEvent: row.cid }) },
     one && !!dueIn(node)?.repeat && !place && !logOf(outline, row.cid) && { id: 'log', icon: ListPlus, group: 0, label: 'Keep a log', words: 'history when done dates', run: () => keepLog(row) },
@@ -164,18 +164,26 @@ function removeOpened({ id }: Row) {
 export function editNote(row: Row) {
   if (isBroken(row)) return;
   ui.set({ editing: { key: row.key, field: 'note' } });
-  focusLater({ id: row.id, key: row.key, field: 'note' });
+  const { note } = outline.get(row.cid)!;
+  const deadline = deadlineIn({ note });
+  let at: number | undefined;
+  // Above a deadline at the end: next to its date, what is written would take it away.
+  if (deadline && !note.slice(deadline.end).trim()) {
+    at = withDeadline(note, null).trimEnd().length;
+    if (!at) outline.run([{ t: 'text', id: row.cid, f: 'note', base: note, v: `\n${note.trimStart()}` }], { undo: false });
+  }
+  focusLater({ id: row.id, key: row.key, field: 'note', at });
 }
 
-/** Choose a date for the bullet, or change the one it has. */
-export function addDate(row: Row, ids?: string[]) {
+/** Choose a date for the bullet, or change the one it has. With `atDeadline` it begins at its deadline. */
+export function addDate(row: Row, ids?: string[], atDeadline = false) {
   const node = outline.get(row.cid)!;
   const due = workDate(node);
   const end = node.text.length;
   ui.set({
     datePicker: ids ? { key: row.key, ids, field: 'text', seen: node.text, start: end, end, date: null, repeat: null }
-      : due ? { key: row.key, seen: node[due.field], ...due }
-      : { key: row.key, field: 'text', seen: node.text, start: end, end, date: null, repeat: null },
+      : due ? { key: row.key, seen: node[due.field], ...due, atDeadline }
+      : { key: row.key, field: 'text', seen: node.text, start: end, end, date: null, repeat: null, atDeadline },
   });
 }
 

@@ -54,7 +54,7 @@ describe('a new year for goals and values', () => {
   it('or with a copy, that has nothing of what is over, and does not lead back to the old year', () => {
     const { o, write, show, find, start } = device();
     const house = write(ROOT, 'House');
-    write(VALUES, `- ## Mine\n  - Patience @2026-06-01 09:00 every week\n    > since @2026-01-01\n  - [x] Finish the book\n  - See [House](${nodeLink(house)})\n- ## Ours`);
+    write(VALUES, `- ## Mine\n  - Patience @2026-06-01 09:00 every week\n    > since @2026-01-01\n    > Deadline @2026-08-01\n  - [x] Finish the book\n  - See [House](${nodeLink(house)})\n- ## Ours`);
     const patience = [...o.walk(VALUES)].find((n) => n.text.startsWith('Patience'))!.id;
     write(find('Ours'), `See [it](${nodeLink(patience)})`);
     o.run(addTo(o, find('Ours'), [{ mirrorOf: patience, children: [] }, { mirrorOf: house, children: [] }]).drafts);
