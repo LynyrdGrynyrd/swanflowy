@@ -137,6 +137,17 @@ test('a failed write of the missing-file warning does not turn an import into a 
   await expectOutline(app, 'Trip');
   await app.reload();
   await expectOutline(app, 'Trip');
+  // A retry from the same ZIP must restore the warning, even though the bullet is here already.
+  await app.goto(server.url + '/#/settings');
+  await part(app, 'Import and restore');
+  await app.getByText('Restore from a Swanflowy ZIP').click();
+  await choose(app, () => app.getByRole('button', { name: 'Choose the copy' }).click(), { name: 'partial.zip', mimeType: 'application/zip', buffer });
+  await confirmCopy(app);
+  await expect(app.locator('.banner[role=alert]')).toContainText('note.txt');
+  await app.reload();
+  await expect(app.locator('.banner[role=alert]')).toContainText('note.txt');
+  await app.goto(server.url + '/#/');
+  await expectOutline(app, 'Trip');
 });
 
 test('a slow outline file shows that it is being read and cannot be chosen twice', async ({ app, server }) => {

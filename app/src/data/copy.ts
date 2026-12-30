@@ -56,27 +56,16 @@ export async function loadMissingFiles() {
   if (refs) showMissing(refs);
 }
 
-async function updateMissing(lost: Missing, found: Set<string>) {
+function changeMissing(lost: Missing, found: Set<string>) {
   const { restoreWarningSaved: saved, missingAfterRestore: tracked } = sync.get();
-  if (!lost.size && !found.size && saved) return;
-  const merge = (was: Missing = new Map()) => {
+  return (was?: Missing) => {
+    if (!lost.size && !found.size && saved) return was;
     const next = new Map(was);
     if (!saved) for (const [hash, id] of tracked) next.set(hash, id);
     for (const hash of found) next.delete(hash);
     for (const [hash, id] of lost) next.set(hash, id);
-    return next;
+    return next.size ? next : undefined;
   };
-  let next: Missing = new Map();
-  try {
-    await disk.changeMeta<Missing>('missingAfterRestore', (was) => {
-      next = merge(was);
-      return next.size ? next : undefined;
-    });
-  } catch {
-    // The import succeeded. Keep the warning visible even if we cannot remember it.
-    return showMissing(merge(tracked), false);
-  }
-  showMissing(next);
 }
 
 /** Other devices may have brought back the files. Check only when asked. */
@@ -91,7 +80,15 @@ export async function checkMissingFiles() {
     const blob = await loadFile(file, false).catch(() => null);
     if (blob && blob.size === file.size && await isWhole(blob, hash)) found.add(hash);
   }
-  await updateMissing(new Map(), found);
+  if (!found.size && restoreWarningSaved) return;
+  const merge = changeMissing(new Map(), found);
+  let next: Missing | undefined;
+  try {
+    await disk.changeMeta<Missing>('missingAfterRestore', (was) => next = merge(was));
+  } catch {
+    return showMissing(merge(refs) ?? new Map(), false);
+  }
+  showMissing(next ?? new Map());
 }
 
 /** Read only the outline and archive directory. Canceling leaves even the file cache untouched. */
@@ -99,18 +96,19 @@ export async function reviewCopy(zip: File) {
   const entries = await readZip(zip);
   const main = entries.find((e) => e.name === OUTLINE);
   if (!main) throw new Error('That is not a copy that Swanflowy made');
-  const plan = fromCopy(outline, await (await main.read()).text());
+  const listed = new Set<string>();
+  const plan = fromCopy(outline, await (await main.read()).text(), listed);
   const packed = new Map(entries.filter((e) => e.name.startsWith('files/')).map((e) => [e.name.split('/')[1], e]));
   const fills = plan.drafts.filter((d) => d.t === 'restore' && d.fill).length;
   // Like a search, the review depends on the tree, words and files. A server
   // acknowledgement that only changes a row's sequence number leaves it valid.
-  return { ...plan, fills, packed, version: outline.searchVersion };
+  return { ...plan, fills, listed, packed, version: outline.searchVersion };
 }
 
 export type CopyReview = Awaited<ReturnType<typeof reviewCopy>>;
 
 /** Puts back only what was reviewed. `files` counts repairs to bullets already here. */
-export async function bringBack({ drafts, packed, version }: CopyReview, tell: (text: string) => void) {
+export async function bringBack({ drafts, listed, packed, version }: CopyReview, tell: (text: string) => void) {
   const check = () => {
     if (version !== outline.searchVersion) throw new Error('The outline changed. Choose the ZIP again to review it.');
   };
@@ -119,7 +117,7 @@ export async function bringBack({ drafts, packed, version }: CopyReview, tell: (
   // A bullet can be here without its file, when the server lost that or it was damaged in the copy before this one.
   const here = new Map<string, { id: string; type: string }>();
   for (const n of outline.all()) for (const f of n.files) {
-    if (packed.has(f.hash) && !refs.has(f.hash)) here.set(f.hash, { id: n.id, type: f.type });
+    if ((packed.has(f.hash) || listed.has(f.hash)) && !refs.has(f.hash)) here.set(f.hash, { id: n.id, type: f.type });
   }
   const lost: Missing = new Map();
   const found = new Set<string>();
@@ -152,18 +150,25 @@ export async function bringBack({ drafts, packed, version }: CopyReview, tell: (
     if (here.has(hash)) files++;
   }
   check();
-  if (blobs.size) await disk.restoreBlobs(blobs, check);
-  const inverse = outline.run(drafts);
+  const merge = changeMissing(lost, found);
+  let saved = true;
+  let next: Missing | undefined;
+  const canUndo = await outline.runImport(drafts, async (entries) => {
+    saved = await disk.saveRestore(entries, blobs, check, (was) => next = merge(was));
+    return 'shared';
+  });
   const after = outline.searchVersion;
-  await updateMissing(lost, found);
+  showMissing(next ?? new Map(), saved);
   if (wanted.length) await uploadNew();
-  return { files, damagedFiles, missing, canUndo: inverse.length > 0 && after === outline.searchVersion };
+  return { files, damagedFiles, missing, canUndo: canUndo && after === outline.searchVersion };
 }
 
 /** This device reads its own copy first, even when the server still has a good one. */
 async function isLost(hash: string): Promise<boolean> {
   const local = await disk.getBlob(hash);
   if (local && !(await isWhole(local, hash))) return true;
+  // A HEAD reply alone cannot clear a warning. Restore verified bytes or let Check files again read them.
+  if (!local && sync.get().missingAfterRestore.has(hash)) return true;
   const there = !connected() || !navigator.onLine ? null : await api.send(`/api/files/${hash}`, { method: 'HEAD', timeout: 5_000 })
     .then(() => true, (e) => (e instanceof ApiError && e.status === 404 ? false : null));
   return there === null ? !local : !there;

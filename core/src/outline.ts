@@ -338,22 +338,24 @@ export class Outline {
   }
 
   /**
-   * A new tree with its own ids can be written in pieces before it becomes visible to undo, other tabs or sync.
-   * Nothing, even the clock, changes if the transaction is canceled.
+   * Save a new tree or ZIP restore before it becomes visible to undo, other tabs or sync.
+   * A ZIP can also repair files alone. Returns whether there is anything to undo.
    */
-  async runImport(drafts: Draft[], save: (entries: Iterable<Pending>) => Promise<'alone' | 'shared'>): Promise<void> {
-    if (!drafts.length) return;
+  async runImport(drafts: Draft[], save: (entries: Iterable<Pending>) => Promise<'alone' | 'shared'>): Promise<boolean> {
     const change = emptyChange();
     change.saved = await save(this.importEntries(drafts, change.putOps));
     if (change.putOps.length !== drafts.length) throw new Error('The file was not saved in full.');
-    this.remember(drafts, this.perform(drafts, change));
+    if (!drafts.length) return false;
+    const inverse = this.perform(drafts, change);
+    if (inverse.length) this.remember(drafts, inverse);
+    return inverse.length > 0;
   }
 
   private *importEntries(drafts: Draft[], saved: Pending[]) {
     let ts = this.lastTs;
     let n = this.lastN;
     for (const draft of drafts) {
-      if (draft.t !== 'create' || this.view.has(draft.id) || isShared(draft.id)) throw new Error('Expected a new bullet.');
+      if (draft.t !== 'restore' && (draft.t !== 'create' || this.view.has(draft.id) || isShared(draft.id))) throw new Error('Expected a new bullet.');
       ts = Math.max(this.now(), this.lastTs + 1, ts + 1);
       n = Math.max(this.lastN + 1, n + 1, ts);
       const entry = { n, tab: this.tab, op: { ...draft, op: newId(), ts } };
@@ -503,6 +505,7 @@ export class Outline {
     const change = saved ?? emptyChange();
     let hidden: Map<string, boolean> | undefined;
     for (const [i, draft] of drafts.entries()) {
+      if (saved && draft.t === 'restore') this.unmade(draft);
       const before = draft.t === 'restore' && draft.purgedAt !== undefined ? this.latest(draft.id) : this.view.get(draft.id);
       if (draft.t === 'move' && this.isInside(draft.parent, draft.id)) continue;
       const entry = saved?.putOps[i];
@@ -516,6 +519,13 @@ export class Outline {
         op = { t: 'move', op: newId(), id: draft.id, parent: draft.parent, order: draft.order, ts: repair.at };
       } else op = entry?.op ?? { ...draft, op: newId(), ts: this.tick() } as Op;
       const after = applyToRow(before, op);
+      // A saved restore may have met another copy during commit. It still has to leave the journal.
+      if (entry) {
+        this.sawOp(entry);
+        this.addPending(entry);
+        this.lastEntry = entry;
+        touched.add(op.id);
+      }
       if (after === before) continue;
       // A child in a deleted list must not acquire a deletion of its own on Undo.
       let inTrash = false;
@@ -527,11 +537,7 @@ export class Outline {
       const undo = repair || inTrash ? null : invert(op, before, after!);
       if (undo) inverse.push(undo);
       this.setView(op.id, after);
-      if (entry) {
-        this.sawOp(entry);
-        this.addPending(entry);
-        this.lastEntry = entry;
-      } else this.enqueue(op, change);
+      if (!entry) this.enqueue(op, change);
       touched.add(op.id);
     }
     if (touched.size) {

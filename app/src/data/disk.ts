@@ -142,16 +142,21 @@ export class Disk {
     };
   }
 
-  /** The outline has not changed yet. An error or cancellation leaves the whole file out, with nothing to retry. */
-  async saveImport(entries: Iterable<Pending>, signal: AbortSignal, progress: (queued: number) => void): Promise<void> {
+  private async readyForImport() {
     if (!this.db || this.behind) {
       this.catchUp();
       await this.last;
     }
-    signal.throwIfAborted();
     if (this.stopped) throw new Error('Signed out while importing.');
     if (!this.db || this.behind) throw new Error('Earlier edits are still waiting to be saved. Try importing again later.');
-    await writeBatch(this.db, async (tx) => {
+    return this.db;
+  }
+
+  /** The outline has not changed yet. An error or cancellation leaves the whole file out, with nothing to retry. */
+  async saveImport(entries: Iterable<Pending>, signal: AbortSignal, progress: (queued: number) => void): Promise<void> {
+    const db = await this.readyForImport();
+    signal.throwIfAborted();
+    await writeBatch(db, async (tx) => {
       const ops = unwrap(tx.objectStore('ops'));
       const stop = () => {
         try { tx.abort(); } catch { /* already aborted */ }
@@ -357,17 +362,35 @@ export class Disk {
     await tx.done;
   }
 
-  /** A failed restore must not leave the first few files waiting to upload. */
-  async restoreBlobs(files: ReadonlyMap<string, Blob>, check: () => void) {
-    const db = await this.connect();
-    if (this.stopped) throw new Error('Reload the page before restoring the copy.');
+  /** A restart must find either the whole restore or none of it, including the upload queue. */
+  async saveRestore(entries: Iterable<Pending>, files: ReadonlyMap<string, Blob>, check: () => void,
+    warning: (was?: Map<string, string>) => Map<string, string> | undefined) {
+    const db = await this.readyForImport();
     check();
-    const tx = db.transaction('blobs', 'readwrite');
+    const tx = db.transaction(['blobs', 'ops', 'meta'], 'readwrite');
     heard(tx);
     try {
-      for (const [hash, blob] of files) await tx.store.put({ hash, blob, upload: 1, used: Date.now() });
+      const blobs = tx.objectStore('blobs');
+      for (const [hash, blob] of files) await blobs.put({ hash, blob, upload: 1, used: Date.now() });
+      const ops = unwrap(tx.objectStore('ops'));
+      for (const p of entries) ops.put({ ...p, key: p.op.op });
+      const meta = tx.objectStore('meta');
+      const key = 'missingAfterRestore';
+      const was = await meta.get(key) as Map<string, string> | undefined;
+      const next = warning(was);
+      let saved = true;
+      if (next !== was) try {
+        if (next) await meta.put(next, key);
+        else await meta.delete(key);
+      } catch (error) {
+        // A synchronous quota error can leave the warning in memory. A request failure aborts the whole transaction.
+        if (!(error instanceof DOMException) || error.name !== 'QuotaExceededError') throw error;
+        saved = false;
+      }
+      if (this.stopped) throw new Error('Signed out while importing.');
       check();
       await tx.done;
+      return saved;
     } catch (error) {
       try { tx.abort(); } catch { /* already finished */ }
       throw error;

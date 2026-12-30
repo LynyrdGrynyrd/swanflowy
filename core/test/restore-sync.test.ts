@@ -34,6 +34,43 @@ function removeForever(o: Outline, id: string, server: MemoryServer) {
 }
 
 describe('bringing a ZIP to a server', () => {
+  it('keeps a preview until the ZIP is saved and leaves shared days out of Undo', async () => {
+    const o = new Outline();
+    o.preview(() => openList(o, day));
+    const { drafts } = fromCopy(o, zip(today, row(JOURNAL)));
+    await expect(o.runImport(drafts, async (entries) => {
+      expect([...entries].map((p) => p.op.t)).toEqual(['restore', 'restore']);
+      throw new Error('No space');
+    })).rejects.toThrow('No space');
+    expect(o.isPreview(day)).toBe(true);
+    expect(o.pendingCount).toBe(0);
+    expect(await o.runImport(drafts, async (entries) => {
+      expect([...entries]).toHaveLength(2);
+      return 'shared';
+    })).toBe(false);
+    o.preview(() => []);
+    expect(o.get(day)).toMatchObject({ note: today.note, files: [file] });
+    expect(o.undo()).toBeUndefined();
+    expect(restart(o).get(day)).toEqual(o.get(day));
+  });
+
+  it('clears the saved operation even when the same bullet arrives during commit', async () => {
+    const server = new MemoryServer();
+    const o = new Outline();
+    const { drafts } = fromCopy(o, zip(trip));
+    expect(await o.runImport(drafts, async (entries) => {
+      expect([...entries]).toHaveLength(1);
+      server.put({ ...trip, text: 'Earlier copy' });
+      settle(o, server);
+      return 'shared';
+    })).toBe(false);
+    expect(o.pendingCount).toBe(1);
+    expect(o.undo()).toBeUndefined();
+    settle(o, server);
+    expect(o.pendingCount).toBe(0);
+    expect(o.get(trip.id)?.text).toBe('Earlier copy');
+  });
+
   it('keeps the whole deleted branch together across a lost reply, restart and one-row pages', () => {
     const server = new MemoryServer();
     const writer = new Outline();

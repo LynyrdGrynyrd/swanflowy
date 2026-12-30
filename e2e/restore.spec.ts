@@ -254,3 +254,75 @@ withFiles('a failed second file leaves no ZIP bullets or uploads behind', async 
   await expectOutline(app, '');
   expect((await app.request.get(server.url + '/api/files/' + ticket.hash)).status()).toBe(404);
 });
+
+for (const step of ['writing the edits', 'writing the warning', 'committing the files']) {
+  withRoutes('restart a ZIP restore interrupted while ' + step, async ({ app, server, device }) => {
+    const map = attachment('map');
+    const nodes = [blankNode('trip', ROOT, 'a0', { text: 'Trip', files: [ticket, map] })];
+    const warning = app.locator('.banner[role=alert]');
+    const uploads: string[] = [];
+    const edits = new Set<string>();
+    app.on('request', (r) => {
+      if (r.method() === 'PUT') uploads.push(r.url());
+      if (r.url().endsWith('/api/sync')) for (const op of r.postDataJSON().ops) edits.add(op.op);
+    });
+    await openCopies(app, server);
+    await reviewCopy(app, nodes, ticketZip);
+    await app.route('**/api/sync', (route) => route.abort());
+    await app.evaluate((step) => {
+      const committed = step === 'committing the files';
+      const { transaction } = IDBDatabase.prototype;
+      let interrupted: IDBTransaction;
+      IDBDatabase.prototype.transaction = function (...args) {
+        const tx = transaction.apply(this, args);
+        // Stop before the app can observe the result and start another transaction.
+        tx.addEventListener(committed ? 'complete' : 'abort', (event) => {
+          if (tx !== interrupted) return;
+          event.stopImmediatePropagation();
+          sessionStorage.interrupted = 'yes';
+        });
+        return tx;
+      };
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (value, key) {
+        const request = put.call(this, value, key);
+        if (committed ? this.name === 'blobs' : step === 'writing the edits' ? value.op?.t === 'restore' : key === 'missingAfterRestore') {
+          IDBObjectStore.prototype.put = put;
+          interrupted = this.transaction;
+          if (!committed) interrupted.abort();
+        }
+        return request;
+      };
+    }, step);
+    await confirmCopy(app);
+    await expect.poll(() => app.evaluate(() => sessionStorage.interrupted)).toBe('yes');
+    await app.reload();
+    await app.goto(server.url + '/#/');
+    await app.waitForSelector('.outline');
+    const committed = step === 'committing the files';
+    expect(await storedFiles(app)).toBe(committed ? 1 : 0);
+    await expectOutline(app, committed ? 'Trip' : '');
+    if (committed) await expect(warning).toContainText('map.txt');
+    else await expect(warning).toHaveCount(0);
+    if (!committed) expect(uploads).toEqual([]);
+
+    await app.unroute('**/api/sync');
+    await app.evaluate(() => dispatchEvent(new Event('online')));
+    if (committed) {
+      // A server that claims it has the file cannot clear a warning without the actual bytes.
+      await app.route('**/api/files/' + map.hash, (r) => r.fulfill({ status: 200, body: 'bad' }));
+      await warning.getByRole('button', { name: 'Use another ZIP' }).click();
+    } else await openCopies(app, server);
+    const dialog = await reviewCopy(app, nodes, ticketZip);
+    await expect(dialog).toContainText(committed ? 'No new bullets' : '1 new bullet');
+    await confirmCopy(app);
+    await expect(app.locator('.toast')).toContainText('1 file was not in it');
+    await app.reload();
+    await expect(warning).toContainText('map.txt');
+    const reader = await device();
+    await expectOutline(reader, 'Trip');
+    await expect(bullet(reader, 'Trip')).toContainText('map.txt');
+    expect(edits.size).toBe(1);
+    await expect.poll(async () => (await reader.request.get(server.url + '/api/files/' + ticket.hash)).text()).toBe('ticket');
+  });
+}
