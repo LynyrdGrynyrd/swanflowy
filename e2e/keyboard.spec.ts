@@ -239,9 +239,28 @@ test('a message stays while the mouse or the focus is on it, and each button of 
   await go(app, '#/trash');
   await expect(app.getByRole('button', { name: 'Restore: Milk' })).toBeVisible();
   await press(app.getByRole('button', { name: 'Delete forever: Milk' }));
-  await expect(app.getByRole('button', { name: 'Really delete: Milk' })).toBeFocused();
+  const review = app.getByRole('dialog');
+  await expect(review.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(review).toContainText('cannot be undone');
+  await app.keyboard.press('Tab');
+  await expect(review.getByRole('button', { name: 'Really delete: Milk' })).toBeFocused();
   await app.keyboard.press('Escape');
   await expect(app.getByRole('button', { name: 'Delete forever: Milk' })).toBeFocused();
+});
+
+test('tapping Delete forever twice on a phone only opens the review', async ({ app, device }) => {
+  const phone = await device(PHONE);
+  await write(app, 'Milk');
+  await menu(app, 'Milk', 'Delete');
+  await go(phone, '#/trash');
+  const remove = phone.getByRole('button', { name: 'Delete forever: Milk' });
+  await expect(remove).toBeVisible();
+  const { x, y, width, height } = (await remove.boundingBox())!;
+  for (let i = 0; i < 2; i++) await phone.touchscreen.tap(x + width / 2, y + height / 2);
+  await expect(phone.getByRole('button', { name: 'Restore: Milk' })).toBeVisible();
+  await expect(phone.getByRole('dialog').getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await phone.keyboard.press('Enter');
+  await expect(remove).toBeVisible();
 });
 
 test('restoring the last one in the trash does not lead to the button that deletes another one', async ({ app }) => {
