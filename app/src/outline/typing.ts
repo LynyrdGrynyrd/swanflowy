@@ -1,4 +1,5 @@
 import { datesWritten, oneLine, setDone, type Row } from '@swanflowy/core';
+import { comesFrom } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { caretNow, focusLater, isTitle, lastPlace, linger, live, placeOf, run } from '../screen.ts';
 import { redraw, ui, UNSELECTED } from '../ui.ts';
@@ -155,8 +156,12 @@ export function attachTyping({ root, signal, on }: Area) {
   });
   on('focusout', (e) => {
     const spot = spotOf(e.target);
-    const at = spot && !isTitle(spot.row) && caretIn(spot.el);
-    if (at) lastPlace.cursor = { id: spot.row.cid, field: spot.field, at: at.start };
+    const at = spot && caretIn(spot.el);
+    if (at && !isTitle(spot.row)) lastPlace.cursor = { id: spot.row.cid, field: spot.field, at: at.start };
+    // By the time Search receives focus, the browser may have cleared the editor's selection.
+    if (spot && e instanceof FocusEvent && e.relatedTarget instanceof Element && e.relatedTarget.matches('.search input')) {
+      comesFrom({ id: spot.row.id, key: spot.row.key, field: spot.field, at: at?.start, to: at?.end });
+    }
     composition.active = false;
     // Moving between bullets blurs one and focuses the next: only react when the focus is really gone.
     setTimeout(() => {

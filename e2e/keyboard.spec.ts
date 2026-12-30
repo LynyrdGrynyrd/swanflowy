@@ -324,3 +324,43 @@ test('in a search, Tab only goes under what can be seen, and Escape puts the car
   await app.keyboard.press('Escape');
   await expect.poll(() => focusedText(app)).toContain('Car');
 });
+
+test('Escape from search restores the note caret, even in an empty note', async ({ app }) => {
+  await write(app, 'Booking hostel rooms\nRail tickets');
+  await caretIn(app, 'Booking hostel rooms');
+  await app.keyboard.press('Shift+Enter');
+  const back = async () => {
+    await app.keyboard.press('ControlOrMeta+f');
+    await app.keyboard.type('rail');
+    await expect(bullet(app, 'Booking')).toHaveCount(0);
+    await app.keyboard.press('Escape');
+    await expect(app.getByRole('textbox', { name: 'Note', exact: true })).toBeFocused();
+  };
+  await app.keyboard.type('Pay online');
+  await caretIn(app, 'Booking', 1, 'note');
+  await back();
+  expect(await focusedText(app)).toBe('P|ay online');
+  await app.keyboard.press('ControlOrMeta+a');
+  await app.keyboard.press('Backspace');
+  await back();
+  await app.keyboard.type('Call first');
+  expect(await focusedText(app)).toBe('Call first|');
+  await expectOutline(app, 'Booking hostel rooms | Call first\nRail tickets');
+});
+
+test('Escape from search returns the selection to the same mirror', async ({ app }) => {
+  await write(app, 'Booking hostel rooms\nRail tickets');
+  await menu(app, 'Booking', 'Mirror to');
+  await app.keyboard.type('rail');
+  await app.keyboard.press('Enter');
+  const mirror = app.locator('.mirror .text');
+  await mirror.focus();
+  await app.keyboard.press('Home');
+  for (let i = 0; i < 7; i++) await app.keyboard.press('Shift+ArrowRight');
+  await app.getByRole('searchbox').click();
+  await app.keyboard.type('rail');
+  await expect(mirror).toHaveCount(0);
+  await app.keyboard.press('Escape');
+  await expect(mirror).toBeFocused();
+  expect(await app.evaluate(() => getSelection()?.toString())).toBe('Booking');
+});
