@@ -214,6 +214,8 @@ describe('a note that is shown without its dates', () => {
     const changed = withNote({ text, note }, 'Follow up', 'Follow up!');
     expect(changed).toBe('Follow up! ' + reminder);
     expect(withNote({ text, note: changed }, 'Follow up!', 'Please follow up')).toBe('Please follow up ' + reminder);
+    const more = withNote({ text, note: note + '\nLater' }, 'Follow up\nLater', 'Follow up\n\nLater');
+    expect(withNote({ text, note: more }, 'Follow up\n\nLater', 'Follow up\n\nLater!')).toBe(note + '\n\nLater!');
     // Reopening the sheet shows the reminder. Removing it on purpose still works.
     expect(withNote({ text, note }, note, 'Follow up')).toBe('Follow up');
   });

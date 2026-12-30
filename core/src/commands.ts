@@ -396,9 +396,10 @@ export function bareNote(note: string): string {
 export function withNote(node: Words, shown: string, typed: string): string {
   const [was, before, stripped] = [bareNote(node.note), bareNote(shown), bareNote(typed)];
   // Adding a date to the title doesn't reveal the date the sheet hid in the note.
-  const own = { text: '', note: was };
-  const hidden = was.trim() !== before.trim() && (!dueIn({ text: node.text, note: '' }) || withDue(own, null).v === before.trim())
-    ? workDate({ text: '', note: node.note }) : null;
+  const due = was.trim() !== before.trim() ? workDate({ text: '', note: node.note }) : null;
+  // Compare occurrences, since the same day can also be visible and the surrounding words and spaces can change.
+  const count = (note: string) => duesIn({ text: '', note }).filter((d) => d.date === due?.date && d.repeat === due.repeat).length;
+  const hidden = due && count(was) > count(before) ? due : null;
   const [original, visible, next] = [deadlineIn(node), deadlineIn({ note: shown }), deadlineIn({ note: typed })];
   // Erasing the time on another line can briefly make it identical to the hidden deadline. Keep both lines distinct.
   if (original && (visible?.date === original.date || (next?.date === original.date && shown.includes(`Deadline @${original.date}`))) &&
