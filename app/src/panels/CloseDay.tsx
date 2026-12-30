@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Flag } from 'lucide-react';
 import {
   addDays, addTo, describeDate, describeDue, dueIn, formatDate, INBOX, isFirst, joinDue, letGo, newFirst, putFirst, takeBack, toClose, workDate, type Node,
@@ -88,7 +88,8 @@ function Steps({ now }: { now: Date }) {
 /** Its title gets the focus: a screen reader reads that and what is below it, and the keyboard goes on from there. */
 function Step({ title, about, children }: { title: string; about?: React.ReactNode; children?: React.ReactNode }) {
   const head = useRef<HTMLHeadingElement>(null);
-  useEffect(() => head.current!.focus(), []);
+  // Once the first field has appeared, focusing the heading can take a keystroke away from it.
+  useLayoutEffect(() => head.current!.focus(), []);
   // What had the focus may be gone.
   useEffect(() => { if (document.activeElement === document.body) head.current!.focus(); });
   return (
