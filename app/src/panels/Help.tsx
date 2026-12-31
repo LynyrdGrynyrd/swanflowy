@@ -10,7 +10,7 @@ const KEYS: [string, [string, string][]][] = (() => {
     ['Look around', [[`${M} ↑ ↓`, 'Collapse / expand'], [IN_OUT, 'Open bullet / go up'], [`${M} K`, 'Go to a bullet or page'], [`${M} F`, 'Search'], [`${A} Enter`, 'Open the link'],
       ['Shift ↑ ↓', 'Select bullets'], [`${M} A`, 'Select words, bullet, page'], ['Esc Esc Tab', 'To its files, then out of the list'], [`${M} Shift O`, 'Show or hide completed']]],
     ['Format', [[`${M} B / I / E`, 'Bold / italic / code'], [`${M} Shift X / H`, 'Strike / highlight'], ['# @', 'Tag, person or date'],
-      ['[[', 'Link to a bullet or a new page'], ['((', 'Mirror a bullet'], ['/', 'All actions']]],
+      [`${M} K`, 'Link selected words'], ['[[', 'Link to a bullet or a new page'], ['((', 'Mirror a bullet'], ['/', 'All actions'], ['/time', 'Write the time']]],
     ['Lookups', [['[[recipe', 'Find a recipe'], ['Settings → Other services', 'Set up lookups']]],
     ['In Quick add', [['friday 3pm', 'Day and time'], ['every 2 weeks', 'Repeat'], ['deadline apr 15', 'Deadline'], ['p1  p2  p3', 'Priority']]],
     ['Search for', [['#tag  -word  "a phrase"', 'Tags, exclusions, phrases'], ['this OR that', 'Either'], ['is:done  is:todo  is:idea  is:starred  is:table', 'State'], ['priority:1  by:agent', 'Priority, author'],

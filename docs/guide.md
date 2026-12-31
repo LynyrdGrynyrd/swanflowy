@@ -10,16 +10,24 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
 
 - `Enter` makes a bullet, `Tab` puts it inside the one above. `Shift+Tab` takes it out again: every line stays where it is,
   so what stood below it there goes into it. Click its dot to open it as a page of its own
+- Start a bullet with `#`, `##` or `###` and a space for a heading, `>` and a space for a quote, or three backticks
+  for code. Undo once to keep the marks as typed
 - Type `/` to see commands. Use an arrow to choose one, or type its name right after the slash. With just `/`,
-  `Enter` starts another bullet. A slash followed by a space stays in the sentence
+  `Enter` starts another bullet. In a note, `/` offers a date, a file or the time. In either place, choose `/time`
+  to write the current time as plain text
+- Select words and type `**` for bold, `*` for italic, a backtick for code, `==` to highlight, `~~` to strike through,
+  or `(` to put parentheses around them
 - *Home* is for the lists that you make yourself. What you write down in a hurry has its place in the menu: to-dos go to
   *Inbox*, notes to *Notes*, ideas to *Ideas*. *Move to…* in a bullet's menu brings one into a list
-- Select several bullets to move, complete or delete them together: by dragging across them, or on a phone with *Select
-  several* in a bullet's menu. `Ctrl+A` (⌘A on a Mac) takes the words, once more the bullet, and once more the page. *Copy*
+- Select several bullets by dragging across them, or on a phone with *Select several* in a bullet's menu. You can change
+  their kind, move, complete or delete them together. `Ctrl+A` (⌘A on a Mac) takes the words, once more the bullet, and once more the page. *Copy*
   in their menu, or `Ctrl+C`, keeps the levels, also in a document or a mail. What you cut with `Ctrl+X` and paste in the same
   browser stays the same bullet: links to it and mirrors of it still work
-- `[[` links to another bullet, or makes a page with that name in *Notes* when there is none. An opened bullet shows what
-  links to it, and what only mentions its name; *Link* makes a link of that
+- Select words and press `Ctrl+K` (⌘K on a Mac) to link them to a web address or another bullet. With no words selected,
+  the same keys open *Go to…*
+- Type `[[` to find another bullet by name, even with a typo. With words selected, the list opens with those words
+  filled in. Choose *New page* to make one in *Notes*. An opened bullet shows what links to it and what only mentions
+  its name. *Link* makes a link of that
 - In a bullet's menu, *Mirror to…* shows the same bullet in a second place, and *Show as board* shows what is in it as columns.
   A card says what comes next in it: its first open to-do
 - *Show as table* makes a row of each bullet in it. The bullets in a row are its other cells, and the first row is the header.
@@ -41,7 +49,7 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
   `is:done`, `has:file` and more. *Keep this search* puts one that you need again in the menu, under a name of its own
 - Paste from web pages and documents: lists stay nested, and links and headings stay. A table stays one,
   also from and to a spreadsheet. One column of a spreadsheet, pasted into a cell, goes over that cell and those below it.
-  `Ctrl` `Shift` `V` pastes only the text
+  Paste `# One heading` or `- [ ] Call` into an empty bullet to make a heading or a to-do. `Ctrl+Shift+V` keeps the marks as text
 - After `1. ` at the start of a bullet, Enter begins the next one with `2. `, and Enter behind an empty number ends the list. The
   numbers are plain text: when you move or delete one, the others stay as they are
 
@@ -53,6 +61,10 @@ it: to the right it is done, to the left it is for tomorrow, or a day later when
 starts on *Today*.
 Make a to-do of what has to happen: it stays under *Overdue* until it is done, and so does what repeats. A date on anything
 else just passes, like a dinner that is over, and a search for `before:today -is:todo` finds it.
+
+In the outline, type `[] Call Ana @friday about the car`. The space after `@friday` gives the to-do a date.
+Clicking another bullet also finishes the date. Press Escape before clicking to keep the word as typed.
+If you already use Friday as a tag or a person's name, choose the date from the list while typing.
 
 To give several to-dos a day, choose *Select several* in a bullet’s menu, tap the others, then *More → Schedule open
 to-dos…*. Each keeps its place, time and repeat. Completed items and ordinary bullets stay as they were. *Undo* takes back

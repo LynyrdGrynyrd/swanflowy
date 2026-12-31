@@ -292,7 +292,7 @@ export function Toolbar() {
       </>}
       {button('Move up', <ArrowUp size={20} />, () => shiftRows([row], -1), title)}
       {button('Move down', <ArrowDown size={20} />, () => shiftRows([row], 1), title)}
-      {button('To-do', <SquareCheck size={20} />, () => setKind(row, todo ? 'bullet' : 'todo'), broken, todo)}
+      {button('To-do', <SquareCheck size={20} />, () => setKind([row], todo ? 'bullet' : 'todo'), broken, todo)}
       {button('Date', <CalendarDays size={19} />, () => addDate(row), broken)}
       {button('Note', <StickyNote size={19} />, () => editNote(row), broken)}
       {button('Attach', <Paperclip size={19} />, () => pickFiles(row), broken)}

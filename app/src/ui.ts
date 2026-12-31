@@ -10,11 +10,10 @@ export type Theme = 'auto' | 'light' | 'dark';
 export type PartName = 'Your server' | 'Appearance' | 'Draft recovery' | 'Reminders' | 'Add from anywhere' | 'Lock' | 'Save a web page' | 'Calendars' | 'Google' | 'Weather' | 'Links' | 'Voice notes'
   | 'LubeLogger' | (typeof LOOK_UPS)[LookUpId] | 'Other services' | 'Backups' | 'Copy and export' | 'Import and restore' | 'Signing in' | 'Signed-in devices' | 'Agents';
 
-export interface PickerRequest {
-  mode: 'jump' | 'move' | 'mirror' | 'add';
+export type PickerRequest = {
   ids: string[];
   undoKey?: symbol;
-}
+} & ({ mode: 'jump' | 'move' | 'mirror' | 'add' } | { mode: 'link'; insert: (href: string) => void });
 
 /** The box for writing something down quickly. */
 export interface CaptureRequest {

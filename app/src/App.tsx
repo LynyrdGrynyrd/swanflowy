@@ -8,6 +8,7 @@ import { askServer, disk, outline, sync, syncNow, useOutlineVersion } from './da
 import { isLost, keepGoing } from './focus.ts';
 import { goesUp, hasMod, isTyping, opens } from './keys.ts';
 import { redo, undo } from './outline/actions.ts';
+import { linkPicker } from './outline/links.ts';
 import { setQuiet } from './outline/motion.ts';
 import { nameOf } from './outline/names.ts';
 import { OutlineView } from './outline/OutlineView.tsx';
@@ -262,7 +263,10 @@ function globalKeys() {
         if (key === 'z' && !typing && !openBox()) return e.shiftKey ? redo : undo;
         if (key === 'y' && !typing && !openBox()) return redo;
         if (key === 'j' && !e.shiftKey) return () => { if (ui.get().capture) ui.set(CLOSED); else openCapture(); };
-        if (key === 'k' && !e.shiftKey) return () => ui.set({ ...CLOSED, picker: { mode: 'jump', ids: [] } });
+        if (key === 'k' && !e.shiftKey && !e.isComposing) return () => {
+          const picker = spot && linkPicker(spot);
+          if (picker !== false) ui.set({ ...CLOSED, picker: picker ?? { mode: 'jump', ids: [] } });
+        };
         if (key === 'm' && e.shiftKey) {
           const rows = spot && !isTitle(spot.row) ? [spot.row] : selectedRows();
           return rows.length && !openBox() ? () => ui.set({ picker: { mode: 'move', ids: rows.map((r) => r.id) } }) : null;

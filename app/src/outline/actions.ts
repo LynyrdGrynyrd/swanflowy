@@ -322,8 +322,9 @@ export function toggleCollapsed(row: Row, open = !row.open) {
   if (open) unfolded(row);
 }
 
-export function setKind(row: Row, kind: Kind) {
-  if (nodeOf(row).kind !== kind) run([{ t: 'set', id: row.cid, f: 'kind', v: kind }]);
+export function setKind(rows: Row[], kind: Kind) {
+  const ids = new Set(rows.filter((r) => nodeOf(r).kind !== kind).map((r) => r.cid));
+  run([...ids].map((id): Draft => ({ t: 'set', id, f: 'kind', v: kind })));
 }
 
 export function setPriority(rows: Row[], priority: Priority | null) {
