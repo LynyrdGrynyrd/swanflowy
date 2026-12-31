@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addTo, IDEAS, INBOX, isShared, LIST_FOR, LISTS, nameOfList, NOTES, Outline, OWN } from '../src/index.ts';
+import { addTo, IDEAS, INBOX, isShared, LIST_FOR, LISTS, nameOfList, NOTES, openList, Outline, OWN } from '../src/index.ts';
 
 const one = (text: string) => [{ text, children: [] }];
 
@@ -12,6 +12,16 @@ describe('the lists of the app itself', () => {
     expect(o.get(id)!.text).toBe(nameOfList(id));
     o.undo();
     expect([o.isDeleted(id), o.children(id)]).toEqual([false, []]);
+  });
+
+  it('an empty Notes preview does not count as data on a signed-out device', () => {
+    const o = new Outline();
+    o.preview(() => openList(o, NOTES));
+    expect(o.isPreview(NOTES)).toBe(true);
+    expect(o.size).toBe(0);
+    o.run(addTo(o, NOTES, one('First note')).drafts);
+    expect(o.size).toBe(2);
+    expect(o.size).toBe(o.all().length);
   });
 
   it('Inbox and Ideas have the newest on top, Notes keeps the order of the writer', () => {
