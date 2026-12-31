@@ -1,6 +1,64 @@
 import type { Page } from '@playwright/test';
 import { addTo, INBOX, NOTES, Outline, remove } from '@swanflowy/core';
-import { choose, exchange, expect, part, synced, test, type TestServer } from './fixtures.ts';
+import { bullet, choose, exchange, expect, menu, part, synced, test, type TestServer } from './fixtures.ts';
+
+test('an empty destination picker draws a short list and distinguishes a personal Notes list', async ({ app, server }) => {
+  const copy = new Outline();
+  copy.run(addTo(copy, NOTES, Array.from({ length: 350 }, (_, i) => ({ text: i ? 'List ' + i : 'Notes', children: [] }))).drafts);
+  await exchange(copy, app, server);
+  await app.reload();
+  await expect(bullet(app, 'List 1')).toBeVisible();
+  await app.keyboard.press('ControlOrMeta+j');
+  const box = app.getByRole('dialog', { name: 'Quick add' });
+  await box.locator('.place').click();
+  const picker = app.getByRole('listbox');
+  await expect(picker.getByRole('option', { name: 'List 1', exact: true })).toBeVisible();
+  expect(await picker.getByRole('option').count()).toBeLessThan(150);
+  await expect(picker.getByRole('option', { name: 'Notes', exact: true })).toHaveCount(1);
+  await expect(picker.getByRole('option', { name: 'Notes in Notes' })).toBeVisible();
+  await picker.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect(picker.getByRole('option', { name: 'List 125', exact: true })).toBeAttached();
+  await app.getByRole('combobox').fill('List 349');
+  await picker.getByRole('option', { name: 'List 349', exact: true }).click();
+  await expect(box.locator('.place')).toHaveText('Goes to List 349');
+});
+
+test('Go to finds the current title of Notes as well as its original name', async ({ app, server }) => {
+  const copy = new Outline();
+  copy.run(addTo(copy, NOTES, [{ text: 'Tuesday', children: [] }]).drafts);
+  copy.run([{ t: 'text', id: NOTES, f: 'text', base: 'Notes', v: 'Fieldbook' }]);
+  await exchange(copy, app, server);
+  await app.reload();
+  await expect(app.locator('.title .text')).toHaveText('Fieldbook');
+  await app.keyboard.press('ControlOrMeta+k');
+  const box = app.getByRole('combobox');
+  await box.fill('Notes');
+  await expect(app.getByRole('option', { name: 'Notes', exact: true })).toHaveCount(1);
+  await box.fill('Fieldbook');
+  await expect(app.getByRole('option', { name: 'Fieldbook', exact: true })).toHaveCount(1);
+});
+
+test('a stale mirror picker cannot bring Notes back from Trash', async ({ app, server }) => {
+  const copy = new Outline();
+  copy.run(addTo(copy, INBOX, [{ text: 'Lamp', children: [] }]).drafts);
+  copy.run(addTo(copy, NOTES, [{ text: 'Kitchen', children: [] }]).drafts);
+  await exchange(copy, app, server);
+  await app.goto(server.url + '/#/inbox');
+  await expect(bullet(app, 'Lamp')).toBeVisible();
+  await menu(app, 'Lamp', 'Mirror to');
+  const notes = app.getByRole('option', { name: 'Notes', exact: true });
+  await expect(notes).toBeVisible();
+  copy.run(remove(copy, [NOTES]));
+  copy.run(addTo(copy, INBOX, [{ text: 'Clock', children: [] }]).drafts);
+  await exchange(copy, app, server);
+  await expect(bullet(app, 'Clock')).toBeVisible();
+  await notes.click();
+  await expect(app.locator('.toast')).toContainText('The list changed');
+  await synced(app);
+  await exchange(copy, app, server);
+  expect(copy.isDeleted(NOTES)).toBe(true);
+  expect(copy.children(NOTES)).toHaveLength(1);
+});
 
 /** Another device has deleted Notes, including a list with the name of the car. */
 async function deletedNotes(app: Page, server: TestServer) {

@@ -136,6 +136,8 @@ test('Tab goes into the outline, and Escape lets go of it', async ({ app }) => {
   `);
   await app.getByRole('banner').locator('button').last().focus();
   await app.keyboard.press('Tab');
+  await expect.poll(() => focusedText(app)).toMatch(/^\|?Notes\|?$/);
+  await app.keyboard.press('ArrowDown');
   await expect.poll(() => focusedText(app)).toMatch(/^\|?One\|?$/);
   await app.keyboard.press('ArrowDown');
   await expect.poll(() => focusedText(app)).toContain('Two');
