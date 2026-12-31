@@ -53,6 +53,8 @@ for (const view of ['table', 'board'] as const) {
     await first.focus();
     await app.keyboard.press('End');
     await app.keyboard.type('!');
+    // Firefox can still scroll the caret into view on the next frame after typing.
+    await app.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
     await app.evaluate(() => scrollTo(0, document.body.scrollHeight));
     await expect(last).toBeAttached();
     await expect(first).toBeFocused();
