@@ -18,7 +18,7 @@ const tomorrowOf = (now: Date) => formatDate(addDays(now, 1));
 export interface Closing {
   /** What is open and would be late tomorrow. Something with a date that is not a to-do just passes. */
   left: Node[];
-  /** What waits in the inbox without a day, the newest first. */
+  /** Inbox entries without a day, newest first. Moving a mirror needs its own ID. */
   inbox: Node[];
   /** What tomorrow can begin with: all that is for that day, the first ones on top, and some that could be. */
   tomorrow: Node[];
@@ -35,7 +35,10 @@ export function toClose(o: Outline, now = new Date(), gone: ReadonlySet<string> 
   const { values } = readDay(o, formatDate(now));
   return {
     left: overdue.map((t) => t.node),
-    inbox: inList(o, INBOX).map((id) => o.content(id)!).filter((n) => n.done === null && n.kind !== 'idea' && !isBlank(n) && !dueIn(n) && !gone.has(n.id)),
+    inbox: inList(o, INBOX).filter((id) => {
+      const n = o.content(id);
+      return n?.done === null && n.kind !== 'idea' && !isBlank(n) && !dueIn(n) && !gone.has(n.id) && (id === n.id || !o.isDeleted(n.id));
+    }).map((id) => o.get(id)!),
     // Eight are quick to choose from.
     tomorrow: [...planned, ...[...free.filter((n) => n.priority), ...recent].slice(0, Math.max(0, 8 - planned.length))],
     journal: checkIns(o).some((c) => !values.has(c.key)),

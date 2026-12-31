@@ -620,6 +620,15 @@ describe('what is due', () => {
     expect(a.later.map((d) => [d.day, names(d.tasks)])).toEqual([['2026-12-24', ['tomorrow']], ['2027-03-01', ['far']]]);
     expect(names(a.undated)).toEqual(['someday']);
   });
+  it('lists undated to-dos with a note or attachment even without a title, skipping blank rows', () => {
+    const file = { id: 'photo', name: 'Gate.png', hash: 'a'.repeat(64), type: 'image/png', size: 20 };
+    const o = build([
+      { kind: 'todo', note: 'Fix the gate', children: [] },
+      { kind: 'todo', files: [file], children: [] },
+      { kind: 'todo', children: [] },
+    ]);
+    expect(agenda(o, NOW).undated.map((t) => t.node.note || t.node.files[0]?.name)).toEqual(['Fix the gate', 'Gate.png']);
+  });
   it('lists something with several dates on each of them', () => {
     const a = agenda(build(fromText('- trip @2026-12-20 to @2026-12-23, back @2026-12-26\n- [ ] report @2026-12-20 and @2026-12-21')), NOW);
     expect([a.overdue, a.today, ...a.later.map((d) => d.tasks)].map((l) => l.map((t) => `${t.node.text.slice(0, 4)} ${t.due!.date}`)))

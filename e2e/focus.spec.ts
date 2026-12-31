@@ -258,6 +258,6 @@ test('the music waits while someone speaks, or something else is played', async 
   await app.getByRole('button', { name: 'Play One.wav' }).click();
   await expect.poll(() => app.locator('audio').evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThan(0);
   expect(await playing(app)).toBeNull();
-  await app.locator('aside').getByRole('link', { name: 'Upcoming' }).click();
+  await app.locator('aside').getByRole('link', { name: 'To-dos' }).click();
   await expect.poll(() => playing(app)).toBeGreaterThan(30);
 });

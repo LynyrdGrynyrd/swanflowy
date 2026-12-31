@@ -105,7 +105,7 @@ test('after signing in with Google, people are found with @, and their number, m
   await open(app, 'today');
   await expect(appointments(app)).toHaveText(['Ana Souza’s birthday']);
   await open(app, 'upcoming');
-  await expect(appointments(app)).toHaveText(['Conor O’Brien’s birthday']);
+  await expect(appointments(app)).toHaveText(['Ana Souza’s birthday', 'Conor O’Brien’s birthday']);
 
   await open(app, '');
   await write(app, 'Call @so');
@@ -735,7 +735,7 @@ const ADD = 'Add to Google Calendar…';
 const adding = (page: Page) => page.getByRole('dialog', { name: 'Add to Google Calendar' });
 const at = (time: string, n = 1) => new Date(`${day(n)}T${time}`).toISOString();
 
-test('a bullet becomes an event in the calendar, and is on Today and in Upcoming at once', async ({ app, google }) => {
+test('a bullet becomes an event in the calendar, and is on Today and in To-dos at once', async ({ app, google }) => {
   await connect(app);
   await open(app, '');
   await write(app, `
@@ -778,7 +778,7 @@ test('a bullet becomes an event in the calendar, and is on Today and in Upcoming
   await open(app, 'today');
   await expect(appointments(app)).toHaveText(['Buy a tent']);
   await open(app, 'upcoming');
-  await expect(appointments(app)).toHaveText([/9:00.*Dentist/]);
+  await expect(appointments(app)).toHaveText(['Buy a tent', /9:00.*Dentist/]);
 });
 
 withRoutes('an event is added once when the answer got lost, also after closing the box', async ({ app, google }) => {

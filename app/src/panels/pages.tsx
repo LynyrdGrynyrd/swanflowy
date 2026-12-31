@@ -12,7 +12,7 @@ import { removeRows, toggleDoneRows, undo } from '../outline/actions.ts';
 import { addDate } from '../outline/commands.ts';
 import { Fold } from '../outline/Fold.tsx';
 import { leave } from '../outline/motion.ts';
-import { labelOf, pathOf } from '../outline/names.ts';
+import { labelOf, nameOf, pathOf } from '../outline/names.ts';
 import { CheckMark } from '../outline/RowView.tsx';
 import { AboutToday } from '../journal/CheckLine.tsx';
 import { askPermission, declineReminders, permissionState, reminderProblem } from '../reminders.ts';
@@ -80,8 +80,8 @@ const Entry = memo(function Entry({ node, when, repeat, detail, path, done = fal
 /** Where a to-do is, unless it is still where all of them begin. */
 export const listOf = (n: Node) => (n.parent === INBOX ? '' : pathOf(n.id));
 const timeOf = (t: Task) => (t.due ? describeTime(t.due.date) : '');
-const entries = (tasks: Task[], when: (t: Task) => string = timeOf) =>
-  tasks.map((t) => <Entry key={t.node.id + (t.due?.date ?? '')} node={t.node} path={listOf(t.node)} when={when(t)} repeat={t.due?.repeat} />);
+const entries = (tasks: Task[], when = timeOf, source = listOf) =>
+  tasks.map((t) => <Entry key={t.node.id + (t.due?.date ?? '')} node={t.node} path={source(t.node)} when={when(t)} repeat={t.due?.repeat} />);
 /** Something that repeats is done for now. */
 const again = (n: Node) => (n.done === null ? `next ${dateInside(dueIn(n)?.date ?? formatDate(new Date()))}` : undefined);
 const AddButton = ({ label }: { label: string }) => <button className="start" onClick={() => openCapture()}><Plus size={16} />{label}</button>;
@@ -152,26 +152,45 @@ export function Today() {
   );
 }
 
+// Keep the old address. Unlike Today, this page names every source, including Inbox.
 export function Upcoming() {
   useOutlineVersion();
-  const { overdue, today, later, undated: all } = agenda(outline);
-  // The steps of something that is on a list itself are found there.
-  const listed = new Set([...overdue, ...today, ...later.flatMap(({ tasks }) => tasks)].map(({ node }) => node.id));
-  const undated = all.filter(({ node }) => !outline.ancestors(node.id).some((n) => listed.has(n.id)));
-  const days = withAppointments(later, useAppointments()?.appointments ?? []);
+  const now = new Date();
+  const day = formatDate(now);
+  const { overdue, today, later, undated } = agenda(outline, now);
+  const appointments = useAppointments()?.appointments ?? [];
+  const shown = appointmentsOn(appointments, day);
+  const days = withAppointments(later, appointments, now);
+  const source = (n: Node) => pathOf(n.id) || nameOf(n.parent);
   return (
     <div className="page">
-      <h1>Upcoming</h1>
-      {!days.length && <Empty title="Nothing planned">What has a day shows up here, like “Dentist tomorrow 5pm” or “Water the plants every monday”.</Empty>}
+      <h1>To-dos</h1>
+      {!overdue.length && !today.length && !shown.length && !days.length && !undated.length && (
+        <Empty title="No open to-dos">Add a to-do here or turn a bullet into one in any list.</Empty>
+      )}
+      {overdue.length > 0 && (
+        <section className="overdue">
+          <h2>Overdue</h2>
+          {entries(overdue, (t) => describeDate(t.due!.date, now), source)}
+        </section>
+      )}
+      {(today.length > 0 || shown.length > 0) && (
+        <section>
+          <h2>Today</h2>
+          <AppointmentList day={day} shown={shown} />
+          {entries(today, timeOf, source)}
+        </section>
+      )}
+      {days.length > 0 && <h2>Later</h2>}
       {days.map(({ day, tasks, shown }) => (
         <section key={day}>
-          <h2>{describeDate(day)}</h2>
+          <h3>{describeDate(day, now)}</h3>
           <AppointmentList day={day} shown={shown} />
-          {entries(tasks)}
+          {entries(tasks, timeOf, source)}
         </section>
       ))}
       {undated.length > 0 && (
-        <Fold title={`To-dos without a date (${undated.length})`} unfolded={!later.length}>{() => entries(undated)}</Fold>
+        <Fold title={<h2>Without a date ({undated.length})</h2>} unfolded>{() => entries(undated, timeOf, source)}</Fold>
       )}
       <AddButton label="Add to-do" />
     </div>

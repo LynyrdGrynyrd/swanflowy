@@ -1,6 +1,7 @@
 import { deadlineIn, finishedOn, isDeadline, withDeadline, workDate, type Tree } from './commands.ts';
 import { addDays, DAY, dayOf, formatDate, parseDate, parseDue, splitDue } from './dates.ts';
 import { DASHES, fromText } from './formats.ts';
+import { isBlank } from './id.ts';
 import type { Outline } from './outline.ts';
 import { addressesIn, addressOf, dueIn, duesIn, isAddress, link, parseInline, type Due } from './text.ts';
 import type { Node, Priority } from './types.ts';
@@ -58,7 +59,7 @@ export function agenda(o: Outline, now = new Date(), nodes: Iterable<Node> = o.w
   for (const node of nodes) {
     if (node.done !== null || node.mirrorOf) continue;
     const dues = agendaDates(node);
-    if (!dues.length && node.kind === 'todo' && node.text) out.undated.push({ node, due: null });
+    if (!dues.length && node.kind === 'todo' && !isBlank(node)) out.undated.push({ node, due: null });
     const listed = new Set<string>();
     for (const [i, due] of dues.entries()) {
       const day = dayOf(due.date);

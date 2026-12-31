@@ -22,7 +22,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => { feed.close(); });
 
-test('appointments are on Today and in Upcoming, also without a connection', async ({ app }) => {
+test('appointments are on Today and in To-dos, also without a connection', async ({ app }) => {
   const address = `http://127.0.0.1:${(feed.address() as AddressInfo).port}`;
   await app.clock.install({ time: new Date(NOON) });
   await open(app, 'settings');
@@ -46,7 +46,12 @@ test('appointments are on Today and in Upcoming, also without a connection', asy
   await expect(app.getByRole('dialog', { name: 'Close the day' })).toContainText('In your calendar: Dentist 10:15 AM.');
   await app.getByRole('button', { name: 'Stop here' }).click();
   await open(app, 'upcoming');
-  await expect(appointments(app).getByRole('listitem')).toHaveText(['10:15 AMDentist', /^Vacationuntil /, '9:30 AMStandup']);
+  await expect(app.locator('.page h2')).toHaveText(['Today', 'Later']);
+  await expect(appointments(app).getByRole('listitem')).toHaveText([
+    '8:00 AMBreakfast', '9:30 AMStandup', '3:00 PMLunchHarbor Café, Pier 5',
+    '10:15 AMDentist', /^Vacationuntil /, '9:30 AMStandup',
+  ]);
+  await expect(app.locator('section', { hasText: 'Dentist' }).getByRole('heading')).toHaveText(/Tomorrow/);
 
   await app.route('**/api/**', (r) => r.abort());
   await app.reload();

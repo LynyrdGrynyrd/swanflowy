@@ -1,7 +1,8 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { devices, type Page } from '@playwright/test';
-import { caretIn, bullet, day, expect, expectOutline, focusedText, inMenu, menu, outlineOf, part, PASSWORD, paste, synced, test, write } from './fixtures.ts';
+import { addTo, fromText, INBOX, mirror, NOTES, Outline } from '@swanflowy/core';
+import { caretIn, bullet, day, exchange, expect, expectOutline, focusedText, inMenu, menu, outlineOf, part, PASSWORD, paste, synced, test, write } from './fixtures.ts';
 
 const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
 const field = (page: Page) => box(page).getByRole('textbox');
@@ -216,7 +217,7 @@ const menuOf = async (page: Page, entry: string, command: string) => {
   await inMenu(page, command).click();
 };
 
-test('today, upcoming and catching up', async ({ app }) => {
+test('Today, To-dos and catching up', async ({ app }) => {
   await write(app, `
     late @${day(-3)}
     meeting @${day(0)} 23:58
@@ -260,10 +261,12 @@ test('today, upcoming and catching up', async ({ app }) => {
   await expect(app.getByText('Done today')).toHaveCount(0);
   await expect.poll(() => entries(app)).toEqual(['meeting']);
 
-  await side(app, 'Upcoming').click();
-  await expect(app.locator('.page h2')).toHaveText([/Tomorrow/, /./]);
-  await app.getByText('To-dos without a date (1)').click();
-  await expect.poll(() => entries(app)).toEqual(['late', 'stretch', 'soon', 'whenever']);
+  await side(app, 'To-dos').click();
+  await expect(app.locator('.page h2')).toHaveText(['Today', 'Later', 'Without a date (1)']);
+  await expect(app.locator('.page h3')).toHaveText([/Tomorrow/, /./]);
+  await expect.poll(() => entries(app)).toEqual(['meeting', 'late', 'stretch', 'soon', 'whenever']);
+  await app.getByText('Without a date (1)').click();
+  await expect.poll(() => entries(app)).toEqual(['meeting', 'late', 'stretch', 'soon']);
   await app.locator('.what', { hasText: 'soon' }).click();
   await sheet(app).getByRole('button', { name: /^Show in/ }).click();
   await expect(app.locator('.outline')).toBeVisible();
@@ -562,13 +565,34 @@ test('writing in the note of the sheet leaves the deadline and the other dates a
     `Paint the doors @${day(1)} | Deadline @${day(1)}`, `Buy paint | Dad red @${day()}\nDeadline @${day()}`]);
 });
 
-test('steps of what is planned are not to-dos without a date, but those of what has passed are', async ({ app }) => {
+test('the old Upcoming link lists all open to-dos by day with their source lists', async ({ app, server }) => {
+  const o = new Outline();
+  const notes = addTo(o, NOTES, fromText(`- House\n  - [ ] Buy wood @${day(-2)}\n  - [ ] Paint @${day(2)}\n  - [x] Finished\n  - [ ] Choose a rug`));
+  o.run(notes.drafts);
+  const inbox = addTo(o, INBOX, fromText(`[ ] Read @${day()}`));
+  o.run(inbox.drafts);
+  o.run(mirror(o, inbox.ids[0]!, NOTES, null).drafts);
+  await exchange(o, app, server);
+  await app.reload();
+  await app.evaluate(() => { location.hash = '#/upcoming'; });
+  await expect(app.locator('.page h1')).toHaveText('To-dos');
+  await expect(app.locator('.page h2')).toHaveText(['Overdue', 'Today', 'Later', 'Without a date (1)']);
+  await expect.poll(() => entries(app)).toEqual(['Buy wood', 'Read', 'Paint', 'Choose a rug']);
+  await expect(app.locator('.entry .what small')).toHaveText([/House$/, 'Inbox', /House$/, /House$/]);
+  await app.getByRole('checkbox', { name: 'Complete Read' }).click();
+  await expect.poll(() => entries(app)).toEqual(['Buy wood', 'Paint', 'Choose a rug']);
+  await expect(app.locator('.page h2')).toHaveText(['Overdue', 'Later', 'Without a date (1)']);
+  await app.locator('.toast button').click();
+  await expect.poll(() => entries(app)).toEqual(['Buy wood', 'Read', 'Paint', 'Choose a rug']);
+});
+
+test('undated steps are visible even when their parent has a date', async ({ app }) => {
   await write(app, 'First');
   await paste(app, `\n- [ ] Plan the week @${day(3)} every week\n  - [ ] Empty the inbox\n- Meeting @${day(-3)}\n  - [ ] Send the notes\n- [ ] Paint the door`);
   await openSide(app);
-  await side(app, 'Upcoming').click();
-  await app.getByText('To-dos without a date (2)').click();
-  await expect.poll(() => entries(app)).toEqual(['Plan the week', 'Send the notes', 'Paint the door']);
+  await side(app, 'To-dos').click();
+  await expect(app.getByText('Without a date (3)')).toBeVisible();
+  await expect.poll(() => entries(app)).toEqual(['Plan the week', 'Empty the inbox', 'Send the notes', 'Paint the door']);
 });
 
 test('a to-do is changed without leaving Today', async ({ app }) => {
@@ -602,10 +626,11 @@ test('a to-do is changed without leaving Today', async ({ app }) => {
   await side(app, 'Home').click();
   await expect.poll(() => outlineOf(app)).toEqual(['House', `  Buy bread @${day(1)} 17:00  | two\nof them`]);
 
-  await side(app, 'Upcoming').click();
+  await side(app, 'To-dos').click();
   await app.locator('.entry .what').click();
   await sheet(app).getByRole('button', { name: 'Delete' }).click();
   await expect(app.locator('.entry')).toHaveCount(0);
+  await expect(app.getByText('No open to-dos')).toBeVisible();
   await app.locator('.toast button').click();
   await expect(app.getByRole('button', { name: 'Buy bread Has a note House', exact: true })).toBeVisible();
   await app.locator('.entry .what').click();

@@ -49,7 +49,7 @@ test('links in the menu and the trail begin at the top, and open in another tab 
   await app.getByRole('navigation').getByText('House').click();
   await expect(app.locator('.title .text')).toHaveText('House');
   expect(await app.evaluate(() => scrollY)).toBe(0);
-  const upcoming = app.locator('aside').getByRole('link', { name: 'Upcoming' });
+  const upcoming = app.locator('aside').getByRole('link', { name: 'To-dos' });
   // Asks the browser which tabs it has: a tab that begins in a process of its own is one that Playwright misses now and then.
   const browser = await app.context().browser()!.newBrowserCDPSession();
   const tabs = async () => (await browser.send('Target.getTargets')).targetInfos.filter((x) => x.type === 'page' && x.url.startsWith(new URL(app.url()).origin));
@@ -59,11 +59,11 @@ test('links in the menu and the trail begin at the top, and open in another tab 
   await app.mouse.down();
   await app.mouse.up();
   await app.keyboard.up('ControlOrMeta');
-  await expect.poll(async () => (await tabs()).map((x) => [new URL(x.url).hash, x.title])).toContainEqual(['#/upcoming', expect.stringContaining('Upcoming')]);
+  await expect.poll(async () => (await tabs()).map((x) => [new URL(x.url).hash, x.title])).toContainEqual(['#/upcoming', expect.stringContaining('To-dos')]);
   expect(await tabs()).toHaveLength(before + 1);
   await expect(app.locator('.title .text')).toHaveText('House');
   await upcoming.click();
-  await expect(app.getByRole('heading', { name: 'Upcoming' })).toBeVisible();
+  await expect(app.getByRole('heading', { name: 'To-dos' })).toBeVisible();
 });
 
 test('closing the menu in a narrow window does not hide it in a wide one', async ({ app }) => {
@@ -494,10 +494,10 @@ test('one box at a time, and back to where the caret was', async ({ app }) => {
   await expect.poll(() => focusedText(app)).toBe('Rep|ort');
 
   await app.keyboard.press('ControlOrMeta+k');
-  await app.keyboard.type('upco');
+  await app.keyboard.type('to-d');
   await app.keyboard.press('Enter');
-  await expect(app.getByRole('heading', { name: 'Upcoming' })).toBeVisible();
-  await expect(app).toHaveTitle('Upcoming – Swanflowy');
+  await expect(app.getByRole('heading', { name: 'To-dos' })).toBeVisible();
+  await expect(app).toHaveTitle('To-dos – Swanflowy');
 });
 
 const straight = `Don't say "red kite"`;
@@ -588,8 +588,8 @@ test('Back closes what lies over the page before it leaves the page', async ({ d
   await expect(phone.locator('aside.open')).toHaveCount(0);
   await expect(bullet(phone, 'House')).toBeVisible();
   await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
-  await phone.locator('aside').getByRole('link', { name: 'Upcoming' }).tap();
-  await expect(phone.getByRole('heading', { name: 'Upcoming' })).toBeVisible();
+  await phone.locator('aside').getByRole('link', { name: 'To-dos' }).tap();
+  await expect(phone.getByRole('heading', { name: 'To-dos' })).toBeVisible();
   await phone.goBack();
   await expect(bullet(phone, 'House')).toBeVisible();
 });

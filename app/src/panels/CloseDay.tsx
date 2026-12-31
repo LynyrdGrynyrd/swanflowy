@@ -102,7 +102,7 @@ function Step({ title, about, children }: { title: string; about?: React.ReactNo
   );
 }
 
-/** Something that wants to be decided, with a tap for each way. Without `drop` it can only be left where it is. */
+/** Something that wants to be decided, with a tap for each way. Inbox entries can be filed. Dated entries can be let go. */
 function Choices({ nodes, now, drop }: { nodes: Node[]; now: Date; drop?: (node: Node, entry: HTMLElement) => void }) {
   const list = useRef<HTMLDivElement>(null);
   const at = useRef(0);
@@ -117,8 +117,10 @@ function Choices({ nodes, now, drop }: { nodes: Node[]; now: Date; drop?: (node:
   );
 }
 
-function Choice({ node, now, drop }: { node: Node; now: Date; drop?: (node: Node, entry: HTMLElement) => void }) {
+function Choice({ node: item, now, drop }: { node: Node; now: Date; drop?: (node: Node, entry: HTMLElement) => void }) {
   const entry = useRef<HTMLDivElement>(null);
+  // Dates and completion belong to the original. Filing moves the Inbox entry itself.
+  const node = outline.content(item.id)!;
   const due = workDate(node);
   const when = due && describeDue(joinDue(due.date, due.repeat), now);
   const small = [when !== 'Today' && when, deadlineLabel(node, now), listOf(node)].filter(Boolean).join('  ·  ');
@@ -130,6 +132,7 @@ function Choice({ node, now, drop }: { node: Node; now: Date; drop?: (node: Node
       <div className="buttons">
         {way('Tomorrow', (el) => later(node, el, now))}
         {way('Another day', () => addDate(rowOf(node.id)!))}
+        {!drop && way('Move to…', () => ui.set({ picker: { mode: 'move', ids: [item.id] } }))}
         {drop && due && way(due.repeat ? 'Skip it' : 'Let it go', (el) => drop(node, el))}
       </div>
     </div>
@@ -142,7 +145,7 @@ function Inbox({ nodes, now }: { nodes: Node[]; now: Date }) {
   const shown = nodes.filter((n) => ids.includes(n.id));
   const more = nodes.length - shown.length;
   return (
-    <Step title="In the inbox" about={shown.length ? 'Only a look. Give something a day, or leave it for another time.' : NOTHING}>
+    <Step title="In the inbox" about={shown.length ? 'Give something a day, move it to a list or leave it for later.' : NOTHING}>
       <Choices nodes={shown} now={now} />
       {more > 0 && <p className="rest">{more} more can wait there.</p>}
     </Step>

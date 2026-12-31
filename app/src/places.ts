@@ -11,7 +11,7 @@ export interface Place {
 export const PLACES = {
   outline: { name: 'Notes', to: '#/', icon: NotebookText },
   today: { name: 'Today', to: '#/today', icon: Sun },
-  upcoming: { name: 'Upcoming', to: '#/upcoming', icon: CalendarRange },
+  upcoming: { name: 'To-dos', to: '#/upcoming', icon: CalendarRange },
   ideas: { name: 'Ideas', to: '#/ideas', icon: Lightbulb },
   journal: { name: 'Journal', to: '#/journal', icon: Book },
   trends: { name: 'Trends', to: '#/trends', icon: ChartColumn },

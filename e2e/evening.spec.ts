@@ -1,5 +1,6 @@
 import { devices, type Locator, type Page } from '@playwright/test';
-import { expect, outlineOf, paste, synced, test } from './fixtures.ts';
+import { addTo, fromText, INBOX, mirror, NOTES, Outline } from '@swanflowy/core';
+import { exchange, expect, outlineOf, paste, synced, test } from './fixtures.ts';
 
 /** Two days in the past: a server does not believe a device whose clock is ahead. */
 const LAST = new Date().getFullYear() - 1;
@@ -240,6 +241,45 @@ test('stopped in the middle, with the keyboard and before the evening: what was 
   await expect(box(app)).toHaveCount(0);
   await expect(app.locator('.page h1')).toHaveText('Today');
   await isTime(app);
+});
+
+test('closing the day can file an Inbox note and a mirror without moving its original', async ({ device, server }) => {
+  const phone = await device({ ...devices['Pixel 7'], viewport: { width: 320, height: 568 } });
+  const o = new Outline();
+  const notes = addTo(o, NOTES, fromText('Kitchen\nA recipe'));
+  o.run(notes.drafts);
+  const [kitchen, recipe] = notes.ids;
+  const note = addTo(o, INBOX, fromText('New oven'));
+  o.run(note.drafts);
+  const copy = mirror(o, recipe!, INBOX, null);
+  o.run(copy.drafts);
+  await exchange(o, phone, server);
+  await phone.reload();
+  await go(phone, '#/today');
+  await line(phone).tap();
+  await expect(step(phone)).toHaveText('In the inbox');
+  await expect(items(phone)).toHaveText(['A recipe', 'New oven']);
+  expect(await box(phone).locator('.step').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const picker = phone.getByRole('combobox', { name: 'Move to…' });
+  await press(phone, 'Move to…: A recipe');
+  await expect(picker).toBeFocused();
+  await phone.keyboard.press('Escape');
+  await expect(items(phone)).toHaveText(['A recipe', 'New oven']);
+
+  for (const text of ['A recipe', 'New oven']) {
+    await press(phone, 'Move to…: ' + text);
+    await picker.fill('Kitchen');
+    await phone.getByRole('option', { name: /^Kitchen/ }).tap();
+    await expect(items(phone).filter({ hasText: text })).toHaveCount(0);
+  }
+  await expect(box(phone)).toContainText('That was all of it.');
+  await press(phone, 'Stop here');
+  await synced(phone);
+  await exchange(o, phone, server);
+  expect(o.children(INBOX)).toEqual([]);
+  expect(o.get(recipe!)!.parent).toBe(NOTES);
+  expect(o.get(copy.id)).toMatchObject({ parent: kitchen, mirrorOf: recipe });
+  expect(o.get(note.ids[0]!)!.parent).toBe(kitchen);
 });
 
 test('more than three that matter most: it says so, and one goes behind the others', async ({ app }) => {
