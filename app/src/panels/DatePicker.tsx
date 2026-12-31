@@ -68,7 +68,7 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
   const guess = parseDue(typed, now);
   const work = guess ?? (chosen || !(changed || target.atDeadline) ? due : null);
   const inWords = (v: string | null, by = deadline) => [v && describeDue(v, now), (changed || !v) && (by ? deadlineInWords(by, now) : 'No deadline')].filter(Boolean).join(' · ');
-  const apply = (v: string | null) => {
+  const apply = (v: string | null) => outline.oneUndo(() => {
     /** Without a new day only the deadline changes, and the "@" that opened the box goes. */
     const isMoved = v ? v !== (target.date && joinDue(target.date, target.repeat)) : target.end > target.start;
     if (!isMoved && !changed) return close();
@@ -92,11 +92,11 @@ function DateDialog({ target }: { target: NonNullable<ReturnType<typeof ui.get>[
     // On the other pages the bullet may go out of sight.
     if (ui.get().page !== 'outline') toast(said, { label: 'Undo', run: undo });
     else say(said);
-  };
-  const clear = () => {
+  }, target.undoKey);
+  const clear = () => outline.oneUndo(() => {
     ui.set({ datePicker: null });
     replaceText(row, target.field, target.start, target.end, '', { spaced: false, text: target.seen, ...both });
-  };
+  }, target.undoKey);
   const { day, time } = splitDue(value);
   const offset = (month.getDay() - firstDayOfWeek() + 7) % 7;
   const days = Array.from({ length: 42 }, (_, i) => new Date(month.getFullYear(), month.getMonth(), 1 - offset + i));

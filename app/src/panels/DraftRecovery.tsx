@@ -3,7 +3,7 @@ import { describeMoment, newId } from '@swanflowy/core';
 import type { Draft, Writing } from '../data/drafts.ts';
 import { localDrafts } from '../data/engine.ts';
 import { useStore } from '../store.ts';
-import { captureKey, fail, openCapture, toast, ui } from '../ui.ts';
+import { captureKey, fail, openCapture, toast, ui, type CaptureRequest } from '../ui.ts';
 import { useDraftWarning } from '../Veil.tsx';
 
 /** Starting a bullet does not recover a Quick add draft. Show the way back without revealing its words. */
@@ -16,7 +16,7 @@ export function DraftReminder() {
     let live = true;
     const key = captureKey();
     const check = async () => {
-      const here = [...localDrafts.here.values()].some((item) => item.session === session && item.draft.key === key);
+      const here = [...localDrafts.here.values()].some((item) => item.session === session && (item.origin === key || item.draft.key === key));
       const found = here || (await localDrafts.available(key)).length > 0;
       if (live) setAvailable(found ? session : '');
     };
@@ -40,14 +40,18 @@ export function useAfterTyping(text: string, words: string, quiet = false) {
 }
 
 /** A dismissed capture comes back in this tab. A saved draft from a previous visit always needs an explicit choice. */
-export function useWriting(key: string, initial: Writing, focus: () => void,
-  { external = false, files = false, onDiscard }: { external?: boolean; files?: boolean; onDiscard?: () => void } = {}) {
+export function useWriting(origin: string, initial: Writing, focus: () => void,
+  { external = false, files = false, moved, onDiscard }: { external?: boolean; files?: boolean; moved?: CaptureRequest; onDiscard?: () => void } = {}) {
   const session = useStore(localDrafts.state, (s) => s.session);
   // Pair the text with the setting at the time of writing. Opting in later must not save older words.
   const [{ draft: value, session: writing }, setValue] = useState(() => {
-    const here = !external && [...localDrafts.here.values()].findLast(({ draft }) => draft.key === key);
-    return here || { draft: { ...initial, key, id: newId(), owner: localDrafts.owner, attached: false, at: 0 }, session: '' };
+    const drafts = external ? [] : [...localDrafts.here.values()];
+    const here = drafts.findLast((item) => item.origin === origin) ?? drafts.findLast((item) => item.draft.key === origin);
+    return here || { draft: { ...initial, key: origin, id: newId(), owner: localDrafts.owner, attached: false, at: 0 }, session: '' };
   });
+  // Remember where the box opened only in this tab. On disk the draft belongs to its chosen place.
+  const key = moved ? captureKey(moved) : value.key;
+  const to = moved?.to ?? value.to;
   const update = (patch: Partial<Writing>) => setValue(({ draft }) => ({
     draft: { ...draft, ...patch, at: Date.now() }, session,
   }));
@@ -77,16 +81,17 @@ export function useWriting(key: string, initial: Writing, focus: () => void,
   useLayoutEffect(() => {
     if (external || !value.at) return;
     // The destination can also change in the picker without a keystroke.
-    const item = { ...value, key, to: initial.to ?? value.to, attached: files || value.attached };
+    const item = { ...value, key, to, attached: files || value.attached };
+    const from = localDrafts.here.get(item.id)?.origin ?? origin;
     localDrafts.here.delete(item.id);
-    if (hasText) localDrafts.here.set(item.id, { draft: item, session: writing });
+    if (hasText) localDrafts.here.set(item.id, { draft: item, session: writing, origin: from });
     if (!active || writing !== session) return;
     let live = true;
     void localDrafts.save(item.id, hasText ? item : undefined).then((ok) => {
       if (live && ok) { setSaved({ value, key }); setProblem(false); }
     }, () => { if (live) setProblem(true); });
     return () => { live = false; };
-  }, [value, key, initial.to, files, external, active, session, writing]);
+  }, [value, key, to, origin, files, external, active, session, writing]);
 
   useEffect(() => {
     setOffer(undefined);
@@ -111,7 +116,7 @@ export function useWriting(key: string, initial: Writing, focus: () => void,
         return toast('This draft is no longer available here.');
       }
       if (localDrafts.state.get().session !== session) return;
-      localDrafts.here.set(taken.id, { draft: taken, session });
+      localDrafts.here.set(taken.id, { draft: taken, session, origin });
       if (latest.current.text) return;
       setValue({ draft: taken, session });
     } catch (error) {
@@ -141,5 +146,5 @@ export function useWriting(key: string, initial: Writing, focus: () => void,
         <button type="button" aria-describedby={label} onClick={discard}>Discard draft</button>
       </div> : null;
 
-  return { value, update, forget, note, notice, description: missing ? label : undefined };
+  return { value, to, update, forget, note, notice, description: missing ? label : undefined };
 }

@@ -203,8 +203,8 @@ export function Picker() {
     const node = 'id' in to ? to : null;
     const id = placeFor(node?.id ?? ROOT);
     if (request.mode === 'add') ui.set({ capture: { ...ui.get().capture!, to: id } });
-    else if (request.mode === 'move') moveInto(request.ids, id);
-    else if (request.mode === 'mirror') mirrorTo(request.ids, id);
+    else if (request.mode === 'move') outline.oneUndo(() => moveInto(request.ids, id), request.undoKey);
+    else if (request.mode === 'mirror') outline.oneUndo(() => mirrorTo(request.ids, id), request.undoKey);
     else if ('to' in to) go(to.to);
     else if (searchOf(to.text)) go(searchOf(to.text)!);
     else if (outline.children(id).length) openBullet(id);

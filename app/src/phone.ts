@@ -66,6 +66,8 @@ export function startPhone() {
   if (!isNative) return;
   void NativeApp.addListener('appUrlOpen', ({ url }) => void signedIn(url).catch(fail));
   void phone.addListener('add', async ({ as, voice, text, files }) => {
+    // The widget and tile open an ordinary draft. Only shares bring words or files.
+    if (!text && !files.length) return openCapture({ as, voice });
     const got = await Promise.all(files.map(async (f) => {
       const blob = await (await fetch(Capacitor.convertFileSrc(f.path))).blob();
       return new File([blob], f.name, { type: f.type || blob.type });

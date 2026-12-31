@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, FileText, Fuel, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, cars, dateInside, dayOf, deadlineIn, deadlineInWords, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, isPlan, LIST_FOR, merge3, readTodo, spoken, withoutSaved, workDate, type Capture, type Tree, type Found } from '@swanflowy/core';
+import { addTo, captured, cars, dateInside, dayOf, deadlineIn, deadlineInWords, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, isPlan, LIST_FOR, merge3, nameOfList, readTodo, spoken, withoutSaved, workDate, type Capture, type Tree, type Found } from '@swanflowy/core';
 import { go, openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
-import { outline } from '../data/engine.ts';
-import { chooseFiles } from '../data/files.ts';
+import { disk, outline } from '../data/engine.ts';
+import { chooseFiles, prepareFiles, uploadNew } from '../data/files.ts';
 import { hasMod } from '../keys.ts';
-import { attachFiles } from '../outline/actions.ts';
 import { nameOf } from '../outline/names.ts';
 import { PLACES } from '../places.ts';
 import { useStore } from '../store.ts';
-import { captureKey, saved, toast, ui, type CaptureRequest } from '../ui.ts';
+import { captureKey, fail, saved, toast, ui, type CaptureRequest } from '../ui.ts';
 import { Veil } from '../Veil.tsx';
 import { canListen, canRecord, listen, transcribe, VoiceError, type Listening } from '../voice.ts';
 import { useAfterTyping, useWriting } from './DraftRecovery.tsx';
@@ -34,15 +33,17 @@ export function CaptureBox() {
 }
 
 function Box({ request }: { request: CaptureRequest }) {
-  const key = captureKey(request);
+  const [opened] = useState(request);
   const external = request.text !== undefined || !!request.files || !!request.voice;
   const [files, setFiles] = useState<File[]>(request.files ?? []);
+  const [fileProblem, setFileProblem] = useState('');
+  const saving = useStore(ui, (s) => s.savingCapture === request);
   const field = useRef<HTMLTextAreaElement>(null);
-  const { value: { as, text, keep, today, to: chosen }, update, forget, note: recovery, description, notice } = useWriting(key,
+  const { value: { as, text, keep, today }, to: destination, update, forget, note: recovery, description, notice } = useWriting(captureKey(opened),
     { as: request.as, text: request.text ?? '', keep: [], today: request.today === true, to: request.to },
     () => field.current?.focus(), {
-      external, files: files.length > 0,
-      onDiscard: () => { voice.cancel(); voice.forget(); setFiles([]); },
+      external, files: files.length > 0, moved: request === opened ? undefined : request,
+      onDiscard: () => { voice.cancel(); voice.forget(); setFiles([]); setFileProblem(''); },
     });
   /** Where the last one went, while the box stays open for the next. */
   const [added, setAdded] = useState('');
@@ -50,7 +51,7 @@ function Box({ request }: { request: CaptureRequest }) {
   /** For who has a list with fill-ups. */
   const [garage] = useState(() => cars(outline));
   const now = new Date();
-  useEffect(() => field.current?.focus(), [request.to, as]);
+  useEffect(() => { if (!saving) field.current?.focus(); }, [request.to, as, saving]);
   // What was kept from last time goes on at its end.
   useEffect(() => field.current?.setSelectionRange(text.length, text.length), []);
   useHeight(field, text);
@@ -58,7 +59,7 @@ function Box({ request }: { request: CaptureRequest }) {
     if (v) setAdded('');
     update({ text: v });
   };
-  const close = () => ui.set({ capture: null });
+  const close = () => { if (ui.get().savingCapture !== request) ui.set({ capture: null }); };
   const lines = as === 'todo' ? text.split('\n').filter((l) => l.trim()).map((l) => readTodo(l, now, keep)) : [];
   const found: Found[] = lines.flatMap((l) => l.found);
   const limit = lines.length === 1 && lines[0]!.deadline;
@@ -69,9 +70,11 @@ function Box({ request }: { request: CaptureRequest }) {
     ? 'The work date is after the deadline.' : '';
 
   // The list that a bullet opened from the page belongs to is only right for as long as that is what is being added.
-  const destination = request.to ?? chosen;
   const to = destination ?? LIST_FOR[as];
   const place = isDay(to) ? describeDate(to) : nameOf(to);
+  // A remembered place can be gone. Only the app's own lists and days can be made by adding to them.
+  const unavailable = () => !nameOfList(to) && outline.isDeleted(to);
+  const [missing, setMissing] = useState<string>();
   // Later, the voice says more than the words.
   const isMoment = isMoments(outline, to);
   const canSpeak = canWrite || (isMoment && canRecord());
@@ -86,9 +89,9 @@ function Box({ request }: { request: CaptureRequest }) {
   const message = [chips, warning, notice].filter(Boolean).join('. ');
   const understood = useAfterTyping(text, message, !!added || voice.state !== 'off');
 
-  const save = () => {
+  const save = async () => {
     // What is being said belongs to it. This runs again when it is written down.
-    if (voice.finish()) return;
+    if (ui.get().savingCapture === request || voice.finish()) return;
     const attached = voice.problem?.recording ? [...files, voice.problem.recording] : files;
     // In the journal there are no titles: each line is a bullet of that day, or of its plan.
     const written = as === 'note' && (isDay(to) || isPlan(to)) ? fromText(text) : captured(text, as, { now, keep });
@@ -103,9 +106,39 @@ function Box({ request }: { request: CaptureRequest }) {
     if (!trees.length) return close();
     if (request.answers) for (const t of trees) t.note = [t.note, `#${request.answers.key}`].filter(Boolean).join(' ');
     if (usesToday) for (const t of trees) if (!dueOf(t)) t.text = `${t.text} @${formatDate(now)}`;
-    const { drafts, ids } = addTo(outline, to, trees);
-    outline.run(drafts);
-    if (attached.length) void attachFiles({ cid: ids[0]! }, attached);
+    if (unavailable()) return setMissing(to);
+    let ids: string[];
+    if (attached.length) {
+      ui.set({ savingCapture: request });
+      setFileProblem('');
+      try {
+        const { refs, blobs } = await prepareFiles(attached);
+        if (ui.get().capture !== request) return;
+        if (unavailable()) return setMissing(to);
+        trees[0]!.files = refs;
+        const made = addTo(outline, to, trees);
+        ids = made.ids;
+        await outline.runImport(made.drafts, async (entries) => {
+          await disk.saveWithFiles(entries, blobs, () => {
+            if (ui.get().capture !== request || unavailable()) throw new Error('Choose another place.');
+          });
+          return 'shared';
+        }, 'capture');
+        void uploadNew().catch(fail);
+      } catch (error) {
+        setFileProblem(error instanceof DOMException && error.name === 'QuotaExceededError'
+          ? 'Storage is full. Free up space or remove a file and try again.'
+          : 'Couldn’t save the files. ' + messageOf(error));
+        return;
+      } finally {
+        if (ui.get().savingCapture === request) ui.set({ savingCapture: undefined });
+      }
+      if (ui.get().capture !== request) return;
+    } else {
+      const made = addTo(outline, to, trees);
+      ids = made.ids;
+      outline.run(made.drafts);
+    }
     // What is due today is easier to find there than in the inbox.
     const isToday = !destination && as === 'todo' && trees.every((t) => dayOf(dueOf(t)?.date ?? '9') <= formatDate(now));
     const due = as === 'todo' && trees.length === 1 && dueOf(trees[0]!)?.date;
@@ -131,11 +164,14 @@ function Box({ request }: { request: CaptureRequest }) {
 
   const hint = request.answers ? 'A line is enough' : as === 'note' && isDay(to) ? 'How was it?' : as === 'note' && isMoment ? 'What happened?' : KINDS.find(([k]) => k === as)![3];
   const pick = () => chooseFiles(attach);
+  const canDismiss = !files.length && voice.state === 'off' && !voice.problem?.recording;
   const describedBy = [request.answers?.question && 'capture-question', description].filter(Boolean).join(' ') || undefined;
 
   return (
-    <Veil close={() => voice.state === 'off' && close()} escape={() => voice.cancel() || close()}>
-      <div className="dialog capture" role="dialog" aria-label="Quick add"><form onSubmit={(e) => { e.preventDefault(); save(); }}>
+    <Veil close={() => canDismiss && close()} escape={() => voice.cancel() || close()}>
+      <div className="dialog capture" role="dialog" aria-label="Quick add">
+      {saving && <p role="status">Saving files…</p>}
+      <form inert={saving} onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <div className="capture-head">
           {request.answers ? <p className="question" id="capture-question">{request.answers.question}</p> : (
             <div className="kinds" role="radiogroup" aria-label="Kind">
@@ -145,7 +181,7 @@ function Box({ request }: { request: CaptureRequest }) {
               {garage.length > 0 && <button type="button" role="radio" aria-checked={false} onClick={() => ui.set({ capture: null, fillUp: { car: garage.find((c) => c.id === request.to)?.id } })}><Fuel size={16} />Fill-up</button>}
             </div>
           )}
-          {!external && !files.length && voice.state === 'off' && !voice.problem?.recording &&
+          {!external && canDismiss &&
             <button className="icon" type="button" aria-label="Close" title="Close quick add" onClick={close}><X size={19} /></button>}
         </div>
         <textarea
@@ -172,10 +208,12 @@ function Box({ request }: { request: CaptureRequest }) {
               </button>
             ))}
             {usesToday && <button type="button" title="No date" aria-label="Today, remove date" onClick={() => update({ today: false })}>Today<X size={13} /></button>}
-            {files.map((f, i) => <button key={i} type="button" title="Remove" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((x) => x !== f))}><Paperclip size={13} />{f.name}<X size={13} /></button>)}
+            {files.map((f, i) => <button key={i} type="button" title="Remove" aria-label={`Remove ${f.name}`} onClick={() => { setFiles(files.filter((x) => x !== f)); setFileProblem(''); }}><Paperclip size={13} />{f.name}<X size={13} /></button>)}
           </div>
         )}
         {warning && <p className="hint">{warning}</p>}
+        {missing === to && unavailable() && <p className="problem" role="alert">That place is no longer available. Choose another place.</p>}
+        {fileProblem && <p className="problem" role="alert">{fileProblem}</p>}
         {!text && recovery}
         {added && <p className="added"><Check size={16} />{added}</p>}
         {voice.state === 'off' && <p className="unseen" role="status">{added || (!text && notice ? message : understood)}</p>}

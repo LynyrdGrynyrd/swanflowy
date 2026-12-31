@@ -282,13 +282,45 @@ const madeUpAndroid = () => {
         }
         setTimeout(() => done({ state: sessionStorage.getItem('state') ?? 'ask', done: answered }), 500);
       }),
-      nativeCallback: () => Promise.resolve('id'),
+      nativeCallback: (_plugin: string, _method: string, { eventName }: { eventName: string }, tell: (data: unknown) => void) => {
+        addEventListener(eventName, (e) => tell((e as CustomEvent).detail));
+        return Promise.resolve('id');
+      },
     },
   });
 };
 /** The lists of reminders that Android got since the page was loaded. */
 const handedOver = (page: import('@playwright/test').Page) =>
   page.evaluate(() => (window as unknown as { handedOver: { reminders: { title: string }[]; unsent: boolean; behind: boolean; ahead: number }[] }).handedOver);
+
+test('the widget and tile keep unfinished words through Back, apart from shares', async ({ page, server }) => {
+  await page.addInitScript(madeUpAndroid);
+  await page.goto(server.url + '/#/');
+  await page.getByRole('button', { name: /this phone only/ }).click();
+  await expect(page.locator('.outline')).toBeVisible();
+  const add = (text = '', picture = false) => page.evaluate(({ text, picture }) => {
+    const files = picture ? [{ path: '/icon-192.png', name: 'photo.png', type: 'image/png' }] : [];
+    dispatchEvent(new CustomEvent('add', { detail: { as: 'todo', voice: false, text, files } }));
+  }, { text, picture });
+  const box = page.getByRole('dialog', { name: 'Quick add' });
+  const field = box.getByRole('textbox');
+  const back = async () => {
+    await page.evaluate(() => dispatchEvent(new Event('backButton')));
+    await expect(box).toHaveCount(0);
+  };
+  await add();
+  await field.fill('Pick up the tickets');
+  await back();
+  await add('Shared words');
+  await expect(field).toHaveValue('Shared words');
+  await back();
+  await add('', true);
+  await expect(box.getByRole('button', { name: 'Remove photo.png' })).toBeVisible();
+  await expect(field).toHaveValue('');
+  await back();
+  await add();
+  await expect(field).toHaveValue('Pick up the tickets');
+});
 
 test('Today says at once that reminders are off, and does not move when the phone confirms it', async ({ browser, server }) => {
   const context = await browser.newContext(devices['Pixel 7']);

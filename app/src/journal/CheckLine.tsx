@@ -47,7 +47,7 @@ export function CheckLine({ day }: { day: string }) {
     <div className="check-line" role="group" aria-label="Check-ins">
       {all.map((c) => {
         const Control = CONTROLS[c.kind as keyof typeof CONTROLS];
-        return <Control key={c.id} c={c} value={checkedOn(outline, day, c)} set={(v) => run(checkIn(outline, day, c, v))} />;
+        return <Control key={`${day}:${c.id}`} c={c} value={checkedOn(outline, day, c)} set={(v) => run(checkIn(outline, day, c, v))} />;
       })}
       {all.some(isWeather) && <WeatherSource />}
     </div>
@@ -85,23 +85,31 @@ const Count = ({ c, value, set }: Control) => {
 };
 
 function Amount({ c, value, set }: Control) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<{ before: number | null; last: number | null; group: symbol; incoming: number }>();
   /** It was ended with a key, and the focus goes back to the button. */
   const byKey = useRef(false);
   const what = `${c.unit ? `${c.unit} ` : ''}${inside(c.name)}`;
-  if (!editing) return <button className="pill" autoFocus={byKey.current} aria-pressed={value !== null} onClick={() => setEditing(true)}>{value === null ? c.name : <span><b>{value}</b> {what}</span>}</button>;
+  if (!editing) return <button className="pill" autoFocus={byKey.current} aria-pressed={value !== null} onClick={() => setEditing({ before: value, last: value, group: Symbol(), incoming: outline.incomingSearchVersion })}>{value === null ? c.name : <span><b>{value}</b> {what}</span>}</button>;
   return (
     <label className="pill">
       <input
-        autoFocus inputMode="decimal" size={4} defaultValue={value ?? ''} aria-label={c.unit ? `${c.name} in ${c.unit}` : c.name} onFocus={(e) => { byKey.current = false; e.target.select(); }}
-        onBlur={(e) => {
-          const v = readNumber(e.target.value);
-          if (v !== undefined) set(v);
-          setEditing(false);
+        autoFocus inputMode="decimal" size={4} defaultValue={editing.before ?? ''} aria-label={c.unit ? `${c.name} in ${c.unit}` : c.name} onFocus={(e) => { byKey.current = false; e.target.select(); }}
+        onChange={(e) => {
+          // Keep the typing, like "7," or "7:3", in the field. Save each number as soon as it makes sense.
+          const v = readNumber(e.currentTarget.value);
+          if (v === undefined || v === value) return;
+          const edit = editing.last === value ? editing : { before: value, group: Symbol(), incoming: outline.incomingSearchVersion };
+          setEditing({ ...edit, last: v });
+          outline.oneUndo(() => set(v), edit.group);
         }}
+        onBlur={() => setEditing(undefined)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') e.currentTarget.value = String(value ?? '');
           if (e.key !== 'Escape' && e.key !== 'Enter') return;
+          // Escape takes back what was typed here, leaving a newer check-in from another device alone.
+          if (e.key === 'Escape' && editing.last === value) {
+            const canceled = editing.incoming === outline.incomingSearchVersion && outline.cancelUndo(editing.group);
+            if (!canceled && value !== editing.before) outline.oneUndo(() => set(editing.before), editing.group);
+          }
           // Or the same Enter would press the button.
           e.preventDefault();
           byKey.current = true;

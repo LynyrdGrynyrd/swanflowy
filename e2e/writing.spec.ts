@@ -1,5 +1,5 @@
 import { addTo, formatDate, Outline, ROOT } from '@swanflowy/core';
-import { bullet, caretIn, exchange, expect, expectOutline, focusedText, isMac, menu, outlineOf, paste, synced, test, write } from './fixtures.ts';
+import { bullet, caretIn, choose, exchange, expect, expectOutline, focusedText, isMac, menu, outlineOf, paste, synced, test, withFiles, write } from './fixtures.ts';
 
 test('type an outline with the keyboard only', async ({ app }) => {
   await app.getByRole('button', { name: /^(Add bullet|Start writing)$/ }).click();
@@ -1016,6 +1016,41 @@ test('one Undo returns all the words after a slash command, and one Redo repeats
   await expectOutline(app, 'Keep it /remove');
   await app.keyboard.press('ControlOrMeta+Shift+z');
   await expect(bullet(app, 'Keep it')).toHaveCount(0);
+});
+
+for (const command of ['/move', '/mirror', '/date']) {
+  test(`one Undo after choosing a place or date restores ${command}`, async ({ app }) => {
+    await write(app, 'Call Ana\nWork');
+    await caretIn(app, 'Call Ana');
+    await app.keyboard.type(' ' + command);
+    await app.keyboard.press('Enter');
+    if (command === '/date') {
+      await app.getByRole('dialog', { name: 'Date' }).getByRole('button', { name: /^Tomorrow/ }).click();
+      await expect(bullet(app, 'Call Ana').locator('.date')).toHaveCount(1);
+    } else {
+      await app.getByRole('dialog').getByRole('combobox').fill('Work');
+      await app.keyboard.press('Enter');
+      await expectOutline(app, command === '/move' ? 'Work\n  Call Ana' : 'Call Ana\nWork\n  ~ Call Ana');
+    }
+    const changed = await outlineOf(app);
+    await app.keyboard.press('ControlOrMeta+z');
+    await expectOutline(app, `Call Ana ${command}\nWork`);
+    await app.keyboard.press('ControlOrMeta+Shift+z');
+    await expect.poll(() => outlineOf(app)).toEqual(changed);
+  });
+}
+
+withFiles('one Undo after choosing files restores /file', async ({ app }) => {
+  await write(app, 'Plan /file');
+  const files = ['a.txt', 'b.txt'].map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(name) }));
+  await choose(app, () => app.getByRole('option', { name: /Attach file/ }).click(), files);
+  await expect(app.locator('.attachment')).toHaveCount(2);
+  await app.keyboard.press('ControlOrMeta+z');
+  await expectOutline(app, 'Plan /file');
+  await expect(app.locator('.attachment')).toHaveCount(0);
+  await app.keyboard.press('ControlOrMeta+Shift+z');
+  await expectOutline(app, 'Plan');
+  await expect(app.locator('.attachment')).toHaveCount(2);
 });
 
 test('to-dos, headings and the / list', async ({ app }) => {

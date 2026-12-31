@@ -26,7 +26,7 @@ interface Book {
 /** Text stays in this device's metadata. Neither sync nor a copy of the outline reads it. */
 export class Drafts {
   readonly state = createStore({ session: '' });
-  readonly here = new Map<string, { draft: Draft; session: string }>();
+  readonly here = new Map<string, { draft: Draft; session: string; origin: string }>();
   private channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('swanflowy.drafts') : null;
 
   private readonly disk: Disk;

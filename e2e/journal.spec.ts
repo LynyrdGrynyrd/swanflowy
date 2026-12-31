@@ -87,6 +87,81 @@ test('check in on Today, write about it, and read it back in the journal', async
   await expect(app.getByRole('button', { name: 'Walk', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
+async function trackSleep(app: Page) {
+  await go(app, '#/journal');
+  await press(app, 'Mood');
+  await make(app, 'Sleep', 'How much', undefined, 'h');
+  await go(app, '#/today');
+}
+
+test('a number is saved while typing, even before Back, another address or reload, and Escape gives it up', async ({ app }) => {
+  await trackSleep(app);
+  const field = app.getByLabel('Sleep in h');
+  await press(app, 'Sleep');
+  await app.keyboard.type('7,');
+  await expect(field).toHaveValue('7,');
+  await app.keyboard.type('5');
+  await app.reload();
+  await expect(line(app)).toContainText('7.5 h sleep');
+
+  await press(app, '7.5 h sleep');
+  await app.keyboard.type('8:15');
+  await app.goBack();
+  await expect(app.locator('.day')).toContainText('8.25 h sleep');
+  await go(app, '#/today');
+  await press(app, '8.25 h sleep');
+  await field.fill('0');
+  await go(app, '#/journal');
+  await expect(app.locator('.day')).toContainText('0 h sleep');
+
+  await go(app, '#/today');
+  await press(app, '0 h sleep');
+  await field.fill('6.5');
+  await field.press('Escape');
+  await expect(app.getByRole('button', { name: '0 h sleep' })).toBeFocused();
+  await app.reload();
+  await expect(line(app)).toContainText('0 h sleep');
+});
+
+test('one Undo takes back a whole number, even on the first check-in of the day', async ({ app }) => {
+  await app.clock.setFixedTime(new Date());
+  await app.reload();
+  await trackSleep(app);
+  await press(app, 'Sleep');
+  await app.keyboard.type('7.5');
+  await app.keyboard.press('Enter');
+  await expect(line(app)).toContainText('7.5 h sleep');
+  // A second visit to the same field starts its own edit, however soon it follows.
+  await press(app, '7.5 h sleep');
+  await app.keyboard.type('8.5');
+  await app.keyboard.press('Enter');
+  await app.keyboard.press('ControlOrMeta+z');
+  await expect(line(app)).toContainText('7.5 h sleep');
+  await app.keyboard.press('ControlOrMeta+z');
+  await expect(line(app)).toContainText('Sleep');
+});
+
+test('a number reaches another device before blur, and Escape leaves its newer number alone', async ({ app, device }) => {
+  await trackSleep(app);
+  await synced(app);
+  const other = await device();
+  await go(other, '#/today');
+  await press(app, 'Sleep');
+  const field = app.getByLabel('Sleep in h');
+  await app.keyboard.type('7:3');
+  await expect(field).toHaveValue('7:3');
+  await app.keyboard.type('0');
+  await expect(line(other)).toContainText('7.5 h sleep');
+  await expect(field).toBeFocused();
+
+  await press(other, '7.5 h sleep');
+  await other.keyboard.type('8');
+  await press(other, 'Mood: good');
+  await expect(app.getByRole('button', { name: 'Mood: good' })).toHaveAttribute('aria-pressed', 'true');
+  await field.press('Escape');
+  await expect(line(app)).toContainText('8 h sleep');
+});
+
 test('who wrote first can still choose what to check in, and a deleted bullet can be taken back right there', async ({ app }) => {
   await go(app, '#/journal');
   await press(app, 'Write about today…');
@@ -329,4 +404,25 @@ test('a day in the trash comes back with what is checked in, also when it is mir
   await expect(app.locator('.day')).toHaveCount(0);
   await line(app).getByRole('button', { name: 'Walk' }).click();
   await expect(app.locator('.day small')).toHaveText('walk');
+});
+
+test('Escape on a new number leaves a deleted day and its old value in Trash', async ({ app }) => {
+  await trackSleep(app);
+  await press(app, 'Sleep');
+  await app.keyboard.type('7.5');
+  await app.keyboard.press('Enter');
+  await go(app, '#/');
+  const year = String(new Date().getFullYear());
+  await app.getByLabel('Search', { exact: true }).fill(year);
+  await menu(app, year, 'Delete');
+  await go(app, '#/today');
+  await press(app, 'Sleep');
+  await app.keyboard.type('8');
+  await app.keyboard.press('Escape');
+  await go(app, '#/trash');
+  const day = app.locator('.entry').filter({ hasText: year });
+  await expect(day).toBeVisible();
+  await day.getByRole('button', { name: /^Restore/ }).click();
+  await go(app, '#/today');
+  await expect(line(app)).toContainText('7.5 h sleep');
 });

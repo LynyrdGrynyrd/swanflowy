@@ -120,7 +120,9 @@ export function updateSuggest(spot: Spot | null) {
     const typed = m[1]!.toLowerCase();
     complete = !typed;
     const from = at - typed.length - 1;
-    items = commandsFor([row])
+    // A command may finish later, when a date or a place is chosen.
+    const undoKey = Symbol();
+    items = commandsFor([row], undoKey)
       .filter((c) => !c.current)
       .filter((c) => c.label.toLowerCase().includes(typed.trim()) || c.words?.includes(typed.trim()))
       .sort((a, b) => Number(b.label.toLowerCase().startsWith(typed)) - Number(a.label.toLowerCase().startsWith(typed)))
@@ -132,7 +134,7 @@ export function updateSuggest(spot: Spot | null) {
           if (!run([{ t: 'text', id: row.cid, f: 'text', base: text, v }], { id: row.id, key: row.key, at: from })) return;
           c.run([row]);
           if (c.strip || QUIET.includes(c.id)) say(c.label);
-        }),
+        }, undoKey),
       }));
   } else if ((m = before.match(/(?:^|[\s(])@([^\s@][^@]{0,40}|)$/))) {
     const typed = m[1]!;

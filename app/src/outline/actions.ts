@@ -437,11 +437,11 @@ function pasteRows({ rows, at }: Place, trees: Tree[], first: Draft[], cutAt?: n
   run([...first, ...drafts], { ...newRowFocus(made.at(-1)!, line.row.parent), at: 'end' });
 }
 
-export async function attachFiles(row: Pick<Row, 'cid'>, files: Iterable<File>) {
+export async function attachFiles(row: Pick<Row, 'cid'>, files: Iterable<File>, undoKey?: symbol) {
   for (const file of files) {
     try {
       const ref: FileRef = await storeFile(file);
-      if (!run([{ t: 'file+', id: row.cid, file: ref }])) return;
+      if (!outline.oneUndo(() => run([{ t: 'file+', id: row.cid, file: ref }]), undoKey)) return;
       say(`Attached ${file.name}`);
     } catch (error) {
       fail(error, 'Could not attach the file');
@@ -449,7 +449,7 @@ export async function attachFiles(row: Pick<Row, 'cid'>, files: Iterable<File>) 
   }
 }
 
-export const pickFiles = (row: Row) => chooseFiles((files) => void attachFiles(row, files));
+export const pickFiles = (row: Row, undoKey?: symbol) => chooseFiles((files) => void attachFiles(row, files, undoKey));
 
 export function undo() {
   restoreFocus(outline.undo(), 'Undone');

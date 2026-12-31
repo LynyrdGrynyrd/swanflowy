@@ -89,7 +89,7 @@ export async function bringBack({ drafts, listed, packed, version }: CopyReview,
   let saved = true;
   let next: Missing | undefined;
   const canUndo = await outline.runImport(drafts, async (entries) => {
-    saved = await disk.saveRestore(entries, blobs, check, (was) => next = merge(was));
+    saved = await disk.saveWithFiles(entries, blobs, check, (was) => next = merge(was));
     return 'shared';
   });
   const after = outline.searchVersion;

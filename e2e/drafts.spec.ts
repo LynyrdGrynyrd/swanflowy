@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { readZip } from '../app/src/data/zip.ts';
-import { bullet, expect, part, synced, test, write } from './fixtures.ts';
+import { bullet, expect, expectOutline, menu, part, pasteFiles, synced, test, withFiles, write } from './fixtures.ts';
 
 const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
 const words = (page: Page) => box(page).getByRole('textbox');
@@ -275,6 +275,130 @@ test('discarding an unfinished capture also removes the files meant for it', asy
   await expect.poll(() => saved(app)).toEqual([]);
 });
 
+withFiles('a full disk leaves the words and photo in Quick add for a single retry', async ({ app, server }) => {
+  await enable(app);
+  await app.getByRole('link', { name: 'Inbox' }).click();
+  await write(app, 'Already here');
+  await synced(app);
+  await quick(app);
+  await words(app).fill('Keep these');
+  await pasteFiles(app, 'ticket.txt', 'photo.png');
+  await expect(box(app)).toContainText('Draft saved on this device');
+  const uploads: string[] = [];
+  app.on('response', (r) => { if (r.ok() && r.request().method() === 'PUT') uploads.push(r.url()); });
+  await app.evaluate(() => {
+    // Give Back a chance to arrive while reading the first file.
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      File.prototype.arrayBuffer = read;
+      await new Promise<void>((done) => addEventListener('read-file', () => done(), { once: true }));
+      return read.call(this);
+    };
+    const put = IDBObjectStore.prototype.put;
+    let files = 0;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === 'blobs' && ++files === 2) {
+        IDBObjectStore.prototype.put = put;
+        sessionStorage.full = 'yes';
+        throw new DOMException('Storage is full', 'QuotaExceededError');
+      }
+      return put.call(this, value, key);
+    };
+  });
+  await words(app).press('Enter');
+  await expect(box(app)).toContainText('Saving files');
+  await app.keyboard.press('Escape');
+  await expect(box(app)).toBeVisible();
+  await app.goBack();
+  await expect(box(app)).toBeVisible();
+  await app.evaluate(() => dispatchEvent(new Event('read-file')));
+  await expect.poll(() => app.evaluate(() => sessionStorage.full)).toBe('yes');
+  await expectOutline(app, 'Already here');
+  await expect(box(app).getByRole('alert')).toContainText('space');
+  await app.locator('.veil').click({ position: { x: 8, y: 8 } });
+  await expect(words(app)).toHaveValue('Keep these');
+  for (const name of ['ticket.txt', 'photo.png']) await expect(box(app).getByRole('button', { name: 'Remove ' + name })).toBeVisible();
+  expect(await saved(app)).toEqual(['Keep these']);
+  expect(uploads).toEqual([]);
+  const count = await app.evaluate(() => new Promise<number>((resolve, reject) => {
+    const open = indexedDB.open('swanflowy');
+    open.onerror = reject;
+    open.onsuccess = () => {
+      const count = open.result.transaction('blobs').objectStore('blobs').count();
+      count.onerror = reject;
+      count.onsuccess = () => { open.result.close(); resolve(count.result); };
+    };
+  }));
+  expect(count).toBe(0);
+  // Playwright's offline switch in WebKit also stops local file reads.
+  await server.stop();
+  await box(app).locator('form').evaluate((form: HTMLFormElement) => { form.requestSubmit(); form.requestSubmit(); });
+  await expect(box(app)).toHaveCount(0);
+  await expect.poll(() => saved(app)).toEqual([]);
+  await expect(app.locator('.attachment')).toContainText('ticket.txt');
+  await expect(app.getByRole('button', { name: 'Enlarge photo.png' })).toBeVisible();
+  await server.start();
+  await app.evaluate(() => dispatchEvent(new Event('online')));
+  await synced(app);
+  await expect.poll(() => uploads.length).toBe(2);
+  await app.reload();
+  await expect(app.locator('.outline .row')).toHaveCount(2);
+  await expect(bullet(app, 'Keep these').locator('.attachment')).toContainText('ticket.txt');
+  await expect(app.getByRole('button', { name: 'Enlarge photo.png' })).toBeVisible();
+});
+
+test('reopening Quick add on the same page keeps the words and the chosen place', async ({ app }) => {
+  await write(app, 'Projects');
+  await bullet(app, 'Projects').locator('> .line .bullet').click();
+  await expect(app.locator('.title .text')).toHaveText('Projects');
+  await quick(app);
+  await words(app).fill('Take a photo');
+  for (const name of ['Notes', 'Inbox']) {
+    await box(app).locator('.place').click();
+    await app.getByRole('option', { name, exact: true }).click();
+    await expect(box(app).locator('.place')).toHaveText('Goes to ' + name);
+    await words(app).press('Escape');
+    await quick(app);
+    await expect(words(app)).toHaveValue('Take a photo');
+    await expect(box(app).locator('.place')).toHaveText('Goes to ' + name);
+  }
+  await words(app).press('Enter');
+  await quick(app);
+  await expect(words(app)).toHaveValue('');
+  await expect(box(app).locator('.place')).toHaveText('Goes to Projects');
+  await words(app).press('Escape');
+  await app.getByRole('link', { name: 'Inbox' }).click();
+  await expect(bullet(app, 'Take a photo')).toBeVisible();
+});
+
+test('a deleted destination keeps the words in Quick add until another place is chosen offline', async ({ app }) => {
+  await write(app, 'Projects');
+  await quick(app);
+  await words(app).fill('Take a photo');
+  await box(app).locator('.place').click();
+  await app.getByRole('option', { name: 'Projects', exact: true }).click();
+  await expect(box(app).locator('.place')).toHaveText('Goes to Projects');
+  await words(app).press('Escape');
+  await synced(app);
+  await app.context().setOffline(true);
+  await menu(app, 'Projects', 'Delete');
+  await expect(bullet(app, 'Projects')).toHaveCount(0);
+  await quick(app);
+  await expect(words(app)).toHaveValue('Take a photo');
+  await box(app).getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(words(app)).toHaveValue('Take a photo');
+  await expect(box(app).getByRole('alert')).toContainText('Choose another place');
+  await box(app).locator('.place').click();
+  await app.getByRole('option', { name: 'Inbox', exact: true }).click();
+  await expect(box(app).getByRole('alert')).toHaveCount(0);
+  await words(app).press('Enter');
+  await app.getByRole('link', { name: 'Inbox' }).click();
+  await expect(bullet(app, 'Take a photo')).toBeVisible();
+  await app.getByRole('link', { name: 'Trash' }).click();
+  await expect(app.locator('.trash .entry')).toContainText('Projects');
+  await expect(app.locator('.trash .entry')).not.toContainText('inside');
+});
+
 test('after a move from Today the draft comes back at its chosen destination', async ({ app }) => {
   await write(app, 'Projects');
   await enable(app);
@@ -352,4 +476,58 @@ test('Add keeps the draft if the outline cannot be saved offline', async ({ app 
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /Disk full/);
   await expect(app.locator('.toast')).toContainText('Couldn’t remove the saved draft');
   expect(await saved(app)).toEqual(['Keep until written']);
+});
+
+test('visiting the chosen list leaves a moved draft available where it began', async ({ app }) => {
+  await write(app, 'Projects');
+  const project = async () => {
+    await app.getByRole('complementary', { name: 'Menu' }).getByRole('link', { name: 'Home' }).click();
+    await bullet(app, 'Projects').locator('> .line .bullet').click();
+    await expect(app.locator('.title .text')).toHaveText('Projects');
+    await quick(app);
+  };
+  const notes = async () => {
+    await app.getByRole('link', { name: 'Notes' }).click();
+    await quick(app);
+  };
+  await project();
+  await words(app).fill('Plan the route');
+  await box(app).locator('.place').click();
+  await app.getByRole('option', { name: 'Notes', exact: true }).click();
+  await words(app).press('Escape');
+  await notes();
+  await expect(words(app)).toHaveValue('Plan the route');
+  await words(app).press('Escape');
+  await project();
+  await expect(words(app)).toHaveValue('Plan the route');
+  await expect(box(app).locator('.place')).toHaveText('Goes to Notes');
+});
+
+withFiles('the photo and its new bullet share the last space on disk', async ({ app }) => {
+  await quick(app);
+  await words(app).fill('Blue sky');
+  await pasteFiles(app, 'sky.png');
+  await app.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'ops') {
+        IDBObjectStore.prototype.put = put;
+        sessionStorage.noRoom = 'yes';
+        throw new DOMException('Storage is full', 'QuotaExceededError');
+      }
+      return put.apply(this, args);
+    };
+  });
+  await words(app).press('Enter');
+  await expect.poll(() => app.evaluate(() => sessionStorage.noRoom)).toBe('yes');
+  await expect(words(app)).toHaveValue('Blue sky');
+  await expect(box(app).getByRole('button', { name: 'Remove sky.png' })).toBeVisible();
+  await expect(box(app).getByRole('alert')).toContainText('space');
+  await words(app).press('Enter');
+  await expect(box(app)).toHaveCount(0);
+  await synced(app);
+  await app.reload();
+  await app.getByRole('link', { name: 'Inbox' }).click();
+  await expectOutline(app, 'Blue sky');
+  await expect(app.getByRole('button', { name: 'Enlarge sky.png' })).toBeVisible();
 });

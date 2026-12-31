@@ -34,6 +34,7 @@ export interface Snapshot {
 }
 
 interface UndoEntry {
+  group?: symbol;
   replacements?: Set<string>;
   drafts: Draft[];
   focus: unknown;
@@ -103,7 +104,7 @@ export class Outline {
   private previews = new Map<string, Draft & { t: 'create' }>();
   private undoStack: UndoEntry[] = [];
   private redoStack: UndoEntry[] = [];
-  private group?: { first?: UndoEntry };
+  private group?: symbol;
   private lastTs = 0;
   private lastN = 0;
   private lastEntry: Pending | null = null;
@@ -339,24 +340,43 @@ export class Outline {
   }
 
   /**
-   * Save a new tree or ZIP restore before it becomes visible to undo, other tabs or sync.
+   * Save a new tree, ZIP restore or capture before it becomes visible to undo, other tabs or sync.
    * A ZIP can also repair files alone. Returns whether there is anything to undo.
    */
-  async runImport(drafts: Draft[], save: (entries: Iterable<Pending>) => Promise<'alone' | 'shared'>): Promise<boolean> {
+  async runImport(drafts: Draft[], save: (entries: Iterable<Pending>) => Promise<'alone' | 'shared'>, source: 'import' | 'capture' = 'import'): Promise<boolean> {
+    // A capture in an empty Inbox or a new day also needs the lists that so far only exist on screen.
+    const parents = new Map<string, Draft>();
+    const include = (id: string) => {
+      if (parents.has(id) || !this.isPreview(id)) return;
+      const list = this.previews.get(id)!;
+      include(list.node.parent);
+      parents.set(id, list);
+    };
+    if (source === 'capture') for (const draft of drafts) {
+      if (draft.t === 'create') include(draft.node.parent);
+      if (draft.t === 'move') include(draft.parent);
+    }
+    if (parents.size) drafts = [...parents.values(), ...drafts];
     const change = emptyChange();
-    change.saved = await save(this.importEntries(drafts, change.putOps));
+    change.saved = await save(this.importEntries(drafts, change.putOps, source === 'capture'));
     if (change.putOps.length !== drafts.length) throw new Error('The file was not saved in full.');
     if (!drafts.length) return false;
+    for (const id of parents.keys()) if (this.isPreview(id)) {
+      this.previews.delete(id);
+      this.setView(id, undefined);
+    }
     const inverse = this.perform(drafts, change);
     if (inverse.length) this.remember(drafts, inverse);
     return inverse.length > 0;
   }
 
-  private *importEntries(drafts: Draft[], saved: Pending[]) {
+  private *importEntries(drafts: Draft[], saved: Pending[], capture: boolean) {
     let ts = this.lastTs;
     let n = this.lastN;
     for (const draft of drafts) {
-      if (draft.t !== 'restore' && (draft.t !== 'create' || this.view.has(draft.id) || isShared(draft.id))) throw new Error('Expected a new bullet.');
+      // Unlike imported trees, addTo can open a built-in list, or bring it back from Trash.
+      const opens = capture && (draft.t === 'move' || draft.t === 'set' || (draft.t === 'create' && isShared(draft.id)));
+      if (!opens && draft.t !== 'restore' && (draft.t !== 'create' || this.view.has(draft.id) || isShared(draft.id))) throw new Error('Expected a new bullet.');
       ts = Math.max(this.now(), this.lastTs + 1, ts + 1);
       n = Math.max(this.lastN + 1, n + 1, ts);
       const entry = { n, tab: this.tab, op: { ...draft, op: newId(), ts } };
@@ -409,11 +429,11 @@ export class Outline {
     });
   }
 
-  /** Undo synchronous edits together when a command needs to read the result of its first edit. */
-  oneUndo(act: () => void) {
-    if (this.group) return act();
-    this.group = {};
-    try { act(); } finally { this.group = undefined; }
+  /** A command can make several edits. Pass the same key to include the next keystroke in a field too. */
+  oneUndo<T>(act: () => T, key?: symbol): T {
+    if (!key || this.group) return act();
+    this.group = key;
+    try { return act(); } finally { this.group = undefined; }
   }
 
   private remember(drafts: Draft[], inverse: Draft[], isTyping = false, focus: unknown = null) {
@@ -438,15 +458,27 @@ export class Outline {
     }
     const blanks = drafts.filter((d) => d.t === 'create' && isReplacement(d.id));
     const replacements = blanks.length ? new Set(blanks.map((d) => d.id)) : undefined;
-    if (group?.first) {
-      group.first.drafts = inverse.concat(group.first.drafts);
-      if (replacements) group.first.replacements = new Set([...(group.first.replacements ?? []), ...replacements]);
+    if (group && top?.group === group) {
+      // A number is stored after each digit. One inverse avoids replaying partial values.
+      if (drafts.length === 1 && first.t === 'text' && undoText?.t === 'text' &&
+          undoText.id === first.id && undoText.f === first.f && undoText.base === first.base) {
+        undoText.base = this.view.get(first.id)![first.f];
+        if (top.drafts.length === 1 && undoText.base === undoText.v) this.undoStack.pop();
+      } else {
+        top.drafts = inverse.concat(top.drafts);
+        if (replacements) top.replacements = new Set([...(top.replacements ?? []), ...replacements]);
+      }
       return;
     }
-    const entry = { drafts: inverse, focus: focus ?? this.focusProbe(), typing, replacements };
-    if (group) group.first = entry;
-    this.undoStack.push(entry);
+    this.undoStack.push({ drafts: inverse, focus: focus ?? this.focusProbe(), typing, replacements, group });
     if (this.undoStack.length > 500) this.undoStack.shift();
+  }
+
+  /** Escape can also take back a day that the first digit brought out of Trash. */
+  cancelUndo(key: symbol) {
+    if (this.undoStack.at(-1)?.group !== key) return false;
+    this.replay(this.undoStack, []);
+    return true;
   }
 
   /** Returns the focus to restore, or undefined when there is nothing to undo. */
