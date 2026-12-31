@@ -9,6 +9,8 @@ test('Quick add offers only existing links, tags, people and dates, and keeps th
   await app.keyboard.press('ControlOrMeta+j');
   const field = quick(app).getByRole('textbox');
   const options = list(app).getByRole('option');
+  // A fast writer can pick before the opening animation ends, then undo after it.
+  await quick(app).evaluate((box) => { box.style.animationDuration = '10s'; });
   await field.fill('Bring #gro');
   await expect(options).toHaveText(['#groceries1']);
   await expect(field).toHaveAttribute('aria-controls', (await list(app).getAttribute('id'))!);
@@ -16,6 +18,7 @@ test('Quick add offers only existing links, tags, people and dates, and keeps th
   await expect(field).toHaveValue('Bring #groceries ');
   await expect(field).toBeFocused();
   await expect(list(app)).toHaveCount(0);
+  await quick(app).evaluate((box) => { for (const animation of box.getAnimations()) animation.finish(); });
   await field.press('ControlOrMeta+z');
   await expect(field).toHaveValue('Bring #gro');
   await field.fill('Ask @An');

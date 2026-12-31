@@ -375,6 +375,8 @@ div.empty { display: grid; justify-items: start; gap: 3px; padding: 14px 0 18px;
 @keyframes slide-up { from { transform: translateY(100%); } }
 .veil { animation: appear 0.14s ease-out; }
 .dialog, .toast { animation: rise 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
+/* Ending a transform can clear Firefox's Undo history in a focused field. Let the veil fade in on its own. */
+.dialog:is(.capture, .sheet, .closing) { animation: none; }
 .popup { animation: appear 0.1s ease-out; }
 .dialog { background: var(--raised); box-shadow: var(--shadow); border-radius: 14px; width: min(520px, 100%); max-height: 100%; overflow: auto; outline: none; }
 :is(.dialog, .dialog > form) > input { width: 100%; border: 0; border-bottom: 1px solid var(--line); background: none; padding: 14px 18px; font-size: 17px; outline: none; }
@@ -662,7 +664,7 @@ kbd { font: inherit; }
     inset: auto 0 0 !important; width: auto; max-height: 85dvh !important; border-radius: 18px 18px 0 0;
     padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); max-width: 560px; margin-inline: auto;
   }
-  .menu, .sheet { animation: slide-up 0.24s cubic-bezier(0.2, 0.9, 0.3, 1); }
+  .menu { animation: slide-up 0.24s cubic-bezier(0.2, 0.9, 0.3, 1); }
   /* What goes on to the next step is always in the same place, under the thumb. */
   .closing { min-height: 100%; }
   @media (max-width: 380px) {
