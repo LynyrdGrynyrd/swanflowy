@@ -276,6 +276,34 @@ describe('sync', () => {
     expect(o.isDeleted('journal')).toBe(false);
   });
 
+  it.each([false, true])('keeps the new Journal separate after a lost reply to emptying Trash (restart: %s)', (restart) => {
+    const server = new MemoryServer();
+    const d = new Device(server, Date.now);
+    const o = d.outline;
+    const check = (v: number) => o.run(checkIn(o, '2026-12-01', { key: 'coffee', kind: 'count' }, v));
+    const note = (v: string) => o.run([{ t: 'text', id: JOURNAL, f: 'note', base: '', v }]);
+    check(4);
+    note('Old note');
+    o.run([{ t: 'file+', id: JOURNAL, file: { id: 'f', hash: 'a'.repeat(64), name: 'old.txt', type: 'text/plain', size: 5 } }]);
+    d.sync();
+    o.run(remove(o, [JOURNAL]));
+    o.run(purge(o, JOURNAL), { undo: false });
+    d.sync(true);
+    expect(server.get(JOURNAL)?.purged).toBe(true);
+    check(2);
+    note('New note');
+    const order = o.get(JOURNAL)!.order;
+    if (restart) d.open();
+    d.sync(false, restart ? 1 : 5);
+    d.open();
+    const other = new Device(server, Date.now);
+    other.sync();
+    for (const copy of [d.outline, other.outline]) {
+      expect(copy.get(JOURNAL)).toMatchObject({ note: 'New note', files: [], order });
+      expect(copy.get('2026-12-01')?.note).toBe('#coffee:2');
+    }
+  });
+
   it('keeps what is checked in after the journal was deleted for good', () => {
     const server = new MemoryServer();
     const d = new Device(server, () => 1_000_000);

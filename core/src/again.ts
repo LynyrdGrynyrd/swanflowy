@@ -60,10 +60,15 @@ export function makeAgain(rows: Rows, was: Rows, sent: Op[], waiting: Op[]): Op[
   function rescued(id: string): Node | null {
     const [{ purged: _, ...stub }, old, mine] = [rows.get(id)!, asSent(id)!, asMine(id)!];
     if (old.purged || mine.purged) return null;
+    // A lost reply can leave our own purge in the queue. The Journal or day made after it
+    // has the same id, but nothing from the old one belongs in it.
+    const pending = waitingFor.get(id) ?? [];
+    const purge = pending.findLastIndex((op) => op.t === 'purge');
+    if (purge >= 0 && pending.some((op, i) => i > purge && op.t === 'create' && !op.again)) return null;
     // One that was deleted by itself has a time for that. The others only went with what was around them.
     const deleted = stub.deleted! <= (stub.st.deleted ?? 0) ? stub.deleted : null;
     const node = newest({ ...stub, ...contentOf(old), deleted, updated: stub.updated + 1 }, { ...mine, updated: 0 });
-    if (waitingFor.get(id)?.some(writes)) return { ...node, deleted: null };
+    if (pending.some(writes)) return { ...node, deleted: null };
     if (node.deleted === null) {
       if (node.parent !== ROOT && (find(node.parent) || isShown(node.parent))) return node;
       const isMoved = (mine.st.move ?? 0) > (was.get(id)!.st.move ?? 0) && mine.st.move === node.st.move;
