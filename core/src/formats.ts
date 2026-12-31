@@ -1,4 +1,5 @@
 import { preparingTrees, type Tree } from './commands.ts';
+import { listedChildren } from './moments.ts';
 import type { Outline } from './outline.ts';
 import { finish, STEP, type Steps } from './steps.ts';
 import { link, oneLine } from './text.ts';
@@ -162,7 +163,7 @@ export function toText(o: Source, ids: readonly string[]): string {
     const pad = '  '.repeat(depth);
     lines.push(pad + lineOf(shown.kind === 'quote' ? { ...shown, text: `> ${shown.text}` } : shown));
     if (shown.note) for (const line of shown.note.split('\n')) lines.push(`${pad}  > ${line}`);
-    if (!seen.includes(shown.id)) for (const kid of o.children(shown.id)) write(kid, depth + 1, [...seen, shown.id]);
+    if (!seen.includes(shown.id)) for (const kid of listedChildren(o, shown.id)) write(kid, depth + 1, [...seen, shown.id]);
   };
   for (const id of ids) write(id, 0, []);
   return lines.join('\n');

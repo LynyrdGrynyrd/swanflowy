@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, FileText, Fuel, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, cars, dateInside, dayOf, deadlineIn, deadlineInWords, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, isPlan, LIST_FOR, merge3, nameOfList, readTodo, spoken, withoutSaved, workDate, type Capture, type Tree, type Found } from '@swanflowy/core';
+import { Check, ChevronDown, FileText, Fuel, Image, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
+import { addTo, captured, cars, dateInside, dayOf, deadlineIn, deadlineInWords, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, isPlan, LIST_FOR, merge3, nameOfList, readTodo, spoken, withDue, withoutSaved, workDate, type Capture, type Tree, type Found } from '@swanflowy/core';
 import { go, openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { disk, outline } from '../data/engine.ts';
@@ -14,6 +14,7 @@ import { Veil } from '../Veil.tsx';
 import { canListen, canRecord, listen, transcribe, VoiceError, type Listening } from '../voice.ts';
 import { useAfterTyping, useWriting } from './DraftRecovery.tsx';
 import { useHeight } from './Sheet.tsx';
+import { useSuggestions } from './useSuggestions.ts';
 
 const KINDS: [Capture, string, typeof FileText, string][] = [
   ['todo', 'To-do', SquareCheck, 'Call Ana friday 3pm'],
@@ -40,7 +41,7 @@ function Box({ request }: { request: CaptureRequest }) {
   const saving = useStore(ui, (s) => s.savingCapture === request);
   const waiting = useStore(ui, (s) => s.shares.length);
   const field = useRef<HTMLTextAreaElement>(null);
-  const { value: { as, text, keep, today }, to: destination, update, forget, note: recovery, description, notice } = useWriting(captureKey(opened),
+  const { value: { as: chosen, text, keep, today }, to: destination, update, forget, note: recovery, description, notice } = useWriting(captureKey(opened),
     { as: request.as, text: request.text ?? '', keep: [], today: request.today === true, to: request.to },
     () => field.current?.focus(), {
       external, files: files.length > 0, waiting: waiting > 0, moved: request === opened ? undefined : request,
@@ -51,11 +52,15 @@ function Box({ request }: { request: CaptureRequest }) {
   const canWrite = useCanSpeak(request);
   /** For who has a list with fill-ups. */
   const [garage] = useState(() => cars(outline));
+  // A moment is always a note. Returning to another list restores the original choice.
+  const isMoment = !!destination && isMoments(outline, destination);
+  const as = isMoment ? 'note' : chosen;
   const now = new Date();
   useEffect(() => { if (!saving) field.current?.focus(); }, [request.to, as, saving]);
   // What was kept from last time goes on at its end.
   useEffect(() => field.current?.setSelectionRange(text.length, text.length), []);
   useHeight(field, text);
+  useSuggestions(field);
   const change = (v: string) => {
     if (v) setAdded('');
     update({ text: v });
@@ -77,7 +82,6 @@ function Box({ request }: { request: CaptureRequest }) {
   const unavailable = () => !nameOfList(to) && outline.isDeleted(to);
   const [missing, setMissing] = useState<string>();
   // Later, the voice says more than the words.
-  const isMoment = isMoments(outline, to);
   const canSpeak = canWrite || (isMoment && canRecord());
   const attach = (more: File[]) => {
     if (more.length) setAdded('');
@@ -103,7 +107,12 @@ function Box({ request }: { request: CaptureRequest }) {
       close();
       return toast(known.length > 1 ? 'They are all in Ideas already' : 'That is in Ideas already', { label: 'Show', run: () => openBullet(known.length > 1 ? to : known[0]!) });
     }
-    if (!trees.length && attached.length) trees.push({ text: isMoment && attached[0]!.type.startsWith('audio/') ? 'Voice note' : attached[0]!.name, kind: as === 'note' ? 'bullet' : as, children: [] });
+    const first = attached[0];
+    if (first) {
+      const name = isMoment && first.type.startsWith('audio/') ? 'Voice note' : first.name;
+      if (!trees.length) trees.push({ text: name, kind: as === 'note' ? 'bullet' : as, children: [] });
+      else if (isMoment && dayOnly(trees[0]!.text ?? '')) trees[0]!.text = name + ' ' + trees[0]!.text;
+    }
     if (!trees.length) return close();
     if (request.answers) for (const t of trees) t.note = [t.note, `#${request.answers.key}`].filter(Boolean).join(' ');
     if (usesToday) for (const t of trees) if (!dueOf(t)) t.text = `${t.text} @${formatDate(now)}`;
@@ -174,7 +183,8 @@ function Box({ request }: { request: CaptureRequest }) {
       {saving && <p role="status">Saving files…</p>}
       <form inert={saving} onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <div className="capture-head">
-          {request.answers ? <p className="question" id="capture-question">{request.answers.question}</p> : (
+          {request.answers ? <p className="question" id="capture-question">{request.answers.question}</p>
+            : isMoment ? <MomentDate text={text} change={change} /> : (
             <div className="kinds" role="radiogroup" aria-label="Kind">
               {KINDS.map(([kind, label, Icon]) => (
                 <button key={kind} type="button" role="radio" aria-checked={as === kind} onClick={() => { update({ as: kind }); field.current?.focus(); }}><Icon size={16} />{label}</button>
@@ -209,7 +219,12 @@ function Box({ request }: { request: CaptureRequest }) {
               </button>
             ))}
             {usesToday && <button type="button" title="No date" aria-label="Today, remove date" onClick={() => update({ today: false })}>Today<X size={13} /></button>}
-            {files.map((f, i) => <button key={i} type="button" title="Remove" aria-label={`Remove ${f.name}`} onClick={() => { setFiles(files.filter((x) => x !== f)); setFileProblem(''); }}><Paperclip size={13} />{f.name}<X size={13} /></button>)}
+            {files.map((f, i) => (
+              <button key={i} type="button" title="Remove" aria-label={`Remove ${f.name}`} onClick={() => { setFiles(files.filter((_, j) => i !== j)); setFileProblem(''); }}>
+                {isMoment && f.type.startsWith('image/') ? <Preview file={f} /> : <><Paperclip size={13} />{f.name}</>}
+                <X size={13} />
+              </button>
+            ))}
           </div>
         )}
         {warning && <p className="hint">{warning}</p>}
@@ -236,6 +251,7 @@ function Box({ request }: { request: CaptureRequest }) {
             aria-label={voice.state === 'listening' ? 'Stop' : 'Speak'} title={voice.state === 'listening' ? 'Stop' : 'Speak'} onClick={voice.toggle}
           >{voice.state === 'listening' ? <Square size={15} fill="currentColor" /> : <Mic size={18} />}</button>}
           {voice.state !== 'off' && <span className="voice-state" role="status" aria-live={voice.state === 'listening' ? 'off' : undefined}>{{ starting: 'Starting…', listening: <Clock />, working: 'Writing it down…' }[voice.state]}</span>}
+          {isMoment && <button type="button" className="icon" aria-label="Add photos" title="Add photos" onClick={() => chooseFiles(attach, { accept: 'image/*' })}><Image size={18} /></button>}
           <button type="button" className="icon" aria-label="Attach file" title="Attach file" onClick={pick}><Paperclip size={18} /></button>
           {request.answers ? <span className="place">{place}</span>
             : <button type="button" className="place" title="Choose another place" onClick={() => ui.set({ picker: { mode: 'add', ids: [] } })}><span>Goes to {place}</span><ChevronDown size={15} /></button>}
@@ -246,6 +262,32 @@ function Box({ request }: { request: CaptureRequest }) {
       </form></div>
     </Veil>
   );
+}
+
+const dayOnly = (text: string) => /^@\d{4}-\d\d-\d\d$/.test(text.trim());
+
+/** The first line becomes the moment. Keep its time and repeat, and leave later lines alone. */
+function MomentDate({ text, change }: { text: string; change: (value: string) => void }) {
+  const title = text.match(/^\s*.*/)?.[0] ?? '';
+  const due = dueIn({ text: title, note: '' });
+  const setDay = (day: string) => {
+    const line = withDue({ text: title, note: '' }, day ? day + (due ? title.slice(due.start + 11, due.end) : '') : null).v;
+    change(line + (!title.trim() && day ? ' ' : '') + text.slice(title.length));
+  };
+  return <label className="time">Date<input type="date" aria-label="Date of moment" max="9999-12-31"
+    value={due ? dayOf(due.date) : formatDate(new Date())} onChange={(e) => setDay(e.target.value)} /></label>;
+}
+
+function Preview({ file }: { file: File }) {
+  const image = useRef<HTMLImageElement>(null);
+  const [failed, setFailed] = useState<File>();
+  useEffect(() => {
+    if (!image.current) return;
+    const url = URL.createObjectURL(file);
+    image.current.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return failed === file ? file.name : <img ref={image} alt="" onError={() => setFailed(file)} />;
 }
 
 /** The button is there when speech can be written down, or when someone came here to speak and has to be told what is missing. */
@@ -277,7 +319,8 @@ function useVoice(text: string, as: Capture, change: (text: string) => void, sav
   const now = useRef({ text, as });
   now.current = { text, as };
 
-  const append = (before: string, said: string) => before.trim() && said ? `${before.trimEnd()}\n${said}` : before + said;
+  const append = (before: string, said: string) => before.trim() && said
+    ? before.trimEnd() + (keep && dayOnly(before) ? ' ' : '\n') + said : before + said;
   const begin = (work: (mine: NonNullable<typeof session.current>) => Promise<string>) => {
     const mine: NonNullable<typeof session.current> = { before: now.current.text };
     session.current = mine;

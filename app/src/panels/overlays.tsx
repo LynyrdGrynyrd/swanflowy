@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Ellipsis, Link } from 'lucide-react';
 import { blankNode, CHECK_INS, describeMoment, findingBullets, indexing, isAddress, JOURNAL, LIST_FOR, MOMENTS, nodeLink, respelling, ROOT, searchOf, type Node } from '@swanflowy/core';
 import { go, openBullet, placeFor, reveal } from '../address.ts';
@@ -36,18 +37,18 @@ function usePlacement(x: number, top: number, bottom: number, deps: unknown[], c
 }
 
 export function SuggestList() {
-  const { items, index, x, y, top } = useStore(suggest, (s) => s);
+  const { box, items, index, x, y, top } = useStore(suggest, (s) => s);
   const ref = usePlacement(x, top, y, [items, x, y]);
   const pressed = useRef<HTMLElement>(null);
   useEffect(() => void ref.current?.children[index]?.scrollIntoView({ block: 'nearest' }), [index]);
   useLayoutEffect(() => (items.length ? pointTo(index) : undefined), [items, index]);
   if (!items.length) return null;
-  return (
+  const list = (
     <div className="popup suggest" ref={ref} id="suggestions" role="listbox" aria-label="Suggestions">
       {items.map((item, i) => (
         <button
           // Another line in its place is another button. When a line comes or moves under a finger that is down already, nothing is chosen.
-          key={`${i} ${item.label} ${item.detail}`} id={`suggestion-${i}`} role="option" tabIndex={-1} aria-selected={i === index}
+          type="button" key={`${i} ${item.label} ${item.detail}`} id={`suggestion-${i}`} role="option" tabIndex={-1} aria-selected={i === index}
           // Without this the bullet would lose the caret before the choice is applied.
           onPointerDown={(e) => { e.preventDefault(); pressed.current = e.currentTarget; }}
           onPointerCancel={() => { pressed.current = null; }}
@@ -64,6 +65,8 @@ export function SuggestList() {
       ))}
     </div>
   );
+  // Screen readers stay inside the open dialog.
+  return box ? createPortal(list, box.closest('[role=dialog]')!) : list;
 }
 
 export function ContextMenu() {

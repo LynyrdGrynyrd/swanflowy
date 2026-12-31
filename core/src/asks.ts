@@ -1,7 +1,8 @@
-import { addDays, DAY, formatDate, isDay } from './dates.ts';
+import { addDays, formatDate, isDay } from './dates.ts';
 import { isBlank } from './id.ts';
 import { checkIns, readDay, type Day } from './journal.ts';
 import { inList, YEARLY } from './lists.ts';
+import { momentDay } from './moments.ts';
 import type { Outline } from './outline.ts';
 import { JOURNAL, MOMENTS } from './types.ts';
 import { yearToEnd } from './years.ts';
@@ -31,12 +32,29 @@ const newYear: Find = (o, now, off) => {
 
 const people = (o: Outline) => inList(o, MOMENTS).map((id) => o.get(id)!).filter((n) => n.text && n.done === null);
 
-/** Who nothing was written about for the longest time, when that is a month. Whoever was added has that month too. */
+// A mirror gets its words and date from the original, but belongs to this person's page.
+function* momentsOf(o: Outline, person: string) {
+  for (const id of o.children(person)) {
+    const node = o.content(id);
+    if (node && !isBlank(node) && (id === node.id || !o.isDeleted(node.id))) yield { id, node };
+  }
+}
+
+/** Whose latest moment was longest ago, after a month. Whoever was added has that month too. */
 const quiet: Find = (o, now, off) => {
-  const last = people(o).map((n) => ({ key: n.id, at: [...o.walk(n.id)].reduce((at, m) => (isBlank(m) ? at : Math.max(at, m.created)), n.created) }));
+  const today = formatDate(now);
+  const monthAgo = formatDate(addDays(now, -30));
+  const last = people(o).map((n) => {
+    let day = formatDate(new Date(n.created));
+    for (const { node } of momentsOf(o, n.id)) {
+      const when = momentDay(node);
+      if (when > day) day = when;
+    }
+    return { key: n.id, day };
+  });
   // One a day is enough, also when there are more.
-  if (last.some(({ at }) => formatDate(new Date(at)) === formatDate(now))) return null;
-  const [first] = last.filter(({ key, at }) => now.getTime() - at > 30 * DAY && !off.has(key)).sort((a, b) => a.at - b.at);
+  if (last.some(({ day }) => day === today)) return null;
+  const [first] = last.filter(({ key, day }) => day < monthAgo && !off.has(key)).sort((a, b) => a.day.localeCompare(b.day));
   return first ? { about: 'moment', key: first.key } : null;
 };
 
@@ -46,11 +64,14 @@ const onThisDay: Find = (o, now) => {
   const isThen = (day: string) => day < today && day.slice(4) === today.slice(4);
   const all = checkIns(o);
   const days = o.children(JOURNAL).filter((id) => isDay(id) && isThen(id)).map((id): Past => ({ id, ...readDay(o, id) }));
-  const moments = people(o).flatMap((n) => o.children(n.id)).map((id) => o.get(id)!).filter((n) => !isBlank(n))
-    .map((n): Past => ({ id: n.id, day: formatDate(new Date(n.created)), values: new Map(), written: [n] })).filter((p) => isThen(p.day));
+  const moments: Past[] = [];
+  for (const person of people(o)) for (const { id, node } of momentsOf(o, person.id)) {
+    const day = momentDay(node);
+    if (isThen(day)) moments.push({ id, day, values: new Map(), written: [node] });
+  }
   const wrote = [...days.filter((d) => d.written.length), ...moments];
   const past = wrote.length ? wrote : days.filter((d) => all.some((c) => d.values.has(c.key)));
-  return past.length ? { about: 'past', past: past.sort((a, b) => (a.day < b.day ? 1 : -1)).slice(0, 3) } : null;
+  return past.length ? { about: 'past', past: past.sort((a, b) => b.day.localeCompare(a.day)).slice(0, 3) } : null;
 };
 
 /** What can stand on *Today*, below what is due, with what matters most first. */

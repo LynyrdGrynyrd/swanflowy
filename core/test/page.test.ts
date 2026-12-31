@@ -156,6 +156,28 @@ describe('a page to share', () => {
       }
     });
 
+    it('gives the moments and their files the same dates and order on a shared page', () => {
+      const { o, id } = build('- x');
+      o.run(addTo(o, MOMENTS, fromText('- Kim\n  - Beach @2024-09-10 09:00 @2026-12-28\n  - Home')).drafts);
+      for (const place of ['Beach', 'Home']) attach(o, id(place), place + '.jpg');
+      const page = body(toPage(o, id('Kim'), { showDone: false, contents: () => undefined, now: NOW }));
+      expect(page).toContain('<p class="note">Tue, Sep 10, 2024</p>Beach');
+      expect(page.indexOf('Home')).toBeLessThan(page.indexOf('Beach'));
+      for (const copy of [toText(o, [id('Kim')]), toList(o, [id('Kim')])]) {
+        expect(copy).toMatch(/Home[\s\S]+Beach/);
+      }
+      expect(names(o, id('Kim'))).toEqual(['2026-12-24 001 Home.jpg', '2024-09-10 002 Beach.jpg']);
+    });
+
+    it('dates a mirror on a page of moments by the words in the original', () => {
+      const { o, id } = build('- Beach @2024-09-10');
+      o.run(addTo(o, MOMENTS, fromText('Kim')).drafts);
+      attach(o, id('Beach'), 'Trip.jpg');
+      o.run(mirror(o, id('Beach'), id('Kim'), null).drafts);
+      expect(names(o, id('Kim'))).toEqual(['2024-09-10 001 Trip.jpg']);
+      expect(body(toPage(o, id('Kim'), { showDone: false, contents: () => undefined, now: NOW }))).toContain('<p class="note">Tue, Sep 10, 2024</p>Beach');
+    });
+
     it('has what is on the page of one person, and nothing of others or from Private', () => {
       const { o } = build('- x');
       const add = (to: string, text: string) => {

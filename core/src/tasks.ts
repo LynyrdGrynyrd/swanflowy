@@ -284,8 +284,13 @@ export function captured(input: string, as: Capture, { now, keep }: { now?: Date
   const lines = addresses ? addresses.map((text): Tree => ({ text, children: [] })) : fromText(input);
   const [title, below] = lines;
   if (!addresses && title?.text && isAddress(below?.text ?? '') && !addressesIn(title.text).length) {
-    title.text = link(title.text, below!.text!);
-    title.children.push(...lines.splice(1, 1)[0]!.children);
+    // A date inside a link label stops being a date. Leave it and the words after it outside the link.
+    const date = dueIn({ text: title.text, note: '' });
+    const label = date ? title.text.slice(0, date.start).trimEnd() : title.text;
+    if (label) {
+      title.text = link(label, below!.text!) + title.text.slice(label.length);
+      title.children.push(...lines.splice(1, 1)[0]!.children);
+    }
   }
   const each = as === 'todo' || addresses !== null;
   const trees = each ? lines : lines.slice(0, 1);

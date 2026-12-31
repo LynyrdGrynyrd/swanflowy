@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, SquareCheck } from 'lucide-react';
-import { isMoments, layout, linkMention, mentioning, parseQuery, respelling, ROOT, searching, YEARLY, type Node, type Query, type Row, type SearchResult, type Steps } from '@swanflowy/core';
+import { isMoments, layout, linkMention, mentioning, parseQuery, respelling, ROOT, searching, titleOf, YEARLY, type Node, type Query, type Row, type SearchResult, type Steps } from '@swanflowy/core';
 import { reveal, searchIn } from '../address.ts';
 import { useHasContacts } from '../appointments.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
 import { FIXED } from '../places.ts';
-import { isApart, linger, live, peekFocus, run, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
+import { caretNow, isApart, linger, live, peekFocus, run, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
 import { AboutHeadings, AboutPage } from '../panels/AboutPage.tsx';
 import { DraftReminder } from '../panels/DraftRecovery.tsx';
 import { KeepSearch } from '../panels/KeepSearch.tsx';
@@ -70,6 +70,7 @@ export function OutlineView() {
   const query = useStore(ui, (s) => s.query);
   const from = useStore(ui, (s) => s.from);
   const hasContacts = useHasContacts();
+  const person = useSyncExternalStore(outline.subscribe, () => hasContacts && !query && isMoments(outline, root) ? outline.get(root)?.text : undefined);
   const showDone = useStore(ui, (s) => s.showDone);
   const selection = useStore(ui, (s) => s.selection);
   const picked = useStore(ui, (s) => s.picked);
@@ -144,6 +145,7 @@ export function OutlineView() {
     };
   }, [found, searchingNow]);
 
+  const before = live.layout;
   const view = useMemo(() => {
     live.search = found?.result ?? null;
     return (live.layout = layout(outline, root, { showDone: showDone || (found?.q.wantsDone ?? false), linger, apart: isApart, search: found?.result }));
@@ -152,7 +154,11 @@ export function OutlineView() {
   // Long lists are drawn in pieces, as they are scrolled to.
   const [limit, setLimit] = useState(CHUNK);
   useEffect(() => setLimit(CHUNK), [root, query]);
-  const target = peekFocus();
+  // Changing a moment's date can move its editor while the caret is in it.
+  const editing = ui.get().editing;
+  const row = before !== view && editing && before.byKey.get(editing.key);
+  const moved = row && isMoments(outline, row.parent?.cid ?? root) && view.rows[before.rows.indexOf(row)]?.key !== row.key ? caretNow() : null;
+  const target = peekFocus() ?? moved;
   const targetIndex = target ? view.rows.findIndex((r) => r.key === target.key || r.id === target.id) : -1;
   const drawn = Math.max(limit, targetIndex >= limit ? targetIndex + CHUNK : 0);
   useEffect(() => void (drawn > limit && setLimit(drawn)), [drawn, limit]);
@@ -170,7 +176,7 @@ export function OutlineView() {
   useLayoutEffect(() => attachEditor(container.current!), []);
 
   useLayoutEffect(() => {
-    const focus = takeFocus();
+    const focus = takeFocus() ?? moved;
     if (!focus) return;
     const key = focus.id === TITLE || focus.key === TITLE ? TITLE : focus.key && view.byKey.has(focus.key) ? focus.key : [...view.byKey.values()].find((r) => r.id === focus.id)?.key;
     if (key === undefined) return;
@@ -233,7 +239,9 @@ export function OutlineView() {
           {searchingNow ? <span className="hint">Searching…</span> : <KeepSearch key={query} query={query} root={root} isEmpty={!found?.result.shown.size || !!found.instead} />}
         </div>
       )}
-      {hasContacts && /^\s*@[\p{L}\p{M}\p{N}_:'’-]+\s*$/u.test(query) && <Later quiet load={() => import('../panels/Person.tsx')}>{({ Person }) => <Person mention={query} />}</Later>}
+      {hasContacts && (person || /^\s*@[\p{L}\p{M}\p{N}_:'’-]+\s*$/u.test(query)) && (
+        <Later quiet load={() => import('../panels/Person.tsx')}>{({ Person }) => <Person mention={person ? titleOf(person) : query} moments={!!person} />}</Later>
+      )}
       {!searchingNow && found?.instead && <p className="hint instead">Nothing matches “{found.query.trim()}”. This is for “{found.instead.trim()}”.</p>}
       {lines}
       {!searchingNow && nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && <> Completed bullets are hidden. <button onClick={() => setPreference({ showDone: true })}>Show them</button></>}</p>}
@@ -277,7 +285,8 @@ const Hints = () => {
 
 /** The bullets that point to the opened one, and those that only say its name. */
 function LinkedFrom({ id }: { id: string }) {
-  useOutlineVersion();
+  const version = useOutlineVersion();
+  const person = isMoments(outline, id);
   const [mentions, setMentions] = useState<Node[]>([]);
   const name = outline.get(id)?.text;
   // It looks at every bullet, so opening one does not wait for it, and neither does writing its name.
@@ -285,7 +294,7 @@ function LinkedFrom({ id }: { id: string }) {
     let stop: (() => void) | undefined;
     const timer = setTimeout(() => { stop = inPieces(mentioning(outline, id), setMentions); }, 300);
     return () => { clearTimeout(timer); stop?.(); };
-  }, [id, name]);
+  }, [id, name, person ? version : 0]);
   const linked = outline.linkedFrom(id);
   // One that was changed since then may say something else, or have its link.
   const mentioned = mentions.filter((n) => (outline.get(n.id) === n && !outline.isDeleted(n.id)) || linkMention(outline, n, id).length);
@@ -294,7 +303,9 @@ function LinkedFrom({ id }: { id: string }) {
       {found.map((n) => (
         <div key={n.id}>
           <button onClick={() => reveal(n.id)}><span className={n.done !== null ? 'struck' : ''}>{nameOf(n.id)}</span><small>{pathOf(n.id)}</small></button>
-          {canLink && <button className="link-it" aria-label={`Link ${nameOf(n.id)}`} onClick={() => { run(linkMention(outline, n, id)); say('Linked'); }}>Link</button>}
+          {canLink && (!person || linkMention(outline, n, id).length > 0) && (
+            <button className="link-it" aria-label={`Link ${nameOf(n.id)}`} onClick={() => { run(linkMention(outline, n, id)); say('Linked'); }}>Link</button>
+          )}
         </div>
       ))}
     </div>
@@ -302,7 +313,7 @@ function LinkedFrom({ id }: { id: string }) {
   return (
     <>
       {linked.length > 0 && <Fold title="Linked from" className="linked" unfolded={linked.length <= 5}>{list(linked)}</Fold>}
-      {mentioned.length > 0 && <Fold title="Mentioned, without a link" className="linked">{list(mentioned, true)}</Fold>}
+      {mentioned.length > 0 && <Fold title="Mentioned, without a link" className="linked" unfolded={person && mentioned.length <= 5}>{list(mentioned, true)}</Fold>}
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { addTo, finish, fromText, INBOX, insertTrees, linkMention, mentioning, mirror, nodeLink, NOTES, Outline, remove, ROOT } from '../src/index.ts';
+import { addTo, finish, fromText, INBOX, insertTrees, linkMention, mentioning, mirror, MOMENTS, nodeLink, NOTES, Outline, remove, ROOT } from '../src/index.ts';
 
 const outline = (text: string) => {
   const o = new Outline();
@@ -39,6 +39,28 @@ describe('what mentions a bullet without a link', () => {
   it('is only what is a word there, and can become a link', () => {
     const o = outline('- Ana\n- Banana, Anabel, Ana2\n- #ana @ana\n- `Ana` https://example.com/ana [Ana](https://example.com)\n- Ana-Maria\n- Ask **Ana** or Bo\n- Anabel, then Ana');
     expect(found(o, idOf(o, 'Ana'))).toEqual(['{Ana}-Maria', 'Ask **{Ana}** or Bo', 'Anabel, then {Ana}']);
+  });
+
+  it('also finds the whole @tag of a person, even with a short name, and leaves the tag alone', () => {
+    const o = outline('- Ask @ZoE_Lund and @Li\n- Ask @Zoe and @Li_Na\n- Trip\n  > with @Zoë_Lund\n- `@Li` [@Li](https://example.com)\n- Book @Li_Wei\n- Li');
+    const { drafts, ids: [zoe, li] } = addTo(o, MOMENTS, fromText('- Zoë Lund\n- Li\n  - Inside @Li'));
+    o.run(drafts);
+    const about = (id: string) => finish(mentioning(o, id)).map((n) => n.text);
+    expect(about(zoe!)).toEqual(['Ask @ZoE_Lund and @Li', 'Trip']);
+    expect(about(li!)).toEqual(['Ask @ZoE_Lund and @Li']);
+    expect(linkMention(o, o.get(idOf(o, 'Ask'))!, li!)).toEqual([]);
+  });
+
+  it('omits existing links, mirrors, code and deleted bullets when looking for @tags', () => {
+    const o = outline('- Ask @Ana\n- Call @Ana\n- Invite @Ana\n- Shelf');
+    const { drafts, ids } = addTo(o, MOMENTS, fromText('Ana'));
+    o.run(drafts);
+    const ana = ids[0]!;
+    o.run([{ t: 'text', id: idOf(o, 'Call'), f: 'text', base: 'Call @Ana', v: `Call @Ana, see [her](${nodeLink(ana)})` }]);
+    o.run(mirror(o, idOf(o, 'Ask'), idOf(o, 'Shelf'), null).drafts);
+    o.run(remove(o, [idOf(o, 'Invite')]));
+    o.run(insertTrees(o, [{ text: '@Ana', kind: 'code', children: [] }], ROOT, null).drafts);
+    expect(finish(mentioning(o, ana)).map((n) => n.text)).toEqual(['Ask @Ana']);
   });
 
   it('is not what is in it, what has a link already, a mirror, or the trash', () => {

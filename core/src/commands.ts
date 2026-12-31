@@ -1,6 +1,7 @@
 import { generateNKeysBetween } from 'fractional-indexing';
 import { addDays, dayInWords, formatDate, joinDue, moveDeadline, moveDue, nextDue, parseDate, splitDue } from './dates.ts';
 import { blankNode, isBlank, lineId, newId, replacementId } from './id.ts';
+import { isMoments, listedChildren, momentDay } from './moments.ts';
 import { MAX_ORDER, orderBetween, ordersBetween, tiedOrder } from './order.ts';
 import type { Outline } from './outline.ts';
 import { finish, STEP, type Steps } from './steps.ts';
@@ -99,7 +100,7 @@ export function moveTo(o: Outline, ids: readonly string[], parent: string, after
 export function indent(o: Outline, ids: readonly string[], visible: Visible = everything): Draft[] {
   const first = o.get(ids[0]!);
   if (!first) return [];
-  const siblings = o.children(first.parent).filter((k) => visible(k) || k === first.id);
+  const siblings = listedChildren(o, first.parent).filter((k) => visible(k) || k === first.id);
   const above = siblings[siblings.indexOf(first.id) - 1];
   return above === undefined ? [] : moveUnder(o, ids, above, 'last');
 }
@@ -117,7 +118,7 @@ export function outdent(o: Outline, ids: readonly string[], parentRow: string, v
   // columns or rows, and what is in one already stays there.
   const isApart = isLine(o, parentRow) || [last, parent, o.get(parent.parent)].some((n) => n && n.view !== 'list');
   if (!drafts.length || last.parent !== parentRow || last.mirrorOf || isApart) return drafts;
-  const siblings = o.children(last.parent);
+  const siblings = listedChildren(o, last.parent);
   const below = siblings.slice(siblings.indexOf(last.id) + 1).filter((k) => visible(k) && canMove(o, [k], last.id));
   return below.length ? [...drafts, ...moveUnder(o, below, last.id, 'last')] : drafts;
 }
@@ -132,15 +133,20 @@ export function shift(
   const edge = o.get(dir < 0 ? ids[0]! : ids.at(-1)!);
   if (!edge) return [];
   const moving = new Set(ids);
-  const siblings = o.children(edge.parent).filter((k) => moving.has(k) || visible(k));
+  const siblings = listedChildren(o, edge.parent).filter((k) => moving.has(k) || visible(k));
   const next = siblings[siblings.indexOf(edge.id) + dir];
   if (next !== undefined) {
+    // Moving across days would change the stored order without moving the moments on screen.
+    if (isMoments(o, edge.parent) && o.get(edge.parent)?.view === 'list') {
+      const day = momentDay(o.content(next) ?? o.get(next)!);
+      if (ids.some((id) => momentDay(o.content(id) ?? o.get(id)!) !== day)) return [];
+    }
     const all = o.children(edge.parent);
     return moveTo(o, ids, edge.parent, dir > 0 ? next : (all[all.indexOf(next) - 1] ?? null));
   }
   const holder = parentRow === null ? undefined : o.get(parentRow);
   if (!holder) return [];
-  const uncles = o.children(holder.parent).filter((k) => visible(k) || k === holder.id);
+  const uncles = listedChildren(o, holder.parent).filter((k) => visible(k) || k === holder.id);
   const uncle = uncles[uncles.indexOf(holder.id) + dir];
   return uncle === undefined ? [] : moveUnder(o, ids, uncle, dir > 0 ? 'first' : 'last');
 }

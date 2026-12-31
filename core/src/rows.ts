@@ -1,3 +1,4 @@
+import { listedChildren } from './moments.ts';
 import type { Outline } from './outline.ts';
 import type { SearchResult } from './search.ts';
 import { ROOT, type Node, type ViewMode } from './types.ts';
@@ -87,7 +88,7 @@ export function layout(o: Outline, rootCid: string, options: RowOptions): Layout
   /** `fixed` is how many of the first stay when they are completed. */
   const list = (cid: string, parent: Row | null, fixed = 0): Row[] => {
     const rows: Row[] = [];
-    for (const [i, id] of o.children(cid).entries()) {
+    for (const [i, id] of listedChildren(o, cid).entries()) {
       const row = makeRow(o, id, parent, rootCid, i < fixed ? all : options);
       if (!row) continue;
       out.byKey.set(row.key, row);

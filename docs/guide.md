@@ -66,6 +66,10 @@ In the outline, type `[] Call Ana @friday about the car`. The space after `@frid
 Clicking another bullet also finishes the date. Press Escape before clicking to keep the word as typed.
 If you already use Friday as a tag or a person's name, choose the date from the list while typing.
 
+In *Quick add*, a to-do opened from *Today* and *Three for tomorrow*, type `#` for a tag, `@` for a person or date,
+or `[[` to link to an existing bullet. Tap a suggestion or use the arrow keys and press Enter or Tab. Escape closes
+the list and leaves the words as you typed them. Undo takes back a choice.
+
 To give several to-dos a day, choose *Select several* in a bullet’s menu, tap the others, then *More → Schedule open
 to-dos…*. Each keeps its place, time and repeat. Completed items and ordinary bullets stay as they were. *Undo* takes back
 the whole change.
@@ -197,9 +201,17 @@ your server, and [may keep that for up to 90 days](https://open-meteo.com/en/ter
 
 - **Goals**: what you want to get done, with the goals of your check-ins on top
 - **Values**: what matters to you
-- **Moments**: a page for each person, for the little things that you want to keep: a line, a photo, your voice. Each has its
-  date. The microphone there keeps the recording itself, and adds what you said in words when
-  [a service](#voice-notes) can write it down
+- **Moments** gives each person a page for the little things you want to keep. Choose *Write one down* to add a line,
+  record your voice or pick several photos. Tap a preview to leave that photo out. The microphone keeps the recording
+  and adds what you said in words when [a service](#voice-notes) can write it down.
+
+Use *Date* to say when a moment happened. The first date in the words or note counts, such as `First steps @2024-09-10`.
+Without one, the moment keeps the day you wrote it. The list shows the newest day first. *Today* and the page you
+share use the same day.
+
+The page for Ana shows other bullets that mention `@Ana`. For two people named Ana, give each page a full name and
+use the whole tag, such as `@Ana_Souza`. If you connected [Google contacts](#google-contacts), a matching phone number
+and birthday appear on the page too.
 
 *Goals* and *Values* begin with *Mine* and *Ours*, which you can change like any other bullet. All of these can be deleted in
 the menu behind their title. *Goals* and *Values* come back as they were when you add them again, for as long as they are in

@@ -6,7 +6,7 @@ import { ready } from '../contacts.ts';
 import { useStore } from '../store.ts';
 
 /** What the address book has of somebody who is mentioned, above the bullets that do. */
-export function Person({ mention }: { mention: string }) {
+export function Person({ mention, moments = false }: { mention: string; moments?: boolean }) {
   const contacts = useStore(known, (s) => s.contacts);
   useEffect(() => void ready(), [mention]);
   return contactsAt(contacts ?? [], mention).map(({ name, phones, mails, birthday }, i) => (
@@ -14,7 +14,7 @@ export function Person({ mention }: { mention: string }) {
       <p><b>{name}</b>{birthday && <> <small>Birthday {inWords(birthday)}</small></>}</p>
       <div className="chips">
         {phones.map(({ value, type }) => <a key={value} href={dial(value)}><Phone size={14} />{label(value, type)}</a>)}
-        {mails.map(({ value, type }) => <a key={value} href={`mailto:${encodeURIComponent(value).replace('%40', '@')}`}><Mail size={14} />{label(value, type)}</a>)}
+        {!moments && mails.map(({ value, type }) => <a key={value} href={`mailto:${encodeURIComponent(value).replace('%40', '@')}`}><Mail size={14} />{label(value, type)}</a>)}
       </div>
     </section>
   ));

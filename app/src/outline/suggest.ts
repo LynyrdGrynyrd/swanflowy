@@ -16,6 +16,10 @@ import { labelOf, nameOf, pathOf } from './names.ts';
 import { mirrorInto } from './place.ts';
 import { activeSpot, type Spot } from './spot.ts';
 
+export const LINK_TRIGGER = /\[\[([^[\]]*)$/;
+export const TAG_TRIGGER = /(?:^|[\s(])(#[\p{L}\p{N}_:-]*)$/u;
+export const AT_TRIGGER = /(?:^|[\s(])@([^\s@][^@]{0,40}|)$/;
+
 const hide = () => suggest.get().items.length && suggest.set({ items: [] });
 /** The text that the open list was made for. */
 let madeFor = { key: '', id: '', field: 'text' as TextField, text: '', at: 0, leave: undefined as (() => void) | undefined };
@@ -24,7 +28,7 @@ let madeFor = { key: '', id: '', field: 'text' as TextField, text: '', at: 0, le
  * goes somewhere else, the list is over.
  */
 export function checkSuggest() {
-  if (!suggest.get().items.length) return;
+  if (!suggest.get().items.length || suggest.get().box) return;
   const spot = activeSpot();
   const caret = spot && caretIn(spot.el);
   const isElsewhere = caret && (spot.row.key !== madeFor.key || spot.field !== madeFor.field || caret.start !== madeFor.at || caret.end !== madeFor.at);
@@ -50,7 +54,7 @@ function tagsOf(node: Node): string[] {
   return tags;
 }
 
-function countTags(sign: string): Map<string, number> {
+export function countTags(sign: string): Map<string, number> {
   const counts = new Map<string, number>();
   for (const node of sign === '@' ? outline.walkMarked() : outline.walkTagged()) {
     for (const tag of tagsOf(node)) if (tag.startsWith(sign)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
@@ -58,7 +62,7 @@ function countTags(sign: string): Map<string, number> {
   return counts;
 }
 
-const matchingTags = (typed: string, counts: Map<string, number>) => {
+export const matchingTags = (typed: string, counts: Map<string, number>) => {
   const want = fold(typed);
   return [...counts].filter(([t]) => fold(t).startsWith(want) && t !== typed).sort((a, b) => b[1] - a[1]).slice(0, 7);
 };
@@ -80,7 +84,7 @@ function isName(word: string): boolean {
 export function updateSuggest(spot: Spot | null, { linkUndoKey, finishDate = false }: { linkUndoKey?: symbol; finishDate?: boolean } = {}) {
   stopSpelling?.();
   stopSpelling = undefined;
-  if (!spot) return hide();
+  if (!spot) return suggest.get().box ? undefined : hide();
   const { el, row, field } = spot;
   const caret = caretIn(el);
   if (!caret || caret.start !== caret.end) return hide();
@@ -97,7 +101,7 @@ export function updateSuggest(spot: Spot | null, { linkUndoKey, finishDate = fal
   let complete = false;
   let leave: (() => void) | undefined;
 
-  if ((m = before.match(/\[\[([^[\]]*)$/)) || (field === 'text' && (m = before.match(/\(\(([^()]*)$/)))) {
+  if ((m = before.match(LINK_TRIGGER)) || (field === 'text' && (m = before.match(/\(\(([^()]*)$/)))) {
     const from = m.index!;
     const mirror = m[0].startsWith('((');
     const find = (words: string) => findingBullets(outline, words, 8, (n) => n.id !== row.cid && (!mirror || !outline.isInside(row.id, n.id)));
@@ -150,7 +154,7 @@ export function updateSuggest(spot: Spot | null, { linkUndoKey, finishDate = fal
         if (suggest.get().items === shown && now !== rest && now.at(-1)!.detail !== items.at(-1)?.detail) suggest.set({ items: shown = now });
       });
     }
-  } else if ((m = before.match(/(?:^|[\s(])(#[\p{L}\p{N}_:-]*)$/u))) {
+  } else if ((m = before.match(TAG_TRIGGER))) {
     const typed = m[1]!;
     const counts = countTags('#');
     complete = counts.get(typed)! > 1;
@@ -182,7 +186,7 @@ export function updateSuggest(spot: Spot | null, { linkUndoKey, finishDate = fal
       if (typed.length > 1) items.unshift(time);
       else items.push(time);
     }
-  } else if ((m = before.match(/(?:^|[\s(])@([^\s@][^@]{0,40}|)$/))) {
+  } else if ((m = before.match(AT_TRIGGER))) {
     const typed = m[1]!;
     const from = at - typed.length - 1;
     const now = new Date();
@@ -236,7 +240,7 @@ export function updateSuggest(spot: Spot | null, { linkUndoKey, finishDate = fal
   if (items.length) {
     const rect = caretRect(el);
     madeFor = { key: row.key, id: row.cid, field, text, at, leave };
-    suggest.set({ items, index: complete ? -1 : 0, chosen: false, x: rect.left, y: rect.bottom, top: rect.top });
+    suggest.set({ box: undefined, items, index: complete ? -1 : 0, chosen: false, x: rect.left, y: rect.bottom, top: rect.top });
   } else hide();
   shown = suggest.get().items;
 }
@@ -252,7 +256,7 @@ function mirrorHere(row: Row, from: number, to: number, source: string) {
  * combobox for a while: a role is not to change, and only a combobox can say that it is open.
  */
 export function pointTo(index: number): (() => void) | undefined {
-  const el = activeSpot()?.el;
+  const el = suggest.get().box ?? activeSpot()?.el;
   if (!el) return;
   const tie = { 'aria-autocomplete': 'list', 'aria-controls': 'suggestions', ...(index >= 0 && { 'aria-activedescendant': `suggestion-${index}` }) };
   for (const [name, value] of Object.entries(tie)) el.setAttribute(name, value);
