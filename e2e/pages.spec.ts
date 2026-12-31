@@ -390,6 +390,22 @@ test('a page for cards and bonuses: a name is enough, also without a network, an
   expect(await total('spending')).toBe(0);
 });
 
+test('sharing loads its code on the first key press, even offline', async ({ app }) => {
+  await write(app, 'Weekend');
+  await synced(app);
+  await app.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await app.context().setOffline(true);
+  await bullet(app, 'Weekend').locator('.bullet').click();
+  await app.locator('.title .more').click();
+  const share = app.getByRole('menuitem', { name: 'Share as a file' });
+  await share.focus();
+  const scripts = () => app.evaluate(() => performance.getEntriesByType('resource').filter((r) => r.name.endsWith('.js')).length);
+  const before = await scripts();
+  const [file] = await Promise.all([app.waitForEvent('download'), app.keyboard.press('Enter')]);
+  expect(file.suggestedFilename()).toBe('Weekend.html');
+  expect(await scripts()).toBeGreaterThan(before);
+});
+
 test('a page as one file, for somebody without Swanflowy', async ({ app, browser }, info) => {
   await write(app, `
     Weekend

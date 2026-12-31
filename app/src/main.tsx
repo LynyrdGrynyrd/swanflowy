@@ -8,7 +8,7 @@ import { startAppointments } from './appointments.ts';
 import { App, Safety } from './App.tsx';
 import { watchBackups } from './backups.ts';
 import { isNative, messageOf } from './data/api.ts';
-import { loadMissingFiles } from './data/copy.ts';
+import { loadMissingFiles } from './data/missing.ts';
 import { disk, localDrafts, openEngine, outline, sync } from './data/engine.ts';
 import { isDayFirst } from './locale.ts';
 import { watchSounds } from './music.ts';

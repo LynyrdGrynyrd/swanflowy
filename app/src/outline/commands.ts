@@ -7,7 +7,6 @@ import { go, linkTo, openBullet, reveal } from '../address.ts';
 import { known } from '../appointments.ts';
 import { isNative } from '../data/api.ts';
 import { connected, outline } from '../data/engine.ts';
-import { shareAll, sharePage } from '../data/page.ts';
 import { MOD, OPEN, SHIFT } from '../keys.ts';
 import { chooseMusic, music, play } from '../music.ts';
 import { ADDED } from '../places.ts';
@@ -132,6 +131,7 @@ async function share(id: string, all = false) {
     const files = [...filesOnPage(outline, id, showDone).values()];
     // It can take minutes. An Undo that comes up in the meantime stays.
     const tell = (text: string) => ui.get().toast?.action || toast(text, undefined, 0);
+    const { shareAll, sharePage } = await import('../data/page.ts');
     const { saved, missing } = await (all ? shareAll : sharePage)(id, files, showDone, tell);
     if (!saved && !files.length) return;
     const more = !all && files.length > 0;

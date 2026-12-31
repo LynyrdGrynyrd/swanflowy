@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { DAY, describeDate, formatDate } from '@swanflowy/core';
 import { openSettings } from '../address.ts';
-import { checkMissingFiles, missingNames } from '../data/copy.ts';
+import { checkMissingFiles, missingNames } from '../data/missing.ts';
 import { connected, onSynced, outline, sync, syncNow, usePendingCount } from '../data/engine.ts';
 import { useStore } from '../store.ts';
 import { fail, save, saved, toast } from '../ui.ts';
