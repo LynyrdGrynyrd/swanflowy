@@ -1,5 +1,5 @@
 import { GOALS, INBOX, NOTES, PRIVATE, VALUES } from '@swanflowy/core';
-import { Book, SquareCheck, ChartColumn, Compass, Inbox, Lightbulb, LockKeyhole, NotebookText, Settings, Sun, Target, Trash2, type LucideIcon } from 'lucide-react';
+import { Book, ChartColumn, Compass, Inbox, Lightbulb, LockKeyhole, NotebookText, Settings, SquareCheck, Sun, Target, Trash2, type LucideIcon } from 'lucide-react';
 
 export interface Place {
   name: string;

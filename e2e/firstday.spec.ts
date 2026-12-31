@@ -848,7 +848,7 @@ test('one Back is enough after a search', async ({ app }) => {
   await expect(search(app)).toHaveValue('');
   await expect(app).not.toHaveURL(/q=/);
   await app.goBack();
-  await expect(app.locator('.title')).toHaveCount(0);
+  await expect(app.locator('.title .text')).toHaveText('Notes');
 });
 
 test('a to-do that is moved to another day says so, and can come back', async ({ app }) => {

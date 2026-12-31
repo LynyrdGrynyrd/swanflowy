@@ -1117,7 +1117,7 @@ test('on a Mac: Option and an arrow stay in the text, and other keys go in and o
   if (isMac) await expect.poll(() => focusedText(mac)).toBe('House |paint');
   await mac.keyboard.press('Alt+ArrowRight');
   await expect.poll(() => focusedText(mac)).toBe('House paint|');
-  await expect(mac.locator('.title')).toHaveCount(0);
+  await expect(mac.locator('.title .text')).toHaveText('Notes');
   await mac.keyboard.press('Meta+.');
   await expect(mac.locator('.title .text')).toHaveText('House paint');
   // Not away from what is open on top.
@@ -1127,7 +1127,7 @@ test('on a Mac: Option and an arrow stay in the text, and other keys go in and o
   await expect(mac.getByRole('dialog')).toBeVisible();
   await mac.keyboard.press('Escape');
   await mac.keyboard.press('Meta+,');
-  await expect(mac.locator('.title')).toHaveCount(0);
+  await expect(mac.locator('.title .text')).toHaveText('Notes');
   // A French keyboard has the period above another key.
   await caretIn(mac, 'House');
   await mac.evaluate(() => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: '.', metaKey: true, shiftKey: true, bubbles: true, cancelable: true })));

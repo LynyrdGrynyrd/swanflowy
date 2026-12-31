@@ -38,7 +38,7 @@ const notInWebKit = [
  * and working without a connection. Not a part of `npm run e2e`, which stays as quick as it was.
  */
 export default defineConfig(usual, {
-  testMatch: /(writing|writing-marks|menu-order|moment-capture|moment-days|moment-people|box-suggestions|syncing|restore|safety|firstday|drafts|small-forms|restart|spoken|tables|grids|google)\.spec\.ts/,
+  testMatch: /(writing|writing-marks|notes-home|menu-order|moment-capture|moment-days|moment-people|box-suggestions|syncing|restore|safety|firstday|drafts|small-forms|restart|spoken|tables|grids|google)\.spec\.ts/,
   // The microphone of the usual ones is a flag that only Chromium knows.
   use: { launchOptions: {} },
   projects: [

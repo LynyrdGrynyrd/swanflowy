@@ -241,6 +241,7 @@ export function OutlineView() {
   if (root === NOTES && outline.isDeleted(root)) return (
     <div className="outline" ref={container}>
       <p className="empty">Notes is in the trash. <button onClick={() => run(openList(outline, NOTES))}>Restore Notes</button></p>
+      <p id="about-bullet" hidden />
     </div>
   );
   return (

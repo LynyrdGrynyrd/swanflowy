@@ -32,7 +32,7 @@ export const titleRow = (id: string): Row =>
 
 // ---- rows -----------------------------------------------------------------------
 
-/** The inbox, the notes, the ideas and the journal are in the menu. Home is for the lists that the owner made. */
+/** Built-in lists have their own menu entries. Show ordinary top-level items alongside Notes. */
 export const isApart = (id: string) => id in LISTS && outline.get(id)?.parent === ROOT;
 
 /** Which bullets can be seen now: the others should not get in the way of moving these. A search shows only some, also completed ones. */
