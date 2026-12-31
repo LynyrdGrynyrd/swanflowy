@@ -1,6 +1,6 @@
 import { dayInWords, formatDate, joinDue } from './dates.ts';
 import { escapeXml, toText, unescapeXml } from './formats.ts';
-import { isMoments } from './lists.ts';
+import { isMoments, listedChildren, momentDay } from './moments.ts';
 import type { Outline } from './outline.ts';
 import { describeDue, linkedId, parseInline, plainText } from './text.ts';
 import type { FileRef, Node } from './types.ts';
@@ -14,10 +14,15 @@ export interface PageOptions {
 
 /** The bullets of a page as it is shared: everything in it, folded or not. */
 export function* nodesOnPage(o: Outline, id: string, showDone: boolean, above: readonly string[] = []): Generator<Node> {
+  for (const { node } of placesOnPage(o, id, showDone, above)) yield node;
+}
+
+/** A mirror can be on a page of moments even when the original is elsewhere. */
+function* placesOnPage(o: Outline, id: string, showDone: boolean, above: readonly string[]): Generator<{ node: Node; parent: string }> {
   const node = o.content(id);
   if (!node) return;
-  yield node;
-  for (const kid of kidsOf(o, node, showDone, above)) yield* nodesOnPage(o, kid, showDone, [...above, node.id]);
+  yield { node, parent: o.get(id)!.parent };
+  for (const kid of kidsOf(o, node, showDone, above)) yield* placesOnPage(o, kid, showDone, [...above, node.id]);
 }
 
 /** Whether browsers show it as a picture. */
@@ -32,11 +37,12 @@ export const fileName = (name: string) => name.replace(/[/\\:*?"<>|\p{C}]/gu, '_
  */
 export function filesOnPage(o: Outline, id: string, showDone: boolean): Map<string, { ref: FileRef; name: string }> {
   const files = new Map<string, { ref: FileRef; name: string }>();
-  for (const { created, files: refs } of nodesOnPage(o, id, showDone)) {
-    for (const ref of refs) {
+  for (const { node, parent } of placesOnPage(o, id, showDone, [])) {
+    for (const ref of node.files) {
       if (files.has(ref.hash)) continue;
       const [, start, ending = ''] = /^(.*?)(\.\w{1,8})?$/s.exec(fileName(ref.name))!;
-      const name = `${formatDate(new Date(created))} ${String(files.size + 1).padStart(3, '0')} ${[...start!].slice(0, 50).join('')}${ending}`;
+      const day = isMoments(o, parent) ? momentDay(node) : formatDate(new Date(node.created));
+      const name = `${day} ${String(files.size + 1).padStart(3, '0')} ${[...start!].slice(0, 50).join('')}${ending}`;
       // Windows drops these at the end, and then does not find the file.
       files.set(ref.hash, { ref, name: name.replace(/[. ]+$/, '') });
     }
@@ -47,7 +53,7 @@ export function filesOnPage(o: Outline, id: string, showDone: boolean): Map<stri
 const isTable = (o: Outline, id: string | undefined) => id !== undefined && o.get(id)?.view === 'table';
 /** A mirror can be inside of its own original, where it would never end. Of a table, the header and the cells always stay. */
 const kidsOf = (o: Outline, node: Node, showDone: boolean, above: readonly string[]) =>
-  (above.includes(node.id) ? [] : o.children(node.id).filter((k, i) => showDone || o.content(k)?.done === null || (!i && isTable(o, node.id)) || isTable(o, above.at(-1))));
+  (above.includes(node.id) ? [] : listedChildren(o, node.id).filter((k, i) => showDone || o.content(k)?.done === null || (!i && isTable(o, node.id)) || isTable(o, above.at(-1))));
 
 /** Rows of a table. `write` gives the words of a cell, and with `all` also what is in it. What is in a row are its other cells. */
 function toTable(o: Outline, lines: readonly string[], above: readonly string[], write: (node: Node, above: readonly string[], all: boolean) => string, mark = ''): string {
@@ -139,7 +145,7 @@ export function toPage(o: Outline, id: string, { showDone, contents, now = new D
       : /^h\d$/.test(node.kind) ? `<h${Number(node.kind[1]) + 1}>${inline(node.text)}</h${Number(node.kind[1]) + 1}>`
       : node.kind === 'todo' ? `<label><input type="checkbox"${node.done === null ? '' : ' checked'}><span>${inline(node.text)}</span></label>`
       : inline(node.text);
-    const day = isMoments(o, node.parent) ? `<p class="note">${dayInWords(formatDate(new Date(node.created)))}</p>` : '';
+    const day = isMoments(o, above.at(-1) ?? node.parent) ? `<p class="note">${dayInWords(momentDay(node))}</p>` : '';
     // The same bullet can be there more than once. Links lead to the first.
     const anchor = written.has(node.id) ? '' : ` id="${escapeXml(node.id)}"`;
     written.add(node.id);

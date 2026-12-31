@@ -263,7 +263,7 @@ test('a moment keeps the voice itself, also when nothing can write it down', asy
   await speak();
   await box.getByRole('button', { name: 'Stop' }).click();
   await expect(box.locator('.chips')).toContainText('Voice note');
-  await expect(box.getByRole('textbox')).toHaveValue('She asked why the moon follows us');
+  await expect(box.getByLabel('What is on your mind?')).toHaveValue('She asked why the moon follows us');
   await box.getByRole('button', { name: 'Add', exact: true }).click();
   await expectOutline(app, `
     She asked why the moon follows us

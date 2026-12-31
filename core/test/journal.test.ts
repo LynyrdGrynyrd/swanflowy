@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addDays, addTo, agenda, byWeekday, CHECK_INS, checkedOn, checkIn, checkIns, clearest, fold, formatDate, fromText, GOALS, historyOf, INBOX, isDay, isMoments, isOnlyCheckIns, JOURNAL, journal, keptIn, lately, levels, makePlan, merge3, MOMENTS,
-  newKey, noteOf, openList, Outline, parseQuery, planOf, purge, readCheckIn, readDay, readNumber, remove, restore, ROOT, soFar, streak, tagsIn, toText, trend, undoCheckIns, VALUES, valuesOf, weekOf, type CheckIn, type Day,
+  addDays, addTo, agenda, byWeekday, CHECK_INS, checkedOn, checkIn, checkIns, clearest, fold, formatDate, fromText, GOALS, historyOf, INBOX, indent, isDay, isMoments, isOnlyCheckIns, JOURNAL, journal, keptIn, lately, layout, levels, makePlan, merge3, MOMENTS,
+  newKey, noteOf, openList, outdent, Outline, parseQuery, planOf, purge, readCheckIn, readDay, readNumber, remove, restore, ROOT, search, shift, soFar, streak, tagsIn, toText, trend, undoCheckIns, VALUES, valuesOf, weekOf, type CheckIn, type Day,
 } from '../src/index.ts';
 import { MemoryServer, settle } from './memory-server.ts';
 
@@ -340,6 +340,73 @@ describe('over a longer time', () => {
 });
 
 describe('goals, values and moments', () => {
+  it('shows the newest moment first, keeping same-day and nested bullets in their own order', () => {
+    const o = device();
+    const kim = addTo(o, MOMENTS, [{ text: 'Kim', children: [] }]);
+    o.run(kim.drafts);
+    const person = kim.ids[0]!;
+    const moments = [
+      { text: 'Beach @2025-06-03 08:00 @2027-06-10', children: [{ text: 'Sand @2021-03-08', children: [] }, { text: 'Sea', children: [] }] },
+      { text: 'Park @2025-06-03 17:00', children: [] },
+      { text: 'Home', created: NOW.getTime(), children: [] },
+      { text: 'Trip', note: 'Left @2026-01-01', children: [] },
+    ];
+    const made = addTo(o, person, moments);
+    o.run(made.drafts);
+    const before = [...o.children(person)];
+    const shown = (id: string) => layout(o, id, { showDone: true }).rows.map((r) => o.get(r.cid)!.text.split(' ')[0]);
+    expect(shown(person)).toEqual(['Home', 'Trip', 'Beach', 'Sand', 'Sea', 'Park']);
+    expect(o.children(person)).toEqual(before);
+    const elsewhere = addTo(o, ROOT, [{ text: 'Trips', children: moments }]);
+    o.run(elsewhere.drafts);
+    expect(shown(elsewhere.ids[0]!)).toEqual(['Beach', 'Sand', 'Sea', 'Park', 'Home', 'Trip']);
+  });
+
+  function momentsByDay() {
+    const o = device();
+    o.run(addTo(o, MOMENTS, fromText('Kim')).drafts);
+    const person = o.children(MOMENTS)[0]!;
+    const made = addTo(o, person, fromText('Beach @2026-06-01\nHome @2026-06-02\nPark @2026-06-01'));
+    o.run(made.drafts);
+    const [beach, home, park] = made.ids as [string, string, string];
+    return { o, person, beach, home, park };
+  }
+
+  it('takes only the visible moments below the one moved out in a search', () => {
+    const { o, person, beach, home, park } = momentsByDay();
+    const result = search(o, ROOT, parseQuery('Beach OR Home OR Park')!, true);
+    const shown = layout(o, ROOT, { showDone: true, search: result }).rows.map((r) => r.id);
+    expect(shown).toEqual([MOMENTS, person, home, beach, park]);
+    o.run(outdent(o, [beach], person, (id) => shown.includes(id)));
+    expect(o.children(person)).toEqual([home]);
+    expect(o.children(beach)).toEqual([park]);
+  });
+
+  it('keeps the stored order when a shift would cross to another day', () => {
+    const { o, person, beach, home } = momentsByDay();
+    expect(shift(o, [beach], -1, null)).toEqual([]);
+    expect(shift(o, [home], 1, null)).toEqual([]);
+    expect(shift(o, [home, beach], 1, null)).toEqual([]);
+    // A board keeps the columns in the order the writer chose.
+    o.run([{ t: 'set', id: person, f: 'view', v: 'board' }]);
+    o.run(shift(o, [beach], 1, null));
+    expect(o.children(person)[0]).toBe(home);
+  });
+
+  it('uses the moment above on screen for indenting and moving within a day', () => {
+    const { o, person, beach, home, park } = momentsByDay();
+    o.run(indent(o, [beach]));
+    expect(o.get(beach)!.parent).toBe(home);
+    o.undo();
+    o.run(shift(o, [park], -1, null));
+    expect(layout(o, person, { showDone: true }).rows.map((r) => r.id)).toEqual([home, park, beach]);
+    o.undo();
+    const detail = addTo(o, home, fromText('In the morning'));
+    o.run(detail.drafts);
+    o.run(shift(o, detail.ids, 1, home));
+    expect(o.get(detail.ids[0]!)!.parent).toBe(beach);
+  });
+
   it('are lists that every device makes alike, with the newest moment first', () => {
     const [a, b] = [device(), device()];
     const server = new MemoryServer();

@@ -1017,3 +1017,23 @@ test('a full Android disk keeps Done available through a restart', async ({ page
   await expect.poll(left).toBe('[]');
   await expect(row.locator('.line').first()).toHaveClass(/done/);
 });
+
+test('the Android photo chooser requests multiple images while file attachments stay unrestricted', async ({ page, server }) => {
+  await page.addInitScript(madeUpAndroid);
+  await page.goto(server.url + '/#/');
+  await page.getByRole('button', { name: /this phone only/ }).click();
+  await page.getByRole('button', { name: 'Add a page…' }).click();
+  await page.getByLabel('Moments').fill('Kim');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Write one down' }).click();
+  for (const name of ['Add photos', 'Attach file']) {
+    const button = page.getByRole('button', { name });
+    await expect(button).toBeVisible();
+    const waiting = page.waitForEvent('filechooser');
+    await button.click();
+    const chooser = await waiting;
+    expect(chooser.isMultiple()).toBe(true);
+    expect(await chooser.element().getAttribute('accept') ?? '').toBe(name === 'Add photos' ? 'image/*' : '');
+    await chooser.setFiles([]);
+  }
+});

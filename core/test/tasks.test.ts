@@ -555,6 +555,8 @@ describe('writing a task down', () => {
     expect(texts('Heat pumps [2026]\nhttps://a.com/x_(y)\nThey are quiet.', 'note')).toEqual(['bullet / [Heat pumps 2026](https://a.com/x_(y)) / They are quiet.']);
     expect(texts('https://a.com\nis nice')).toEqual(['idea / https://a.com / is nice']);
     expect(texts('Call Kim tomorrow\nhttps://a.com', 'todo')).toEqual(['todo / [Call Kim tomorrow](https://a.com)']);
+    expect(texts('The show @2024-02-29 18:00\nhttps://a.com', 'note')).toEqual(['bullet / [The show](https://a.com) @2024-02-29 18:00']);
+    expect(texts('@2024-02-29 The show\nhttps://a.com', 'note')).toEqual(['bullet / @2024-02-29 The show / https://a.com']);
     for (const s of ['https://a.com', ' 1. https://a.com\n2. https://b.org\n', 'Heat pumps\nhttps://a.com', 'Look at this: https://a.com']) expect(isPages(s), s).toBe(true);
     for (const s of ['', 'milk', 'https://a.com is nice', 'one\ntwo\nhttps://a.com', 'mailto:kim@a.com', 'https://']) expect(isPages(s), s).toBe(false);
   });

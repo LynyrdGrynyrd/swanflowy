@@ -15,7 +15,7 @@ import { OutlineView } from './outline/OutlineView.tsx';
 import { activeSpot } from './outline/spot.ts';
 import { CaptureBox } from './panels/Capture.tsx';
 import { AddBubble, liftAboveKeyboard, PickBar, Sidebar, Toolbar, TopBar } from './panels/chrome.tsx';
-import { ConnectForm, Welcome, type Ways } from './panels/Connect.tsx';
+import type { Ways } from './panels/Connect.tsx';
 import { Enlarged } from './panels/Enlarged.tsx';
 import { ContextMenu, Picker, SuggestList, Toast } from './panels/overlays.tsx';
 import { NewYear } from './panels/NewYear.tsx';
@@ -93,7 +93,11 @@ export function App() {
     await disk.setMeta('skipped', true);
     setGate('open');
   };
-  return <><Welcome ways={ways} onDone={() => setGate('open')} onSkip={gate === 'welcome' ? skip : undefined} /><Toast /></>;
+  return <>
+    <Later load={() => import('./panels/Connect.tsx')}>{({ Welcome }) =>
+      <Welcome ways={ways} onDone={() => setGate('open')} onSkip={gate === 'welcome' ? skip : undefined} />}</Later>
+    <Toast />
+  </>;
 }
 
 /** With only a keyboard: from the start of the window to what the page is about. */
@@ -208,7 +212,7 @@ function SignInAgain() {
   useEffect(() => {
     if (ways === null) void askServer().then(setWays, () => setWays({ setUp: true }));
   }, []);
-  return ways !== null && <ConnectForm ways={ways} />;
+  return ways !== null && <Later load={() => import('./panels/Connect.tsx')}>{({ ConnectForm }) => <ConnectForm ways={ways} />}</Later>;
 }
 
 function WindowTitle() {

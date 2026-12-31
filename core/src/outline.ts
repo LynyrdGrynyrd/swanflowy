@@ -1,6 +1,7 @@
 import { makeAgain, offers } from './again.ts';
 import { applyToRow, isLive, isOffer, newest, sameContent, waitsFor } from './apply.ts';
 import { isBlank, isMadeAlike, isReplacement, isShared, newId } from './id.ts';
+import { isMoments, momentDay } from './moments.ts';
 import { compareSiblings, isOrder, tiedOrder } from './order.ts';
 import { nodeLink, remindersAround, remindersIn, type Reminder } from './text.ts';
 import { ROOT, type Draft, type FileRef, type Node, type Op, type ScalarField, type SyncRequest, type SyncResponse } from './types.ts';
@@ -1142,6 +1143,13 @@ export class Outline {
     return changed;
   }
 
+  private shownAsMoment(node: Node): boolean {
+    if (isMoments(this, node.parent)) return true;
+    const mirrors = this.mirrors.get(node.id);
+    if (mirrors) for (const id of mirrors) if (isMoments(this, this.view.get(id)!.parent)) return true;
+    return false;
+  }
+
   private setView(id: string, row: Node | undefined): boolean {
     const next = row?.purged ? undefined : row;
     const prev = this.view.get(id);
@@ -1153,7 +1161,9 @@ export class Outline {
     if (next && isTagged(next)) this.tagged.add(id);
     else this.tagged.delete(id);
 
-    const treeChanged = !prev || !next || TREE_FIELDS.some((f) => prev[f] !== next[f]);
+    // A change of day can move a moment without changing its position in storage.
+    const treeChanged = !prev || !next || TREE_FIELDS.some((f) => prev[f] !== next[f]) ||
+      (this.shownAsMoment(next) && momentDay(prev) !== momentDay(next));
     // A fresh copy of the same row has a new sequence number but answers the same questions.
     if (treeChanged || prev.text !== next.text || prev.note !== next.note || prev.updated !== next.updated ||
         prev.created !== next.created || prev.by !== next.by || prev.kind !== next.kind || prev.priority !== next.priority ||

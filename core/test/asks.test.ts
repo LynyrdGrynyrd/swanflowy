@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addTo, agenda, checkIn, checkIns, CHECK_INS, fromText, GOALS, MOMENTS, nodeLink, openList, Outline, remove, ROOT, startYear, toAsk, toText, VALUES, yearToEnd,
+  addTo, agenda, checkIn, checkIns, CHECK_INS, fromText, GOALS, mirror, MOMENTS, nodeLink, openList, Outline, remove, ROOT, startYear, toAsk, toText, VALUES, yearToEnd,
   type Tree,
 } from '../src/index.ts';
 import { MemoryServer, settle } from './memory-server.ts';
@@ -200,6 +200,38 @@ describe('the one thing that Today asks', () => {
     expect(asked('2026-12-28')!.about).toBe('year');
     o.run(remove(o, [MOMENTS]));
     expect(asked('2026-09-01')).toBeNull();
+  });
+
+  it('counts a month from when the moment happened, even if more was written about it today', () => {
+    const { o, clock, write } = device('2026-03-01');
+    const kim = write(MOMENTS, 'Kim');
+    clock.now = on('2026-06-10');
+    write(kim, '- First steps @2026-05-01 18:00 @2026-06-10\n  - In the garden');
+    expect(toAsk(o, clock.now)).toEqual({ about: 'moment', key: kim });
+    write(kim, 'Waved @2026-06-09');
+    expect(toAsk(o, clock.now)).toBeNull();
+  });
+
+  it('looks back on the first valid day in a moment, also when that day is in its note', () => {
+    const { o, clock, write } = device('2026-09-09');
+    const kim = write(MOMENTS, 'Kim');
+    const steps = write(kim, 'First steps @2024-02-31 @2024-09-10 12:00 @2024-09-11');
+    const tooth = write(kim, 'First tooth\n  > At home @2023-09-10');
+    clock.now = on('2026-09-10');
+    expect(toAsk(o, clock.now)).toMatchObject({ about: 'past', past: [{ day: '2024-09-10', id: steps }, { day: '2023-09-10', id: tooth }] });
+    expect(toAsk(o, on('2026-09-11'))).toBeNull();
+  });
+
+  it('uses the words of a mirror and the person on whose page they appear', () => {
+    const { o, write } = device('2026-09-09');
+    const kim = write(MOMENTS, 'Kim');
+    const steps = write(ROOT, 'First steps @2024-09-10');
+    const copy = mirror(o, steps, kim, null);
+    o.run(copy.drafts);
+    expect(toAsk(o, on('2026-09-10'))).toMatchObject({ about: 'past', past: [{ day: '2024-09-10', id: copy.id, written: [o.get(steps)] }] });
+    // A deletion from a device that had not seen the mirror yet.
+    o.run([{ t: 'set', id: steps, f: 'deleted', v: on('2026-09-10').getTime() }]);
+    expect(toAsk(o, on('2026-09-10'))).toBeNull();
   });
 
   it('shows what was written on this date in earlier years, when it has nothing to ask', () => {

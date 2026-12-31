@@ -1,4 +1,4 @@
-import { canMove, moveTo, unfold, type Row } from '@swanflowy/core';
+import { canMove, isMoments, momentDay, moveTo, unfold, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { isColumn, live, run } from '../screen.ts';
 import { toast, ui } from '../ui.ts';
@@ -144,13 +144,26 @@ function findDrop(root: HTMLElement, x: number, y: number, dragged: Row[]): Drop
   const width = root.getBoundingClientRect().right - left - depth * indent - 8;
   const edge = above ? above.el.getBoundingClientRect().bottom : first.el.getBoundingClientRect().top;
   const line = { x: left + depth * indent, y: edge - THICK / 2, width, height: THICK };
-  if (!above || depth > above.row.depth) {
-    const holder = above?.row ?? null;
-    return { parent: holder?.cid ?? ui.get().root, holder, after: null, line };
+  let holder: Row | null = null;
+  let after: string | null = null;
+  if (!above || depth > above.row.depth) holder = above?.row ?? null;
+  else {
+    let beside = above.row;
+    while (beside.depth > depth) beside = beside.parent!;
+    after = beside.id;
   }
-  let beside = above.row;
-  while (beside.depth > depth) beside = beside.parent!;
-  return { parent: outline.get(beside.id)!.parent, holder: null, after: beside.id, line };
+  const parent = after ? outline.get(after)!.parent : holder?.cid ?? ui.get().root;
+  // Moments can trade places only within a day. The last of a newer day can be anywhere in storage.
+  if (isMoments(outline, parent) && outline.get(parent)?.view === 'list' && dragged.every((r) => outline.get(r.id)?.parent === parent)) {
+    const day = (id: string) => momentDay(outline.content(id) ?? outline.get(id)!);
+    const when = day(dragged[0]!.id);
+    if (dragged.some((r) => day(r.id) !== when)) return null;
+    if (!after || day(after) !== when) {
+      if (!below || below.row.depth !== depth || day(below.row.id) !== when) return null;
+      after = null;
+    }
+  }
+  return { parent, holder, after, line };
 }
 
 /** Between two rows of a table, where it becomes a row as well. */

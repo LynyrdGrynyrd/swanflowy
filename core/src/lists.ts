@@ -1,9 +1,12 @@
 import { insertTrees, orderAfter, ordersAt, restore, type Tree } from './commands.ts';
 import { isDay, parseDate } from './dates.ts';
 import { blankNode, isPlan } from './id.ts';
+import { isMoments } from './moments.ts';
 import type { Outline } from './outline.ts';
 import type { Capture } from './tasks.ts';
-import { CHECK_INS, JOURNAL, MOMENTS, NOTES, OWN, ROOT, type Draft } from './types.ts';
+import { CHECK_INS, JOURNAL, NOTES, OWN, ROOT, type Draft } from './types.ts';
+
+export { isMoments, momentDay } from './moments.ts';
 
 /** The app's own lists of which this is true. */
 const ownLists = (is: (list: (typeof OWN)[string]) => unknown) => Object.keys(OWN).filter((id) => is(OWN[id]!));
@@ -29,8 +32,6 @@ export const inList = (o: Outline, id: string): readonly string[] => (o.isDelete
 /** How much of it is still open. */
 export const openIn = (o: Outline, id: string) => inList(o, id).filter((k) => o.content(k)?.done === null).length;
 
-/** Whether a bullet is a page of moments with someone. */
-export const isMoments = (o: Outline, id: string) => o.get(id)?.parent === MOMENTS;
 /** Pages that can begin again every year. What was there is then in a bullet with the old year. */
 export const YEARLY: readonly string[] = ownLists((l) => l.yearly);
 const isPastYear = (o: Outline, id: string) => YEARLY.includes(o.get(id)?.parent ?? '') && /^20\d\d$/.test(o.get(id)!.text);

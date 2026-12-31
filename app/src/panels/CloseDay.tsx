@@ -18,6 +18,7 @@ import { Veil } from '../Veil.tsx';
 import { AppointmentLine } from './Appointments.tsx';
 import { useAfterTyping, useWriting } from './DraftRecovery.tsx';
 import { complete, deadlineLabel, later, listOf } from './pages.tsx';
+import { useSuggestions } from './useSuggestions.ts';
 import { swipe } from './swipe.ts';
 
 /** So many at a time. When one is decided, the next one comes. */
@@ -152,6 +153,7 @@ function Tomorrow({ nodes, count, now }: { nodes: Node[]; count: number; now: Da
   // They stay in their places while one chooses.
   const [ids, setIds] = useState(() => nodes.map((n) => n.id));
   const field = useRef<HTMLInputElement>(null);
+  useSuggestions(field);
   const { value: { text: typed }, update, forget, note: recovery, notice } = useWriting('tomorrow:' + formatDate(addDays(now, 1)),
     { text: '', as: 'todo', keep: [], today: false }, () => field.current?.focus());
   const saved = useAfterTyping(typed, notice, !typed);

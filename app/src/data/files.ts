@@ -164,8 +164,8 @@ export function chooseFiles(use: (files: File[]) => void, { accept = '', multipl
   const input = document.createElement('input');
   input.type = 'file';
   input.multiple = multiple;
-  // Android's file chooser does not know all of the endings, so anything can be chosen there.
-  if (!isNative) input.accept = accept;
+  // Android can open the photo picker by MIME type, but may hide imports with unfamiliar file extensions.
+  if (!isNative || accept === 'image/*') input.accept = accept;
   input.onchange = () => input.files?.length && use([...input.files]);
   input.click();
 }

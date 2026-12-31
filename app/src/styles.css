@@ -545,6 +545,8 @@ button.danger { background: var(--danger); color: var(--bg); }
 :is(.goal, .stack label) select { padding: 9px 8px; border: 1px solid var(--faint); border-radius: 9px; background: var(--bg); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .capture .chips { padding: 2px 18px 8px; }
+.capture .chips img { width: 56px; height: 56px; object-fit: cover; border-radius: 9px; }
+.capture .chips button:has(img) { border-radius: 12px; padding-left: 4px; }
 .chips :is(button, a) { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 10px; border-radius: 20px; background: var(--panel); color: var(--flag, var(--accent)); font-size: 14px; font-weight: 550; overflow-wrap: anywhere; text-align: left; }
 .chips :is(button, a):hover { background: var(--hover); }
 /* A number that can't be called. */

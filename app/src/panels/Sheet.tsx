@@ -11,6 +11,7 @@ import { CheckMark } from '../outline/RowView.tsx';
 import { useStore } from '../store.ts';
 import { ui } from '../ui.ts';
 import { useRowOf, Veil } from '../Veil.tsx';
+import { useSuggestions } from './useSuggestions.ts';
 
 function fit(el: HTMLTextAreaElement) {
   el.style.height = 'auto';
@@ -111,6 +112,7 @@ function Words({ node, field, label }: { node: Node; field: TextField; label: st
     }
   }
   useHeight(el, text);
+  useSuggestions(el, node.id);
   useLayoutEffect(() => {
     if (caret.current && el.current === document.activeElement) el.current!.setSelectionRange(...caret.current);
     caret.current = null;

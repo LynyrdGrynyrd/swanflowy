@@ -1,7 +1,9 @@
+import { mentionOf } from './contacts.ts';
 import { isMadeAlike } from './id.ts';
+import { isMoments } from './lists.ts';
 import { linksTo, type Outline } from './outline.ts';
 import { says, type Steps } from './search.ts';
-import { fold, link, nodeLink, parseInline, titleOf } from './text.ts';
+import { fold, link, nodeLink, parseInline, tagsIn, titleOf } from './text.ts';
 import type { Draft, Node } from './types.ts';
 
 const isWordy = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
@@ -48,12 +50,22 @@ export function linkMention(o: Outline, { id: from }: Node, id: string): Draft[]
   return [];
 }
 
+/** A person's whole tag, including a surname if the page has one. Tags stay tags. */
+function tagged(node: Node, tag: string): boolean {
+  const has = (text: string) => tagsIn(text).some((t) => fold(t) === tag);
+  return (node.kind !== 'code' && has(node.text)) || has(node.note);
+}
+
 /** The bullets that mention another one without a link to it. Not those in it: there, everything is about it. */
 export function* mentioning(o: Outline, id: string): Steps<Node[]> {
   const name = nameToFind(o, id);
+  const tag = isMoments(o, id) ? fold(mentionOf(titleOf(o.get(id)!.text))) : '';
   const found: Node[] = [];
-  if (name) for (const node of o.walk()) {
-    if (!node.mirrorOf && says(node, name) && !o.isInside(node.id, id) && linkMention(o, node, id).length) found.push(node);
+  if (name || tag) for (const node of o.walk()) {
+    const explicit = tag && says(node, tag) && tagged(node, tag);
+    if (!node.mirrorOf && (explicit || (name && says(node, name))) && !o.isInside(node.id, id)) {
+      if (explicit ? !linksTo(node, id) : linkMention(o, node, id).length) found.push(node);
+    }
     yield;
   }
   return found;
