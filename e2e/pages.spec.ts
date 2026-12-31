@@ -97,7 +97,7 @@ test('pages for goals, values and moments: only there for who adds them', async 
   await go(app, '#/');
   await expectOutline(app, '    House');
   const phone = await device(devices['Pixel 7']);
-  await phone.getByRole('button', { name: 'Menu' }).click();
+  await phone.getByRole('button', { name: 'Menu', exact: true }).click();
   await inMenu(phone, 'Values').click();
   await expect(phone.locator('.rows')).toContainText('Curiosity');
 
@@ -303,10 +303,10 @@ test('the private page: hidden from agents that see everything else, with pages 
 
   // The dialog fits a phone, and does not offer the page that is there.
   const phone = await device(devices['Pixel 7']);
-  await phone.getByRole('button', { name: 'Menu' }).click();
+  await phone.getByRole('button', { name: 'Menu', exact: true }).click();
   await inMenu(phone, 'Private').click();
   await expect(bullet(phone, 'Where the spare key is')).toBeVisible();
-  await phone.getByRole('button', { name: 'Menu' }).click();
+  await phone.getByRole('button', { name: 'Menu', exact: true }).click();
   await press(phone, 'Add a page…');
   const dialog = phone.getByRole('dialog', { name: 'Add a page' });
   await expect(dialog.getByRole('button', { name: /^Goals/ })).toBeVisible();
@@ -321,7 +321,7 @@ test('a page for cards and bonuses: a name is enough, also without a network, an
   const TODAY = `${new Date().getFullYear() - 1}-06-10`;
   const phone = await device(devices['Pixel 7']);
   await phone.clock.setFixedTime(new Date(`${TODAY}T10:00:00`));
-  await phone.getByRole('button', { name: 'Menu' }).tap();
+  await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
   await press(phone, 'Add a page…');
   await press(phone, 'Cards and bonuses');
   await expect(phone.locator('.title .text')).toHaveText('Cards and bonuses');

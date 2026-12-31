@@ -152,6 +152,8 @@ test('with a keyboard it is two keys to the outline, and a screen reader hears h
   await app.keyboard.press('Tab');
   await expect(app.getByRole('button', { name: 'Skip to the page' })).toBeInViewport({ ratio: 1 });
   await app.keyboard.press('Enter');
+  await expect.poll(() => focusedText(app)).toMatch(/^\|?Notes\|?$/);
+  await app.keyboard.press('ArrowDown');
   await expect.poll(() => focusedText(app)).toMatch(/^\|?House\|?$/);
   const level = (n: number) => app.getByRole('list').getByRole('listitem').and(app.locator(`[aria-level="${n}"]`)).locator('.text').allTextContents();
   expect([await level(1), await level(2), await level(3)]).toEqual([['House', 'Work'], ['Kitchen'], ['Paint']]);
