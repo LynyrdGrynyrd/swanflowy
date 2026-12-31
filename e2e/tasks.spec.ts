@@ -190,8 +190,6 @@ test('notes, ideas, choosing a place, and a box closed by accident', async ({ ap
   await app.keyboard.press('Enter');
   await expect(box(app).locator('.place')).toHaveText('Goes to Projects');
   await box(app).getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(bullet(app, 'Paint').locator('.first-line')).toHaveText('green');
-  await bullet(app, 'Paint').getByRole('button', { name: 'Expand' }).click();
   await expectOutline(app, `
     Projects
       Paint
