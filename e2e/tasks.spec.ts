@@ -22,7 +22,7 @@ test('quick add reads dates and priorities, and files in the inbox', async ({ ap
   await box(app).locator('.chips button').last().click();
   await app.keyboard.press('ControlOrMeta+Enter');
   await expect(box(app)).toHaveCount(0);
-  // Home is for the owner's own lists.
+  // Notes is for the owner's own lists.
   await expectOutline(app, '');
   await openSide(app);
   await expect(side(app, 'Inbox').locator('small')).toHaveText('2');
@@ -31,11 +31,11 @@ test('quick add reads dates and priorities, and files in the inbox', async ({ ap
     call Ana @${day(1)} 09:00
     watch Friday Night Lights`);
   await expect(bullet(app, 'call Ana').locator('> .line')).toHaveClass(/kind-todo.* p1/);
-  // Each kind has its own list, wherever the box is opened.
+  // Quick notes and to-dos share the Inbox. Ideas have their own page.
   await app.keyboard.press('ControlOrMeta+j');
   await expect(box(app).locator('.place')).toHaveText('Goes to Inbox');
   await box(app).getByRole('radio', { name: 'Note' }).click();
-  await expect(box(app).locator('.place')).toHaveText('Goes to Notes');
+  await expect(box(app).locator('.place')).toHaveText('Goes to Inbox');
   await box(app).getByRole('radio', { name: 'Idea' }).click();
   await expect(box(app).locator('.place')).toHaveText('Goes to Ideas');
 });
@@ -134,31 +134,37 @@ test('quick add says which date it understood once the typing is over, and at on
   await expect(box(phone)).toBeHidden();
 });
 
-test('notes have a page of their own, from the beginning', async ({ app, device }) => {
+test('a quick note waits in Inbox and can move to Notes and back', async ({ app, device }) => {
   await write(app, 'Projects');
   await openSide(app);
   await side(app, 'Notes').click();
   await expect(app).toHaveURL(/#\/notes$/);
-  await expect(app.locator('.outline .empty')).toContainText('comes here');
-  // Here a note is what is most likely added.
+  await expectOutline(app, 'Projects');
   await app.keyboard.press('ControlOrMeta+j');
-  await expect(box(app).getByRole('radio', { name: 'Note' })).toBeChecked();
+  await box(app).getByRole('radio', { name: 'Note' }).click();
+  await expect(box(app).locator('.place')).toHaveText('Goes to Inbox');
   await app.keyboard.type('Paint');
   await app.keyboard.press('Enter');
   await app.keyboard.type('green in the kitchen');
   await app.keyboard.press('ControlOrMeta+Enter');
-  await expectOutline(app, '    + Paint');
-  // It can be sorted into a list that has nothing in it yet, and back.
+  await expectOutline(app, 'Projects');
+  await side(app, 'Inbox').click();
+  await expectOutline(app, '+ Paint');
   await menu(app, 'Paint', 'Move to');
-  await expect(app.getByRole('option')).toHaveText(['Home', 'Inbox', 'Notes', 'Ideas', 'Projects']);
-  await app.keyboard.type('inb');
-  await app.keyboard.press('Enter');
+  await expect(app.getByRole('option')).toHaveText(['Inbox', 'Notes', 'Ideas', 'Projects']);
+  await app.getByRole('option', { name: 'Notes', exact: true }).click();
   await expectOutline(app, '');
   await app.locator('.toast').getByRole('button', { name: 'Show' }).click();
-  await expectOutline(app, '    + Paint');
-  // Home does not show it, and moving a bullet there does not trip over it.
-  await side(app, 'Home').click();
-  await expectOutline(app, '    Projects');
+  await expectOutline(app, '+ Paint\nProjects');
+  await menu(app, 'Paint', 'Move to');
+  await app.keyboard.type('inb');
+  await app.keyboard.press('Enter');
+  await expectOutline(app, 'Projects');
+  await app.locator('.toast').getByRole('button', { name: 'Show' }).click();
+  await expectOutline(app, '+ Paint');
+  await side(app, 'Notes').click();
+  await expectOutline(app, 'Projects');
+  // A bullet in Inbox cannot become the parent of one in Notes.
   await bullet(app, 'Projects').locator('.text').click();
   await app.keyboard.press('Tab');
   await expectOutline(app, '    Projects');
@@ -618,7 +624,7 @@ test('a to-do is changed without leaving Today', async ({ app }) => {
   await expect(app.locator('.entry')).toHaveCount(0);
   await app.keyboard.press('Escape');
   await expect(sheet(app)).toHaveCount(0);
-  await side(app, 'Home').click();
+  await side(app, 'Notes').click();
   await expect.poll(() => outlineOf(app)).toEqual(['House', `  Buy bread @${day(1)} 17:00  | two\nof them`]);
 
   await side(app, 'To-dos').click();
@@ -842,9 +848,9 @@ test('a phone starts on Today, and says what to tap', async ({ device, server })
   expect(check.width).toBeGreaterThanOrEqual(24);
   await phone.touchscreen.tap(check.x + check.width / 2, check.y - 9);
   await expect(phone.getByText('Done today (1)')).toBeVisible();
-  // Home is one tap further, and stays when the page is loaded again.
+  // Notes is one tap further, and stays when the page is loaded again.
   await openSide(phone);
-  await side(phone, 'Home').tap();
+  await side(phone, 'Notes').tap();
   await phone.reload();
   await expect(phone.getByRole('button', { name: 'Start writing' })).toBeVisible();
   // Written down from somewhere else, there is Today behind the box.
@@ -873,7 +879,7 @@ test('on a phone', async ({ device }) => {
 test('on a phone, one thing comes after another, whatever kind it is', async ({ device }) => {
   const phone = await device(devices['Pixel 7']);
   await phone.getByRole('button', { name: 'Quick add' }).last().tap();
-  for (const [kind, text, list] of [['To-do', 'Buy milk', 'Inbox'], ['Note', 'Paint: green', 'Notes'], ['Idea', 'A sauna', 'Ideas']] as const) {
+  for (const [kind, text, list] of [['To-do', 'Buy milk', 'Inbox'], ['Note', 'Paint: green', 'Inbox'], ['Idea', 'A sauna', 'Ideas']] as const) {
     await box(phone).getByRole('radio', { name: kind }).tap();
     await field(phone).fill(text);
     await box(phone).getByRole('button', { name: 'Add', exact: true }).tap();

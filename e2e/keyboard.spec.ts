@@ -68,9 +68,9 @@ test('the menu on a phone is a box like the others: the focus goes in, stays in 
   await expect(box).toHaveAttribute('aria-modal', 'true');
   await expect(box).toBeFocused();
   await phone.keyboard.press('Shift+Tab');
-  await expect(box.getByRole('button', { name: /mode$/ })).toBeFocused();
+  await expect(box.getByRole('button', { name: 'Reorder menu' })).toBeFocused();
   await phone.keyboard.press('Tab');
-  await expect(box.getByRole('link', { name: 'Home' })).toBeFocused();
+  await expect(box.getByRole('link', { name: 'Today' })).toBeFocused();
   await phone.keyboard.press('Escape');
   await expect(box).toHaveCount(0);
   await expect(button).toBeFocused();

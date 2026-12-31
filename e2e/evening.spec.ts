@@ -69,7 +69,7 @@ test('the day is closed on a phone, one step after the other and without a netwo
   await press(phone, 'Skip it: Water the plants');
   await expect(said(phone)).toHaveText(/^Skipped\. Next: \w+, Jun 18$/);
   await press(phone, 'Let it go: Return the books');
-  await expect(said(phone)).toHaveText('No date any more. It is still in Home');
+  await expect(said(phone)).toHaveText('No date any more. It is still in Notes');
   await expect(items(phone)).toHaveCount(0);
   await expect(box(phone)).toContainText('That was all of it.');
   // It can be taken back as long as one is here.

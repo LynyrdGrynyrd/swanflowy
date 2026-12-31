@@ -1,0 +1,84 @@
+import { devices, type Page } from '@playwright/test';
+import { bullet, expect, menu, test, write } from './fixtures.ts';
+
+const side = (page: Page) => page.locator('aside');
+const order = (page: Page) => page.getByRole('dialog', { name: 'Reorder menu' });
+const reorder = (page: Page) => side(page).getByRole('button', { name: 'Reorder menu' });
+const done = (page: Page) => order(page).getByRole('button', { name: 'Done', exact: true });
+const first = (page: Page) => side(page).getByRole('link').first();
+
+test('only the page menu shows the completed setting and it applies across pages and reloads', async ({ app }) => {
+  await side(app).getByRole('link', { name: 'Notes' }).click();
+  await write(app, 'Filed');
+  await menu(app, 'Filed', 'Complete');
+  await expect(bullet(app, 'Filed')).toBeVisible();
+  await app.locator('.title .more').click();
+  await app.getByRole('menuitem', { name: 'Hide completed' }).click();
+  await expect(bullet(app, 'Filed')).toHaveCount(0);
+  await side(app).getByRole('link', { name: 'Inbox' }).click();
+  await app.reload();
+  await app.locator('.title .more').click();
+  await app.getByRole('menuitem', { name: 'Show completed' }).click();
+  await side(app).getByRole('link', { name: 'Notes' }).click();
+  await expect(bullet(app, 'Filed')).toBeVisible();
+  await expect(side(app).getByLabel('Show completed')).toHaveCount(0);
+  await expect(side(app).getByRole('link', { name: 'Home' })).toHaveCount(0);
+  await expect(side(app).getByRole('heading', { name: 'Lists' })).toHaveCount(0);
+});
+
+test('drag a page, move Starred as a group with keys, keep only IDs on this device and reset', async ({ app, device }) => {
+  await write(app, 'Travel\n  Bike\nBooks');
+  await expect(side(app).getByRole('link', { name: 'Travel' })).toHaveCount(0);
+  await menu(app, 'Travel', 'Star');
+  await menu(app, 'Books', 'Star');
+  const links = side(app).getByRole('link');
+  const original = await links.allTextContents();
+  await reorder(app).click();
+  const rows = order(app).getByRole('listitem');
+  const row = (text: string) => rows.filter({ hasText: text });
+  await row('Journal').locator('.grip').dragTo(row('Today'));
+  await expect(rows.first()).toHaveText('Journal');
+  const up = order(app).getByRole('button', { name: 'Move Starred up' });
+  await up.focus();
+  const count = await rows.count();
+  for (let i = 1; i < count; i++) await app.keyboard.press('Enter');
+  await expect(rows.first()).toHaveText('Starred');
+  await expect(up).toBeFocused();
+  await done(app).click();
+  await app.reload();
+  await expect(first(app)).toHaveText('Travel');
+  await expect(links.nth(1)).toHaveText('Books');
+  await expect(links.nth(2)).toHaveText('Journal');
+  expect(await app.evaluate(() => localStorage.getItem('swanflowy.menuOrder'))).toMatch(/^starred journal today upcoming inbox notes ideas( [a-z]+)*$/);
+  const other = await device();
+  await expect(first(other)).toHaveText('Today');
+  await reorder(app).press('Enter');
+  await order(app).getByRole('button', { name: 'Reset' }).click();
+  await app.keyboard.press('Escape');
+  await expect(reorder(app)).toBeFocused();
+  await expect(first(app)).toHaveText('Travel');
+  await reorder(app).click();
+  await order(app).getByRole('button', { name: 'Reset' }).click();
+  await done(app).click();
+  await expect(links).toHaveText(original);
+});
+
+test('a phone can reorder by tapping, including pages missing from an old menu preference', async ({ device }) => {
+  const phone = await device({ ...devices['Pixel 7'], viewport: { width: 320, height: 550 } });
+  await phone.evaluate(() => localStorage.setItem('swanflowy.menuOrder', 'notes private unknown goals notes today'));
+  await phone.reload();
+  await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
+  await expect(first(phone)).toHaveText('Notes');
+  await expect(side(phone).getByRole('link', { name: 'Notes' })).toHaveCount(1);
+  await expect(side(phone).getByRole('link', { name: 'Journal' })).toBeVisible();
+  await phone.evaluate(() => document.documentElement.style.setProperty('--size', '32px'));
+  await reorder(phone).tap();
+  const button = order(phone).getByRole('button', { name: 'Move Notes down' });
+  await button.tap();
+  expect(await button.evaluate((b) => Math.min(b.clientHeight, b.clientWidth))).toBeGreaterThanOrEqual(44);
+  expect(await order(phone).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await done(phone).tap();
+  await expect(first(phone)).toHaveText('Today');
+  await expect(side(phone).getByRole('link').nth(1)).toHaveText('Notes');
+  expect(await phone.evaluate(() => localStorage.getItem('swanflowy.menuOrder'))).toMatch(/^private goals today notes /);
+});

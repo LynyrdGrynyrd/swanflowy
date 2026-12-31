@@ -14,6 +14,7 @@ const needsChromium = [
 // Playwright can't make a phone of Firefox (isMobile), and the phones here have no WebKit.
 const needsPhone = [
   /a phone: touch, toolbar, long texts fit/,
+  /a phone can reorder by tapping/,
   /on a phone the date dialog fits/,
   /Today says at once that reminders are off/,
   /the phone (hands over its reminders|says when it may know less)/,
@@ -37,7 +38,7 @@ const notInWebKit = [
  * and working without a connection. Not a part of `npm run e2e`, which stays as quick as it was.
  */
 export default defineConfig(usual, {
-  testMatch: /(writing|writing-marks|moment-capture|moment-days|moment-people|box-suggestions|syncing|restore|safety|firstday|drafts|small-forms|restart|spoken|tables|grids|google)\.spec\.ts/,
+  testMatch: /(writing|writing-marks|menu-order|moment-capture|moment-days|moment-people|box-suggestions|syncing|restore|safety|firstday|drafts|small-forms|restart|spoken|tables|grids|google)\.spec\.ts/,
   // The microphone of the usual ones is a flag that only Chromium knows.
   use: { launchOptions: {} },
   projects: [

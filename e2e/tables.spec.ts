@@ -169,7 +169,7 @@ test('columns come and go, and a cell that is deleted leaves its place', async (
   await remove(app, '3');
   await expectCells(app, 'What, Size, Price, Where', 'Bread, , , Bakery', 'Milk, , 2, ·');
   // A completed one stays, also where those are hidden.
-  await app.getByLabel('Show completed').uncheck();
+  await app.keyboard.press('ControlOrMeta+Shift+o');
   await menu(app, '2', 'Complete');
   await expect(app.locator('.cell .done .text')).toHaveText('2');
   await app.waitForTimeout(1600);
@@ -492,7 +492,7 @@ test('nothing is lost where a table ends, and in what is hidden', async ({ app }
   await expectCells(app, 'What, Price, Where', 'Bread, 3, Bakery', 'Milk, 2, ·');
 
   // A column can have something in a row that is hidden, and *Undo* is offered for that.
-  await app.getByLabel('Show completed').uncheck();
+  await app.keyboard.press('ControlOrMeta+Shift+o');
   await menu(app, 'Bread', 'Complete');
   await expectCells(app, 'What, Price, Where', 'Milk, 2, ·');
   await caretIn(app, 'Where', 0);

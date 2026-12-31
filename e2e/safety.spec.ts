@@ -564,7 +564,7 @@ withRoutes('sign-out keeps a file saved before its tab could announce the import
   await expect(app.getByRole('alert')).toContainText('kept the copy in this browser');
   await other.close();
   await app.reload();
-  await app.getByRole('link', { name: 'Home' }).click();
+  await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await expectOutline(app, 'Imported from maps.txt\n  Hill');
 });
 
@@ -604,7 +604,7 @@ for (const messages of [true, false]) {
     await expect(app.getByRole('alert')).toContainText('kept the copy in this browser');
     await other.close();
     await app.reload();
-    await app.getByRole('link', { name: 'Home' }).click();
+    await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
     await expectOutline(app, 'Lunch for two');
     await app.getByLabel(/password/i).fill(PASSWORD);
     await app.getByRole('button', { name: 'Sign in', exact: true }).click();
@@ -781,7 +781,7 @@ withRoutes('signing out keeps the last words of a tab that nobody heard of', asy
   await app.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(app.getByRole('alert')).toContainText('kept the copy in this browser');
   await app.reload();
-  await app.getByRole('link', { name: 'Home' }).click();
+  await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await expectOutline(app, 'Known\nWaiting');
 });
 

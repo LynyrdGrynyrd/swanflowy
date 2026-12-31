@@ -223,7 +223,8 @@ test('on a phone, pages start at one edge, and a finger finds what is small', as
   await side('Today');
   await expect(phone.locator('h1')).toHaveText('Today');
   const edge = await left('h1');
-  await side('House');
+  await side('Notes');
+  await bullet(phone, 'House').locator('> .line .bullet').tap();
   await expect(phone.locator('.title .text')).toHaveText('House');
   expect(await left('.title .text')).toBe(edge);
   for (const size of await reach(phone.locator('.title .more'))) expect(size).toBeGreaterThanOrEqual(44);

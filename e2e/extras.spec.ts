@@ -117,7 +117,7 @@ test('dates: type, pick, find', async ({ app }) => {
   await app.locator('aside').getByText('To-dos').click();
   await expect(app.locator('.page')).toContainText('Dentist');
   await app.locator('.what', { hasText: 'Dentist' }).click();
-  await app.getByRole('button', { name: 'Show in Home' }).click();
+  await app.getByRole('button', { name: 'Show in Notes' }).click();
   await expect.poll(() => focusedText(app)).toMatch(/^Dentist\| @2030-01-03\s*$/);
   await app.getByLabel('Search', { exact: true }).fill('after:2029-12-31');
   await expect.poll(async () => (await outlineOf(app)).length).toBe(1);
@@ -159,20 +159,29 @@ test('export and import', async ({ app }) => {
   await app.getByText('From WorkFlowy').click();
   await choose(app, () => app.getByRole('button', { name: 'Import OPML' }).first().click(), { name: 'w.opml', mimeType: 'text/xml', buffer: (await import('node:fs')).readFileSync(path) });
   await expect(app.locator('.toast')).toBeVisible();
-  await app.locator('aside').getByText('Home').click();
+  await app.locator('aside').getByText('Notes').click();
   await expect.poll(async () => (await outlineOf(app)).filter((l) => /Trip|Pack|Book/.test(l)).map((l) => l.trim())).toEqual([
     'Trip', 'Pack <boots> & "socks"', 'Book train #travel | window seat', 'Trip', 'Pack <boots> & "socks"', 'Book train #travel | window seat',
   ]);
 });
 
-test('light or dark with one tap, and back to what the device has', async ({ app }) => {
-  if (await app.locator('aside[inert]').count()) await app.getByRole('button', { name: 'Menu' }).click();
-  await app.getByRole('button', { name: 'Dark mode' }).click();
-  await expect(app.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await app.getByRole('button', { name: 'Light mode' }).click();
-  await expect(app.locator('html')).not.toHaveAttribute('data-theme', 'dark');
+test('light, dark and following the device are all in Appearance', async ({ app }) => {
+  const menu = app.locator('aside');
+  await expect(menu.getByRole('button', { name: /^(Light|Dark) mode$/ })).toHaveCount(0);
+  await menu.getByRole('link', { name: 'Settings' }).click();
+  await part(app, 'Appearance');
+  const root = app.locator('html');
+  await app.getByRole('radio', { name: 'Dark' }).click();
+  await expect(root).toHaveAttribute('data-theme', 'dark');
+  const dark = await root.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await app.getByRole('radio', { name: 'Light' }).click();
+  await expect(root).toHaveAttribute('data-theme', 'light');
   await app.emulateMedia({ colorScheme: 'dark' });
-  await expect(app.getByRole('button', { name: 'Light mode' })).toBeVisible();
+  await expect(root).not.toHaveCSS('background-color', dark);
+  await app.getByRole('radio', { name: 'Like the device' }).click();
+  await expect(root).toHaveCSS('background-color', dark);
+  await app.emulateMedia({ colorScheme: 'light' });
+  await expect(root).not.toHaveCSS('background-color', dark);
 });
 
 test('settings: theme and password', async ({ app }) => {

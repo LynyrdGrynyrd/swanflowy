@@ -525,7 +525,7 @@ test('years with somebody: everything in full size, in a folder with a page that
   o.run([{ t: 'file+', id: ids[0]!, file: { id: 'movie', hash: 'a'.repeat(64), name: 'movie.mp4', type: 'video/mp4', size: 5e9 } }]);
   await exchange(o, laptop, server);
   await expect(bullet(laptop, 'Learned to swim')).toBeVisible();
-  await laptop.getByLabel('Show completed').uncheck();
+  await laptop.keyboard.press('ControlOrMeta+Shift+o');
   await expect(bullet(laptop, 'First tooth').locator('img')).toHaveCount(2);
   await laptop.context().setOffline(true);
   const second = await save(laptop);

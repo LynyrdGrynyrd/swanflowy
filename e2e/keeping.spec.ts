@@ -16,7 +16,7 @@ test('something that repeats keeps a log of when it was done', async ({ app }) =
   await app.getByRole('checkbox', { name: 'Complete Change the filter' }).click();
   await expect(app.locator('.toast')).toContainText('Done. Next:');
   await expect(app.locator('.page')).not.toContainText(today());
-  await side(app, 'Home').click();
+  await side(app, 'Notes').click();
   const done = `
     Change the filter @${day(3)} every 3 days
       Log

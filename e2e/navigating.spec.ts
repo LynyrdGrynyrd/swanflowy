@@ -226,7 +226,7 @@ test('star, delete, and restore from the trash', async ({ app }) => {
   await app.locator('aside').getByText('Trash').click();
   await expect(app.getByText('Garden #room')).toBeVisible();
   await app.getByRole('button', { name: 'Restore' }).first().click();
-  await app.locator('aside').getByText('Home').click();
+  await app.locator('aside').getByText('Notes').click();
   await expectOutline(app, HOUSE);
 });
 

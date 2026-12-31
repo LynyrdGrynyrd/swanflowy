@@ -254,7 +254,7 @@ test('the music waits while someone speaks, or something else is played', async 
   await app.keyboard.press('Escape');
 
   // A song that is played in the page itself, until someone goes to another page.
-  await app.locator('aside').getByRole('link', { name: 'Home' }).click();
+  await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await app.getByRole('button', { name: 'Play One.wav' }).click();
   await expect.poll(() => app.locator('audio').evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThan(0);
   expect(await playing(app)).toBeNull();

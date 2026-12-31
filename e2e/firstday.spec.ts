@@ -43,11 +43,16 @@ test('a search looks everywhere, and in one list when asked to', async ({ app })
   await expect(bullet(app, 'Groceries')).toBeVisible();
   await search(app).fill('');
   await expect(app.locator('.title .text')).toHaveText('Trip');
-  // From Home there is nothing to limit it to.
-  await app.locator('aside').getByRole('link', { name: 'Home' }).click();
+  // Notes has its own search scope, even when opened from the old Home bookmark.
+  await expect(app.getByRole('navigation').getByRole('link', { name: 'Notes' })).toHaveCount(1);
+  await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await search(app).fill('milk');
   await expect(bullet(app, 'Groceries')).toBeVisible();
-  await expect(app.getByRole('button', { name: /^Only in/ })).toHaveCount(0);
+  const notes = app.getByRole('button', { name: 'Only in Notes' });
+  await expect(notes).toHaveAttribute('aria-pressed', 'false');
+  await notes.click();
+  await expect(notes).toHaveAttribute('aria-pressed', 'true');
+  await expectOutline(app, 'Groceries\n  milk');
 });
 
 test('a search that began on Today goes back there', async ({ app }) => {

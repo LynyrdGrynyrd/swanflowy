@@ -968,7 +968,7 @@ test('complete, and hide what is completed', async ({ app }) => {
       B1
     C
   `);
-  await app.getByLabel('Show completed').uncheck();
+  await app.keyboard.press('ControlOrMeta+Shift+o');
   await expectOutline(app, `
     A
     C
@@ -980,8 +980,8 @@ test('complete, and hide what is completed', async ({ app }) => {
     C
     A
   `);
-  // A checkbox has no undo of its own.
-  await app.getByLabel('Show completed').check();
+  // Changing visibility has no undo of its own.
+  await app.keyboard.press('ControlOrMeta+Shift+o');
   await app.keyboard.press('ControlOrMeta+z');
   await expectOutline(app, `
     A

@@ -64,7 +64,7 @@ test('on a phone the writing goes on after choosing a priority', async ({ device
 
 test('[x] makes a to-do that is done, and brackets work in a to-do too', async ({ app }) => {
   await write(app, 'Paint');
-  await app.locator('aside').getByLabel('Show completed').uncheck();
+  await app.keyboard.press('ControlOrMeta+Shift+o');
   await caretIn(app, 'Paint', 0);
   await app.keyboard.type('[x] ');
   await expect(bullet(app, 'Paint').getByRole('checkbox')).toBeChecked();
@@ -227,7 +227,7 @@ test('Undo in a message is about what the message says', async ({ app }) => {
   await app.getByRole('checkbox', { name: 'Complete Pay the rent' }).click();
   const message = app.locator('.toast');
   await expect(message).toContainText('Completed');
-  await app.getByRole('link', { name: 'Home' }).click();
+  await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await caretIn(app, 'Milk');
   await expect(message).toBeVisible();
   // Undo would delete this now, and not open the to-do again.

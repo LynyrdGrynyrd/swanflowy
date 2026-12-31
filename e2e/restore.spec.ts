@@ -65,7 +65,7 @@ withFiles('cancel a copy or restore it and undo just the new visible bullets', a
   await reviewCopy(app, nodes, ticketZip);
   await confirmCopy(app);
   await expectOutline(app, 'Book hotel');
-  await expect(app.getByRole('heading', { name: 'Home', level: 1 })).toBeFocused();
+  await expect(app.getByRole('heading', { name: 'Notes', level: 1 })).toBeFocused();
   await synced(app);
   await app.locator('.toast').getByRole('button', { name: 'Undo' }).click();
   await expectOutline(app, '');
