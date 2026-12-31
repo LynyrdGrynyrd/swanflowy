@@ -325,6 +325,13 @@ test('a mirror whose original is in the trash only shows it, until that is resto
   await expectOutline(app, `${left.trimEnd()}
       Call Bo
   `);
+  // Tab must not hide a live bullet inside the mirror's deleted original or restore it on sync.
+  await app.keyboard.press('Tab');
+  await synced(app);
+  await expectOutline(app, `${left.trimEnd()}
+      Call Bo
+  `);
+  await expect(mirror.locator('.hint')).toContainText('The original is in the trash.');
   await mirror.getByRole('button', { name: 'Restore it' }).click();
   await box.click();
   await expect(box).toBeChecked();

@@ -86,13 +86,21 @@ function Steps({ now }: { now: Date }) {
   );
 }
 
+/** Give a closing dialog the first chance to return focus. Its opener may still be here when the step redraws. */
+function useFallbackFocus(focus: () => void) {
+  useEffect(() => {
+    if (document.activeElement !== document.body) return;
+    const frame = requestAnimationFrame(() => { if (document.activeElement === document.body) focus(); });
+    return () => cancelAnimationFrame(frame);
+  });
+}
+
 /** Its title gets the focus: a screen reader reads that and what is below it, and the keyboard goes on from there. */
 function Step({ title, about, children }: { title: string; about?: React.ReactNode; children?: React.ReactNode }) {
   const head = useRef<HTMLHeadingElement>(null);
   // Once the first field has appeared, focusing the heading can take a keystroke away from it.
   useLayoutEffect(() => head.current!.focus(), []);
-  // What had the focus may be gone.
-  useEffect(() => { if (document.activeElement === document.body) head.current!.focus(); });
+  useFallbackFocus(() => head.current?.focus());
   return (
     <div className="step">
       <h2 ref={head} tabIndex={-1} aria-describedby="about-step">{title}</h2>
@@ -108,7 +116,7 @@ function Choices({ nodes, now, drop }: { nodes: Node[]; now: Date; drop?: (node:
   const at = useRef(0);
   const buttons = () => [...list.current!.querySelectorAll<HTMLElement>('button:not([inert] *)')];
   // The same button of what takes the place of the one that is gone.
-  useEffect(() => { if (document.activeElement === document.body) buttons()[at.current]?.focus(); });
+  useFallbackFocus(() => { if (list.current) buttons()[at.current]?.focus(); });
   return (
     <div ref={list} onFocus={(e) => { at.current = buttons().indexOf(e.target); }}>
       {nodes.slice(0, HANDFUL).map((n) => <Choice key={n.id} node={n} now={now} drop={drop} />)}

@@ -200,6 +200,7 @@ test('notes, ideas, choosing a place, and a box closed by accident', async ({ ap
   await expect(app.locator('.page')).toContainText('for what you are curious about');
   await app.getByRole('button', { name: 'Add idea' }).click();
   await app.keyboard.type('a small boat #outdoors');
+  await expect(field(app)).toHaveValue('a small boat #outdoors');
   await app.keyboard.press('Enter');
   await app.keyboard.press('ControlOrMeta+j');
   await app.keyboard.type('learn welding');

@@ -334,10 +334,12 @@ test('Keep names a missing photo on its note, and can find it in a second archiv
 });
 
 test('import from Todoist, and take it back', async ({ app, server }) => {
-  // While the service worker takes over the page, a request could get past what stands in for the server here, and on to Todoist.
-  await app.waitForFunction(() => navigator.serviceWorker.controller);
+  // A service worker could bypass the page's mock and send the dummy token on to Todoist.
+  await app.evaluate(async () => (await navigator.serviceWorker.ready).unregister());
+  await app.addInitScript(() => Reflect.deleteProperty(Navigator.prototype, 'serviceWorker'));
+  await app.reload();
   let token = '';
-  await app.route('**/api/import/todoist', async (route) => {
+  await app.context().route('**/api/import/todoist', async (route) => {
     token = (route.request().postDataJSON() as { token: string }).token;
     await route.fulfill({ json: {
       inbox: null, projects: [{ id: 'p', name: 'Work' }], sections: [], notes: [],
