@@ -261,7 +261,7 @@ export function OutlineView() {
       {lines}
       {!searchingNow && nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && <> Completed bullets are hidden. <button onClick={() => setPreference({ showDone: true })}>Show them</button></>}</p>}
       {!query && nothing && root in FIXED && <p className="empty">{FIXED[root]!.about}</p>}
-      {!query && nothing && <DraftReminder key={root} />}
+      {!query && nothing && <DraftReminder key={'draft:' + root} />}
       {!query && !Whole && !isMoments(outline, root) && (
         <button className={nothing ? 'start' : 'add-row'} aria-label={nothing ? undefined : 'Add bullet'} onClick={() => addChild(null, root, 'last')}>
           <Plus size={16} />{nothing && 'Start writing'}
