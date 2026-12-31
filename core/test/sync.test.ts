@@ -372,6 +372,31 @@ describe('sync', () => {
     d.outline.run([{ t: 'text', id, f: 'text', base: d.outline.get(id)!.text, v }]);
   const settle = (...ds: Device[]) => { for (const d of [...ds, ...ds]) d.sync(); };
 
+  it('indent and shift leave a mirror alone while its original is in the trash', () => {
+    const { a, b } = pair();
+    const o = a.outline;
+    const old = add(a, 'Old');
+    const original = add(a, 'Trip', old);
+    const kept = add(a, 'Keep', old);
+    const list = add(a, 'Packing', kept);
+    const item = add(a, 'Socks', list);
+    const copy = mirror(o, original, kept, null);
+    o.run([...copy.drafts, ...mirror(o, kept, ROOT, old).drafts]);
+    // Keep survives at its mirror, bringing a mirror of Trip along with it.
+    o.run(remove(o, [old]));
+    expect(o.children(kept)).toEqual([copy.id, list]);
+    expect(o.isDeleted(original)).toBe(true);
+    const before = shape(o);
+    expect(indent(o, [list])).toEqual([]);
+    expect(shift(o, [item], -1, list)).toEqual([]);
+    settle(a, b);
+    expect(shape(o)).toEqual(before);
+    expect(shape(b.outline)).toEqual(before);
+    o.run(restore(o, old));
+    o.run(indent(o, [list]));
+    expect(o.children(original)).toEqual([list]);
+  });
+
   it('protects only changed reminder times across an offline restart, until sync', () => {
     const { a } = pair();
     const id = add(a, 'Bus @2027-01-02 09:00 @2027-01-02 10:00');

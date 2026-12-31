@@ -84,6 +84,8 @@ export const unfold = (o: Outline, id: string): Draft[] => (o.get(id)!.collapsed
 /** Moves bullets under one that is on screen, or under its original, and shows them there. */
 function moveUnder(o: Outline, ids: readonly string[], row: string, where: 'first' | 'last'): Draft[] {
   const target = o.contentId(row);
+  // A mirror can outlive its original. Moving into Trash would revive the whole list on sync.
+  if (target !== row && o.isDeleted(target)) return [];
   const drafts = moveTo(o, ids, target, where === 'first' ? null : (o.children(target).at(-1) ?? null));
   return drafts.length ? [...drafts, ...unfold(o, row)] : [];
 }
