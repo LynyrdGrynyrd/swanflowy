@@ -587,12 +587,12 @@ describe('writing a task down', () => {
     expect(toText(o, o.children(ROOT))).toBe('- Inbox\n  - four\n- existing');
   });
 
-  it('folds notes, so that their list stays a list of titles', () => {
+  it('appends notes in order and folds them into a list of titles', () => {
     const o = build(fromText('- existing'));
     o.run(addTo(o, NOTES, captured('Paint\ngreen\nblue', 'note')).drafts);
     o.run(addTo(o, NOTES, captured('short', 'note')).drafts);
     const shown = (root: string, apart?: (id: string) => boolean) => layout(o, root, { showDone: false, apart }).rows.map((r) => `${' '.repeat(r.depth)}${o.get(r.id)!.text}`);
-    expect(shown(NOTES)).toEqual(['short', 'Paint']);
+    expect(shown(NOTES)).toEqual(['Paint', 'short']);
     // Somewhere else a note comes open.
     o.run(addTo(o, find(o, 'existing').id, captured('Paint\ngreen', 'note')).drafts);
     expect(shown(ROOT, (id) => id === NOTES)).toEqual(['existing', ' Paint', '  green']);

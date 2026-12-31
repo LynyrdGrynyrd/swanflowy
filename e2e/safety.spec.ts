@@ -2,7 +2,7 @@ import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, rmSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { Outline, ROOT } from '@swanflowy/core';
+import { Outline, NOTES } from '@swanflowy/core';
 import { attach, bullet, caretIn, choose, exchange, expect, expectOutline, HERE, holdWrites, menu, outlineOf, part, PASSWORD, synced, test, withFiles, write } from './fixtures.ts';
 
 const withRoutes = test.extend({ webkitProfile: 'routes' });
@@ -222,7 +222,7 @@ for (const failure of ['canceled', 'out of space', 'rejected asynchronously']) {
       await synced(app);
       const copy = new Outline();
       await exchange(copy, app, server);
-      const imported = copy.children(ROOT).filter((id) => copy.get(id)?.text === 'Imported from maps.opml');
+      const imported = copy.children(NOTES).filter((id) => copy.get(id)?.text === 'Imported from maps.opml');
       expect(imported).toHaveLength(1);
       expect(copy.children(imported[0]!)).toHaveLength(count);
     }

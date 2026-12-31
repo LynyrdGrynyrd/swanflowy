@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Ellipsis, Link } from 'lucide-react';
-import { blankNode, CHECK_INS, describeMoment, findingBullets, indexing, isAddress, JOURNAL, LIST_FOR, MOMENTS, nodeLink, respelling, ROOT, searchOf, type Node } from '@swanflowy/core';
+import { blankNode, CHECK_INS, describeMoment, findingBullets, indexing, isAddress, JOURNAL, LIST_FOR, MOMENTS, nodeLink, NOTES, respelling, ROOT, searchOf, type Node } from '@swanflowy/core';
 import { go, openBullet, placeFor, reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { commandsFor, FIRST, type Command } from '../outline/commands.ts';
@@ -143,7 +143,9 @@ function* choices(request: PickerRequest, text: string) {
   const fits = (n: Node) => linking ? !moving.has(n.id) : !outline.isInside(n.id, CHECK_INS) && !(n.id === MOMENTS && request.mode !== 'jump') && ![...moving].some((id) => outline.isInside(n.id, id));
   const find = (name: string) => findingBullets(outline, name, 40, (n) => fits(n) && !(n.id === JOURNAL && request.mode === 'jump'));
   // For something new the lists come first; typing finds any bullet.
-  let nodes = request.mode === 'add' && !typed ? outline.children(ROOT).flatMap((id) => (id === MOMENTS ? outline.children(id) : [id])).flatMap((id) => outline.content(id) ?? []).filter((n) => n.text && n.done === null)
+  let nodes = (request.mode === 'add' || request.mode === 'move') && !typed
+    ? [...outline.children(NOTES), ...outline.children(ROOT)].flatMap((id) => id === MOMENTS ? outline.children(id) : [id])
+      .flatMap((id) => outline.content(id) ?? []).filter((n) => n.text && n.done === null && !outline.isDeleted(n.id) && fits(n))
     : yield* find(text);
   if (!nodes.length && typed) {
     const instead = yield* respelling(outline, text);
@@ -154,8 +156,8 @@ function* choices(request: PickerRequest, text: string) {
   const lists = request.mode === 'jump' ? [] : Object.values(LIST_FOR).map((id) => outline.content(id) ?? blankNode(id, ROOT, '', { text: nameOf(id) }))
     .filter((n) => n.text.toLowerCase().startsWith(typed) && fits(n));
   // The first two letters are more likely to be the start of a bullet.
-  const places = request.mode === 'jump' && typed.length > 2 ? Object.values(PLACES) : [PLACES.outline];
-  return [...places.filter((p) => p.name.toLowerCase().startsWith(typed)), ...lists, ...nodes.filter((n) => !lists.some((l) => l.id === n.id))];
+  const places = request.mode !== 'jump' ? [] : typed.length > 2 ? Object.values(PLACES) : [PLACES.outline];
+  return [...places.filter((p) => p.name.toLowerCase().startsWith(typed)), ...lists, ...nodes.filter((n) => !(request.mode === 'jump' && n.id === NOTES) && !lists.some((l) => l.id === n.id))];
 }
 
 const nextChoice = (i: number, key: string, length: number) => Math.max(0, Math.min(i + (key === 'ArrowDown' ? 1 : -1), length - 1));

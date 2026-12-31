@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import { fromJournalTable, fromTodoist, insertTrees, isDay, link, preparingOutline, remove, ROOT, searchLink, type Draft, type TodoistData, type Tree } from '@swanflowy/core';
+import { fromJournalTable, fromTodoist, insertTrees, isDay, link, NOTES, openList, preparingOutline, remove, searchLink, type Draft, type TodoistData, type Tree } from '@swanflowy/core';
 import { go, openBullet } from '../address.ts';
 import { bringBack, reviewCopy, type CopyReview } from '../data/copy.ts';
 import { api, outline, saveImport } from '../data/engine.ts';
@@ -45,10 +45,10 @@ function Review({ plan, cancel, restore }: { plan: CopyReview; cancel: () => voi
 
 /** Everything that is imported goes into one new bullet, to sort out from there. */
 function put(name: string, trees: Tree[], message: (bullets: number) => string, note?: (id: string) => string) {
-  const { drafts } = insertTrees(outline, [{ text: name, children: trees }], ROOT, null);
+  const { drafts } = insertTrees(outline, [{ text: name, children: trees }], NOTES, outline.children(NOTES).at(-1) ?? null);
   const root = drafts[0]!;
   if (note && root.t === 'create') root.node.note = note(root.id);
-  outline.run(drafts);
+  outline.run([...openList(outline, NOTES), ...drafts]);
   openBullet(root.id);
   toast(message(drafts.length - 1), { label: 'Undo', run: undo }, 12_000);
 }
@@ -98,18 +98,19 @@ export function BringOver({ hasServer }: { hasServer: boolean }) {
     try {
       const text = await file.text();
       if (signal.aborted) return;
-      const steps = preparingOutline(outline, `Imported from ${file.name}`, text, (n, total) => progress('Preparing', n, total));
+      const steps = preparingOutline(outline, `Imported from ${file.name}`, text, (n, total) => progress('Preparing', n, total), NOTES);
       const drafts = await new Promise<Draft[]>((resolve, reject) => {
         const stop = inPieces(steps, resolve, reject);
         signal.addEventListener('abort', () => { stop(); reject(signal.reason); }, { once: true });
       });
       if (!drafts.length) return toast('There are no bullets in that file');
       next = 0;
-      await outline.runImport(drafts, (entries) => saveImport(entries, signal, (n) => {
+      const opening = openList(outline, NOTES);
+      await outline.runImport([...opening, ...drafts], (entries) => saveImport(entries, signal, (n) => {
         // Remove Cancel before the transaction is allowed to commit.
-        if (n === drafts.length) flushSync(() => setBusy('Finishing…'));
-        else progress('Saving', n - 1, drafts.length - 1);
-      }));
+        if (n === drafts.length + opening.length) flushSync(() => setBusy('Finishing…'));
+        else progress('Saving', Math.max(0, n - opening.length - 1), drafts.length - 1);
+      }), 'capture');
       if (signal.aborted) return;
       openBullet(drafts[0]!.id);
       toast(`Imported ${count(drafts.length - 1, 'bullet')}`, { label: 'Undo', run: undo }, 12_000);

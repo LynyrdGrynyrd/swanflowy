@@ -223,12 +223,12 @@ test('a notebook: a bullet in the notes that takes notes, and is in the menu wit
   await expect(app.getByRole('button', { name: 'Start writing' })).toBeVisible();
   await expect(app.getByRole('button', { name: 'New notebook' })).toHaveCount(0);
   await write(app, 'Sizes');
-  await press(app, 'New notebook');
-  await app.keyboard.press('Escape');
-  await press(app, 'New notebook');
+  await expect(app.getByRole('button', { name: 'New notebook' })).toHaveCount(0);
+  await press(app, 'Add bullet');
   await app.keyboard.type('Recipes');
-  await app.keyboard.press('Enter');
+  await app.getByRole('link', { name: 'Open Recipes', exact: true }).click();
   await expect(app.locator('.title .text')).toHaveText('Recipes');
+  await press(app, 'Start writing');
   await app.keyboard.type('From Ana');
   await expectOutline(app, 'From Ana');
   await expect(app.locator('.trail')).toContainText('Notes');

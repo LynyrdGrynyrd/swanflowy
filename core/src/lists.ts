@@ -36,7 +36,7 @@ export const openIn = (o: Outline, id: string) => inList(o, id).filter((k) => o.
 export const YEARLY: readonly string[] = ownLists((l) => l.yearly);
 const isPastYear = (o: Outline, id: string) => YEARLY.includes(o.get(id)?.parent ?? '') && /^20\d\d$/.test(o.get(id)!.text);
 /** Where the newest comes first. */
-const goesFirst = (o: Outline, id: string) => OWN[id]?.takes !== undefined || isMoments(o, id);
+const goesFirst = (o: Outline, id: string) => (id !== NOTES && OWN[id]?.takes !== undefined) || isMoments(o, id);
 /** Where something goes when nobody says where. */
 export const LIST_FOR = Object.fromEntries(ownLists((l) => l.takes).map((id) => [OWN[id]!.takes, id])) as Record<Capture, string>;
 /** What such a list, or a day in the journal, is called when it is made. */

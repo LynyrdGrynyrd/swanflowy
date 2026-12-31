@@ -1,4 +1,4 @@
-import { describeDue, joinDue, nameOfList, parseInline, ROOT, titleOf } from '@swanflowy/core';
+import { describeDue, joinDue, nameOfList, NOTES, parseInline, ROOT, titleOf } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 
 /** What a bullet is called wherever it is only mentioned. */
@@ -11,4 +11,4 @@ const inWords = (text: string) =>
 export const labelOf = (id: string) => titleOf(outline.get(id)?.text ?? '') || nameOf(id);
 
 /** Where a bullet is: the names of all that it is in, from the top. */
-export const pathOf = (id: string) => outline.ancestors(id).map((a) => nameOf(a.id)).join(' › ');
+export const pathOf = (id: string) => outline.ancestors(id).filter((a) => a.id !== NOTES || a.parent !== ROOT).map((a) => nameOf(a.id)).join(' › ');

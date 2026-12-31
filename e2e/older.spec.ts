@@ -305,11 +305,11 @@ for (const [age, name] of ['the last version that is out', 'a much older version
       if (age) expect(await outlineOf(phone)).toEqual(expect.arrayContaining(['Prices', '  Bread', '    Three euros']));
       await synced(phone);
       const expected = [
-        'Trip', '  Tickets', '  New Passport and visa', '  From the phone, offline', 'Work', '  Call Ana again', 'Old list', 'From the laptop', 'Prices',
+        'Trip', '  Tickets', '  New Passport and visa', '  From the phone, offline', 'Work', '  Call Ana again', 'Old list', 'Prices',
         ...KINDS.map((kind) => (kind === 'quote' ? 'A quote, read on the phone' : `A ${kind}`)),
       ];
       const same = async () => {
-        await expect.poll(async () => (await outlineOf(laptop)).filter((l) => l.trim()).sort()).toEqual([...expected].sort());
+        await expect.poll(async () => (await outlineOf(laptop)).filter((l) => l.trim()).sort()).toEqual([...expected, 'From the laptop', `In ${NOTES} | and a note`].sort());
         await send();
         for (const kind of KINDS) expect([...o.walk()].find((n) => n.text.startsWith(`A ${kind}`))).toMatchObject({ kind });
         expect([...o.walk()].find((n) => n.text === 'Call Ana again')).toMatchObject({ priority: 1, lastDone: 5 });
@@ -320,6 +320,11 @@ for (const [age, name] of ['the last version that is out', 'a much older version
       };
       await same();
       expect(await outlineOf(phone)).toEqual(expect.arrayContaining(expected));
+      await phone.evaluate(() => { location.hash = '#/notes'; });
+      await expect(bullet(phone, 'From the laptop')).toBeVisible();
+      await expect(bullet(phone, `In ${NOTES}`)).toBeVisible();
+      await phone.evaluate(() => { location.hash = '#/'; });
+      await expect(bullet(phone, 'Old list')).toBeVisible();
 
       // At last it gets the new app, with something in it that was not sent yet.
       // Taking the route away again could leave a request waiting that is just under way.

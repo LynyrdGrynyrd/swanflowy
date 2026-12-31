@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, FileText, Fuel, Image, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, cars, dateInside, dayOf, deadlineIn, deadlineInWords, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, isPlan, LIST_FOR, merge3, nameOfList, readTodo, spoken, withDue, withoutSaved, workDate, type Capture, type Tree, type Found } from '@swanflowy/core';
+import { addTo, captured, cars, dateInside, dayOf, deadlineIn, deadlineInWords, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, INBOX, isDay, isMoments, isPlan, LIST_FOR, merge3, nameOfList, readTodo, spoken, withDue, withoutSaved, workDate, type Capture, type Tree, type Found } from '@swanflowy/core';
 import { go, openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { disk, outline } from '../data/engine.ts';
@@ -76,7 +76,7 @@ function Box({ request }: { request: CaptureRequest }) {
     ? 'The work date is after the deadline.' : '';
 
   // The list that a bullet opened from the page belongs to is only right for as long as that is what is being added.
-  const to = destination ?? LIST_FOR[as];
+  const to = destination ?? (as === 'note' ? INBOX : LIST_FOR[as]);
   const place = isDay(to) ? describeDate(to) : nameOf(to);
   // A remembered place can be gone. Only the app's own lists and days can be made by adding to them.
   const unavailable = () => !nameOfList(to) && outline.isDeleted(to);

@@ -59,13 +59,13 @@ const character = (code: number) => (code > 0 && code <= 0x10ffff ? String.fromC
 
 /** A file goes under one new bullet. Count only the bullets in the file, and leave an empty file out altogether. */
 export function* preparingOutline(
-  o: Outline, name: string, text: string, progress?: (prepared: number, total: number) => void,
+  o: Outline, name: string, text: string, progress?: (prepared: number, total: number) => void, parent = ROOT,
 ): Steps<Draft[]> {
   const opml = /<opml[\s>]/i.test(text.slice(0, 2000));
   const trees = yield* (opml ? readingOpml(text) : readingText(text, true, true));
   if (!trees.length) return [];
   const wrapped = [{ text: name, children: trees }];
-  const { drafts } = yield* preparingTrees(o, wrapped, ROOT, null, (n, total) => progress?.(n - 1, total - 1));
+  const { drafts } = yield* preparingTrees(o, wrapped, parent, o.children(parent).at(-1) ?? null, (n, total) => progress?.(n - 1, total - 1));
   return drafts;
 }
 

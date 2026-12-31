@@ -184,7 +184,7 @@ let captures = 0;
 function captureFor({ page, root }: UiState): CaptureRequest {
   if (page === 'ideas') return { as: 'idea' };
   if (page === 'today') return { as: 'todo', today: true };
-  const kind = OWN[root]?.takes;
+  const kind = root === NOTES ? 'todo' : OWN[root]?.takes;
   return kind || root === ROOT ? { as: kind ?? 'todo' } : { as: isDay(root) || isPlan(root) || ADDED.includes(root) || isMoments(outline, root) || outline.isInside(root, NOTES) ? 'note' : 'todo', to: root };
 }
 

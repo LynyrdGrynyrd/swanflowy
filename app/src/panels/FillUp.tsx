@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { addTo, cars, contradicts, describeDate, formatDate, insideNamed, ROOT, writeFillUp } from '@swanflowy/core';
+import { addTo, cars, contradicts, describeDate, formatDate, insideNamed, NOTES, ROOT, writeFillUp } from '@swanflowy/core';
 import { openBullet } from '../address.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { nameOf } from '../outline/names.ts';
@@ -74,8 +74,8 @@ function Form({ at, writing, cancel }: { at?: string; writing: ReturnType<typeof
     }
     const line = { text: writeFillUp({ day, odometer, gallons: number('gallons'), cost: number('cost'), isFull: data.get('full') !== null }), children: [] };
     const name = String(data.get('name') ?? '').trim();
-    const list = id || insideNamed(outline, ROOT, name);
-    const { drafts, ids } = list ? addTo(outline, list, [line], 'first') : addTo(outline, ROOT, [{ text: name, children: [line] }]);
+    const list = id || insideNamed(outline, NOTES, name) || insideNamed(outline, ROOT, name);
+    const { drafts, ids } = list ? addTo(outline, list, [line], 'first') : addTo(outline, NOTES, [{ text: name, children: [line] }]);
     if (!run(drafts)) return;
     writing.forget();
     close();
