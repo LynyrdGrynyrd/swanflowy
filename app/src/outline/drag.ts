@@ -50,7 +50,8 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
   const place = () => {
     ghost.style.transform = `translate(${last.clientX + 14}px, ${last.clientY + 10}px)`;
     drop = findDrop(root, last.clientX, last.clientY, rows);
-    if (drop && !canMove(outline, rows.map((r) => r.id), drop.parent)) drop = null;
+    // A mirror can be visible while its original is in the trash.
+    if (drop && (outline.isDeleted(drop.parent) || !canMove(outline, rows.map((r) => r.id), drop.parent))) drop = null;
     marker.hidden = drop === null;
     if (!drop) return;
     const { x, y, width, height } = drop.line;
@@ -81,7 +82,7 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
     // Firefox selects words meanwhile, and would drag those the next time.
     getSelection()?.removeAllRanges();
     for (const el of root.querySelectorAll('.lifted')) el.classList.remove('lifted');
-    if (!apply || !drop) return;
+    if (!apply || !drop || outline.isDeleted(drop.parent) || rows.some((r) => outline.isDeleted(r.id))) return;
     const drafts = moveTo(outline, rows.map((r) => r.id), drop.parent, drop.after);
     if (drop.holder) drafts.push(...unfold(outline, drop.holder.id));
     const before = outline.children(drop.parent).join();
