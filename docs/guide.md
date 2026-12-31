@@ -10,6 +10,8 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
 
 - `Enter` makes a bullet, `Tab` puts it inside the one above. `Shift+Tab` takes it out again: every line stays where it is,
   so what stood below it there goes into it. Click its dot to open it as a page of its own
+- Type `/` to see commands. Use an arrow to choose one, or type its name right after the slash. With just `/`,
+  `Enter` starts another bullet. A slash followed by a space stays in the sentence
 - *Home* is for the lists that you make yourself. What you write down in a hurry has its place in the menu: to-dos go to
   *Inbox*, notes to *Notes*, ideas to *Ideas*. *Move to…* in a bullet's menu brings one into a list
 - Select several bullets to move, complete or delete them together: by dragging across them, or on a phone with *Select
@@ -64,8 +66,11 @@ deadline is a line in the note, exactly like `Deadline @2027-04-15`, and you can
 duration from Todoist is there too.
 
 If you dismiss Quick add by accident, open it again from the same place in the same tab. It remembers the words,
-the kind you chose and which date phrases to leave as text. A journal answer stays with its day and question.
-You will need to choose attachments again. Clear the text to discard a draft.
+where to put them, the kind you chose and which date phrases to leave as text. A journal answer stays with its day
+and question. Choose attachments again after reopening. Clear the text to discard a draft.
+
+If Quick add cannot save a file, leave the box open. It keeps your words and files there so you can free up space
+and press *Add* again.
 
 To save your work, choose *Add* in Quick add or *Three for tomorrow*, even offline. Enter also works for to-dos and
 ideas. In a note, Enter begins a new line. A browser may warn before a reload with the box still open. Unsubmitted
@@ -102,7 +107,8 @@ other, and only those that have something to show:
    until the next time
 2. A look at the newest in the inbox
 3. Three for tomorrow. They get that date and priority 1, so they come first on *Today* in the morning, after what has a time.
-   What has both already is one of the three; tap it to put something else first, and it stays for tomorrow with priority 2
+   You can still give one a time or a repeat. In “Send the numbers from today” and “Paint room p3”, the words stay
+   in the title. Tap an existing choice to put something else first. It stays for tomorrow with priority 2
 4. The check-ins and questions of the [journal](#journal) that are still open
 
 *Next* passes over a step, and *Stop here* keeps what you did until then. There is no reminder, and nobody counts the days
@@ -129,6 +135,7 @@ words, with a goal if you like. From then on they are on the *Today* page, one t
 day. The *Journal* page has a calendar in the colors of one check-in, by month or a whole year, with how its goal is going
 and the days in words. With a goal of *at most*, the days over it are orange.
 Click a day there to read it, or to fill it in later; a dot means that something was written.
+Numbers are saved as you type. Press `Esc` in the box to bring back the previous number.
 When a check-in is clearly higher or lower on days with another one, it says so. That is not proof that one causes the other.
 
 A check-in *in words* is a question that you answer in a line, such as "What are you grateful for today?". One of those to
