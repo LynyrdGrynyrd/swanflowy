@@ -16,7 +16,10 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.util.HashSet;
+import java.util.Set;
 import org.json.JSONException;
+import org.json.JSONObject;
 
 /** The web page's side of the reminders; see app/src/reminders.ts. */
 @CapacitorPlugin(
@@ -51,10 +54,18 @@ public class RemindersPlugin extends Plugin {
     @PluginMethod
     public void schedule(PluginCall call) {
         try {
-            JSArray reminders = call.getArray("reminders");
-            Reminders.store(getContext()).edit()
-                .putBoolean("unsent", Boolean.TRUE.equals(call.getBoolean("unsent", false))).putInt("ahead", call.getInt("ahead", 0)).apply();
-            Reminders.handOver(getContext(), Reminders.parse(reminders), Boolean.TRUE.equals(call.getBoolean("behind", false)));
+            JSArray changed = call.getArray("pending");
+            Set<String> pending = null;
+            if (changed != null) {
+                pending = new HashSet<>();
+                for (int i = 0; i < changed.length(); i++) {
+                    JSONObject item = changed.getJSONObject(i);
+                    pending.add(item.getString("id") + " " + item.getString("at"));
+                }
+            }
+            Reminders.handOver(getContext(), Reminders.parse(call.getArray("reminders")),
+                Boolean.TRUE.equals(call.getBoolean("behind", false)), Boolean.TRUE.equals(call.getBoolean("unsent", false)),
+                call.getInt("ahead", 0), pending);
             call.resolve();
         } catch (JSONException e) {
             call.reject("Could not read the reminders", e);

@@ -32,6 +32,7 @@ export function without(o: Outline, pages: readonly string[]): Outline {
     snapshot: refuse,
     nextRequest: refuse,
     hasPending: refuse,
+    pendingReminders: refuse,
     runImport: refuse,
     isPreview: refuse,
     purgedAt: refuse,

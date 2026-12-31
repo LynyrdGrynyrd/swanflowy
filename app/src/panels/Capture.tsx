@@ -9,7 +9,7 @@ import { hasMod } from '../keys.ts';
 import { nameOf } from '../outline/names.ts';
 import { PLACES } from '../places.ts';
 import { useStore } from '../store.ts';
-import { captureKey, fail, saved, toast, ui, type CaptureRequest } from '../ui.ts';
+import { captureKey, closeCapture, fail, saved, toast, ui, type CaptureRequest } from '../ui.ts';
 import { Veil } from '../Veil.tsx';
 import { canListen, canRecord, listen, transcribe, VoiceError, type Listening } from '../voice.ts';
 import { useAfterTyping, useWriting } from './DraftRecovery.tsx';
@@ -38,11 +38,12 @@ function Box({ request }: { request: CaptureRequest }) {
   const [files, setFiles] = useState<File[]>(request.files ?? []);
   const [fileProblem, setFileProblem] = useState('');
   const saving = useStore(ui, (s) => s.savingCapture === request);
+  const waiting = useStore(ui, (s) => s.shares.length);
   const field = useRef<HTMLTextAreaElement>(null);
   const { value: { as, text, keep, today }, to: destination, update, forget, note: recovery, description, notice } = useWriting(captureKey(opened),
     { as: request.as, text: request.text ?? '', keep: [], today: request.today === true, to: request.to },
     () => field.current?.focus(), {
-      external, files: files.length > 0, moved: request === opened ? undefined : request,
+      external, files: files.length > 0, waiting: waiting > 0, moved: request === opened ? undefined : request,
       onDiscard: () => { voice.cancel(); voice.forget(); setFiles([]); setFileProblem(''); },
     });
   /** Where the last one went, while the box stays open for the next. */
@@ -59,7 +60,7 @@ function Box({ request }: { request: CaptureRequest }) {
     if (v) setAdded('');
     update({ text: v });
   };
-  const close = () => { if (ui.get().savingCapture !== request) ui.set({ capture: null }); };
+  const close = () => { if (ui.get().capture === request) closeCapture(); };
   const lines = as === 'todo' ? text.split('\n').filter((l) => l.trim()).map((l) => readTodo(l, now, keep)) : [];
   const found: Found[] = lines.flatMap((l) => l.found);
   const limit = lines.length === 1 && lines[0]!.deadline;
@@ -149,7 +150,7 @@ function Box({ request }: { request: CaptureRequest }) {
     const left = known.length ? `. ${known.length} ${known.length > 1 ? 'were' : 'was'} there already` : '';
     const said = `Added ${count}to ${place}${when}${left}`;
     forget();
-    if (staysOpen({ ...request, to: destination }, as)) {
+    if (!ui.get().shares.length && staysOpen({ ...request, to: destination }, as)) {
       setFiles([]);
       voice.forget();
       setAdded(said);
@@ -178,10 +179,10 @@ function Box({ request }: { request: CaptureRequest }) {
               {KINDS.map(([kind, label, Icon]) => (
                 <button key={kind} type="button" role="radio" aria-checked={as === kind} onClick={() => { update({ as: kind }); field.current?.focus(); }}><Icon size={16} />{label}</button>
               ))}
-              {garage.length > 0 && <button type="button" role="radio" aria-checked={false} onClick={() => ui.set({ capture: null, fillUp: { car: garage.find((c) => c.id === request.to)?.id } })}><Fuel size={16} />Fill-up</button>}
+              {!external && !waiting && garage.length > 0 && <button type="button" role="radio" aria-checked={false} onClick={() => ui.set({ capture: null, fillUp: { car: garage.find((c) => c.id === request.to)?.id } })}><Fuel size={16} />Fill-up</button>}
             </div>
           )}
-          {!external && canDismiss &&
+          {(!external || (!!request.unreadable && !text)) && canDismiss &&
             <button className="icon" type="button" aria-label="Close" title="Close quick add" onClick={close}><X size={19} /></button>}
         </div>
         <textarea
@@ -212,6 +213,8 @@ function Box({ request }: { request: CaptureRequest }) {
           </div>
         )}
         {warning && <p className="hint">{warning}</p>}
+        {waiting > 0 && <p className="hint" role="status">{waiting} {waiting === 1 ? 'share' : 'shares'} waiting.{external && (text.trim() || files.length > 0) ? ' Back discards this share.' : ''}</p>}
+        {!!request.unreadable && <p className="problem" role="alert">Couldn’t read {request.unreadable} shared {request.unreadable === 1 ? 'file. Share it' : 'files. Share them'} again.</p>}
         {missing === to && unavailable() && <p className="problem" role="alert">That place is no longer available. Choose another place.</p>}
         {fileProblem && <p className="problem" role="alert">{fileProblem}</p>}
         {!text && recovery}

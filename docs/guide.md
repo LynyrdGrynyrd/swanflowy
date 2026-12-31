@@ -86,6 +86,11 @@ This is off by default. It saves entries you write or edit after turning it on. 
 After a restart, reopen *New notebook*, *Moments* or *Fill-up* and choose *Continue draft*. For Quick add, reopen it
 in the same place. For *Three for tomorrow*, open the same day. Choose attachments again. A share or a voice capture
 opened from another app still needs *Add*.
+
+On Android, if you share something else while Quick add is open, it waits its turn. Tap *Add* to save the
+current entry and see the next one. Back skips the current share and discards its edits. Finish adding the
+shares before closing the app. If a file can’t be read, the words and other files are still there. Share the
+missing file again.
 On an empty page, *Open draft in Quick add* takes you back to a draft saved there without showing its words on the page.
 
 Anyone using this app on the device can open *Read saved drafts* in Settings, including text from earlier days.

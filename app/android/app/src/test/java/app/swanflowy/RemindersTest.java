@@ -17,6 +17,8 @@ import androidx.work.WorkManager;
 import androidx.work.testing.TestWorkerBuilder;
 import androidx.work.testing.WorkManagerTestInitHelper;
 import app.swanflowy.Agenda.Item;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PluginCall;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -30,8 +32,10 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.TimeZone;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
@@ -92,14 +96,137 @@ public class RemindersTest {
         return titles;
     }
 
+    /** A handover from before the app could identify its unsent reminders. */
+    private void handOver(List<Item> items, boolean behind) {
+        var store = Reminders.store(app);
+        Reminders.handOver(app, items, behind, store.getBoolean("unsent", false), store.getInt("ahead", 0), null);
+    }
+
+    /** What the page tells Android. A changed time has two entries, the old time and the new one. */
+    private void schedule(List<Item> items, boolean behind, boolean unsent, Item... pending) throws Exception {
+        JSONArray fresh = new JSONArray(), changed = new JSONArray();
+        for (Item item : items) fresh.put(json(item));
+        for (Item item : pending) changed.put(new JSONObject().put("id", item.id()).put("at", item.of()));
+        JSObject data = new JSObject().put("reminders", fresh).put("pending", changed)
+            .put("unsent", unsent).put("behind", behind).put("ahead", 0);
+        RemindersPlugin plugin = new RemindersPlugin() {
+            @Override public Application getContext() { return app; }
+        };
+        plugin.schedule(new PluginCall(null, "Reminders", "1", "schedule", data) {
+            @Override public void resolve() {}
+        });
+    }
+
+    private void fetch(Item... items) throws Exception {
+        JSONArray answer = new JSONArray();
+        for (Item item : items) answer.put(json(item));
+        try (ServerSocket server = serve(new int[] { 200 }, answer.toString(), new ArrayList<>())) {
+            Reminders.connect(app, "http://127.0.0.1:" + server.getLocalPort(), "token");
+            refresh();
+        }
+    }
+
+    @Test
+    public void onlyTheUnsentReminderSurvivesCompletionAndAMoveElsewhere() throws Exception {
+        Item done = item("done", 10), old = item("move", 20), later = item("move", 30), mine = item("mine", 40);
+        List<Item> stale = List.of(done, old, mine);
+        schedule(stale, false, true, mine);
+        fetch(later);
+        assertEquals(List.of(later, mine), Reminders.parse(stored()));
+        assertEquals(later.time(ZoneId.systemDefault()), alarm());
+        fetch();
+        assertEquals(List.of(mine), Reminders.parse(stored()));
+        schedule(List.of(mine), false, false);
+        fetch();
+        assertNull(alarm());
+    }
+
+    @Test
+    public void reopeningOfflineDoesNotBringBackAnOldTimeRemovedByTheServer() throws Exception {
+        Item done = item("done", 10), before = item("move", 20), after = item("move", 30);
+        List<Item> stale = List.of(done, before);
+        schedule(stale, false, false);
+        fetch(after);
+        assertEquals(List.of(after), Reminders.parse(stored()));
+        schedule(stale, true, false);
+        assertEquals(List.of(after), Reminders.parse(stored()));
+        assertEquals(after.time(ZoneId.systemDefault()), alarm());
+    }
+
+    @Test
+    public void aReminderReopenedElsewhereStaysWhenOnlyUnrelatedEditsAreUnsent() throws Exception {
+        Item call = item("call", 20);
+        schedule(List.of(call), false, false);
+        schedule(List.of(), false, true, call);
+        // The completion reached the server. Another edit is still queued.
+        schedule(List.of(), false, true);
+        fetch(call);
+        assertEquals(List.of(call), Reminders.parse(stored()));
+        schedule(List.of(), true, true);
+        assertEquals(List.of(call), Reminders.parse(stored()));
+    }
+
+    @Test
+    public void anUnrelatedUnsentEditProtectsNoAlarmsOrNotifications() throws Exception {
+        Item rang = item("rang", -1), future = item("future", 30);
+        know(rang);
+        Reminders.run(app);
+        schedule(List.of(rang, future), false, true);
+        assertEquals(List.of(rang.title()), shown());
+        fetch();
+        assertEquals(List.of(), shown());
+        assertNull(alarm());
+    }
+
+    @Test
+    public void anOfflineMoveAndCompletionWinOnlyForTheirOwnTimes() throws Exception {
+        Item old = item("call", 10), other = item("call", 20), later = item("call", 30), done = item("done", 40);
+        schedule(List.of(other, later), true, true, old, later, done);
+        fetch(old, done);
+        assertEquals(List.of(later), Reminders.parse(stored()));
+        assertEquals(Set.of(old.origin(), later.origin(), done.origin()), Reminders.store(app).getStringSet("pending", null));
+        // Undo offline. A local removal followed by Undo must not be mistaken for a server removal.
+        schedule(List.of(old, other, done), true, false);
+        assertEquals(Set.of(old, done), Set.copyOf(Reminders.parse(stored())));
+        fetch(old, other, done);
+        assertEquals(List.of(old, other, done), Reminders.parse(stored()));
+        assertTrue(Reminders.store(app).getStringSet("pending", Set.of()).isEmpty());
+    }
+
+    @Test
+    public void aPendingSnoozeAndAnAlreadyRungLocalReminderStayButTheOthersGo() throws Exception {
+        Item rang = item("rang", -1), old = item("old", -5), removed = item("removed", -2);
+        Item snooze = new Item(old.id(), minutesFromNow(55), old.title(), old.at());
+        know(rang, removed, snooze);
+        schedule(List.of(rang, old, removed), false, true, rang, old);
+        assertEquals(2, shown().size());
+        fetch();
+        assertEquals(List.of(rang.title()), shown());
+        assertEquals(List.of(snooze), Reminders.parse(stored()));
+        notifications.cancelAll();
+        fetch();
+        assertEquals(List.of(), shown());
+        assertEquals(List.of(snooze), Reminders.parse(stored()));
+    }
+
+    @Test
+    public void aSlowReplyCannotReplaceANewerHandOver() throws Exception {
+        Item newer = item("updated", 40);
+        try (ServerSocket server = serve(new int[] { 200 }, "[]", (request) -> handOver(List.of(newer), false))) {
+            Reminders.connect(app, "http://127.0.0.1:" + server.getLocalPort(), "token");
+            refresh();
+            assertEquals(List.of(newer), Reminders.parse(stored()));
+        }
+    }
+
     @Test
     public void setsOneAlarmForTheFirstReminder() {
         Item soon = item("soon", 10);
-        Reminders.handOver(app, List.of(item("later", 60), soon), false);
+        handOver(List.of(item("later", 60), soon), false);
         assertEquals(soon.time(ZoneId.systemDefault()), alarm());
         assertEquals(1, shadowOf(app.getSystemService(AlarmManager.class)).getScheduledAlarms().size());
         assertEquals(List.of(), shown());
-        Reminders.handOver(app, List.of(), false);
+        handOver(List.of(), false);
         assertNull(alarm());
     }
 
@@ -112,7 +239,7 @@ public class RemindersTest {
         assertEquals(later.time(ZoneId.systemDefault()), alarm());
 
         notifications.cancelAll();
-        Reminders.handOver(app, List.of(now, later), false);
+        handOver(List.of(now, later), false);
         new ReminderReceiver().onReceive(app, new Intent(Intent.ACTION_BOOT_COMPLETED));
         assertEquals(List.of(), shown());
         assertEquals(later.time(ZoneId.systemDefault()), alarm());
@@ -166,6 +293,85 @@ public class RemindersTest {
         assertEquals(0, stored().length());
         // It is about the time that the bullet has, not about when it was shown.
         assertEquals(now.at(), Reminders.answered(app).getJSONObject(0).getString("at"));
+    }
+
+    @Test
+    public void snoozingADayLateStillRingsUnlessCompletedOrMoved() throws Exception {
+        Item call = item("call", -25 * 60);
+        know(call);
+        Reminders.run(app);
+        press("In an hour");
+        Long snooze = alarm();
+        assertNotNull(snooze);
+        handOver(List.of(call), false);
+        Reminders.fetched(app, List.of(call), Reminders.request(app));
+        assertEquals(snooze, alarm());
+        assertEquals(List.of(), shown());
+        Reminders.fetched(app, List.of(), Reminders.request(app));
+        assertNull(alarm());
+
+        Item later = item("call", 180);
+        know(new Item(call.id(), minutesFromNow(60), call.title(), call.at()));
+        handOver(List.of(later), false);
+        assertEquals(later.time(ZoneId.systemDefault()), alarm());
+        assertEquals(List.of(later.id()), ids());
+
+        // When the alarm and the refresh come together the snooze still rings, just once.
+        know(new Item(call.id(), minutesFromNow(-1), call.title(), call.at()));
+        Reminders.fetched(app, List.of(call), Reminders.request(app));
+        assertEquals(List.of(call.title()), shown());
+        assertNull(alarm());
+        handOver(List.of(call), false);
+        assertEquals(List.of(call.title()), shown());
+        Reminders.fetched(app, List.of(), Reminders.request(app));
+        assertEquals(List.of(), shown());
+    }
+
+    @Test
+    public void aCompletedReminderDisappearsFromThePhoneButTheOthersStay() throws Exception {
+        Item call = item("call", -1), tea = item("tea", -2);
+        know(call, tea);
+        Reminders.run(app);
+        assertEquals(2, shown().size());
+        assertEquals(0, stored().length());
+        Reminders.fetched(app, List.of(tea), Reminders.request(app));
+        assertEquals(List.of(tea.title()), shown());
+        handOver(List.of(), false);
+        assertEquals(List.of(), shown());
+    }
+
+    @Test
+    public void aMovedReminderLeavesNoOldNotificationEvenWhenItRangEarly() throws Exception {
+        Item tea = ringEarly();
+        Item later = item(tea.id(), 180);
+        handOver(List.of(later), false);
+        assertEquals(List.of(), shown());
+        assertEquals(Long.valueOf(later.time(ZoneId.systemDefault()) - 10 * 60_000), alarm());
+    }
+
+    @Test
+    public void dismissesAReminderFromBeforeAnUpgradeButNotTheSignInNotice() {
+        Reminders.connect(app, "http://127.0.0.1", "old");
+        Reminders.signedOut(app, "old");
+        Item tea = item("tea", -1);
+        notifications.notify(tea.number(), new Notification.Builder(app, "reminders")
+            .setSmallIcon(R.drawable.ic_reminder).setContentTitle(tea.title()).setCategory(Notification.CATEGORY_REMINDER).build());
+        handOver(List.of(), true);
+        assertEquals(2, shown().size());
+        handOver(List.of(), false);
+        assertEquals(List.of("Swanflowy is signed out"), shown());
+    }
+
+    @Test
+    public void anAppThatIsBehindDoesNotDismissAnUnfamiliarNotification() throws Exception {
+        Item tea = item("tea", -1);
+        know(tea);
+        Reminders.run(app);
+        handOver(List.of(), true);
+        assertEquals(List.of(tea.title()), shown());
+        handOver(List.of(tea), false);
+        handOver(List.of(), true);
+        assertEquals(List.of(), shown());
     }
 
     @Test
@@ -254,36 +460,36 @@ public class RemindersTest {
     public void keepsWhatWasFetchedWhileTheAppIsBehind() throws Exception {
         Item mine = item("mine", 30), theirs = item("theirs", 20);
         String both = "[" + json(mine) + "," + json(theirs) + "]";
-        Reminders.handOver(app, List.of(mine), false);
+        handOver(List.of(mine), false);
         try (ServerSocket server = serve(new int[] { 200 }, both, new ArrayList<>())) {
             Reminders.store(app).edit().putString("url", "http://127.0.0.1:" + server.getLocalPort()).commit();
             refresh();
 
             // The app opens without a connection, and only knows its own.
-            Reminders.handOver(app, List.of(mine), true);
+            handOver(List.of(mine), true);
             assertEquals(List.of("mine", "theirs"), ids());
             assertEquals(theirs.time(ZoneId.systemDefault()), alarm());
 
             // What is completed in it does not come back, also when the server still has it.
-            Reminders.handOver(app, List.of(), true);
+            handOver(List.of(), true);
             assertEquals(List.of("theirs"), ids());
             refresh();
-            Reminders.handOver(app, List.of(), true);
+            handOver(List.of(), true);
             assertEquals(List.of("theirs"), ids());
         }
         // One that was snoozed is still the same one.
         Item snoozed = new Item("theirs", minutesFromNow(60), "Title of theirs", theirs.at());
         know(snoozed);
-        Reminders.handOver(app, List.of(), true);
+        handOver(List.of(), true);
         assertEquals(List.of("theirs"), ids());
 
         // As soon as the app has heard from the server, it knows better.
-        Reminders.handOver(app, List.of(theirs), false);
+        handOver(List.of(theirs), false);
         assertEquals(2, stored().length());
-        Reminders.handOver(app, List.of(), true);
+        handOver(List.of(), true);
         assertEquals(List.of(), ids());
         know(theirs);
-        Reminders.handOver(app, List.of(mine), false);
+        handOver(List.of(mine), false);
         assertEquals(List.of("mine"), ids());
     }
 
@@ -291,20 +497,20 @@ public class RemindersTest {
     public void whatWasCompletedInTheAppDoesNotComeBackBeforeItIsSent() throws Exception {
         Item mine = item("mine", 30), theirs = item("theirs", 20);
         String both = "[" + json(mine) + "," + json(theirs) + "]";
-        Reminders.handOver(app, List.of(mine), false);
+        handOver(List.of(mine), false);
         try (ServerSocket server = serve(new int[] { 200 }, both, new ArrayList<>())) {
             Reminders.store(app).edit().putString("url", "http://127.0.0.1:" + server.getLocalPort()).putBoolean("unsent", true).commit();
-            Reminders.handOver(app, List.of(), false);
+            handOver(List.of(), false);
             refresh();
             assertEquals(List.of("theirs"), ids());
 
             // Undone in the app, it is a reminder like before.
-            Reminders.handOver(app, List.of(mine), false);
+            handOver(List.of(mine), false);
             refresh();
             assertEquals(List.of("mine", "theirs"), ids());
 
             // Once everything is sent, the server is right.
-            Reminders.handOver(app, List.of(), false);
+            handOver(List.of(), false);
             Reminders.store(app).edit().putBoolean("unsent", false).commit();
             refresh();
             assertEquals(List.of("mine", "theirs"), ids());
@@ -322,11 +528,11 @@ public class RemindersTest {
             assertEquals(2, stored().length());
 
             // The app opens without a connection and does not know it.
-            Reminders.handOver(app, List.of(), true);
+            handOver(List.of(), true);
             assertEquals(Long.valueOf(time - 10 * 60_000), alarm());
             assertEquals(List.of("theirs", "theirs"), ids());
             Reminders.store(app).edit().putInt("ahead", 0).commit();
-            Reminders.handOver(app, List.of(), true);
+            handOver(List.of(), true);
             assertEquals(Long.valueOf(time), alarm());
             assertEquals(List.of("theirs"), ids());
         }
@@ -375,11 +581,11 @@ public class RemindersTest {
         assertNull(alarm());
         assertEquals(tea.at(), Reminders.answered(app).getJSONObject(0).getString("at"));
         // The app opens, and hands over its list before it has heard of that.
-        Reminders.handOver(app, List.of(tea, item("other", 30)), false);
+        handOver(List.of(tea, item("other", 30)), false);
         assertEquals(List.of("other", "other"), ids());
         // It was opened again in the app.
         Reminders.arrived(app, Reminders.answered(app));
-        Reminders.handOver(app, List.of(tea), false);
+        handOver(List.of(tea), false);
         assertEquals(List.of("tea"), ids());
     }
 
@@ -421,6 +627,10 @@ public class RemindersTest {
 
     /** Gives everyone who asks the same answer, until it is closed. */
     private static ServerSocket serve(int[] status, String json, List<String> asked) throws IOException {
+        return serve(status, json, asked::add);
+    }
+
+    private static ServerSocket serve(int[] status, String json, Consumer<String> asked) throws IOException {
         ServerSocket server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress());
         new Thread(() -> {
             try {
@@ -432,14 +642,14 @@ public class RemindersTest {
         return server;
     }
 
-    private static void answer(Socket socket, int status, String json, List<String> asked) throws IOException {
+    private static void answer(Socket socket, int status, String json, Consumer<String> asked) throws IOException {
         try (socket) {
             BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
             List<String> lines = new ArrayList<>();
             for (String line; !(line = in.readLine()).isEmpty(); ) {
                 if (line.matches("(GET|POST|Authorization:|X-Swanflowy:) .*")) lines.add(line);
             }
-            asked.add(String.join(", ", lines));
+            asked.accept(String.join(", ", lines));
             byte[] body = json.getBytes(StandardCharsets.UTF_8);
             String head = "HTTP/1.1 " + status + " x\r\nConnection: close\r\nContent-Length: " + body.length + "\r\n\r\n";
             socket.getOutputStream().write(head.getBytes(StandardCharsets.UTF_8));

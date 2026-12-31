@@ -15,7 +15,11 @@ import java.util.List;
 import java.util.UUID;
 
 /** Something to add that comes from outside the app: a button on the home screen, or another app that shares. */
-record Incoming(String as, boolean voice, String text, List<Uri> streams) {
+record Incoming(String as, boolean voice, String text, List<Uri> streams, int fileCount) {
+
+    Incoming(String as, boolean voice, String text, List<Uri> streams) {
+        this(as, voice, text, streams, streams.size());
+    }
 
     static final String ADD = "app.swanflowy.ADD";
 
@@ -44,15 +48,16 @@ record Incoming(String as, boolean voice, String text, List<Uri> streams) {
                     ArrayList<Uri> several = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
                     if (several != null) streams.addAll(several);
                 }
-                // Another app must not be able to make this one share its own files.
+                // Count rejected files too, but never let another app share this one's own files.
+                int fileCount = streams.size();
                 streams.removeIf((u) -> u == null || !ContentResolver.SCHEME_CONTENT.equals(u.getScheme())
                     || (u.getAuthority() != null && u.getAuthority().substring(u.getAuthority().lastIndexOf('@') + 1).startsWith(ownPackage)));
                 CharSequence body = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
                 String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
                 String text = body == null ? "" : body.toString().strip();
                 if (subject != null && !subject.isBlank() && !text.contains(subject.strip())) text = (subject.strip() + "\n" + text).strip();
-                if (text.isEmpty() && streams.isEmpty()) return null;
-                return new Incoming("note", false, text, streams);
+                if (text.isEmpty() && fileCount == 0) return null;
+                return new Incoming("note", false, text, streams, fileCount);
             }
             default -> {
                 return null;
@@ -71,9 +76,12 @@ record Incoming(String as, boolean voice, String text, List<Uri> streams) {
         ContentResolver resolver = context.getContentResolver();
         for (Uri uri : streams) {
             File file = new File(folder, UUID.randomUUID().toString());
-            try (InputStream in = resolver.openInputStream(uri)) {
-                if (in == null) continue;
-                Files.copy(in, file.toPath());
+            try {
+                // Closing the stream can still fail. Only offer the copy once it has closed.
+                try (InputStream in = resolver.openInputStream(uri)) {
+                    if (in == null) continue;
+                    Files.copy(in, file.toPath());
+                }
                 String type = resolver.getType(uri);
                 out.add(new Copy(file.getAbsolutePath(), nameOf(resolver, uri), type == null ? "" : type));
             } catch (IOException | RuntimeException e) {

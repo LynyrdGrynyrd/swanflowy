@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as fc from 'fast-check';
 import {
-  addressesIn, compareTexts, create, dateInside, datesIn, describeDate, finish, formatDate, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, linksWritten, mirror, nodeLink, oneLine, Outline, ordersBetween, orderBetween, parseInline,
+  addressesIn, compareTexts, create, dateInside, datesIn, DAY, describeDate, finish, formatDate, fromOpml, fromText, IDEAS, insertTrees, joinDue, layout, link, linkedId, linksWritten, mirror, nodeLink, oneLine, Outline, ordersBetween, orderBetween, parseInline,
   parseDue, parseQuery, parseWhen, plainText, quoteDates, relink, remindersAround, remindersIn, respelling, ringsOf, ROOT, search, searching, searchLink, searchOf, setDayFirst, splitDue, tagsIn, toOpml, toText, findBullets, indexing, remove, type Tree,
 } from '../src/index.ts';
 import { MemoryServer, settle } from './memory-server.ts';
@@ -69,6 +69,13 @@ describe('markup', () => {
     const list = remindersAround([at('2026-12-26 09:00'), ...past, at('2026-12-24 08:00'), at('2026-12-24 12:00'), at('2026-12-23 08:00')], new Date(2026, 11, 24, 9));
     expect(list).toHaveLength(52);
     expect(list.slice(-3).map((r) => r.title)).toEqual(['2026-12-24 08:00', '2026-12-24 12:00', '2026-12-26 09:00']);
+  });
+  it('keeps the original time of a reminder snoozed a day late, while Android can still show it', () => {
+    const call = { id: 'call', at: '2026-12-25 09:00', title: 'Call' };
+    const earlier = { ...call, at: '2026-12-19 09:00' };
+    const now = new Date(2026, 11, 26, 10, 5);
+    expect(remindersAround([earlier, call], now)).toEqual([call]);
+    expect(remindersAround([earlier, call], now, DAY)).toEqual([]);
   });
   it('rings some minutes earlier as well, also over midnight, and once in each minute', () => {
     const at = (at: string, id = 'x') => ({ id, at, title: 'Tea' });

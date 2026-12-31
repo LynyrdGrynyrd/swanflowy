@@ -25,6 +25,7 @@ export interface CaptureRequest {
   today?: boolean;
   text?: string;
   files?: File[];
+  unreadable?: number;
   /** The question of the journal that this answers. */
   answers?: Pick<CheckIn, 'key' | 'question'>;
   /** Start listening right away. */
@@ -73,6 +74,7 @@ export interface UiState {
   /** When it began, while the day is being closed. That says which day it is, also after midnight. */
   closing: Date | null;
   capture: CaptureRequest | null;
+  shares: CaptureRequest[];
   /** Back and Escape both wait until the files are on this device. */
   savingCapture?: CaptureRequest;
   /** The picture that is shown on the whole screen. */
@@ -111,7 +113,7 @@ export const UNSELECTED = { selection: null, picked: null } satisfies Partial<Ui
 
 export const ui = createStore<UiState>({
   ...CLOSED, ...UNSELECTED, page: 'outline', root: ROOT, query: '', from: ROOT, showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
-  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, quiet: false, capture: null, closing: null, editing: null, toast: null, part: '', tick: 0, refocus: 0,
+  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, quiet: false, capture: null, shares: [], closing: null, editing: null, toast: null, part: '', tick: 0, refocus: 0,
 });
 
 /** The box on top, if one is open. Keys are for that one then, and not for the bullets behind it. */
@@ -122,8 +124,8 @@ export function openBox(): keyof typeof CLOSED | 'capture' | 'closing' | null {
 
 export function closeBox() {
   const box = openBox();
-  if (box === 'capture' && ui.get().savingCapture === ui.get().capture) return;
-  if (box) ui.set({ [box]: box === 'capture' || box === 'closing' ? null : CLOSED[box] });
+  if (box === 'capture') return closeCapture();
+  if (box) ui.set({ [box]: box === 'closing' ? null : CLOSED[box] });
 }
 
 export const redraw = () => ui.set({ tick: ui.get().tick + 1 });
@@ -195,5 +197,19 @@ export function captureKey(request = captureFor(ui.get())) {
 
 /** Opens the quick box, set up for the page it is opened from. */
 export function openCapture(request?: CaptureRequest) {
-  ui.set({ ...CLOSED, capture: { n: ++captures, ...(request ?? captureFor(ui.get())) } });
+  const state = ui.get();
+  const next = { n: ++captures, ...(request ?? captureFor(state)) };
+  if (state.capture) {
+    // A shortcut can bring the open box forward. A share brings words or files of its own.
+    if (next.text !== undefined || next.files) ui.set({ shares: [...state.shares, next] });
+    return;
+  }
+  ui.set({ ...CLOSED, capture: next });
+}
+
+export function closeCapture() {
+  const { capture, savingCapture, shares } = ui.get();
+  if (!capture || savingCapture === capture) return;
+  const [next, ...rest] = shares;
+  ui.set({ capture: next ?? null, shares: rest });
 }

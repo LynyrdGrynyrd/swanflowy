@@ -2,7 +2,7 @@ import { registerPlugin } from '@capacitor/core';
 import { DAY, describeTime, finishReminder, formatDate, parseDate, remindersAround, remindersIn, ringsOf, type Answered, type PushStatus, type Reminder, type Ring } from '@swanflowy/core';
 import { reveal } from './address.ts';
 import { isNative } from './data/api.ts';
-import { api, onSynced, outline, sync } from './data/engine.ts';
+import { api, disk, onSynced, outline, sync } from './data/engine.ts';
 import { save, saved, toast, ui } from './ui.ts';
 
 export type Permission = 'unknown' | 'granted' | 'inexact' | 'ask' | 'denied' | 'unavailable';
@@ -10,10 +10,11 @@ export type Permission = 'unknown' | 'granted' | 'inexact' | 'ask' | 'denied' | 
 /** Our own Android code (see android/app/src/main/java). It keeps working while the app is closed. */
 interface RemindersPlugin {
   /**
-   * `unsent`: the server does not have all of these yet. `behind`: the server may have more, which the closed app fetched.
+   * `unsent`: some edits are still waiting. `pending`: the specific times they add or remove.
+   * `behind`: the server may have more, which the closed app fetched.
    * `ahead`: see `minutesAhead`. Android adds those itself, also for what it fetches.
    */
-  schedule(options: { reminders: Reminder[]; unsent: boolean; behind: boolean; ahead: number }): Promise<void>;
+  schedule(options: { reminders: Reminder[]; pending: Pick<Reminder, 'id' | 'at'>[]; unsent: boolean; behind: boolean; ahead: number }): Promise<void>;
   /** What was marked as done on a notification and has not arrived yet. */
   answered(): Promise<{ done: Answered[] }>;
   arrived(options: { done: Answered[] }): Promise<void>;
@@ -26,7 +27,8 @@ interface RemindersPlugin {
 }
 const plugin = registerPlugin<RemindersPlugin>('Reminders');
 
-const upcoming = (): Reminder[] => remindersAround([...outline.walkMarked()].filter((n) => n.done === null && !n.mirrorOf).flatMap(remindersIn));
+const upcoming = (history?: number): Reminder[] =>
+  remindersAround([...outline.walkMarked()].filter((n) => n.done === null && !n.mirrorOf).flatMap(remindersIn), new Date(), history);
 
 /**
  * What keeps this device from the reminders that there are, unless its owner said not to want them here. Goes by the last
@@ -35,7 +37,7 @@ const upcoming = (): Reminder[] => remindersAround([...outline.walkMarked()].fil
 export function reminderProblem(): 'ask' | 'denied' | null {
   if (saved('reminders') === 'no') return null;
   const state = isNative ? saved('permission') : browserPermission();
-  return (state === 'ask' || state === 'denied') && upcoming().length ? state : null;
+  return (state === 'ask' || state === 'denied') && upcoming(DAY).length ? state : null;
 }
 export const declineReminders = () => save('reminders', 'no');
 
@@ -62,14 +64,15 @@ let isCurrent = false;
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function plan() {
-  const list = upcoming();
+  const list = upcoming(isNative ? undefined : DAY);
   const ahead = minutesAhead();
   if (list.length) void offer();
   if (isNative) {
     // A sync can finish just before the phone learns that it was signed out.
     const { state } = sync.get();
     const behind = state === 'signed-out' || (state !== 'local' && !isCurrent);
-    void plugin.schedule({ reminders: list, unsent: outline.pendingCount > 0, behind, ahead }).catch(console.error);
+    const pending = state === 'local' ? [] : outline.pendingReminders();
+    void plugin.schedule({ reminders: list, pending, unsent: outline.pendingCount > 0, behind, ahead }).catch(console.error);
     return;
   }
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
@@ -133,33 +136,55 @@ async function subscribe(about: object) {
 
 export function startReminders() {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    plan();
+  };
   const soon = () => {
     clearTimeout(timer);
-    timer = setTimeout(plan, 1500);
+    timer = setTimeout(flush, 1500);
   };
   outline.subscribe(soon);
   plan();
   if (isNative) {
-    onSynced(() => { isCurrent = true; });
+    onSynced(() => {
+      const first = !isCurrent;
+      isCurrent = true;
+      // A sync can finish while the alarm list is waiting on a suspended timer.
+      if (document.visibilityState === 'hidden') flush();
+      else if (first && !timer) soon();
+    });
     const tell = () => void plugin.connect({ url: api.url, token: api.token ?? '' }).catch(console.error);
     let known = api;
     sync.subscribe(() => {
       if (api === known) return;
       known = api;
+      // Protect reminders made on this phone before the first background fetch can replace them.
+      isCurrent = false;
+      flush();
       tell();
     });
     tell();
     void plugin.addListener('opened', ({ id }) => reveal(id));
     const catchUp = () => void plugin.answered().then(async ({ done }) => {
-      // The others are about something that the closed app fetched. They wait until it is here too.
-      const known = done.filter((d) => outline.get(d.id));
+      // The closed app can fetch a new time for a familiar bullet before this page learns of it.
+      const { state } = sync.get();
+      const current = state === 'local' || (state === 'synced' && isCurrent);
+      const known = done.filter((d) => {
+        const node = outline.get(d.id);
+        return node && (current || (!outline.isDeleted(d.id) && remindersIn(node).some((r) => r.at === d.at)));
+      });
       for (const d of known) outline.run(finishReminder(outline, d, new Date(d.time)), { undo: false });
-      if (known.length) await plugin.arrived({ done: known });
+      // If saving fails, the phone still has the answer for the next start.
+      if (known.length && await disk.editsSaved()) await plugin.arrived({ done: known });
     }).catch(console.error);
     catchUp();
     // Also when only the notifications were in front of it.
     addEventListener('focus', catchUp);
     document.addEventListener('visibilitychange', () => {
+      // Android can suspend the page before its last edit reaches the alarm list.
+      if (document.visibilityState === 'hidden' && timer) flush();
       isCurrent = false;
       if (document.visibilityState === 'visible') catchUp();
     });

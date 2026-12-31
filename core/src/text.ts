@@ -339,11 +339,12 @@ export function ringsOf(reminders: Reminder[], ahead: number): Ring[] {
 }
 
 /**
- * The reminders that a device has to know, the first one first. With those of the last day: Android may deliver its alarm
- * late, and a laptop may have been asleep. However many of those there are, they don't take the place of what is to come.
+ * The reminders that a device has to know, the first one first. Android can show a reminder up to a week late
+ * (Agenda.due) and needs its original time to tell a snooze from a completed task. A sleeping browser looks back a day.
+ * However many have passed, they don't take the place of what is to come.
  */
-export function remindersAround(all: Reminder[], now = new Date()): Reminder[] {
-  const [from, to] = [now.getTime() - DAY, now.getTime()].map((t) => formatDate(new Date(t), true)) as [string, string];
+export function remindersAround(all: Reminder[], now = new Date(), history = 7 * DAY): Reminder[] {
+  const [from, to] = [now.getTime() - history, now.getTime()].map((t) => formatDate(new Date(t), true)) as [string, string];
   const sorted = all.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : 1));
   return [...sorted.filter((r) => r.at > from && r.at <= to).slice(-50), ...sorted.filter((r) => r.at > to).slice(0, 150)];
 }

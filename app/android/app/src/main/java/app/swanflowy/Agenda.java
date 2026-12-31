@@ -40,7 +40,11 @@ final class Agenda {
 
         /** Of its notification. The one at its time takes the place of the early one. */
         int number() {
-            return origin().hashCode();
+            return numberOf(origin());
+        }
+
+        static int numberOf(String origin) {
+            return origin.hashCode();
         }
 
         boolean isEarly() {

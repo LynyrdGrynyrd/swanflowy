@@ -1,7 +1,6 @@
 package app.swanflowy;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.work.Constraints;
@@ -58,17 +57,11 @@ public class RefreshWorker extends Worker {
     @NonNull
     @Override
     public Result doWork() {
-        SharedPreferences store = Reminders.store(getApplicationContext());
-        String url = store.getString("url", "");
-        if (url.isEmpty()) return Result.success();
+        Reminders.Request request = Reminders.request(getApplicationContext());
+        if (request.url().isEmpty()) return Result.success();
         try {
-            JSONArray done = Reminders.answered(getApplicationContext());
-            JSONArray answer = fetch(url + "/api/reminders", store.getString("token", ""), done);
-            if (answer == null) return Result.success();
-            boolean unsent = store.getBoolean("unsent", false);
-            // What was done may be about a bullet that the server does not have yet, so the app has to look at it as well.
-            if (!unsent) Reminders.arrived(getApplicationContext(), done);
-            Reminders.fetched(getApplicationContext(), Reminders.parse(answer), unsent);
+            JSONArray answer = fetch(request.url() + "/api/reminders", request.token(), request.done());
+            if (answer != null) Reminders.fetched(getApplicationContext(), Reminders.parse(answer), request);
         } catch (IOException | JSONException e) {
             Log.i("Swanflowy", "The server could not be reached for reminders: " + e.getMessage());
         }

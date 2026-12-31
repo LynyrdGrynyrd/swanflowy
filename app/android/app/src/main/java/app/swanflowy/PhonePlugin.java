@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.StatusBarManager;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.Icon;
 import android.os.Build;
@@ -47,14 +48,18 @@ public class PhonePlugin extends Plugin {
         if (incoming == null) return;
         // Once is enough, also when Android makes the screen anew.
         intent.setAction(Intent.ACTION_MAIN);
-        lock().whenOpen(() -> getBridge().execute(() -> {
-            JSArray files = new JSArray();
-            for (Incoming.Copy c : Incoming.copy(getContext(), incoming.streams())) {
-                files.put(new JSObject().put("path", c.path()).put("name", c.name()).put("type", c.type()));
-            }
-            JSObject add = new JSObject().put("as", incoming.as()).put("voice", incoming.voice()).put("text", incoming.text()).put("files", files);
-            notifyListeners("add", add, true);
-        }));
+        lock().whenOpen(() -> getBridge().execute(() -> notifyListeners("add", addition(getContext(), incoming), true)));
+    }
+
+    static JSObject addition(Context context, Incoming incoming) {
+        JSArray files = new JSArray();
+        for (Incoming.Copy c : Incoming.copy(context, incoming.streams())) {
+            files.put(new JSObject().put("path", c.path()).put("name", c.name()).put("type", c.type()));
+        }
+        JSObject add = new JSObject().put("as", incoming.as()).put("voice", incoming.voice()).put("text", incoming.text()).put("files", files);
+        int unreadable = incoming.fileCount() - files.length();
+        if (unreadable > 0) add.put("unreadable", unreadable);
+        return add;
     }
 
     // ---- the lock --------------------------------------------------------------------
