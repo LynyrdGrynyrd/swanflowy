@@ -125,4 +125,18 @@ test('an evening check-in gives Quick add the question and takes focus back on E
   await expect(field).toHaveAccessibleDescription(question);
   await app.keyboard.press('Escape');
   await expect(ask).toBeFocused();
+
+  // An update to the sync status can redraw the step in the frame when Quick add closes.
+  await ask.press('Enter');
+  await expect(field).toBeFocused();
+  await field.evaluate((el) => {
+    const observer = new MutationObserver(() => {
+      if (el.isConnected) return;
+      observer.disconnect();
+      dispatchEvent(new Event('offline'));
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  await app.keyboard.press('Escape');
+  await expect(ask).toBeFocused();
 });
