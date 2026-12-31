@@ -1,10 +1,23 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { describeMoment, newId } from '@swanflowy/core';
+import { describeMoment, newId, NOTES } from '@swanflowy/core';
 import { isForm, type Draft, type forms, type Writing } from '../data/drafts.ts';
 import { localDrafts } from '../data/engine.ts';
 import { useStore } from '../store.ts';
 import { captureKey, fail, openCapture, toast, ui, type CaptureRequest } from '../ui.ts';
 import { useDraftWarning } from '../Veil.tsx';
+
+// Notes now opens the same Quick add as the old Home. It also owns older Notes drafts
+// and entries explicitly moved to Notes. They must never turn up in Inbox.
+function alternateKey(key: string) {
+  const { page, root } = ui.get();
+  if (page === 'outline' && root === NOTES && key === captureKey({ as: 'todo' })) return captureKey({ as: 'note', to: NOTES });
+  return undefined;
+}
+
+function reopensHere(key: string) {
+  const here = captureKey();
+  return key === here || key === alternateKey(here);
+}
 
 /** Starting a bullet does not recover a Quick add draft. Show the way back without revealing its words. */
 export function DraftReminder() {
@@ -15,9 +28,11 @@ export function DraftReminder() {
     if (!session || open) return;
     let live = true;
     const key = captureKey();
+    const alternate = alternateKey(key);
     const check = async () => {
-      const here = [...localDrafts.here.values()].some((item) => item.session === session && (item.origin === key || item.draft.key === key));
-      const found = here || (await localDrafts.available(key)).length > 0;
+      const here = [...localDrafts.here.values()].some((item) => item.session === session && (
+        item.origin === key || item.draft.key === key || item.origin === alternate || item.draft.key === alternate));
+      const found = here || (await localDrafts.available(key, alternate)).length > 0;
       if (live) setAvailable(found ? session : '');
     };
     const refresh = () => void check().catch(() => { if (live) setAvailable(''); });
@@ -55,11 +70,14 @@ export function useWriting(origin: string, initial: Writing, focus: () => void,
   // A copy deleted in another tab stays deleted until the next edit.
   const [{ draft: value, session: writing }, setValue] = useState<{ draft: Draft; session: string }>(() => {
     const drafts = external ? [] : [...localDrafts.here.values()];
-    const here = drafts.findLast((item) => item.origin === origin) ?? drafts.findLast((item) => item.draft.key === origin);
+    const alternate = alternateKey(origin);
+    const here = drafts.findLast((item) => item.origin === origin || item.origin === alternate)
+      ?? drafts.findLast((item) => item.draft.key === origin || item.draft.key === alternate);
     return here || { draft: { ...initial, key: origin, id: newId(), owner: localDrafts.owner, attached: false, at: 0 }, session: '' };
   });
   // Remember where the box opened only in this tab. On disk the draft belongs to its chosen place.
   const key = moved ? captureKey(moved) : value.key;
+  const alternate = alternateKey(key);
   const to = moved?.to ?? value.to;
   const update = (patch: Partial<Writing>) => setValue(({ draft }) => ({
     draft: { ...draft, ...patch, at: Date.now() }, session,
@@ -109,11 +127,11 @@ export function useWriting(origin: string, initial: Writing, focus: () => void,
     setOffer(undefined);
     if (!active || occupied || files) return;
     let live = true;
-    void localDrafts.available(key).then(([first]) => {
+    void localDrafts.available(key, alternate).then(([first]) => {
       if (live) setOffer(first);
     }, () => { if (live) setProblem(true); });
     return () => { live = false; };
-  }, [key, session, active, occupied, files]);
+  }, [key, alternate, session, active, occupied, files]);
 
   const latest = useRef(value);
   latest.current = value;
@@ -156,7 +174,7 @@ export function useWriting(origin: string, initial: Writing, focus: () => void,
     : hasText ? <div className="draft-recovery">
         <span id={label}>{missing ? 'Choose the files again.' : committed ? 'Draft saved on this device.' :
           writing === session ? 'Saving draft…' : 'Edit to save this draft on this device.'}
-          {committed && !missing && key === captureKey() && ' Reopen Quick add here to continue.'}
+          {committed && !missing && reopensHere(key) && ' Reopen Quick add here to continue.'}
           {committed && files && ' Choose the files again after reopening.'}</span>
         <button type="button" aria-describedby={label} onClick={discard}>Discard draft</button>
       </div> : null;

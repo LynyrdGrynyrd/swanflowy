@@ -120,14 +120,14 @@ test('quick add says which date it understood once the typing is over, and at on
     return all;
   });
   await phone.keyboard.type('Call Ana tomorrow 9am p1', { delay: 20 });
-  await expect(region).toHaveText('Priority 1, Tomorrow 9:00 AM');
+  await expect(region).toHaveText('Priority 1, Tomorrow 9:00 AM. Draft saved here.');
   await phone.keyboard.press('Enter');
   await expect(region).toHaveText('Added to Inbox, for tomorrow 9:00 AM');
   await phone.keyboard.type('Milk');
   await phone.keyboard.press('Enter');
   await expect(region).toHaveText('Added to Inbox');
   // Nothing in the middle of a word, and the same message again for the next one.
-  expect(await said.jsonValue()).toEqual(['Priority 1, Tomorrow 9:00 AM', 'Added to Inbox, for tomorrow 9:00 AM', '', 'Added to Inbox']);
+  expect(await said.jsonValue()).toEqual(['Priority 1, Tomorrow 9:00 AM. Draft saved here.', 'Added to Inbox, for tomorrow 9:00 AM', '', 'Added to Inbox']);
   const close = box(phone).getByRole('button', { name: 'Close', exact: true });
   await expect(close).toBeInViewport({ ratio: 1 });
   await close.tap();

@@ -57,7 +57,7 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   await box.getByRole('button', { name: 'Stop' }).click();
   await expect(box.getByRole('textbox')).toHaveValue('Call Ana tomorrow at 9');
   await expect(box.locator('.chips')).toContainText('Tomorrow 9:00');
-  await expect(box.getByRole('status')).toHaveText('Tomorrow 9:00 AM');
+  await expect(box.getByRole('status')).toHaveText('Tomorrow 9:00 AM. Draft saved here.');
   expect(service.heard[0]).toBeGreaterThan(1000);
 
   // Adding while still speaking takes along what is being said.
