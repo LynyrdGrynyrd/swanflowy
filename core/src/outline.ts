@@ -103,6 +103,7 @@ export class Outline {
   private previews = new Map<string, Draft & { t: 'create' }>();
   private undoStack: UndoEntry[] = [];
   private redoStack: UndoEntry[] = [];
+  private group?: { first?: UndoEntry };
   private lastTs = 0;
   private lastN = 0;
   private lastEntry: Pending | null = null;
@@ -408,12 +409,20 @@ export class Outline {
     });
   }
 
+  /** Undo synchronous edits together when a command needs to read the result of its first edit. */
+  oneUndo(act: () => void) {
+    if (this.group) return act();
+    this.group = {};
+    try { act(); } finally { this.group = undefined; }
+  }
+
   private remember(drafts: Draft[], inverse: Draft[], isTyping = false, focus: unknown = null) {
     this.redoStack = [];
     const now = this.now();
     const first = drafts[0]!;
+    const group = this.group;
     const typing =
-      isTyping && drafts.length === 1 && first.t === 'text'
+      !group && isTyping && drafts.length === 1 && first.t === 'text'
         ? { id: first.id, field: first.f, since: now, last: now }
         : undefined;
     const top = this.undoStack.at(-1);
@@ -429,7 +438,14 @@ export class Outline {
     }
     const blanks = drafts.filter((d) => d.t === 'create' && isReplacement(d.id));
     const replacements = blanks.length ? new Set(blanks.map((d) => d.id)) : undefined;
-    this.undoStack.push({ drafts: inverse, focus: focus ?? this.focusProbe(), typing, replacements });
+    if (group?.first) {
+      group.first.drafts = inverse.concat(group.first.drafts);
+      if (replacements) group.first.replacements = new Set([...(group.first.replacements ?? []), ...replacements]);
+      return;
+    }
+    const entry = { drafts: inverse, focus: focus ?? this.focusProbe(), typing, replacements };
+    if (group) group.first = entry;
+    this.undoStack.push(entry);
     if (this.undoStack.length > 500) this.undoStack.shift();
   }
 

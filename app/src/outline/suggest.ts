@@ -68,7 +68,7 @@ export function updateSuggest(spot: Spot | null) {
   /** What the list has in it after this. */
   let shown: Suggestion[];
   let m: RegExpMatchArray | null;
-  // After a tag that is already complete, Enter starts a new bullet; it must not pick a longer tag.
+  // After a complete tag or a bare slash, Enter starts a bullet unless an arrow chose a suggestion.
   let complete = false;
 
   if ((m = before.match(/\[\[([^[\]]*)$/)) || (m = before.match(/\(\(([^()]*)$/))) {
@@ -116,8 +116,9 @@ export function updateSuggest(spot: Spot | null) {
     complete = counts.get(typed)! > 1;
     items = matchingTags(typed, counts).map(([tag, n]) => ({ label: tag, detail: String(n), pick: put(at - typed.length, tag) }));
   // Before the dates, which can have spaces in them: "@every friday 9am /priority".
-  } else if (field === 'text' && (m = before.match(/(?:^|\s)\/([a-z0-9 -]{0,16})$/i))) {
+  } else if (field === 'text' && (m = before.match(/(?:^|\s)\/(?!\s)([a-z0-9 -]{0,16})$/i))) {
     const typed = m[1]!.toLowerCase();
+    complete = !typed;
     const from = at - typed.length - 1;
     items = commandsFor([row])
       .filter((c) => !c.current)
@@ -126,11 +127,12 @@ export function updateSuggest(spot: Spot | null) {
       .slice(0, typed ? 8 : 30)
       .map((c) => ({
         label: c.label, icon: c.icon, detail: matchMedia('(pointer: coarse)').matches ? undefined : c.keys,
-        pick: () => {
-          run([{ t: 'text', id: row.cid, f: 'text', base: text, v: (text.slice(0, from) + text.slice(at)).trimEnd() }], { id: row.id, key: row.key, at: from });
+        pick: () => outline.oneUndo(() => {
+          const v = (text.slice(0, from) + text.slice(at)).trimEnd();
+          if (!run([{ t: 'text', id: row.cid, f: 'text', base: text, v }], { id: row.id, key: row.key, at: from })) return;
           c.run([row]);
           if (c.strip || QUIET.includes(c.id)) say(c.label);
-        },
+        }),
       }));
   } else if ((m = before.match(/(?:^|[\s(])@([^\s@][^@]{0,40}|)$/))) {
     const typed = m[1]!;

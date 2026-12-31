@@ -991,6 +991,33 @@ test('complete, and hide what is completed', async ({ app }) => {
   `);
 });
 
+for (const line of ['Keep it / remove', 'Call mum yes / no', 'Gate 3 /']) {
+  test(`a slash stays in the sentence on Enter: ${line}`, async ({ app }) => {
+    await write(app, line);
+    await app.keyboard.press('Enter');
+    expect(await outlineOf(app)).toEqual([line, '']);
+  });
+}
+
+test('after a bare slash an arrow chooses Complete, and Undo brings back the slash', async ({ app }) => {
+  await write(app, 'Gate 3 /');
+  await app.keyboard.press('ArrowDown');
+  await app.keyboard.press('Enter');
+  await expectOutline(app, 'x Gate 3');
+  await app.keyboard.press('ControlOrMeta+z');
+  await expectOutline(app, 'Gate 3 /');
+});
+
+test('one Undo returns all the words after a slash command, and one Redo repeats it', async ({ app }) => {
+  await write(app, 'Keep it /remove');
+  await app.keyboard.press('Enter');
+  await expect(bullet(app, 'Keep it')).toHaveCount(0);
+  await app.keyboard.press('ControlOrMeta+z');
+  await expectOutline(app, 'Keep it /remove');
+  await app.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(bullet(app, 'Keep it')).toHaveCount(0);
+});
+
 test('to-dos, headings and the / list', async ({ app }) => {
   await write(app, 'Plan');
   await app.keyboard.type(' /todo');

@@ -199,6 +199,8 @@ test('a higher priority is drawn heavier, and in the colors of a contrast theme 
   expect(chosen).not.toBe(await color(bullet(app, 'Books').locator('> .line')));
   await caretIn(app, 'Garden');
   await app.keyboard.type(' /');
+  await expect(app.getByRole('option', { selected: true })).toHaveCount(0);
+  await app.keyboard.press('ArrowDown');
   await expect.poll(() => color(app.getByRole('option', { selected: true }))).toBe(chosen);
   await go(app, '#/journal');
   await app.getByRole('button', { name: 'Mood', exact: true }).click();

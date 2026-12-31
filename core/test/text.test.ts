@@ -232,6 +232,19 @@ describe('rows and search', () => {
     expect(lines(o, 'resume', ROOT, false)).toEqual([]);
     expect(lines(o, 'is:done', ROOT, false)).toHaveLength(2);
   });
+  it('matches both kinds of apostrophe and quotation mark without changing the words', () => {
+    const names = [`Don't say "red kite"`, 'Don’t say “red kite”'];
+    const j = build(names.map((text) => ({ text, children: [] })));
+    for (const name of names) {
+      expect(lines(j, name)).toEqual(names);
+      expect(findBullets(j, name).map((n) => n.text).sort()).toEqual(names);
+    }
+  });
+  it('curly double quotes delimit a phrase, including after a minus and before OR', () => {
+    const j = build(fromText('- red kite\n- red paper kite\n- ‘yes’'));
+    expect(lines(j, `“red kite” OR 'yes'`)).toEqual(['red kite', '‘yes’']);
+    expect(lines(j, 'red -“red kite”')).toEqual(['red paper kite']);
+  });
   it('counts what matches, without the bullets above', () => {
     const hits = (q: string) => search(o, ROOT, parseQuery(q)!, true).hits;
     expect(['washer', '#repair ', 'home', 'nothing'].map(hits)).toEqual([1, 2, 1, 0]);

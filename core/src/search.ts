@@ -131,7 +131,7 @@ export function parseQuery(input: string, now = new Date()): Query | null {
   const unread: string[] = [];
   let wantsDone = false;
   let joinNext = false;
-  const tokens = [...input.matchAll(/(-?)(?:"([^"]*)"?|(\S+))/g)];
+  const tokens = [...input.matchAll(/(-?)(?:["“”]([^"“”]*)["“”]?|(\S+))/g)];
   tokens.forEach((m, i) => {
     const [, minus, phrase, bare = ''] = m;
     if (phrase === undefined && (bare === 'OR' || bare === '|')) {
