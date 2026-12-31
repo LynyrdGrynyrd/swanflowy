@@ -74,17 +74,18 @@ and press *Add* again.
 
 After Back, reopen *New notebook*, *Moments* in *Add a page…*, or *Fill-up* in the same tab to finish what you
 started. Even a partly typed number comes back. If you open a different car, choose which car the fill-up belongs to.
-*Add* saves the entry. Escape or *Cancel* discards it. These three forms stay in memory only. A browser may warn
-before reloading. Choose to stay on the page to keep the unfinished entry.
+*Add* saves the entry. Escape or *Cancel* discards it. Without draft recovery, choose to stay on the page if your
+browser warns before reloading.
 
 To save your work, choose *Add* in Quick add or *Three for tomorrow*, even offline. Enter also works for to-dos and
 ideas. In a note, Enter begins a new line. A browser may warn before a reload with the box still open. Unsubmitted
 words can be lost if the browser or phone closes.
 
-To keep unfinished text across restarts, open *Settings → Draft recovery* and choose *Keep drafts on this device*.
-This is off by default. Wait for *Draft saved on this device*. After a restart, open Quick add in the same place or
-*Three for tomorrow* for the same day and choose *Continue draft*. Choose attachments again. This saves text you
-start in the app. A share or a voice capture opened from another app still needs *Add*.
+To keep unfinished entries across restarts, open *Settings → Draft recovery* and choose *Keep drafts on this device*.
+This is off by default. It saves entries you write or edit after turning it on. Wait for *Draft saved on this device*.
+After a restart, reopen *New notebook*, *Moments* or *Fill-up* and choose *Continue draft*. For Quick add, reopen it
+in the same place. For *Three for tomorrow*, open the same day. Choose attachments again. A share or a voice capture
+opened from another app still needs *Add*.
 On an empty page, *Open draft in Quick add* takes you back to a draft saved there without showing its words on the page.
 
 Anyone using this app on the device can open *Read saved drafts* in Settings, including text from earlier days.

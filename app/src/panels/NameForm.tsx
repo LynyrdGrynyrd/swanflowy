@@ -3,7 +3,8 @@ import { useState } from 'react';
 interface Props {
   /** What a screen reader calls the field, and what else it needs. */
   label: string;
-  field?: React.InputHTMLAttributes<HTMLInputElement>;
+  field?: React.ComponentProps<'input'>;
+  recovery?: React.ReactNode;
   /** What the button says that ends it. */
   act: string;
   done: (name: string) => void;
@@ -13,14 +14,17 @@ interface Props {
 }
 
 /** A button that asks for a name before it does something. Escape takes that back. */
-export function NameForm({ label, field, act, done, cancel, children }: Props) {
+export function NameForm({ label, field, act, done, cancel, recovery, children }: Props) {
   const [isNaming, setNaming] = useState(false);
   if (!isNaming) return <button onClick={() => setNaming(true)}>{children}</button>;
   return (
-    <form onSubmit={(e) => { e.preventDefault(); done(String(new FormData(e.currentTarget).get('name')).trim()); }}>
-      <input name="name" required pattern=".*\S.*" title="A name" maxLength={60} autoFocus autoComplete="off" aria-label={label} onFocus={(e) => e.target.select()}
-        onKeyDown={(e) => { if (e.key === 'Escape') { cancel?.(); setNaming(false); } }} {...field} />
-      <button className="primary">{act}</button>
-    </form>
+    <>
+      <form onSubmit={(e) => { e.preventDefault(); done(String(new FormData(e.currentTarget).get('name')).trim()); }}>
+        <input name="name" required pattern=".*\S.*" title="A name" maxLength={60} autoFocus autoComplete="off" aria-label={label} onFocus={(e) => e.target.select()}
+          onKeyDown={(e) => { if (e.key === 'Escape') { cancel?.(); setNaming(false); } }} {...field} />
+        <button className="primary">{act}</button>
+      </form>
+      {recovery}
+    </>
   );
 }

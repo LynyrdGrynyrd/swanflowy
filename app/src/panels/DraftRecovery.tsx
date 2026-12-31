@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { describeMoment, newId } from '@swanflowy/core';
-import type { Draft, Writing } from '../data/drafts.ts';
+import { isForm, type Draft, type forms, type Writing } from '../data/drafts.ts';
 import { localDrafts } from '../data/engine.ts';
 import { useStore } from '../store.ts';
 import { captureKey, fail, openCapture, toast, ui, type CaptureRequest } from '../ui.ts';
@@ -39,12 +39,21 @@ export function useAfterTyping(text: string, words: string, quiet = false) {
   return said;
 }
 
+export function useFormDraft(key: keyof typeof forms, focus: () => void) {
+  return useWriting(key, { text: '', as: 'note', keep: [], today: false }, focus);
+}
+
+const started = (value: Writing) => !!(value.text || value.fillUp);
+
 /** A dismissed capture comes back in this tab. A saved draft from a previous visit always needs an explicit choice. */
 export function useWriting(origin: string, initial: Writing, focus: () => void,
   { external = false, files = false, moved, onDiscard }: { external?: boolean; files?: boolean; moved?: CaptureRequest; onDiscard?: () => void } = {}) {
-  const session = useStore(localDrafts.state, (s) => s.session);
+  const { session, generation } = useStore(localDrafts.state, (s) => s);
+  // Sign-out clears all tab drafts. An open form must not put them back or block the sign-out reload.
+  const [opened] = useState(generation);
+  const left = opened !== generation;
   // Pair the text with the setting at the time of writing. Opting in later must not save older words.
-  const [{ draft: value, session: writing }, setValue] = useState(() => {
+  const [{ draft: value, session: writing }, setValue] = useState<{ draft: Draft; session: string }>(() => {
     const drafts = external ? [] : [...localDrafts.here.values()];
     const here = drafts.findLast((item) => item.origin === origin) ?? drafts.findLast((item) => item.draft.key === origin);
     return here || { draft: { ...initial, key: origin, id: newId(), owner: localDrafts.owner, attached: false, at: 0 }, session: '' };
@@ -59,10 +68,11 @@ export function useWriting(origin: string, initial: Writing, focus: () => void,
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(false);
   const [saved, setSaved] = useState<{ value: Draft; key: string }>();
-  const active = !!session && !external;
-  const hasText = !!value.text.trim();
+  const active = !!session && !external && !left;
+  const occupied = started(value);
+  const hasText = isForm(key) ? occupied : !!value.text.trim();
   const committed = active && writing === session && value === saved?.value && key === saved.key;
-  useDraftWarning((hasText && !committed) || files);
+  useDraftWarning(!left && ((hasText && !committed) || files));
 
   // On resume, discard or Add, the field must already hold the new words when a reader hears it.
   const previous = useRef(value.id);
@@ -73,35 +83,37 @@ export function useWriting(origin: string, initial: Writing, focus: () => void,
 
   const forget = (submitted = true) => {
     localDrafts.here.delete(value.id);
-    setValue({ draft: { ...value, text: '', keep: [], attached: false, at: 0, id: newId() }, session });
+    setValue({ draft: { ...value, text: '', fillUp: undefined, keep: [], attached: false, at: 0, id: newId() }, session });
     setProblem(false);
     if (active) void localDrafts.save(value.id, undefined, submitted).catch(() => toast('Couldn’t remove the saved draft.'));
   };
 
   useLayoutEffect(() => {
-    if (external || !value.at) return;
+    if (left || external || !value.at) return;
     // The destination can also change in the picker without a keystroke.
     const item = { ...value, key, to, attached: files || value.attached };
     const from = localDrafts.here.get(item.id)?.origin ?? origin;
     localDrafts.here.delete(item.id);
-    if (hasText) localDrafts.here.set(item.id, { draft: item, session: writing, origin: from });
+    const entry = { draft: item, session: writing, origin: from, saved: false };
+    if (hasText) localDrafts.here.set(item.id, entry);
     if (!active || writing !== session) return;
     let live = true;
     void localDrafts.save(item.id, hasText ? item : undefined).then((ok) => {
+      entry.saved = ok;
       if (live && ok) { setSaved({ value, key }); setProblem(false); }
     }, () => { if (live) setProblem(true); });
     return () => { live = false; };
-  }, [value, key, to, origin, files, external, active, session, writing]);
+  }, [value, key, to, origin, files, external, active, session, writing, left]);
 
   useEffect(() => {
     setOffer(undefined);
-    if (!active || value.text || files) return;
+    if (!active || occupied || files) return;
     let live = true;
     void localDrafts.available(key).then(([first]) => {
       if (live) setOffer(first);
     }, () => { if (live) setProblem(true); });
     return () => { live = false; };
-  }, [key, session, active, !!value.text, files]);
+  }, [key, session, active, occupied, files]);
 
   const latest = useRef(value);
   latest.current = value;
@@ -109,15 +121,15 @@ export function useWriting(origin: string, initial: Writing, focus: () => void,
     if (!offer || busy) return;
     setBusy(true);
     try {
-      const taken = await localDrafts.take(offer);
+      // Typing while another tab has the disk busy takes priority over Continue.
+      const taken = await localDrafts.take(offer, () => !started(latest.current));
       setOffer(undefined);
+      if (started(latest.current) || localDrafts.state.get().session !== session) return;
       if (!taken) {
         focus();
         return toast('This draft is no longer available here.');
       }
-      if (localDrafts.state.get().session !== session) return;
-      localDrafts.here.set(taken.id, { draft: taken, session, origin });
-      if (latest.current.text) return;
+      localDrafts.here.set(taken.id, { draft: taken, session, origin, saved: true });
       setValue({ draft: taken, session });
     } catch (error) {
       fail(error);
@@ -130,7 +142,7 @@ export function useWriting(origin: string, initial: Writing, focus: () => void,
     forget(false);
   };
   const label = useId();
-  const available = active && !problem && !value.text && !files && offer;
+  const available = active && !problem && !occupied && !files && offer;
   const missing = active && !problem && value.attached && !files && hasText;
   const notice = available ? 'A saved draft is available.' : hasText && committed && !missing ? 'Draft saved here.' : '';
   const note = !active ? null : problem ? <p className="draft-recovery" role="alert">Couldn’t save this draft. Keep this tab open.</p>
@@ -146,5 +158,5 @@ export function useWriting(origin: string, initial: Writing, focus: () => void,
         <button type="button" aria-describedby={label} onClick={discard}>Discard draft</button>
       </div> : null;
 
-  return { value, to, update, forget, note, notice, description: missing ? label : undefined };
+  return { value, to, update, forget, note, notice, available: !!available, description: missing ? label : undefined };
 }
