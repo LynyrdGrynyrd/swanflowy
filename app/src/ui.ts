@@ -13,6 +13,7 @@ export type PartName = 'Your server' | 'Appearance' | 'Draft recovery' | 'Remind
 export interface PickerRequest {
   mode: 'jump' | 'move' | 'mirror' | 'add';
   ids: string[];
+  undoKey?: symbol;
 }
 
 /** The box for writing something down quickly. */
@@ -52,7 +53,7 @@ export interface UiState {
   menu: { key: string; x: number; y: number; all?: boolean; back?: () => void } | null;
   picker: PickerRequest | null;
   /** `seen` is the text that `start` and `end` are about; it may change while the dialog is open. */
-  datePicker: { ids?: string[]; key: string; field: TextField; seen: string; start: number; end: number; date: string | null; repeat: string | null; atDeadline?: boolean } | null;
+  datePicker: { ids?: string[]; key: string; field: TextField; seen: string; start: number; end: number; date: string | null; repeat: string | null; atDeadline?: boolean; undoKey?: symbol } | null;
   /** The key of the row whose earlier versions are shown. */
   history: string | null;
   /** The to-do that is changed on a page like Today. */
@@ -72,6 +73,8 @@ export interface UiState {
   /** When it began, while the day is being closed. That says which day it is, also after midnight. */
   closing: Date | null;
   capture: CaptureRequest | null;
+  /** Back and Escape both wait until the files are on this device. */
+  savingCapture?: CaptureRequest;
   /** The picture that is shown on the whole screen. */
   picture: FileRef | null;
   help: boolean;
@@ -119,6 +122,7 @@ export function openBox(): keyof typeof CLOSED | 'capture' | 'closing' | null {
 
 export function closeBox() {
   const box = openBox();
+  if (box === 'capture' && ui.get().savingCapture === ui.get().capture) return;
   if (box) ui.set({ [box]: box === 'capture' || box === 'closing' ? null : CLOSED[box] });
 }
 

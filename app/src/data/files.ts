@@ -13,8 +13,7 @@ export async function hashOf(file: Blob): Promise<string> {
   return [...digest].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Stores a file on this device and queues it for the server. */
-export async function storeFile(file: File): Promise<FileRef> {
+async function fileRef(file: File): Promise<FileRef> {
   if (!crypto.subtle) throw new Error('Attachments need a secure (https) connection to your server');
   const hash = await hashOf(file);
   const ref: FileRef = { id: newId(), hash, name: file.name || 'image', type: file.type || 'application/octet-stream', size: file.size };
@@ -22,7 +21,25 @@ export async function storeFile(file: File): Promise<FileRef> {
     const size = await measure(file);
     if (size) Object.assign(ref, size);
   }
-  await disk.putBlob(hash, new Blob([file], { type: ref.type }), true);
+  return ref;
+}
+
+/** Read one photo at a time. Quick add commits the files and their bullet together. */
+export async function prepareFiles(files: File[]) {
+  const refs: FileRef[] = [];
+  const blobs = new Map<string, Blob>();
+  for (const file of files) {
+    const ref = await fileRef(file);
+    refs.push(ref);
+    blobs.set(ref.hash, new Blob([file], { type: ref.type }));
+  }
+  return { refs, blobs };
+}
+
+/** Stores a file on this device and queues it for the server. */
+export async function storeFile(file: File): Promise<FileRef> {
+  const ref = await fileRef(file);
+  await disk.putBlob(ref.hash, new Blob([file], { type: ref.type }), true);
   await uploadNew();
   return ref;
 }

@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  blocksOn, bringBack, checkIn, create, fromOpml, indent, insertTrees, JOURNAL, link, makePlan, merge3, mirror, moveTo, newId, nodeLink, openList, orderAfter, Outline, outdent, plainText, planOf, PRIVATE, purge, remove, restore, ROOT, shift,
+  addTo, blocksOn, bringBack, checkIn, create, fromOpml, indent, insertTrees, JOURNAL, link, makePlan, merge3, mirror, moveTo, newId, nodeLink, openList, orderAfter, Outline, outdent, plainText, planOf, PRIVATE, purge, remove, restore, ROOT, shift,
   toggleDone, toOpml, type Change, type Node, type Op, type Pending, type Snapshot, type SyncRequest, type Tree,
 } from '../src/index.ts';
 import { MemoryServer, settle as settleOne } from './memory-server.ts';
@@ -138,6 +138,34 @@ function act(d: Device, { what, a, b }: { what: string; a: number; b: number }, 
 let n = 0;
 
 describe('sync', () => {
+  it.each(['2026-06-11', '2026-06-12'])('a capture saves a new day with its journal while previewing %s', async (preview) => {
+    const o = new Outline();
+    const day = '2026-06-12';
+    o.preview(() => openList(o, preview));
+    const { drafts, ids } = addTo(o, day, [{ text: 'Sunrise', children: [] }]);
+    const pending: Pending[] = [];
+    await expect(o.runImport(drafts, async (entries) => {
+      expect([...entries].map((p) => p.op.id)).toEqual([JOURNAL, day, ...ids]);
+      throw new Error('Out of space');
+    }, 'capture')).rejects.toThrow('Out of space');
+    expect(o.isPreview(preview)).toBe(true);
+    expect(o.children(day)).toEqual([]);
+    expect(o.pendingCount).toBe(0);
+    await o.runImport(drafts, async (entries) => {
+      pending.push(...entries);
+      return 'shared';
+    }, 'capture');
+    expect(o.isPreview(day)).toBe(false);
+    const reopened = new Outline();
+    reopened.load({ rows: [], pending, cursor: 0, epoch: null });
+    expect(reopened.children(day)).toEqual(ids);
+    expect(reopened.children(JOURNAL)).toEqual([day]);
+    o.undo();
+    expect(o.children(day)).toEqual([]);
+    o.redo();
+    expect(o.children(day)).toEqual(ids);
+  });
+
   it('publishes only the import that was saved, as one undo even if other edits arrived', async () => {
     const o = new Outline();
     const { drafts } = insertTrees(o, [{ text: 'Map', children: [{ text: 'Hill', children: [] }] }], ROOT, null);

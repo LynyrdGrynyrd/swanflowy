@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { DAY, describeMoment } from '@swanflowy/core';
 import { isNative } from '../data/api.ts';
-import { missingNames, saveCopy } from '../data/copy.ts';
+import { missingNames } from '../data/missing.ts';
 import { outline, sync } from '../data/engine.ts';
 import { createStore, useStore } from '../store.ts';
 import { fail, save, saved, toast, ui } from '../ui.ts';
@@ -23,6 +23,7 @@ async function copy() {
   if (ui.get().toast?.text === PREPARED) ui.set({ toast: null });
   copies.set({ busy: 'Reading…' });
   try {
+    const { saveCopy } = await import('../data/copy.ts');
     const { saved: done, missing } = await saveCopy((busy) => copies.set({ busy }));
     if (!done) return;
     save('copyMissing', String(missing.size));

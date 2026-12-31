@@ -500,6 +500,31 @@ test('one box at a time, and back to where the caret was', async ({ app }) => {
   await expect(app).toHaveTitle('Upcoming – Swanflowy');
 });
 
+const straight = `Don't say "red kite"`;
+const curly = 'Don’t say “red kite”';
+for (const [title, query] of [[straight, curly], [curly, straight]] as const) {
+  test(`apostrophes and quotation marks in search, Go to and [[ match ${title}`, async ({ app }) => {
+    await write(app, title + '\nTarget');
+    const search = app.getByLabel('Search', { exact: true });
+    await search.fill(query);
+    await expectOutline(app, title);
+    await search.fill('');
+    await expect(bullet(app, 'Target')).toBeVisible();
+
+    await app.keyboard.press('ControlOrMeta+k');
+    await app.keyboard.insertText(query);
+    await expect(app.getByRole('dialog').getByRole('option').first()).toContainText(title);
+    await app.keyboard.press('Escape');
+
+    await caretIn(app, 'Target');
+    await app.keyboard.insertText(' [[' + query);
+    await expect(app.getByRole('option').first()).toContainText(title);
+    await expect(app.getByRole('option', { name: /New page/ })).toHaveCount(0);
+    await app.keyboard.press('Enter');
+    await expect(bullet(app, 'Target').locator('.link').first()).toContainText(title);
+  });
+}
+
 test('the box to jump takes words with any sign in them', async ({ app }) => {
   await write(app, "Why we don't #walk");
   await app.keyboard.press('ControlOrMeta+k');

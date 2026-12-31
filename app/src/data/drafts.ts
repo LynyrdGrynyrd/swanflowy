@@ -2,12 +2,17 @@ import { newId, type Capture } from '@swanflowy/core';
 import { createStore } from '../store.ts';
 import type { Disk } from './disk.ts';
 
+export const forms = { notebook: 'New notebook', moments: 'Moments', 'fill-up': 'Fill-up' };
+export const isForm = (key: string): key is keyof typeof forms => Object.hasOwn(forms, key);
+
 export interface Writing {
   text: string;
   as: Capture;
   today: boolean;
   to?: string;
   keep: string[];
+  /** Keep numbers as typed, even halfway through a decimal. */
+  fillUp?: { car: string; name: string; odometer: string; gallons: string; cost: string; day: string; full: boolean };
 }
 
 export interface Draft extends Writing {
@@ -25,8 +30,8 @@ interface Book {
 
 /** Text stays in this device's metadata. Neither sync nor a copy of the outline reads it. */
 export class Drafts {
-  readonly state = createStore({ session: '' });
-  readonly here = new Map<string, { draft: Draft; session: string }>();
+  readonly state = createStore({ session: '', generation: 0 });
+  readonly here = new Map<string, { draft: Draft; session: string; origin: string; saved: boolean }>();
   private channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('swanflowy.drafts') : null;
 
   private readonly disk: Disk;
@@ -47,7 +52,13 @@ export class Drafts {
 
   leave() {
     this.here.clear();
-    this.state.set({ session: '' });
+    this.state.set({ session: '', generation: this.state.get().generation + 1 });
+  }
+
+  /** Back can close a form while its last write is still on the way to disk. */
+  get unsavedForm() {
+    const { session } = this.state.get();
+    return [...this.here.values()].some((item) => isForm(item.origin) && (!item.saved || item.session !== session));
   }
 
   async enable(on: boolean) {
@@ -83,12 +94,12 @@ export class Drafts {
   }
 
   /** A simultaneous recovery in a second tab must not take the same draft. */
-  async take(draft: Draft): Promise<Draft | undefined> {
+  async take(draft: Draft, wanted: () => boolean): Promise<Draft | undefined> {
     const { session } = this.state.get();
     let taken: Draft | undefined;
     await this.disk.changeMeta<Book>('drafts', (book) => {
       const current = book?.items.find((d) => d.id === draft.id);
-      if (book?.session !== session || current?.at !== draft.at || current.key !== draft.key) return book;
+      if (book?.session !== session || current?.at !== draft.at || current.key !== draft.key || !wanted()) return book;
       taken = { ...current, owner: this.owner, id: newId() };
       return { session, items: [...book.items.filter((d) => d.id !== draft.id), taken] };
     });

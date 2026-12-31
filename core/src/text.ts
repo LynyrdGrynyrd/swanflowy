@@ -1,8 +1,8 @@
 import { DAY, describeDate, describeRepeat, formatDate, hasTime, parseDate, REPEAT, splitDue } from './dates.ts';
 import { ROOT } from './types.ts';
 
-/** To compare words: without accents and capitals. */
-export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+/** Compare words regardless of accents, capitals and curly quotes. */
+export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').toLowerCase();
 
 /**
  * Inline markup. Bullets are stored as plain text with light markdown, so the

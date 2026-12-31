@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { Fuel, Heart, ListTodo } from 'lucide-react';
 import { addTo, agenda, cars, MOMENTS, nodeLink, openList, PRIVATE, remove, ROOT, type Tree } from '@swanflowy/core';
 import { go } from '../address.ts';
@@ -9,6 +10,7 @@ import { toast, ui } from '../ui.ts';
 import { nameOf } from '../outline/names.ts';
 import { Veil } from '../Veil.tsx';
 import { HEADINGS } from './AboutPage.tsx';
+import { useFormDraft } from './DraftRecovery.tsx';
 import { READY } from './ready.ts';
 
 const close = () => ui.set({ addPage: false });
@@ -29,39 +31,49 @@ function addList(id: string) {
 
 function addIn(list: string, page: Tree[]) {
   const { drafts, ids } = addTo(outline, list, page);
-  run(drafts);
+  if (!run(drafts)) return false;
   close();
   go(nodeLink(ids[0]!));
   // What comes up some day should be no surprise then.
   const planned = agenda(outline).later.flatMap(({ tasks }) => tasks).filter(({ node }) => ids.some((id) => outline.isInside(node.id, id))).length;
   if (planned) toast(planned > 1 ? `${planned} to-dos of it have dates` : 'One to-do of it has a date', { label: 'Show', run: () => go(PLACES.upcoming.to) });
-}
-
-function addMoments(e: React.FormEvent<HTMLFormElement>) {
-  e.preventDefault();
-  const name = String(new FormData(e.currentTarget).get('name')).trim();
-  if (name) addIn(MOMENTS, [{ text: name, children: [] }]);
+  return true;
 }
 
 /** Pages that not everybody wants. */
 export function AddPage() {
   const open = useStore(ui, (s) => s.addPage);
-  if (!open) return null;
+  return open && <Box />;
+}
+
+function Box() {
+  const person = useRef<HTMLInputElement>(null);
+  const [firstCar] = useState(() => !cars(outline).length);
+  const { value, update, forget, note } = useFormDraft('moments', () => person.current?.focus());
+  const addMoments = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const text = value.text.trim();
+    if (text && addIn(MOMENTS, [{ text, children: [] }])) forget();
+  };
   return (
-    <Veil close={close}>
+    <Veil close={() => !value.text && close()} escape={() => { forget(false); close(); }}>
       <div className="dialog add-page" role="dialog" aria-label="Add a page">
         {ADDED.filter((id) => !outline.children(ROOT).includes(id)).map((id) => {
           const { icon: Icon, about } = FIXED[id]!;
           return <button key={id} onClick={() => addList(id)}><Icon size={20} /><span><b>{nameOf(id)}</b><small>{about}</small></span></button>;
         })}
-        {!cars(outline).length && (
+        {firstCar && (
           <button onClick={() => ui.set({ addPage: false, fillUp: {} })}><Fuel size={20} /><span><b>Fill-ups</b><small>A line for each time at the pump, in a list for your car. LubeLogger gets them too, if you have that.</small></span></button>
         )}
         <form onSubmit={addMoments}>
           <Heart size={20} />
-          <label><b>Moments</b><small>Little things about someone to keep for later, with photos and your voice: a child, a partner, a friend. Everyone gets a page.</small>
-            <span><input name="name" required maxLength={60} autoComplete="off" autoCapitalize="words" placeholder="Their name" /><button className="primary">Add</button></span>
-          </label>
+          <div>
+            <label><b>Moments</b><small>Little things about someone to keep for later, with photos and your voice: a child, a partner, a friend. Everyone gets a page.</small>
+              <span><input ref={person} name="name" required maxLength={60} autoComplete="off" autoCapitalize="words" placeholder="Their name"
+                value={value.text} onChange={(e) => update({ text: e.target.value })} /><button className="primary">Add</button></span>
+            </label>
+            {note}
+          </div>
         </form>
         <div>
           <ListTodo size={20} />

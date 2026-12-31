@@ -196,3 +196,24 @@ test('the main things without a mouse: a page, a to-do, a check-in, quick add, a
   await app.keyboard.press('Space');
   await expect(app.getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
 });
+
+test('Settings descriptions reach the dividing line, including inside Other services', async ({ app }) => {
+  await go(app, '#/settings');
+  await part(app, 'Other services');
+  await expect(app.getByRole('heading', { name: 'Calendars', exact: true })).toBeVisible();
+  await app.locator('.settings .part').evaluateAll((parts: HTMLDetailsElement[]) => {
+    for (const part of parts) part.open = true;
+  });
+  await app.locator('.transfer details').first().locator('summary').click();
+  await app.locator('.connectors summary').click();
+  await expect(app.locator('.part .part > p').first()).toBeVisible();
+  await app.evaluate(() => document.fonts.ready);
+  for (const width of [1440, 390]) {
+    await app.setViewportSize({ width, height: 850 });
+    const paragraphs = app.locator('.settings :is(.part > p, .transfer > p, .transfer details p, .connectors p):visible');
+    const short = await paragraphs.evaluateAll((all) => all.filter((p) =>
+      Math.abs(p.closest('.part')!.getBoundingClientRect().right - p.getBoundingClientRect().right) > 1,
+    ).map((p) => p.textContent?.slice(0, 36)));
+    expect(short, `At ${width}px`).toEqual([]);
+  }
+});

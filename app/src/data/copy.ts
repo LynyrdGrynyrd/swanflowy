@@ -1,14 +1,12 @@
-import { fileName, formatDate, fromCopy, PRIVATE, ROOT, toCopy, toOpml, type Draft, type FileRef } from '@swanflowy/core';
+import { fileName, formatDate, fromCopy, ROOT, toCopy, toOpml, type Draft, type FileRef } from '@swanflowy/core';
 import { ApiError } from './api.ts';
 import { api, connected, disk, outline, sync } from './engine.ts';
-import { hashOf, loadFile, saveFile, uploadNew } from './files.ts';
+import { loadFile, saveFile, uploadNew } from './files.ts';
+import { changeMissing, isWhole, showMissing, type Missing } from './missing.ts';
 import { readZip, writeZip } from './zip.ts';
 
 /** Everything in one .zip: the outline for Swanflowy, the same as OPML for other apps, and the attached files. */
 const OUTLINE = 'swanflowy.json';
-
-/** Whether a file is still what it was when it was attached. Its name says that, but browsers can only work it out over https. */
-const isWhole = async (file: Blob, hash: string) => !crypto.subtle || (await hashOf(file).catch(() => null)) === hash;
 
 /** Prepares a copy. `missing` files could not be read, or are damaged. */
 export async function saveCopy(tell: (text: string) => void): Promise<{ saved: boolean; missing: Missing }> {
@@ -26,69 +24,6 @@ export async function saveCopy(tell: (text: string) => void): Promise<{ saved: b
   }
   tell('Preparing…');
   return { saved: await saveFile(`swanflowy-${formatDate(new Date())}.zip`, await writeZip(files)), missing };
-}
-
-// File hashes and the bullets that need them. Look up names in the current outline
-// so there is no second copy of them to maintain, even across a sign-out.
-type Missing = Map<string, string>;
-
-/** Use the current location of each file for both copy and restore warnings. */
-export function missingNames(refs: Missing): string[] {
-  return [...refs].map(([hash, id]) => {
-    if (outline.isDeleted(id)) return 'File in the trash';
-    if (outline.isInside(id, PRIVATE)) return 'File in Private';
-    return outline.get(id)?.files.find((f) => f.hash === hash)?.name ?? 'Removed file';
-  });
-}
-
-function showMissing(refs: Missing, saved = true) {
-  const missing = new Map([...refs].filter(([hash, id]) => outline.get(id)?.files.some((f) => f.hash === hash)));
-  // The saved bullet is only one place a file was attached. Look for all replacements in a single pass.
-  if (missing.size < refs.size) for (const { id, files } of outline.all()) for (const { hash } of files) {
-    if (refs.has(hash) && !missing.has(hash)) missing.set(hash, id);
-  }
-  sync.set({ missingAfterRestore: missing, restoreWarningSaved: saved });
-  return missing;
-}
-
-export async function loadMissingFiles() {
-  const refs = await disk.getMeta<Missing>('missingAfterRestore');
-  if (refs) showMissing(refs);
-}
-
-function changeMissing(lost: Missing, found: Set<string>) {
-  const { restoreWarningSaved: saved, missingAfterRestore: tracked } = sync.get();
-  return (was?: Missing) => {
-    if (!lost.size && !found.size && saved) return was;
-    const next = new Map(was);
-    if (!saved) for (const [hash, id] of tracked) next.set(hash, id);
-    for (const hash of found) next.delete(hash);
-    for (const [hash, id] of lost) next.set(hash, id);
-    return next.size ? next : undefined;
-  };
-}
-
-/** Other devices may have brought back the files. Check only when asked. */
-export async function checkMissingFiles() {
-  const { missingAfterRestore: refs, restoreWarningSaved } = sync.get();
-  const missing = showMissing(refs, restoreWarningSaved);
-  const found = new Set([...refs.keys()].filter((hash) => !missing.has(hash)));
-  for (const [hash, id] of missing) {
-    const file = outline.get(id)?.files.find((f) => f.hash === hash);
-    if (!file) continue; // Removed while checking another file. Check again next time.
-    // Read the bytes without caching them. A successful response can still be damaged.
-    const blob = await loadFile(file, false).catch(() => null);
-    if (blob && blob.size === file.size && await isWhole(blob, hash)) found.add(hash);
-  }
-  if (!found.size && restoreWarningSaved) return;
-  const merge = changeMissing(new Map(), found);
-  let next: Missing | undefined;
-  try {
-    await disk.changeMeta<Missing>('missingAfterRestore', (was) => next = merge(was));
-  } catch {
-    return showMissing(merge(refs) ?? new Map(), false);
-  }
-  showMissing(next ?? new Map());
 }
 
 /** Read only the outline and archive directory. Canceling leaves even the file cache untouched. */
@@ -154,7 +89,7 @@ export async function bringBack({ drafts, listed, packed, version }: CopyReview,
   let saved = true;
   let next: Missing | undefined;
   const canUndo = await outline.runImport(drafts, async (entries) => {
-    saved = await disk.saveRestore(entries, blobs, check, (was) => next = merge(was));
+    saved = await disk.saveWithFiles(entries, blobs, check, (was) => next = merge(was));
     return 'shared';
   });
   const after = outline.searchVersion;

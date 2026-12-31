@@ -7,7 +7,6 @@ import { go, linkTo, openBullet, reveal } from '../address.ts';
 import { known } from '../appointments.ts';
 import { isNative } from '../data/api.ts';
 import { connected, outline } from '../data/engine.ts';
-import { shareAll, sharePage } from '../data/page.ts';
 import { MOD, OPEN, SHIFT } from '../keys.ts';
 import { chooseMusic, music, play } from '../music.ts';
 import { ADDED } from '../places.ts';
@@ -52,7 +51,7 @@ const KINDS: [Kind, string, LucideIcon, string][] = [
 export const kindName = (kind: Kind) => KINDS.find(([it]) => it === kind)![1];
 
 /** Everything that can be done to the given rows; used by the menu, the / list and the bar for selected bullets. */
-export function commandsFor(rows: Row[]): Command[] {
+export function commandsFor(rows: Row[], undoKey?: symbol): Command[] {
   const row = rows[0]!;
   const one = rows.length === 1;
   const title = isTitle(row);
@@ -75,11 +74,11 @@ export function commandsFor(rows: Row[]): Command[] {
   const list: (Command | false | null)[] = [
     { id: 'done', icon: open ? Check : Undo2, group: 0, label: open ? 'Complete' : 'Reopen', words: 'done finish check uncomplete', keys: `${MOD}Enter`, run: toggleDoneRows },
     one && { id: 'note', icon: StickyNote, group: 0, label: node.note ? 'Edit note' : 'Add note', keys: `${SHIFT}Enter`, run: () => editNote(row) },
-    one && { id: 'date', icon: CalendarDays, group: 0, label: 'Date or reminder…', words: 'time due when deadline', keys: '@', run: () => addDate(row) },
+    one && { id: 'date', icon: CalendarDays, group: 0, label: 'Date or reminder…', words: 'time due when deadline', keys: '@', run: () => addDate(row, undefined, false, undoKey) },
     !one && tasks.length > 0 && { id: 'date', icon: CalendarDays, group: 0, label: 'Schedule open to-dos…', words: 'date when', run: () => addDate(row, tasks) },
     one && canGo && known.get().last?.adds !== undefined && { id: 'event', icon: CalendarPlus, group: 0, label: 'Add to Google Calendar…', words: 'event appointment', run: () => ui.set({ newEvent: row.cid }) },
     one && !!dueIn(node)?.repeat && !place && !logOf(outline, row.cid) && { id: 'log', icon: ListPlus, group: 0, label: 'Keep a log', words: 'history when done dates', run: () => keepLog(row) },
-    one && { id: 'file', icon: Paperclip, group: 0, label: 'Attach file…', words: 'image picture photo upload', run: () => pickFiles(row) },
+    one && { id: 'file', icon: Paperclip, group: 0, label: 'Attach file…', words: 'image picture photo upload', run: () => pickFiles(row, undoKey) },
     one && (isMusic || tracksIn(outline, row.cid).length > 0) && {
       id: 'music', icon: Music, group: 0, label: isMusic ? 'Don’t play as music' : 'Play as music', words: 'song audio sound focus listen', run: () => playAsMusic(isMusic ? '' : row.cid),
     },
@@ -108,9 +107,9 @@ export function commandsFor(rows: Row[]): Command[] {
 
     // A mouse drags across bullets to select them.
     one && !title && !ui.get().picked && matchMedia('(pointer: coarse)').matches && { id: 'several', icon: ListChecks, group: 3, label: 'Select several', words: 'mark choose', run: () => pick(row) },
-    canGo && { id: 'move', icon: CornerDownRight, group: 3, label: 'Move to…', keys: title ? undefined : `${MOD}${SHIFT}M`, run: () => ui.set({ picker: { mode: 'move', ids } }) },
+    canGo && { id: 'move', icon: CornerDownRight, group: 3, label: 'Move to…', keys: title ? undefined : `${MOD}${SHIFT}M`, run: () => ui.set({ picker: { mode: 'move', ids, undoKey } }) },
     { id: 'copy', icon: ClipboardCopy, group: 3, label: 'Copy', words: 'export clipboard text list', run: (r) => write(textOf(r), 'Copied', listOf(r)) },
-    { id: 'mirror', icon: Diamond, group: 3, label: 'Mirror to…', words: 'reference copy', run: () => ui.set({ picker: { mode: 'mirror', ids } }) },
+    { id: 'mirror', icon: Diamond, group: 3, label: 'Mirror to…', words: 'reference copy', run: () => ui.set({ picker: { mode: 'mirror', ids, undoKey } }) },
     // The copies go below the last one, which is no place for those from elsewhere.
     !title && together && { id: 'duplicate', icon: Copy, group: 3, label: 'Duplicate', words: 'copy', keys: `${MOD}D`, run: duplicateRows },
     one && YEARLY.includes(row.cid) && yearToEnd(outline, row.cid) !== null && { id: 'year', icon: CalendarPlus, group: 3, label: 'Start a new year', words: 'again', run: () => ui.set({ newYear: row.cid }) },
@@ -132,6 +131,7 @@ async function share(id: string, all = false) {
     const files = [...filesOnPage(outline, id, showDone).values()];
     // It can take minutes. An Undo that comes up in the meantime stays.
     const tell = (text: string) => ui.get().toast?.action || toast(text, undefined, 0);
+    const { shareAll, sharePage } = await import('../data/page.ts');
     const { saved, missing } = await (all ? shareAll : sharePage)(id, files, showDone, tell);
     if (!saved && !files.length) return;
     const more = !all && files.length > 0;
@@ -176,14 +176,14 @@ export function editNote(row: Row) {
 }
 
 /** Choose a date for the bullet, or change the one it has. With `atDeadline` it begins at its deadline. */
-export function addDate(row: Row, ids?: string[], atDeadline = false) {
+export function addDate(row: Row, ids?: string[], atDeadline = false, undoKey?: symbol) {
   const node = outline.get(row.cid)!;
   const due = workDate(node);
   const end = node.text.length;
   ui.set({
     datePicker: ids ? { key: row.key, ids, field: 'text', seen: node.text, start: end, end, date: null, repeat: null }
-      : due ? { key: row.key, seen: node[due.field], ...due, atDeadline }
-      : { key: row.key, field: 'text', seen: node.text, start: end, end, date: null, repeat: null, atDeadline },
+      : due ? { key: row.key, seen: node[due.field], ...due, atDeadline, undoKey }
+      : { key: row.key, field: 'text', seen: node.text, start: end, end, date: null, repeat: null, atDeadline, undoKey },
   });
 }
 

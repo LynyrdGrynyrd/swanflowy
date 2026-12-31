@@ -362,9 +362,9 @@ export class Disk {
     await tx.done;
   }
 
-  /** A restart must find either the whole restore or none of it, including the upload queue. */
-  async saveRestore(entries: Iterable<Pending>, files: ReadonlyMap<string, Blob>, check: () => void,
-    warning: (was?: Map<string, string>) => Map<string, string> | undefined) {
+  /** A restart must find either the whole capture or restore, including the upload queue, or none of it. */
+  async saveWithFiles(entries: Iterable<Pending>, files: ReadonlyMap<string, Blob>, check: () => void,
+    warning: (was?: Map<string, string>) => Map<string, string> | undefined = (was) => was) {
     const db = await this.readyForImport();
     check();
     const tx = db.transaction(['blobs', 'ops', 'meta'], 'readwrite');

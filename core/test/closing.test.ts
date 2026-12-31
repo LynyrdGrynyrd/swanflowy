@@ -163,6 +163,17 @@ describe('the three for tomorrow', () => {
     expect(find('Taxes')).toMatchObject({ text: 'Taxes', note: before.note });
   });
 
+  it('keeps words that look like a day or a different priority', () => {
+    const text = (typed: string) => newFirst(typed, NOW).text;
+    expect(text('Send the numbers from today')).toBe('Send the numbers from today @2026-06-12');
+    expect(text('Send the numbers from today 9am')).toBe('Send the numbers from today @2026-06-12 09:00');
+    expect(text('Review yesterday at 7pm')).toBe('Review yesterday @2026-06-12 19:00');
+    expect(text('Write about this morning')).toBe('Write about this morning @2026-06-12 09:00');
+    expect(text('Paint room p3')).toBe('Paint room p3 @2026-06-12');
+    expect(text('Paint room P2 at 7pm')).toBe('Paint room P2 @2026-06-12 19:00');
+    expect(text('Check p3 every day')).toBe('Check p3 @2026-06-12 every day');
+  });
+
   it('can be new, with a time, whatever other day the words are about', () => {
     const text = (typed: string) => newFirst(typed, NOW).text;
     expect(newFirst('Bake a cake', NOW)).toMatchObject({ kind: 'todo', priority: 1, text: 'Bake a cake @2026-06-12' });

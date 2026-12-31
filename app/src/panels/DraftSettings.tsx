@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { describeMoment } from '@swanflowy/core';
-import type { Draft } from '../data/drafts.ts';
+import { forms, isForm, type Draft } from '../data/drafts.ts';
 import { localDrafts } from '../data/engine.ts';
+import { nameOf } from '../outline/names.ts';
 import { useStore } from '../store.ts';
 import { fail } from '../ui.ts';
 import { Part } from './Part.tsx';
@@ -44,14 +45,17 @@ function Options({ on }: { on: boolean }) {
   };
   return (
     <>
-      <p id="draft-storage">Keep unfinished text from Quick add and Three for tomorrow on this device. Reopen the same box to continue.
+      <p id="draft-storage">Keep unfinished entries from Quick add, Three for tomorrow, New notebook, Moments and Fill-up. Reopen the same box to continue.
         Drafts stay on this device and are left out of backups. Choose attachments again after a restart.</p>
       <p id="draft-privacy">Anyone using this app here can read these drafts. Signing out or turning this off removes the saved drafts.</p>
       {on && items.length > 0 && <details>
         <summary>Read saved drafts ({items.length})</summary>
         {items.map((d) => <div key={d.id} className="draft-copy">
-          <small>{d.key.startsWith('tomorrow:') ? 'Three for tomorrow' : 'Quick add'} · {describeMoment(d.at, false)}</small>
-          <p>{d.text}</p>
+          <small>{isForm(d.key) ? forms[d.key] : d.key.startsWith('tomorrow:') ? 'Three for tomorrow' : 'Quick add'} · {describeMoment(d.at, false)}</small>
+          {d.fillUp ? <p>
+            {d.fillUp.car ? nameOf(d.fillUp.car) : d.fillUp.name} · {d.fillUp.day || 'No day'} · {d.fillUp.full ? 'Filled up' : 'Not full'}<br />
+            Odometer {d.fillUp.odometer || '—'} · Gallons {d.fillUp.gallons || '—'} · Price paid {d.fillUp.cost || '—'}
+          </p> : <p>{d.text}</p>}
         </div>)}
       </details>}
       {on && sure && <p role="alert" id="draft-delete">Delete all saved drafts on this device? Open tabs still remember their own text until they close.</p>}
