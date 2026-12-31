@@ -255,7 +255,8 @@ test('closing the day can file an Inbox note and a mirror without moving its ori
   o.run(copy.drafts);
   await exchange(o, phone, server);
   await phone.reload();
-  await go(phone, '#/today');
+  await at(phone, TODAY, '17:30');
+  await isTime(phone);
   await line(phone).tap();
   await expect(step(phone)).toHaveText('In the inbox');
   await expect(items(phone)).toHaveText(['A recipe', 'New oven']);
