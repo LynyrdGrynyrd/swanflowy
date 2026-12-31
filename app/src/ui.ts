@@ -82,6 +82,8 @@ export interface UiState {
   part: PartName | '';
   /** Bumped when something outside the outline changes what is shown. */
   tick: number;
+  /** Place the caret again in the editor already on screen. */
+  refocus: number;
 }
 
 /** Small things that this device remembers. Not all browsers allow it, and nothing depends on it. */
@@ -106,7 +108,7 @@ export const UNSELECTED = { selection: null, picked: null } satisfies Partial<Ui
 
 export const ui = createStore<UiState>({
   ...CLOSED, ...UNSELECTED, page: 'outline', root: ROOT, query: '', from: ROOT, showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
-  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, quiet: false, capture: null, closing: null, editing: null, toast: null, part: '', tick: 0,
+  sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, quiet: false, capture: null, closing: null, editing: null, toast: null, part: '', tick: 0, refocus: 0,
 });
 
 /** The box on top, if one is open. Keys are for that one then, and not for the bullets behind it. */

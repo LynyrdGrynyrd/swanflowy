@@ -74,6 +74,7 @@ export function OutlineView() {
   const selection = useStore(ui, (s) => s.selection);
   const picked = useStore(ui, (s) => s.picked);
   const tick = useStore(ui, (s) => s.tick);
+  useStore(ui, (s) => s.refocus);
   const tree = useSyncExternalStore(outline.subscribe, () => outline.treeVersion);
   const container = useRef<HTMLDivElement>(null);
 
@@ -199,12 +200,29 @@ export function OutlineView() {
     return () => removeEventListener('beforeprint', all);
   }, []);
 
-  const selected = useMemo(() => (picked ? new Set(picked) : selection ? new Set(selectedRows().map((r) => r.key)) : NONE), [picked, selection, view]);
-  // What is inside a selected bullet goes along with it.
-  const isAlong = ({ parent }: Row): boolean => parent !== null && (selected.has(parent.key) || isAlong(parent));
-  const lookOf = (row: Row) => (selected.has(row.key) ? ' selected' : selected.size && isAlong(row) ? ' along' : '');
   const Whole = view.boards.has('') ? Board : view.tables.has('') ? Table : null;
   const nothing = !view.rows.length && !Whole;
+
+  // Paste and Undo put the caret back after the edited text renders. The other rows can stay as they are.
+  const lines = useMemo(() => {
+    const selected = picked ? new Set(picked) : selection ? new Set(selectedRows().map((r) => r.key)) : NONE;
+    // What is inside a selected bullet goes along with it.
+    const isAlong = ({ parent }: Row): boolean => parent !== null && (selected.has(parent.key) || isAlong(parent));
+    const lookOf = (row: Row) => (selected.has(row.key) ? ' selected' : selected.size && isAlong(row) ? ' along' : '');
+    if (Whole) return <Whole row={null} cid={root} lookOf={lookOf} />;
+    return (
+      // A list with levels, and not a tree: in a tree the arrows open and close, here they move the caret.
+      <div className={`rows${selected.size ? ' selecting' : ''}`} role="list">
+        {view.rows.slice(0, drawn).flatMap((row) => {
+          const line = <RowView key={row.key} row={row} look={lookOf(row)} />;
+          if (row.view === 'list') return [line];
+          const Below = row.view === 'board' ? Board : Table;
+          return [line, <Below key={`${row.key} ${row.view}`} row={row} cid={row.cid} lookOf={lookOf} />];
+        })}
+        {drawn < view.rows.length && <div ref={sentinel} className="sentinel" />}
+      </div>
+    );
+  }, [view, root, picked, selection, Whole, drawn, sentinel]);
 
   return (
     <div className={`outline${picked ? ' picking' : ''}`} ref={container} aria-busy={searchingNow}>
@@ -217,18 +235,7 @@ export function OutlineView() {
       )}
       {hasContacts && /^\s*@[\p{L}\p{M}\p{N}_:'’-]+\s*$/u.test(query) && <Later quiet load={() => import('../panels/Person.tsx')}>{({ Person }) => <Person mention={query} />}</Later>}
       {!searchingNow && found?.instead && <p className="hint instead">Nothing matches “{found.query.trim()}”. This is for “{found.instead.trim()}”.</p>}
-      {Whole ? <Whole row={null} cid={root} lookOf={lookOf} /> : (
-        // A list with levels, and not a tree: in a tree the arrows open and close, here they move the caret.
-        <div className={`rows${selected.size ? ' selecting' : ''}`} role="list">
-          {view.rows.slice(0, drawn).flatMap((row) => {
-            const line = <RowView key={row.key} row={row} look={lookOf(row)} />;
-            if (row.view === 'list') return [line];
-            const Below = row.view === 'board' ? Board : Table;
-            return [line, <Below key={`${row.key} ${row.view}`} row={row} cid={row.cid} lookOf={lookOf} />];
-          })}
-          {drawn < view.rows.length && <div ref={sentinel} className="sentinel" />}
-        </div>
-      )}
+      {lines}
       {!searchingNow && nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && <> Completed bullets are hidden. <button onClick={() => setPreference({ showDone: true })}>Show them</button></>}</p>}
       {!query && nothing && root in FIXED && <p className="empty">{FIXED[root]!.about}</p>}
       {!query && nothing && <DraftReminder key={root} />}

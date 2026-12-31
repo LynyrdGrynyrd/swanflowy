@@ -1,7 +1,37 @@
 import { Outline, ROOT, insertTrees } from '@swanflowy/core';
-import { exchange, expect, synced, test } from './fixtures.ts';
+import { exchange, expect, focusedText, paste, synced, test } from './fixtures.ts';
 
 for (const view of ['table', 'board'] as const) {
+  test('paste and Undo in a ' + view + ' keep the caret without resetting the tab order', async ({ app, server }) => {
+    const outline = new Outline();
+    const children = Array.from({ length: 128 }, (_, i) => ({ text: 'Value ' + i, children: [] }));
+    outline.run(insertTrees(outline, [{
+      text: 'Inventory', view, children: view === 'table' ? children : [{ text: 'Column', children }],
+    }], ROOT, null).drafts);
+    await exchange(outline, app, server);
+    await app.reload();
+    const value = app.locator(view === 'table' ? '.cell .text' : '.card .text').nth(1);
+    await value.evaluate((el) => {
+      (el as HTMLElement).focus();
+      getSelection()!.collapse(el.firstChild!, 5);
+    });
+    await synced(app);
+    // A new layout visits every row and makes the first editor a tab stop again.
+    const resets = await app.locator('.outline [data-field=text]').first().evaluateHandle((el) => {
+      let count = 0;
+      new MutationObserver(() => count++).observe(el, { attributeFilter: ['tabindex'] });
+      return () => count;
+    });
+    await paste(app, 's');
+    expect(await focusedText(app)).toBe('Values| 1');
+    await app.keyboard.press('ControlOrMeta+z');
+    expect(await focusedText(app)).toBe('Value| 1');
+    await app.keyboard.press('ControlOrMeta+Shift+z');
+    expect(await focusedText(app)).toBe('Values| 1');
+    await synced(app);
+    expect(await resets.evaluate((read) => read())).toBe(0);
+  });
+
   test('a large ' + view + ' keeps the caret, reaches the far end and prints everything', async ({ app, server }) => {
     test.slow();
     const table = view === 'table';

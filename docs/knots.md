@@ -367,6 +367,10 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
   *Undo* offered.
 - Older apps show a table as a list, and it stays a table. An older server refuses it, so `SYNC_VERSION` went up. In a copy,
   older apps would leave its bullets out as damaged. A copy with a table in it has a higher number, and they refuse all of it.
-- All of a table is drawn, as of a board. With 12,000 cells, a letter took 61 ms, and 54 on a board with as many cards.
+- The layout knows every row. A long table or board column draws nearby rows and keeps the editor in use, with its own key
+  even when a row arrives above it. Printing and *Show all* draw the rest.
+- Pasting and Undo place the caret again after the text changes. In the same editor, that used to rebuild all 12,000 rows
+  or cells and set the tab order again. Now the edited text updates through its own subscription. A tree change still
+  rebuilds the layout. Moving to another editor or working in a search can also need rows that are not on screen yet.
 - *Close the day* is loaded when it is opened, to make room.
 - The date picker has the class `grid`. A table that had it too was as narrow as it could be.
