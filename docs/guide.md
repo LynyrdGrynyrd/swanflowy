@@ -17,8 +17,10 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
   to write the current time as plain text
 - Select words and type `**` for bold, `*` for italic, a backtick for code, `==` to highlight, `~~` to strike through,
   or `(` to put parentheses around them
-- *Home* is for the lists that you make yourself. What you write down in a hurry has its place in the menu: to-dos go to
-  *Inbox*, notes to *Notes*, ideas to *Ideas*. *Move to…* in a bullet's menu brings one into a list
+- Start a list in *Notes*. Choose *Start writing* on an empty page or *Add bullet* after the last item.
+  Open a bullet by its dot to use it as a notebook. Quick add on that page puts new notes inside it
+- Quick notes and to-dos without a chosen list wait in *Inbox*. Its count includes both. Ideas go to *Ideas*.
+  In *Inbox*, select one or more bullets, choose *Move to…* and tap a list
 - Select several bullets by dragging across them, or on a phone with *Select several* in a bullet's menu. You can change
   their kind, move, complete or delete them together. `Ctrl+A` (⌘A on a Mac) takes the words, once more the bullet, and once more the page. *Copy*
   in their menu, or `Ctrl+C`, keeps the levels, also in a document or a mail. What you cut with `Ctrl+X` and paste in the same
@@ -37,9 +39,6 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
 - Large tables and board columns load in sections as you scroll. Use *Show all* below the table or column to
   read everything at once with a screen reader or the browser’s Find command. Swanflowy search and printing
   always include the whole grid.
-- What has an end, such as a new kitchen, is a project. What goes on, such as recipes or books, is a notebook: a bullet in
-  *Notes*. *New notebook* there makes one, and quick add on its page puts notes into it. A star, after *More…* in the menu of any
-  bullet, puts it in the menu at the side
 - After leaving the outline for *Today* or another page, choose *Resume writing* in the menu to return to the last bullet
   and character you left in this tab. Closing or reloading the tab forgets the position
 - *History…* after *More…* in a bullet's menu has what it said before, for a year and up to 100 versions.
@@ -53,12 +52,30 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
 - After `1. ` at the start of a bullet, Enter begins the next one with `2. `, and Enter behind an empty number ends the list. The
   numbers are plain text: when you move or delete one, the others stay as they are
 
+## The menu
+
+Your old *Home* bookmark (`#/`) and `#/notes` both open *Notes*. Lists and bullets from *Home* appear at the
+end of the page. Choose *Move to Notes* to file them there together. You can undo the move. If an older device
+adds something to *Home* later, look for it at the end of *Notes* again. Search still checks the whole outline
+unless you choose *Only in Notes* or limit it to another list.
+
+- Choose *More… → Star* in a bullet’s menu to keep a link under *Starred*. People in *Moments* have their own links.
+- Choose *Reorder menu…* and drag a handle or use the arrows. You can put *Starred* first and keep its links in
+  their usual order. Choose *Done* to save the order on this device, or *Reset order* and *Done* to start over.
+- In the menu next to a page title, *Hide completed* or *Show completed* applies to every list on this device.
+  The shortcut is `Ctrl+Shift+O` (⌘⇧O on a Mac).
+- Under *Settings → Appearance*, choose *Light*, *Dark* or *Like the device*.
+
 ## To-dos
 
-Quick add is `Ctrl` `J`, or the + on a phone. It understands a date, a time, a repeat and a priority: "call Ana every friday
-3pm p1". *Today* and *Upcoming* show to-dos with a date from everywhere in the outline. Tap one there to change it, or swipe
-it: to the right it is done, to the left it is for tomorrow, or a day later when it is planned for a later day. A phone
-starts on *Today*.
+Press `Ctrl+J` (⌘J on a Mac) or tap + on a phone to open Quick add. Try “call Ana every Friday 3pm p1” to set
+a date, time, repeat and priority together.
+
+A phone starts on *Today*. Open *To-dos* for all open tasks, grouped under *Overdue*, *Today*, *Later* and
+*Without a date*. Each shows the list it belongs to. Your old *Upcoming* bookmark (`#/upcoming`) opens
+*To-dos*. Tap a task to change it. Swipe right to complete it or left to move it to tomorrow. If it was already
+planned for a later day, swiping left moves it a day later.
+
 Make a to-do of what has to happen: it stays under *Overdue* until it is done, and so does what repeats. A date on anything
 else just passes, like a dinner that is over, and a search for `before:today -is:todo` finds it.
 
@@ -131,7 +148,7 @@ other, and only those that have something to show:
 
 1. What is left of today: done, tomorrow, another day, or let it go. That takes only the date away. What repeats is skipped
    until the next time
-2. A look at the newest in the inbox
+2. Review the newest entries in *Inbox*. Choose *Move to…* to file one, or give it a day with *Tomorrow* or *Another day*
 3. Three for tomorrow. They get that date and priority 1, so they come first on *Today* in the morning, after what has a time.
    You can still give one a time or a repeat. In “Send the numbers from today” and “Paint room p3”, the words stay
    in the title. Tap an existing choice to put something else first. It stays for tomorrow with priority 2
@@ -326,8 +343,9 @@ Linkding 1.47.0.
 
 ## Calendars
 
-Under *Settings → Other services → Calendars* you enter the address of a calendar, and its appointments are on *Today*,
-and for the next four weeks in *Upcoming*. Nothing is written back. Any address of a calendar in the iCal format
+Enter the calendar address under *Settings → Other services → Calendars*. *Today* shows today’s appointments.
+*To-dos* shows them alongside tasks on their day, including the next four weeks. Nothing is written back.
+Any address of a calendar in the iCal format
 (`.ics`) works, also one inside your network:
 
 - **Google Calendar**: on a computer, open the settings, click the calendar, and copy the *Secret address in iCal format* under
@@ -348,7 +366,7 @@ Connect Google under *Settings → Other services → Google*, and Swanflowy kno
 
 - Type `@` and the beginning of a first or last name, and choose who you mean. It stays a tag, such as `@Ana_Souza`.
 - Click that tag. Above everything that mentions Ana are the phone number, the email address and the birthday. Tap a number to call it.
-- Birthdays are among your appointments, on *Today* and in *Upcoming*, and one of February 29 is on the 28th in other years.
+- Birthdays are among your appointments, on *Today* and in *To-dos*, and one of February 29 is on the 28th in other years.
 
 Google only sends you back to an address that begins with `https`, so [set that up first](../README.md#reach-it-with-https), and
 use a computer. You make a *client* at Google that belongs to you. It costs nothing, and nobody has to review it:
@@ -379,7 +397,7 @@ the day and the time come from the bullet, and you can change them before you ad
 in the time zone of your device. After that, the two are separate: a change to one does not change the other. If the date of
 the bullet repeats, the event still happens only once.
 
-The event is on *Today* and in *Upcoming* at once. After a day, when the server starts again, or when you sign in with
+The event appears on its day in *To-dos* and on *Today* when it is due. After a day, when the server starts again, or when you sign in with
 Google again, it is only there if Swanflowy also [reads this calendar](#calendars) by its secret address. If Swanflowy can't tell whether it worked, choose
 *Add* again on the same device, even after restarting the app. A random request number stays on the device until the
 event is confirmed or you sign out. To make a different event after a lost reply, choose *Start a separate event* first.
@@ -393,7 +411,8 @@ choose *Sign in again* in the settings.
 
 ## Voice notes
 
-The microphone in quick add turns speech into text, and dates in what you say are understood as if you had typed them.
+The microphone in Quick add turns speech into text. Dates work as if you had typed them. Check the destination
+before you choose *Add*. Voice notes go to *Inbox* unless you open Quick add inside a list or choose a destination.
 You can keep typing while you wait for the words. If the service fails, choose *Try again* or *Attach the recording*.
 Escape during a retry keeps that choice open. Add the recording before closing the box to keep it.
 
@@ -416,7 +435,7 @@ The keys are kept in `data/voice.json`, which only the server can read and which
 ## Focus
 
 *Focus* leaves only the page, for writing in peace. It is in the menu of a bullet or list that you opened, also of a day in
-your journal. On *Home*, type `/focus` in a bullet. `Esc`, Back on a phone, or the × at the top right ends it.
+your journal. You can also type `/focus` in a bullet. `Esc`, Back on a phone, or the × at the top right ends it.
 
 Music goes with it when you have chosen some: attach songs to a bullet, or to several inside one, and choose *Play as music*
 in its menu. From then on Focus plays them on that device, in a random order, until you pause it. It goes on when you open
@@ -488,4 +507,4 @@ stands a `'`, so that no spreadsheet takes it for a formula. The import takes it
 
 Press and hold an empty spot on your home screen and choose **Widgets → Swanflowy → Add a note**.
 Tap **Add a note** to type or the microphone to dictate. If Swanflowy is locked, unlock it first.
-Check the words and tap **Add** to save them in *Notes*. The widget only shows the two buttons, even when unlocked.
+Check the words and tap **Add** to save them in *Inbox*. The widget only shows the two buttons, even when unlocked.

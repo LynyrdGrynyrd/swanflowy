@@ -16,9 +16,9 @@ If your phone holds the only copy, [save a backup somewhere else](#android).
 
 - **Organize a project.** Open any [bullet as a page](docs/guide.md#the-outline), add pictures and files, or turn
   a list into a [board](docs/tour.md#see-the-trip-as-a-board) or a table. Link two bullets or show the same one in several places.
-- **Plan the day.** Type `Call Ana every Friday at 3pm p1` in [Quick add](docs/guide.md#to-dos). See what’s due in
-  *Today* and *Upcoming* alongside your [calendars](docs/guide.md#calendars). [Close the day](docs/guide.md#close-the-day)
-  when you’re ready.
+- **Plan the day.** Type `Call Ana every Friday at 3pm p1` in [Quick add](docs/guide.md#to-dos). Check *Today* for
+  your next task or [appointment](docs/guide.md#calendars). Open *To-dos* to see every open task, including those
+  without a date. [Close the day](docs/guide.md#close-the-day) when you’re ready.
 - **Keep a [journal](docs/guide.md#journal).** Track a habit or mood, answer a question of your own and see how it
   changes in *Trends*.
 - **Bring your notes along.** [Import](docs/guide.md#import-and-restore) from WorkFlowy, Todoist or Google Keep.
@@ -28,8 +28,9 @@ If your phone holds the only copy, [save a backup somewhere else](#android).
 <details>
 <summary>More ways to capture, find and use your notes</summary>
 
-- From *Home*, Quick add sends to-dos to *Inbox*, notes to *Notes* and ideas and [links](docs/guide.md#links) to *Ideas*.
-  Turn [voice notes](docs/guide.md#voice-notes) into text.
+- Start a list in *Notes*. Quick add sends notes and to-dos to *Inbox* unless you choose a list. Ideas and
+  [links](docs/guide.md#links) go to *Ideas*. You can also turn [voice notes](docs/guide.md#voice-notes) into text.
+- Star a list for quick access. Use [Reorder menu](docs/guide.md#the-menu) to put *Starred* first on your phone.
 - Collapse, drag and undo in the outline. Search as you type, even with a typo, or follow a `#tag`.
 - Mention people from your [Google contacts](docs/guide.md#google-contacts) with `@`, and see their birthdays.
   Add a bullet to your [Google Calendar](docs/guide.md#adding-to-google-calendar).
@@ -221,8 +222,8 @@ without saving the file. Check the other app for the .zip and open it before rel
 off the phone. Anyone with the file can read it.
 
 On a new phone, use *Settings → Import and restore → Restore from a Swanflowy ZIP*. Choose the ZIP, review the counts
-and select *Restore from ZIP*. Deleted lists go to *Trash* with their contents. You can restore a list there
-when you want it back on *Home*. [How a restore works](docs/guide.md#import-and-restore).
+and select *Restore from ZIP*. Deleted lists go to *Trash* with their contents. Choose *Restore* there to bring
+back a list. [How a restore works](docs/guide.md#import-and-restore).
 
 If you sync, update the server first. Until it understands the new restore, the updated app keeps edits on the
 device. Keep the ZIP and the old phone until you have checked the lists and opened a few attachments on the new one.
