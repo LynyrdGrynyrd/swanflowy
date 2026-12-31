@@ -180,7 +180,7 @@ test('settings: nothing moves when the server answers, also with large text', as
     const rows = () => phone.locator('.part > summary').evaluateAll((all) => all.map((row) => [row.querySelector('h3')!.textContent, row.getBoundingClientRect().top]));
     await part(phone, 'Other services');
     await phone.getByRole('heading', { name: 'LubeLogger' }).waitFor();
-    const deviceSettings = ['Like the device', 'Off', 'Off']; // Appearance, Reminders, Draft recovery.
+    const deviceSettings = ['Like the device', 'Off']; // Appearance, Reminders.
     await expect(values.filter({ hasText: /./ })).toHaveText([...deviceSettings, 'Calendars, lookups, weather, voice…']);
     const before = await rows();
     answer();

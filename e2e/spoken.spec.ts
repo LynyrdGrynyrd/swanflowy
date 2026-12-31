@@ -4,14 +4,6 @@ import { choose, expect, part, test } from './fixtures.ts';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const year = new Date().getFullYear() - 1;
 const evening = (page: Page) => page.clock.setFixedTime(new Date(`${year}-06-11T17:30:00`));
-const turnOn = async (page: Page) => {
-  await page.getByRole('link', { name: 'Settings' }).click();
-  await part(page, 'Draft recovery');
-  await button(page, 'Keep drafts on this device').click();
-  await expect(button(page, 'Turn off draft recovery')).toBeVisible();
-  await page.getByRole('link', { name: 'Home' }).click();
-  await expect(page.locator('.outline')).toBeVisible();
-};
 
 // A screen reader gets the value at the moment focus moves, which can differ from the value a moment later.
 const valuesOnFocus = (field: Locator) => field.evaluateHandle((el) => {
@@ -20,35 +12,34 @@ const valuesOnFocus = (field: Locator) => field.evaluateHandle((el) => {
   return values;
 });
 
-test('pressing Enter twice on Turn off draft recovery keeps all saved drafts', async ({ app }) => {
-  await turnOn(app);
+test('pressing Enter twice on Delete saved drafts keeps all saved drafts', async ({ app }) => {
   await app.keyboard.press('ControlOrMeta+j');
   const box = app.getByRole('dialog', { name: 'Quick add' });
   await box.getByRole('textbox').fill('Keep the receipts');
   await expect(box).toContainText('Draft saved on this device');
   await app.keyboard.press('Escape');
   await app.getByRole('link', { name: 'Settings' }).click();
-  await part(app, 'Draft recovery');
-  const off = button(app, 'Turn off draft recovery');
-  await off.press('Enter');
+  await part(app, 'Read saved drafts');
+  const clear = button(app, 'Delete saved drafts');
+  await expect(clear).toHaveAccessibleDescription(/Anyone using this app here can read/);
+  await clear.press('Enter');
   await app.keyboard.press('Enter');
-  await expect(off).toBeFocused();
-  await app.getByText('Read saved drafts (1)').press('Enter');
+  await expect(clear).toBeFocused();
   await expect(app.getByText('Keep the receipts')).toBeVisible();
-  await off.press('Enter');
+  await clear.press('Enter');
   await expect(button(app, 'Cancel')).toBeFocused();
   await app.keyboard.press('Tab');
-  const remove = button(app, 'Delete drafts and turn off');
+  const remove = button(app, 'Delete drafts');
   await expect(remove).toBeFocused();
   await expect(remove).toHaveAccessibleDescription(/Delete all saved drafts on this device/);
   await app.keyboard.press('Enter');
-  const enable = button(app, 'Keep drafts on this device');
-  await expect(enable).toBeFocused();
-  await expect(enable).toHaveAccessibleDescription(/Anyone using this app here can read/);
+  await expect(clear).toBeFocused();
+  await expect(clear).toBeDisabled();
+  await expect(clear).toHaveAccessibleDescription(/No saved drafts/);
+  await expect(app.getByText('Keep the receipts')).toHaveCount(0);
 });
 
 test('Quick add describes the saved date and missing files and focuses the right words', async ({ app }) => {
-  await turnOn(app);
   await evening(app);
   const box = app.getByRole('dialog', { name: 'Quick add' });
   const field = box.getByRole('textbox');
@@ -80,7 +71,6 @@ test('Quick add describes the saved date and missing files and focuses the right
 
 test('tomorrow’s draft is in the field when focus returns, and adding keeps the keyboard in place', async ({ app }) => {
   await evening(app);
-  await turnOn(app);
   await app.getByRole('link', { name: 'Today' }).click();
   const close = button(app, 'Close the day…');
   const box = app.getByRole('dialog', { name: 'Close the day' });

@@ -369,8 +369,8 @@ export async function connect(url: string, credentials: Credentials, path: '/api
   const { token } = await fresh.json<{ token?: string }>(path, { json: { ...credentials, device: deviceName(), token: isNative } });
   if (isNative) {
     if (api.url && api.url !== url) {
-      await localDrafts.enable(false);
       localDrafts.leave();
+      await localDrafts.clear();
     }
     await disk.setMeta('server', { url, token });
   }
@@ -407,7 +407,7 @@ export async function disconnect(): Promise<void> {
   }
   localDrafts.leave();
   if (isNative) {
-    await localDrafts.enable(false);
+    await localDrafts.clear();
     await disk.setMeta('server', undefined);
     api = new Api();
     sync.set({ state: 'local', message: '' });

@@ -42,11 +42,6 @@ test('quick add reads dates and priorities, and files in the inbox', async ({ ap
 
 test('quick add shows the destination before saving at double text size on a small phone', async ({ device }) => {
   const phone = await device({ ...devices['Pixel 7'], viewport: { width: 320, height: 568 } });
-  await phone.evaluate(() => { location.hash = '#/settings'; });
-  await phone.getByRole('heading', { name: 'Draft recovery' }).tap();
-  await phone.getByRole('button', { name: 'Keep drafts on this device' }).tap();
-  await expect(phone.getByRole('button', { name: 'Turn off draft recovery' })).toBeVisible();
-  await phone.evaluate(() => { location.hash = '#/'; });
   await expect(phone.locator('.outline')).toBeVisible();
   await phone.evaluate(() => document.documentElement.style.setProperty('--size', '32px'));
   await phone.keyboard.press('ControlOrMeta+j');

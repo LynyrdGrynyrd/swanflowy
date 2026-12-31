@@ -7,11 +7,11 @@ import { focusLater, run } from '../screen.ts';
 import { NameForm } from './NameForm.tsx';
 import { useFormDraft } from './DraftRecovery.tsx';
 
-/** Makes an ordinary bullet in the notes, and begins to write in it. A star puts it in the menu, when its owner wants it there. */
+/** Only for a name left unfinished in an older version. It becomes an ordinary bullet in Notes. */
 export function NewNotebook() {
   const field = useRef<HTMLInputElement>(null);
-  const { value, update, forget, note, available } = useFormDraft('notebook', () => field.current?.focus());
-  if (!outline.children(NOTES).length && !value.text && !available) return null;
+  const { value, update, forget, note, resume } = useFormDraft('notebook', () => field.current?.focus());
+  if (!value.at && !resume) return null;
   const add = (text: string) => {
     const { drafts, ids } = addTo(outline, NOTES, [{ text, children: [{ text: '', children: [] }] }]);
     if (!run(drafts)) return;
@@ -20,10 +20,10 @@ export function NewNotebook() {
     focusLater({ id: outline.children(ids[0]!)[0]! });
   };
   return <div className="keep">
-    <NameForm label="Name of the notebook" act="Add" done={add} cancel={() => forget(false)} recovery={note} field={{
+    <NameForm label="Name of the notebook" act="Add" done={add} cancel={() => forget(false)} recovery={note} resume={resume} field={{
       ref: field, placeholder: 'Recipes', autoCapitalize: 'words', value: value.text,
       onChange: (e) => update({ text: e.target.value }),
       onFocus: (e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length),
-    }}><NotebookPen size={16} />New notebook</NameForm>
+    }}><NotebookPen size={16} />Resume notebook</NameForm>
   </div>;
 }

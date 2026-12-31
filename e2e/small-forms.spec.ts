@@ -1,37 +1,41 @@
 import type { Page } from '@playwright/test';
 import { bullet, day, expect, menu, synced, test, write } from './fixtures.ts';
+import { leaveNotebook } from './notebook-draft.ts';
 
 const addPage = (app: Page) => app.getByRole('button', { name: 'Add a page…' }).click();
 const warns = (app: Page) => expect.poll(() => app.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true }))));
 
-test('Back keeps a notebook name until Escape or Add', async ({ app }) => {
+test('an older notebook name survives a trip to Ideas until Escape or Add', async ({ app }) => {
   const notes = () => app.locator('aside').getByRole('link', { name: 'Notes' }).click();
-  const open = () => app.getByRole('button', { name: 'New notebook' }).click();
+  const open = app.getByRole('button', { name: 'Resume notebook' });
   const name = app.getByLabel('Name of the notebook');
   await notes();
   await write(app, 'Sizes');
   await synced(app);
-  await open();
+  await leaveNotebook(app, 'Recipes');
+  await open.click();
+  await expect(name).toHaveValue('Recipes');
+  await name.fill('');
   await name.fill('Recipes ');
-  await app.goBack();
-  await expect(app).toHaveURL(/#\/$/);
-  await warns(app).toBe(true);
+  await app.locator('aside').getByRole('link', { name: 'Ideas' }).click();
+  await expect(name).toHaveCount(0);
+  await warns(app).toBe(false);
   await notes();
-  await open();
+  await open.click();
   await expect(name).toHaveValue('Recipes ');
-  await warns(app).toBe(true);
+  await warns(app).toBe(false);
   await name.press('Escape');
   await warns(app).toBe(false);
-  await open();
-  await expect(name).toHaveValue('');
-  await name.fill('Travel');
+  await expect(open).toHaveCount(0);
+  await leaveNotebook(app, 'Travel');
+  await open.click();
+  await expect(name).toHaveValue('Travel');
   await name.press('Enter');
   await expect(app.locator('.title .text')).toHaveText('Travel');
   await synced(app);
   await warns(app).toBe(false);
   await notes();
-  await open();
-  await expect(name).toHaveValue('');
+  await expect(open).toHaveCount(0);
 });
 
 test('Back keeps a Moments name until Escape or Add', async ({ app }) => {
@@ -40,10 +44,10 @@ test('Back keeps a Moments name until Escape or Add', async ({ app }) => {
   await person.fill('Ana ');
   await app.goBack();
   await expect(person).toHaveCount(0);
-  await warns(app).toBe(true);
+  await warns(app).toBe(false);
   await addPage(app);
   await expect(person).toHaveValue('Ana ');
-  await warns(app).toBe(true);
+  await warns(app).toBe(false);
   await person.press('Escape');
   await warns(app).toBe(false);
   await addPage(app);
@@ -79,7 +83,7 @@ test('Back keeps an unfinished fill-up until Cancel or Add', async ({ app }) => 
   await full.uncheck();
   await app.goBack();
   await expect(box).toHaveCount(0);
-  await warns(app).toBe(true);
+  await warns(app).toBe(false);
   await open();
   await expect(car).toHaveValue('Wagon');
   await expect(miles).toHaveValue('41,200.7');
@@ -87,7 +91,7 @@ test('Back keeps an unfinished fill-up until Cancel or Add', async ({ app }) => 
   await expect(price).toHaveValue('$35.');
   await expect(date).toHaveValue(yesterday);
   await expect(full).not.toBeChecked();
-  await warns(app).toBe(true);
+  await warns(app).toBe(false);
   await box.getByRole('button', { name: 'Cancel' }).click();
   await warns(app).toBe(false);
   await open();
@@ -155,7 +159,7 @@ test('opening a different car asks which one the unfinished fill-up belongs to',
   await app.goBack();
   await expect(box).toHaveCount(0);
   await app.setViewportSize({ width: 320, height: 640 });
-  await app.locator('aside').getByRole('link', { name: 'Home' }).click();
+  await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await open('Van');
   await expect(box.getByRole('alert')).toContainText(wagon);
   await expect.poll(() => box.evaluate((b) => b.scrollWidth - b.clientWidth)).toBe(0);
@@ -173,15 +177,15 @@ test('opening a different car asks which one the unfinished fill-up belongs to',
 
 test('an unfinished notebook can still be named after the last note goes away', async ({ app }) => {
   const notes = (page: Page) => page.locator('aside').getByRole('link', { name: 'Notes' }).click();
-  const open = app.getByRole('button', { name: 'New notebook' });
+  const open = app.getByRole('button', { name: 'Resume notebook' });
   const name = app.getByLabel('Name of the notebook');
   await notes(app);
   await write(app, 'First note');
   await synced(app);
+  await leaveNotebook(app, 'Recipes');
   await open.click();
-  await name.fill('Recipes');
-  await app.goBack();
-  await expect(app).toHaveURL(/#\/$/);
+  await expect(name).toHaveValue('Recipes');
+  await app.locator('aside').getByRole('link', { name: 'Ideas' }).click();
   await notes(app);
   await menu(app, 'First note', 'Delete');
   await synced(app);

@@ -88,20 +88,18 @@ and question. Choose attachments again after reopening. Clear the text to discar
 If Quick add cannot save a file, leave the box open. It keeps your words and files there so you can free up space
 and press *Add* again.
 
-After Back, reopen *New notebook*, *Moments* in *Add a page…*, or *Fill-up* in the same tab to finish what you
-started. Even a partly typed number comes back. If you open a different car, choose which car the fill-up belongs to.
-*Add* saves the entry. Escape or *Cancel* discards it. Without draft recovery, choose to stay on the page if your
-browser warns before reloading.
+After Back, reopen *Moments* in *Add a page…* or *Fill-up* in the same tab to finish what you started.
+Even a partly typed number comes back. If you open a different car, choose which car the fill-up belongs to.
+*Add* saves the entry. Escape or *Cancel* discards it.
 
-To save your work, choose *Add* in Quick add or *Three for tomorrow*, even offline. Enter also works for to-dos and
-ideas. In a note, Enter begins a new line. A browser may warn before a reload with the box still open. Unsubmitted
-words can be lost if the browser or phone closes.
+Choose *Add* in Quick add or *Three for tomorrow* to put the entry in your outline, even offline.
+Enter also works for to-dos and ideas. In a note, Enter begins a new line.
 
-To keep unfinished entries across restarts, open *Settings → Draft recovery* and choose *Keep drafts on this device*.
-This is off by default. It saves entries you write or edit after turning it on. Wait for *Draft saved on this device*.
-After a restart, reopen *New notebook*, *Moments* or *Fill-up* and choose *Continue draft*. For Quick add, reopen it
-in the same place. For *Three for tomorrow*, open the same day. Choose attachments again. A share or a voice capture
-opened from another app still needs *Add*.
+Swanflowy automatically saves unfinished text on this device. Wait for *Draft saved on this device* before closing.
+If the browser warns before a reload, stay on the page until the draft is saved. After a restart, reopen the same
+box and choose *Continue draft*. Open Quick add in the same place or *Three for tomorrow* on the same day.
+Choose attachments again. A share or a voice capture opened from another app still needs *Add*.
+If you left a notebook name unfinished in an older version, open *Notes* and choose *Resume notebook*.
 
 On Android, if you share something else while Quick add is open, it waits its turn. Tap *Add* to save the
 current entry and see the next one. Back skips the current share and discards its edits. Finish adding the
@@ -111,7 +109,8 @@ On an empty page, *Open draft in Quick add* takes you back to a draft saved ther
 
 Anyone using this app on the device can open *Read saved drafts* in Settings, including text from earlier days.
 Drafts stay out of sync, exports and backups. Adding the text or choosing *Discard draft* removes that draft.
-Turning recovery off, signing out here or disconnecting the phone removes all saved drafts on that device.
+To remove all copies, choose *Delete saved drafts* there and confirm. An open tab keeps its words until you close
+it. Editing them saves a new draft. Signing out here or disconnecting the phone removes all saved drafts on that device.
 
 Before signing out on a shared computer, finish editing in every tab and wait for *Everything is synced*. Check
 the number of edits and attachments still on this device. If new work arrives during sign-out, Swanflowy may keep

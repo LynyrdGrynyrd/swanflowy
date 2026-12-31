@@ -52,7 +52,7 @@ export function useWriting(origin: string, initial: Writing, focus: () => void,
   // Sign-out clears all tab drafts. An open form must not put them back or block the sign-out reload.
   const [opened] = useState(generation);
   const left = opened !== generation;
-  // Pair the text with the setting at the time of writing. Opting in later must not save older words.
+  // A copy deleted in another tab stays deleted until the next edit.
   const [{ draft: value, session: writing }, setValue] = useState<{ draft: Draft; session: string }>(() => {
     const drafts = external ? [] : [...localDrafts.here.values()];
     const here = drafts.findLast((item) => item.origin === origin) ?? drafts.findLast((item) => item.draft.key === origin);
@@ -118,21 +118,24 @@ export function useWriting(origin: string, initial: Writing, focus: () => void,
   const latest = useRef(value);
   latest.current = value;
   const resume = async () => {
-    if (!offer || busy) return;
+    if (!offer || busy) return false;
     setBusy(true);
     try {
       // Typing while another tab has the disk busy takes priority over Continue.
       const taken = await localDrafts.take(offer, () => !started(latest.current));
       setOffer(undefined);
-      if (started(latest.current) || localDrafts.state.get().session !== session) return;
+      if (started(latest.current) || localDrafts.state.get().session !== session) return false;
       if (!taken) {
         focus();
-        return toast('This draft is no longer available here.');
+        toast('This draft is no longer available here.');
+        return false;
       }
       localDrafts.here.set(taken.id, { draft: taken, session, origin, saved: true });
       setValue({ draft: taken, session });
+      return true;
     } catch (error) {
       fail(error);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -145,7 +148,7 @@ export function useWriting(origin: string, initial: Writing, focus: () => void,
   const available = active && !problem && !occupied && !files && offer;
   const missing = active && !problem && value.attached && !files && hasText;
   const notice = available ? 'A saved draft is available.' : hasText && committed && !missing ? 'Draft saved here.' : '';
-  const note = !active ? null : problem ? <p className="draft-recovery" role="alert">Couldn’t save this draft. Keep this tab open.</p>
+  const note = external || left ? null : problem || (!active && hasText) ? <p className="draft-recovery" role="alert">Couldn’t save this draft. Keep this tab open.</p>
     : available ? <div className="draft-recovery">
         <button type="button" aria-describedby={label} disabled={busy} onClick={() => void resume()}>Continue draft</button>
         <span id={label}>{describeMoment(available.at, false)}</span>
@@ -158,5 +161,5 @@ export function useWriting(origin: string, initial: Writing, focus: () => void,
         <button type="button" aria-describedby={label} onClick={discard}>Discard draft</button>
       </div> : null;
 
-  return { value, to, update, forget, note, notice, available: !!available, description: missing ? label : undefined };
+  return { value, to, update, forget, note, notice, resume: available ? resume : undefined, description: missing ? label : undefined };
 }

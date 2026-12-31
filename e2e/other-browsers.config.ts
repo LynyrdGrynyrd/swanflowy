@@ -25,7 +25,7 @@ const needsWindow = [/cutting and pasting a bullet moves its attachments/, /a bu
 const notInWebKit = [
   // Playwright's WebKit can't load a page again without a network.
   /works offline, starts offline/,
-  /drafts stay off by default/,
+  /a device can recover an unsent note offline by default/,
   /nothing is missing on the device after writing to it failed/,
   /signing out empties the device/,
   // After Escape, Tab begins at the top of the page there.

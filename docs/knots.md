@@ -247,8 +247,8 @@ A new wiring diagram, one reader for the code, and one person's first hour with 
 - An already open tab could do the same long write on reconnect. Where Web Locks and BroadcastChannel are available,
   it claims closed owners and checks what reached disk before they closed. Compare the contents as well as the id.
   One more character can change an edit without changing its id. Keep this lock separate from the one for draft text.
-- Draft recovery is a device setting. Changing it and saving text both use the same IndexedDB transaction for the read
-  and the write. Turning recovery on again gives it a fresh id so a late write cannot bring back older text.
+- Drafts stay on this device. Open or create the draft session in one IndexedDB transaction so tabs starting together
+  share an id. Deleting the copies gives the session a fresh id so a late write cannot bring back older text.
   On Add, wait for the edit to reach disk before removing the draft. A crash between the two can leave both copies.
 - The app made its fingerprint prompt even with the lock off. Android 8 had no `getMainExecutor`, so the app failed to
   launch. Use the AndroidX equivalent. Clear the departure time on return so an incoming share after a short absence

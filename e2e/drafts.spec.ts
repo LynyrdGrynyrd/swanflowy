@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { readZip } from '../app/src/data/zip.ts';
 import { bullet, day, expect, expectOutline, menu, part, pasteFiles, synced, test, withFiles, write } from './fixtures.ts';
+import { leaveNotebook } from './notebook-draft.ts';
 
+const goNotes = (page: Page) => page.locator('aside').getByRole('link', { name: 'Notes', exact: true }).click();
 const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
 const words = (page: Page) => box(page).getByRole('textbox');
 const resume = (page: Page) => page.getByRole('button', { name: 'Continue draft', exact: true });
@@ -11,36 +13,27 @@ const quick = async (page: Page) => {
   await page.keyboard.press('ControlOrMeta+j');
   await expect(words(page)).toBeFocused();
 };
-const enable = async (page: Page) => {
-  await page.getByRole('link', { name: 'Settings' }).click();
-  await page.getByRole('heading', { name: 'Draft recovery' }).click();
-  await page.getByRole('button', { name: 'Keep drafts on this device' }).click();
-  await expect(page.getByRole('button', { name: 'Turn off draft recovery' })).toBeVisible();
-  await page.getByRole('link', { name: 'Home' }).click();
-};
 
 // Read back what would be left after a crash, separately from the open tab's memory.
-function saved(page: Page) {
-  return page.evaluate(() => new Promise<string[] | null>((resolve, reject) => {
+function book(page: Page) {
+  return page.evaluate(() => new Promise<{ session: string; items: { text: string }[] }>((resolve, reject) => {
     const db = indexedDB.open('swanflowy');
     db.onerror = () => reject(db.error);
     db.onsuccess = () => {
       const data = db.result.transaction('meta').objectStore('meta').get('drafts');
-      data.onsuccess = () => resolve(data.result?.items.map((d: { text: string }) => d.text).sort() ?? null);
+      data.onsuccess = () => resolve(data.result);
       data.onerror = () => reject(data.error);
       db.result.close();
     };
   }));
 }
 
-test('drafts stay off by default and a device can recover an unsent note offline', async ({ app, device, browserName }) => {
+async function saved(page: Page) {
+  return (await book(page)).items.map((d) => d.text).sort();
+}
+
+test('a device can recover an unsent note offline by default', async ({ app, device, browserName }) => {
   const other = await device();
-  await quick(app);
-  await words(app).fill('Never stored');
-  await words(app).press('Escape');
-  expect(await saved(app)).toBeNull();
-  await app.reload();
-  await enable(app);
   await synced(app);
   await app.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await app.context().setOffline(true);
@@ -68,7 +61,7 @@ test('drafts stay off by default and a device can recover an unsent note offline
   await expect(words(next)).toHaveValue('');
   await expect(resume(next)).toHaveCount(0);
   await words(next).press('Escape');
-  await next.getByRole('link', { name: 'Home' }).click();
+  await goNotes(next);
   await expect(next.getByText('Take the ferry', { exact: false })).toHaveCount(0);
   await draft.click();
   await resume(next).click();
@@ -77,7 +70,7 @@ test('drafts stay off by default and a device can recover an unsent note offline
   await expect(box(next).getByRole('radio', { name: 'Note' })).toBeChecked();
   await quick(other);
   await expect(words(other)).toHaveValue('');
-  expect(await saved(other)).toBeNull();
+  expect(await saved(other)).toEqual([]);
   await box(next).getByRole('button', { name: 'Add', exact: true }).click();
   await expect.poll(() => saved(next)).toEqual([]);
   await expect(draft).toHaveCount(0);
@@ -90,59 +83,51 @@ test('drafts stay off by default and a device can recover an unsent note offline
 });
 
 const addPage = (page: Page) => page.getByRole('button', { name: 'Add a page…' }).click();
-const notebook = (page: Page) => page.getByRole('button', { name: 'New notebook' }).click();
+const notebook = (page: Page) => page.getByRole('button', { name: 'Resume notebook' }).click();
 const draftSaved = (page: Page) => expect(page.getByText('Draft saved on this device')).toBeVisible();
 
-test('turning on recovery leaves earlier notebook, Moments and fill-up drafts private to the tab', async ({ app }) => {
-  await app.getByRole('link', { name: 'Notes' }).click();
-  await write(app, 'First note');
-  await synced(app);
-  await notebook(app);
-  await app.getByLabel('Name of the notebook').fill('Recipes');
-  await app.goBack();
-  await expect(app).toHaveURL(/#\/$/);
+test('unfinished names and amounts stay on this device by default', async ({ app, device }) => {
+  const other = await device();
   await addPage(app);
   await app.getByLabel('Moments').fill('Ana');
   await app.getByRole('button', { name: /^Fill-ups/ }).click();
   await app.getByLabel('Price paid').fill('$35.');
   await app.goBack();
   await expect(app.getByLabel('Price paid')).toHaveCount(0);
-  expect(await saved(app)).toBeNull();
-  await enable(app);
+  await expect.poll(() => saved(app)).toHaveLength(2);
   await addPage(app);
   await expect(app.getByLabel('Moments')).toHaveValue('Ana');
   await app.getByRole('button', { name: /^Fill-ups/ }).click();
   await expect(app.getByLabel('Price paid')).toHaveValue('$35.');
-  expect(await saved(app)).toEqual([]);
+  expect(await saved(other)).toEqual([]);
 });
 
 test('notebook and Moments names resume separately after a reload', async ({ app }) => {
-  await enable(app);
-  await app.getByRole('link', { name: 'Notes' }).click();
+  await goNotes(app);
   await write(app, 'First note');
   await synced(app);
   const name = app.getByLabel('Name of the notebook');
   const person = app.getByLabel('Moments');
-  await notebook(app);
-  await name.fill('Recipes ');
-  await draftSaved(app);
-  await app.goBack();
-  await expect(app).toHaveURL(/#\/$/);
+  await expect(app.getByRole('button', { name: 'New notebook' })).toHaveCount(0);
+  await expect(app.getByRole('button', { name: 'Resume notebook' })).toHaveCount(0);
+  await leaveNotebook(app, 'Recipes ');
   await addPage(app);
   await person.fill('Ana ');
   await draftSaved(app);
   await app.reload();
   await app.getByRole('link', { name: 'Settings' }).click();
-  await app.getByRole('heading', { name: 'Draft recovery' }).click();
-  await app.getByText('Read saved drafts (2)').click();
+  await expect(app.getByRole('heading', { name: 'Read saved drafts' })).toBeVisible();
+  await expect(app.getByRole('heading', { name: 'Draft recovery' })).toHaveCount(0);
+  await expect(app.locator('.draft-copy')).toHaveCount(0);
+  await part(app, 'Read saved drafts');
   const copies = app.locator('.draft-copy');
   await expect(copies.filter({ hasText: 'Recipes' })).toContainText('New notebook');
   await expect(copies.filter({ hasText: 'Ana' })).toContainText('Moments');
-  await app.getByRole('link', { name: 'Notes' }).click();
+  await goNotes(app);
+  await expect(name).toHaveCount(0);
   await notebook(app);
-  await expect(name).toHaveValue('');
-  await resume(app).click();
   await expect(name).toHaveValue('Recipes ');
+  await expect(name).toBeFocused();
   await name.press('Enter');
   await expect(app.locator('.title .text')).toHaveText('Recipes');
   await expect.poll(() => saved(app)).toHaveLength(1);
@@ -155,7 +140,6 @@ test('notebook and Moments names resume separately after a reload', async ({ app
 });
 
 test('a saved fill-up keeps unfinished numbers, day and checkbox until Cancel', async ({ app }) => {
-  await enable(app);
   const open = async () => {
     await addPage(app);
     await app.getByRole('button', { name: /^Fill-ups/ }).click();
@@ -178,11 +162,10 @@ test('a saved fill-up keeps unfinished numbers, day and checkbox until Cancel', 
   await draftSaved(app);
   await app.reload();
   await app.getByRole('link', { name: 'Settings' }).click();
-  await app.getByRole('heading', { name: 'Draft recovery' }).click();
-  await app.getByText('Read saved drafts (1)').click();
+  await part(app, 'Read saved drafts');
   const copy = app.locator('.draft-copy');
   for (const detail of ['Fill-up', 'Wagon', '41,200.7', '10,', '$35.']) await expect(copy).toContainText(detail);
-  await app.getByRole('link', { name: 'Home' }).click();
+  await goNotes(app);
   await open();
   await expect(car).toHaveValue('');
   await expect(miles).toHaveValue('');
@@ -205,7 +188,6 @@ test('a saved fill-up keeps unfinished numbers, day and checkbox until Cancel', 
 });
 
 test('a fill-up for an existing car resumes with that car and clears on Add', async ({ app }) => {
-  await enable(app);
   await write(app, 'Van\n  100 mi · 5 gal · $18.00 · Jan 2, 2025\nWagon\n  110 mi · 5 gal · $20.00 · Jan 1, 2025');
   await synced(app);
   const open = async () => {
@@ -231,7 +213,6 @@ test('a fill-up for an existing car resumes with that car and clears on Add', as
 });
 
 test('two tabs keep separate drafts and clearing one leaves the other alone', async ({ app }) => {
-  await enable(app);
   const other = await app.context().newPage();
   await other.goto(app.url());
   await quick(app);
@@ -258,7 +239,6 @@ test('two tabs keep separate drafts and clearing one leaves the other alone', as
 });
 
 test('the heading cannot take focus back from the first priority as the dialog opens', async ({ app }) => {
-  await enable(app);
   await app.clock.setFixedTime(new Date('2027-06-11T19:00:00'));
   await app.getByRole('link', { name: 'Today' }).click();
   await app.evaluate(() => {
@@ -280,7 +260,6 @@ test('the heading cannot take focus back from the first priority as the dialog o
 });
 
 test('the unfinished priority is offered for its own day and is only added once', async ({ app }) => {
-  await enable(app);
   await app.clock.setFixedTime(new Date('2027-06-11T19:00:00'));
   await app.getByRole('link', { name: 'Today' }).click();
   const close = app.getByRole('button', { name: 'Close the day…' });
@@ -302,8 +281,7 @@ test('the unfinished priority is offered for its own day and is only added once'
   await expect(app.getByRole('dialog').getByText('Reserve the court')).toHaveCount(1);
 });
 
-test('turning recovery off clears every saved copy without taking words out of an open field', async ({ app }) => {
-  await enable(app);
+test('deleting saved drafts leaves words in an open field until the next edit', async ({ app }) => {
   const other = await app.context().newPage();
   await other.goto(app.url());
   // Give the newly opened tab keyboard focus before using the shortcut.
@@ -312,33 +290,29 @@ test('turning recovery off clears every saved copy without taking words out of a
   await words(other).fill('Keep the window open');
   await expect.poll(() => saved(app)).toEqual(['Keep the window open']);
   await app.getByRole('link', { name: 'Settings' }).click();
-  await app.getByRole('heading', { name: 'Draft recovery' }).click();
-  await app.getByText('Read saved drafts (1)').click();
+  await part(app, 'Read saved drafts');
   await expect(app.locator('.draft-copy')).toContainText('Keep the window open');
-  const turnOff = app.getByRole('button', { name: 'Turn off draft recovery' });
-  await turnOff.click();
+  const clear = app.getByRole('button', { name: 'Delete saved drafts' });
+  await clear.click();
   await app.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(await saved(app)).toEqual(['Keep the window open']);
-  await turnOff.click();
-  await app.getByRole('button', { name: 'Delete drafts and turn off' }).click();
-  await expect.poll(() => saved(app)).toBeNull();
-  await expect(box(other).locator('.draft-recovery')).toHaveCount(0);
+  await clear.click();
+  await app.getByRole('button', { name: 'Delete drafts' }).click();
+  await expect.poll(() => saved(app)).toEqual([]);
+  await expect(box(other)).toContainText('Edit to save this draft');
   await expect(words(other)).toHaveValue('Keep the window open');
-  await words(other).fill('Still private');
-  await app.getByRole('button', { name: 'Keep drafts on this device' }).click();
-  await expect(box(other).locator('.draft-recovery')).toBeVisible();
   expect(await saved(app)).toEqual([]);
   await words(other).fill('New words after the choice');
   await expect.poll(() => saved(app)).toEqual(['New words after the choice']);
 });
 
 test('signing out clears drafts even while another tab is writing', async ({ app }) => {
-  await enable(app);
   const other = await app.context().newPage();
   await other.goto(app.url());
   await quick(other);
   await words(other).pressSequentially('Private words');
   await expect.poll(() => saved(app)).toEqual(['Private words']);
+  const before = await book(app);
   await app.getByRole('link', { name: 'Settings' }).click();
   await app.getByRole('heading', { name: 'Signed-in devices' }).click();
   await app.getByRole('button', { name: 'Sign out here' }).click();
@@ -346,12 +320,13 @@ test('signing out clears drafts even while another tab is writing', async ({ app
   await app.getByRole('button', { name: 'Sign out', exact: true }).click();
   for (const page of [app, other]) {
     await expect(page.locator('.welcome')).toBeVisible();
-    expect(await saved(page)).toBeNull();
+    const after = await book(page);
+    expect(after.session).not.toBe(before.session);
+    expect(after.items).toEqual([]);
   }
 });
 
 test('an interrupted save leaves the previous draft intact and shows when writing works again', async ({ app }) => {
-  await enable(app);
   await quick(app);
   await words(app).fill('Previous');
   await expect(box(app)).toContainText('Draft saved on this device');
@@ -375,7 +350,6 @@ test('an interrupted save leaves the previous draft intact and shows when writin
 });
 
 test('only one tab can continue the same draft, with a reminder to attach the file again', async ({ app }) => {
-  await enable(app);
   await quick(app);
   const chooser = app.waitForEvent('filechooser');
   await box(app).getByRole('button', { name: 'Attach file' }).click();
@@ -402,7 +376,6 @@ test('only one tab can continue the same draft, with a reminder to attach the fi
 });
 
 test('discarding an unfinished capture also removes the files meant for it', async ({ app }) => {
-  await enable(app);
   await quick(app);
   const chooser = app.waitForEvent('filechooser');
   await box(app).getByRole('button', { name: 'Attach file' }).click();
@@ -417,7 +390,6 @@ test('discarding an unfinished capture also removes the files meant for it', asy
 });
 
 withFiles('a full disk leaves the words and photo in Quick add for a single retry', async ({ app, server }) => {
-  await enable(app);
   await app.getByRole('link', { name: 'Inbox' }).click();
   await write(app, 'Already here');
   await synced(app);
@@ -503,7 +475,7 @@ test('reopening Quick add on the same page keeps the words and the chosen place'
     await expect(words(app)).toHaveValue('Take a photo');
     await expect(box(app).locator('.place')).toHaveText('Goes to ' + name);
   }
-  await words(app).press('Enter');
+  await words(app).press('ControlOrMeta+Enter');
   await quick(app);
   await expect(words(app)).toHaveValue('');
   await expect(box(app).locator('.place')).toHaveText('Goes to Projects');
@@ -541,9 +513,32 @@ test('a deleted destination keeps the words in Quick add until another place is 
   await expect(app.locator('.trash .entry')).not.toContainText('inside');
 });
 
+test('an explicit Notes draft can be found on empty Notes after a restart', async ({ app }) => {
+  await app.locator('aside').getByRole('link', { name: 'Inbox' }).click();
+  await quick(app);
+  await words(app).fill('For later');
+  await box(app).locator('.place').click();
+  await app.getByRole('option', { name: 'Notes', exact: true }).click();
+  await expect(box(app).locator('.place')).toHaveText('Goes to Notes');
+  await draftSaved(app);
+  await app.reload();
+  const open = app.getByRole('button', { name: 'Open draft in Quick add', exact: true });
+  await expect(app.getByRole('button', { name: 'Start writing' })).toBeVisible();
+  await expect(open).toHaveCount(0);
+  await goNotes(app);
+  await expect(open).toBeVisible();
+  await open.click();
+  await expect(words(app)).toHaveValue('');
+  await resume(app).click();
+  await expect(words(app)).toHaveValue('For later');
+  await expect(box(app).locator('.place')).toHaveText('Goes to Notes');
+  await words(app).press('Enter');
+  await expect(bullet(app, 'For later')).toBeVisible();
+  await expect.poll(() => saved(app)).toEqual([]);
+});
+
 test('after a move from Today the draft comes back at its chosen destination', async ({ app }) => {
   await write(app, 'Projects');
-  await enable(app);
   const moveTo = async (name: string) => {
     await box(app).locator('.place').click();
     await app.getByRole('option', { name, exact: true }).click();
@@ -555,7 +550,7 @@ test('after a move from Today the draft comes back at its chosen destination', a
   await quick(app);
   await words(app).fill('Take a photo');
   await moveTo('Projects');
-  await app.getByRole('link', { name: 'Home' }).click();
+  await goNotes(app);
   await bullet(app, 'Projects').locator('> .line .bullet').click();
   await expect(app.locator('.title .text')).toHaveText('Projects');
   await quick(app);
@@ -563,7 +558,7 @@ test('after a move from Today the draft comes back at its chosen destination', a
   await expect(words(app)).toHaveValue('Take a photo');
   await expect(box(app).getByTitle('No date')).toHaveText('Today');
   await moveTo('Notes');
-  await app.getByRole('link', { name: 'Notes' }).click();
+  await goNotes(app);
   await quick(app);
   await resume(app).click();
   await expect(words(app)).toHaveValue('Take a photo');
@@ -576,7 +571,6 @@ test('after a move from Today the draft comes back at its chosen destination', a
 
 test('copies omit unsubmitted drafts and opening a share does not replace them', async ({ app, server }) => {
   await write(app, 'Export this outline');
-  await enable(app);
   await quick(app);
   await words(app).fill('Private draft');
   await expect(box(app)).toContainText('Draft saved on this device');
@@ -601,7 +595,6 @@ test('copies omit unsubmitted drafts and opening a share does not replace them',
 });
 
 test('Add keeps the draft if the outline cannot be saved offline', async ({ app }) => {
-  await enable(app);
   await synced(app);
   await app.context().setOffline(true);
   await quick(app);
@@ -623,13 +616,13 @@ test('Add keeps the draft if the outline cannot be saved offline', async ({ app 
 test('visiting the chosen list leaves a moved draft available where it began', async ({ app }) => {
   await write(app, 'Projects');
   const project = async () => {
-    await app.getByRole('complementary', { name: 'Menu' }).getByRole('link', { name: 'Home' }).click();
+    await goNotes(app);
     await bullet(app, 'Projects').locator('> .line .bullet').click();
     await expect(app.locator('.title .text')).toHaveText('Projects');
     await quick(app);
   };
   const notes = async () => {
-    await app.getByRole('link', { name: 'Notes' }).click();
+    await goNotes(app);
     await quick(app);
   };
   await project();
@@ -675,7 +668,6 @@ withFiles('the photo and its new bullet share the last space on disk', async ({ 
 });
 
 test('a form warns after Back until a failed draft save has succeeded', async ({ app }) => {
-  await enable(app);
   await addPage(app);
   const person = app.getByLabel('Moments');
   const warns = () => app.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
@@ -703,18 +695,16 @@ test('a form warns after Back until a failed draft save has succeeded', async ({
 });
 
 test('a notebook name remains reachable after a restart without any notes', async ({ app }) => {
-  await enable(app);
-  await app.getByRole('link', { name: 'Notes' }).click();
+  await goNotes(app);
   await write(app, 'First note');
-  await notebook(app);
+  await synced(app);
+  await leaveNotebook(app, 'Recipes');
   const name = app.getByLabel('Name of the notebook');
-  await name.fill('Recipes');
   await menu(app, 'First note', 'Delete');
   await synced(app);
   await app.reload();
-  await expect(app.getByRole('button', { name: 'New notebook' })).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Resume notebook' })).toBeVisible();
   await notebook(app);
-  await resume(app).click();
   await expect(name).toHaveValue('Recipes');
   await expect(name).toBeFocused();
   await name.press('Escape');
@@ -722,7 +712,6 @@ test('a notebook name remains reachable after a restart without any notes', asyn
 });
 
 test('signing out in another tab cannot leave a saved Moments name visible behind a reload warning', async ({ app }) => {
-  await enable(app);
   const other = await app.context().newPage();
   await other.goto(app.url());
   await synced(other);
@@ -775,7 +764,6 @@ async function pauseMetadata(page: Page) {
 }
 
 test('typing during a delayed Continue keeps the newer Moments name after Back', async ({ app }) => {
-  await enable(app);
   await addPage(app);
   const person = app.getByLabel('Moments');
   await person.fill('Earlier draft');
