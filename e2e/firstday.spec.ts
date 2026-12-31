@@ -580,7 +580,7 @@ if (apks) test('an APK update keeps an offline table edit, file and reminder acr
   });
   const start = async () => {
     const page = await context.newPage();
-    await page.goto('https://localhost/#/notes');
+    await page.goto('https://localhost/#/');
     return page;
   };
   let phone = await start();
@@ -588,6 +588,8 @@ if (apks) test('an APK update keeps an offline table edit, file and reminder acr
   await phone.getByRole('button', { name: 'Continue' }).click();
   await phone.getByLabel('Password').fill(PASSWORD);
   await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
+  // The earlier app still has Home. Open the same Notes list that the updated app shows at #/.
+  await phone.evaluate(() => { location.hash = '#/notes'; });
   const cells = ['Item', 'Count', 'Apples'];
   await expect(phone.locator('.cell .text')).toHaveText([...cells, '1']);
   await synced(phone);
