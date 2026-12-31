@@ -403,16 +403,23 @@ export class Disk {
     }
   }
 
+  // Closing a tab can abort these reads after any sync. idb's read shortcuts
+  // observe only the request, leaving the transaction's rejection unhandled.
   async uploadCount(): Promise<number> {
-    return (await this.connect()).countFromIndex('blobs', 'upload', 1);
+    const tx = (await this.connect()).transaction('blobs');
+    const [count] = await Promise.all([tx.store.index('upload').count(1), tx.done]);
+    return count;
   }
 
   async waitingUploads(): Promise<string[]> {
-    return (await this.connect()).getAllKeysFromIndex('blobs', 'upload', 1);
+    const tx = (await this.connect()).transaction('blobs');
+    const [keys] = await Promise.all([tx.store.index('upload').getAllKeys(1), tx.done]);
+    return keys;
   }
 
   async waitingFile(hash: string): Promise<Blob | undefined> {
-    const hit = await (await this.connect()).get('blobs', hash);
+    const tx = (await this.connect()).transaction('blobs');
+    const [hit] = await Promise.all([tx.store.get(hash), tx.done]);
     return hit?.upload ? hit.blob : undefined;
   }
 

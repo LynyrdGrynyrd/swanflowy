@@ -71,6 +71,28 @@ test('nobody is bothered when it does so once more while all is written again', 
   expect(problems).toEqual([]);
 });
 
+test('an interrupted check for pending uploads leaves the next sync working', async ({ app, device }) => {
+  await synced(app);
+  await app.evaluate(() => {
+    const { getAllKeys } = IDBIndex.prototype;
+    IDBIndex.prototype.getAllKeys = function (...args) {
+      const request = getAllKeys.apply(this, args);
+      if (this.objectStore.name === 'blobs' && this.name === 'upload') {
+        IDBIndex.prototype.getAllKeys = getAllKeys;
+        const tx = this.objectStore.transaction;
+        tx.addEventListener('abort', () => { sessionStorage.interrupted = 'yes'; });
+        queueMicrotask(() => tx.abort());
+      }
+      return request;
+    };
+  });
+  await write(app, 'First');
+  await app.waitForFunction(() => sessionStorage.interrupted);
+  await app.keyboard.type(' and last');
+  await synced(app);
+  await expectOutline(await device(), 'First and last');
+});
+
 withFiles('attachments get back to a server that lost them, also when the app is closed right then', async ({ app, server }) => {
   const [data, copy] = [server.dir, `${server.dir}-copy`];
   const uploaded = () => (existsSync(join(data, 'files')) ? readdirSync(join(data, 'files')).length : 0);
