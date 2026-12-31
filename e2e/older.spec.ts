@@ -85,16 +85,21 @@ test.describe('ZIP restore with an older server', () => {
   });
 });
 
-test('an offline phone can keep writing through the move from Home to Notes', async ({ server, device }) => {
+// Keep testing migration after versions with Notes have shipped.
+const home = test.extend({ age: 3 });
+
+home('an offline phone can keep writing through the move from Home to Notes', async ({ server, device }) => {
   const phone = await device();
   await write(phone, 'Trip\n  Passport\nTickets');
   await attach(phone, 'Tickets', { name: 'train.txt', mimeType: 'text/plain', buffer: Buffer.from('Seat 8') });
+  await expect(bullet(phone, 'Tickets').locator('.attachment')).toContainText('train.txt');
   await synced(phone);
   const copy = new Outline();
   await exchange(copy, phone, server);
   const ids = [...copy.children(ROOT)];
   const passport = copy.children(ids[0]!)[0]!;
   const ticket = copy.get(ids[1]!)!;
+  expect(ticket.files).toHaveLength(1);
   await phone.context().setOffline(true);
   await caretIn(phone, 'Passport');
   await phone.keyboard.type(' and visa');
@@ -125,14 +130,17 @@ test('an offline phone can keep writing through the move from Home to Notes', as
   expect(copy.children(NOTES).map((id) => copy.get(id)?.text)).toEqual(['Trip', 'Tickets', 'Late from the phone']);
 });
 
-test('an update keeps an offline edit, its file and a draft that belongs only to this device', async ({ server, device }) => {
+test('an update keeps an offline edit, its file and a draft that belongs only to this device', async ({ server, device, older }) => {
   const phone = await device();
   const previous = await app(phone);
-  await phone.getByRole('link', { name: 'Settings' }).click();
-  await phone.getByRole('heading', { name: 'Draft recovery' }).click();
-  await phone.getByRole('button', { name: 'Keep drafts on this device' }).click();
-  await expect(phone.getByRole('button', { name: 'Turn off draft recovery' })).toBeVisible();
-  await phone.getByRole('link', { name: 'Home' }).click();
+  const hadHome = older[0] === older[3];
+  if (hadHome) {
+    await phone.getByRole('link', { name: 'Settings' }).click();
+    await phone.getByRole('heading', { name: 'Draft recovery' }).click();
+    await phone.getByRole('button', { name: 'Keep drafts on this device' }).click();
+    await expect(phone.getByRole('button', { name: 'Turn off draft recovery' })).toBeVisible();
+    await phone.getByRole('link', { name: 'Home' }).click();
+  }
   await synced(phone);
   await phone.context().setOffline(true);
   await server.stop();
@@ -175,7 +183,7 @@ test('an update keeps an offline edit, its file and a draft that belongs only to
   const copy = new Outline();
   await exchange(copy, laptop, server);
   expect(JSON.stringify(copy.all())).not.toContain('Just on this phone');
-  const rows = [...copy.walk()];
+  const rows = [...copy.walk(hadHome ? ROOT : NOTES)];
   expect(rows.map((row) => row.text)).toEqual(['Ferry']);
   expect(rows[0]!.files).toHaveLength(1);
   const url = `${server.url}/api/files/${rows[0]!.files[0]!.hash}`;
@@ -263,6 +271,7 @@ test.describe('tables', () => {
     expect(command(older[2]!, 'check-backup', backup)).toContain('All passed');
     await update({ server: older[2]!, app: older[2]! });
     const phone = await device();
+    await phone.evaluate(() => { location.hash = '#/notes'; });
     await expect.poll(() => outlineOf(phone)).toEqual(expect.arrayContaining(['Prices', '  Bread']));
     await caretIn(phone, 'Bread');
     await phone.keyboard.type(' and milk');

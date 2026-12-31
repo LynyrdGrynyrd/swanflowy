@@ -226,6 +226,7 @@ test('on a phone, pages start at one edge, and a finger finds what is small', as
   await side('Notes');
   await bullet(phone, 'House').locator('> .line .bullet').tap();
   await expect(phone.locator('.title .text')).toHaveText('House');
-  expect(await left('.title .text')).toBe(edge);
+  // Opening the dot animates the title from its old position in the list.
+  await expect.poll(() => left('.title .text')).toBe(edge);
   for (const size of await reach(phone.locator('.title .more'))) expect(size).toBeGreaterThanOrEqual(44);
 });
