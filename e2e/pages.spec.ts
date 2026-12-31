@@ -113,6 +113,15 @@ test('pages for goals, values and moments: only there for who adds them', async 
 
 test('moments with someone: a page each, dated, and hidden from agents', async ({ app, server }) => {
   await write(app, 'An old thought');
+  await press(app, 'Add a page…');
+  const person = app.getByLabel('Moments');
+  const outside = () => app.locator('.veil').click({ position: { x: 8, y: 8 } });
+  await person.fill('Unfinished');
+  await outside();
+  await expect(person).toHaveValue('Unfinished');
+  await person.clear();
+  await outside();
+  await expect(person).toHaveCount(0);
   for (const name of ['Kim', 'Sam']) {
     await press(app, 'Add a page…');
     await app.getByLabel('Moments').fill(name);

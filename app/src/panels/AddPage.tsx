@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Fuel, Heart, ListTodo } from 'lucide-react';
 import { addTo, agenda, cars, MOMENTS, nodeLink, openList, PRIVATE, remove, ROOT, type Tree } from '@swanflowy/core';
 import { go } from '../address.ts';
@@ -46,9 +47,10 @@ function addMoments(e: React.FormEvent<HTMLFormElement>) {
 /** Pages that not everybody wants. */
 export function AddPage() {
   const open = useStore(ui, (s) => s.addPage);
+  const person = useRef<HTMLInputElement>(null);
   if (!open) return null;
   return (
-    <Veil close={close}>
+    <Veil close={() => !person.current?.value && close()} escape={close}>
       <div className="dialog add-page" role="dialog" aria-label="Add a page">
         {ADDED.filter((id) => !outline.children(ROOT).includes(id)).map((id) => {
           const { icon: Icon, about } = FIXED[id]!;
@@ -60,7 +62,7 @@ export function AddPage() {
         <form onSubmit={addMoments}>
           <Heart size={20} />
           <label><b>Moments</b><small>Little things about someone to keep for later, with photos and your voice: a child, a partner, a friend. Everyone gets a page.</small>
-            <span><input name="name" required maxLength={60} autoComplete="off" autoCapitalize="words" placeholder="Their name" /><button className="primary">Add</button></span>
+            <span><input ref={person} name="name" required maxLength={60} autoComplete="off" autoCapitalize="words" placeholder="Their name" /><button className="primary">Add</button></span>
           </label>
         </form>
         <div>

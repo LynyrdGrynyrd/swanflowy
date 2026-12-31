@@ -320,6 +320,17 @@ test('at double text size on a small phone, the evening buttons leave the entry 
   await expect(phone.getByRole('textbox', { name: /^Time for Draft/ })).toBeFocused();
 });
 
+test('Three for tomorrow keeps the words in the title even when they look like a day or a priority', async ({ app }) => {
+  await at(app, TODAY, '20:00');
+  await line(app).click();
+  const field = box(app).getByRole('textbox');
+  for (const title of ['Send the numbers from today', 'Paint room p3']) {
+    await field.fill(title);
+    await field.press('Enter');
+  }
+  await expect(chosen(app)).toHaveText(['Paint room p3', 'Send the numbers from today']);
+});
+
 test('the keyboard returns to the priority whose time was edited', async ({ app }) => {
   await at(app, TODAY, '20:00');
   await line(app).click();
@@ -332,6 +343,8 @@ test('the keyboard returns to the priority whose time was edited', async ({ app 
   await press(app, 'Plan tomorrow…');
   const choose = app.getByRole('button', { name: 'Set aside time for Bake bread' });
   const change = app.getByRole('button', { name: 'Change 9-10 for Bake bread' });
+  await synced(app);
+  await app.context().setOffline(true);
   await choose.press('Enter');
   await expect(app.getByLabel('Time for Bake bread', { exact: true })).toBeFocused();
   await app.keyboard.type('9-10');
@@ -344,6 +357,10 @@ test('the keyboard returns to the priority whose time was edited', async ({ app 
   await app.getByRole('button', { name: 'Cancel' }).press('Enter');
   await expect(change).toBeFocused();
   await app.keyboard.press('Enter');
+  // The server confirms this block while its form is open.
+  await expect(app.getByRole('button', { name: 'Remove block' })).toBeVisible();
+  await app.context().setOffline(false);
+  await synced(app);
   await app.getByRole('button', { name: 'Remove block' }).press('Enter');
   await expect(choose).toBeFocused();
 });
@@ -395,4 +412,30 @@ test('a priority gets a time block offline and is still one to-do after syncing'
   await expect(planned).toBeVisible();
   await go(laptop, '#/');
   await expect.poll(() => outlineOf(laptop)).toContain('Call Ana @' + TOMORROW + ' 15:00');
+});
+
+test('a time block changed on another device cannot be removed from an old form', async ({ app, device }) => {
+  await at(app, TODAY, '20:00');
+  await line(app).click();
+  await box(app).getByRole('textbox').fill('Bake bread');
+  await box(app).getByRole('textbox').press('Enter');
+  await press(app, 'Next');
+  await press(app, 'Plan tomorrow…');
+  await app.getByRole('button', { name: 'Set aside time for Bake bread' }).click();
+  await app.getByLabel('Time for Bake bread', { exact: true }).fill('9-10');
+  await app.getByRole('button', { name: 'Save block' }).click();
+  await synced(app);
+  const change = (page: Page) => page.getByRole('button', { name: 'Change 9-10 for Bake bread' });
+  await change(app).click();
+  const other = await device();
+  await other.clock.setFixedTime(new Date(TODAY + 'T20:00:00'));
+  await go(other, new URL(app.url()).hash);
+  await change(other).click();
+  await other.getByLabel('Time for Bake bread', { exact: true }).fill('11-12');
+  await other.getByRole('button', { name: 'Save block' }).click();
+  await synced(other);
+  await expect.poll(() => outlineOf(app)).toContainEqual(expect.stringContaining('11-12'));
+  await app.getByRole('button', { name: 'Remove block' }).click();
+  await expect(said(app)).toContainText('The plan changed');
+  await expect(app.getByRole('button', { name: 'Change 11-12 for Bake bread' })).toBeVisible();
 });

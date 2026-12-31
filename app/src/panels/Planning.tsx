@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   addDays, addTo, agendaOfDates, appointmentsOn, blockLink, blocksOn, blockText, blockTime, checkIns, describeDate, describeTime, dueIn, formatDate, GOALS, INBOX,
-  isWithin, NEVER, nextWeek, nodeLink, openIn, planOf, planOfWeek, remove, ROOT, timeRange, VALUES, type Node, type Task,
+  isWithin, NEVER, nextWeek, nodeLink, openIn, planOf, planOfWeek, remove, ROOT, sameContent, timeRange, VALUES, type Node, type Task,
 } from '@swanflowy/core';
 import { linkProps } from '../address.ts';
 import { useAppointments } from '../appointments.ts';
@@ -99,7 +99,10 @@ function Priorities({ day, tasks }: { day: string; tasks: Task[] }) {
   const save = (node: Node, clear = false) => {
     const last = placed.get(node.id);
     edit(undefined);
-    if (before !== last) return toast('The plan changed. Choose the time again.');
+    // A sync confirmation replaces the object even when the block is unchanged.
+    if (before?.id !== last?.id || (before && last && (
+      !sameContent(before, last) || before.order !== last.order || before.starred !== last.starred || before.priority !== last.priority
+    ))) return toast('The plan changed. Choose the time again.');
     // The title is a snapshot for readers of the raw text. The task and its reminders stay where they were.
     const text = blockText(range, node);
     if (before && !clear && before.text === text) return;

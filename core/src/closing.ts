@@ -1,5 +1,5 @@
 import { postpone, redate, toNext, workDate, type Tree } from './commands.ts';
-import { addDays, DAY, dayOf, formatDate, joinDue, nextDue, splitDue } from './dates.ts';
+import { addDays, DAY, dayOf, formatDate, joinDue, nextDue, parseWhen, splitDue } from './dates.ts';
 import { isBlank } from './id.ts';
 import { checkIns, readDay } from './journal.ts';
 import { inList } from './lists.ts';
@@ -79,13 +79,32 @@ export const takeBack = (node: Node, before?: Node): Draft[] => [
   { t: 'set', id: node.id, f: 'priority', v: before ? before.priority : 2 },
 ];
 
-/** Something new to begin tomorrow with. A time in it is read, but a later day is what it is about: "slides for friday". */
+/** In "from today at 9am", the time is for tomorrow but "today" still belongs in the title. */
+function namedDay(phrase: string, day: string, now: Date) {
+  if (!/\d/.test(phrase)) return phrase; // "this morning", "tonight"
+  for (const gap of phrase.matchAll(/,?\s+/g)) {
+    const parts = [phrase.slice(0, gap.index), phrase.slice(gap.index + gap[0].length)];
+    const words = parts.find((part) => parseWhen(part, now) === day);
+    if (words) return words;
+  }
+}
+
+/** Tomorrow and priority 1 are already set. Keep words like "from today" and "room p3" in the title. */
 export function newFirst(typed: string, now = new Date()): Tree {
   const tomorrow = tomorrowOf(now);
-  const { text } = readTask(typed, now);
-  const due = dueIn({ text, note: '' });
-  const isLater = due !== null && dayOf(due.date) > tomorrow;
-  // It is new, so it was not put off: what repeats counts from tomorrow.
-  const to = due && !isLater ? joinDue(tomorrow, splitDue(due.date).time, due.repeat) : tomorrow;
-  return { text: withDue({ text: isLater ? typed : text, note: '' }, to).v, kind: 'todo', priority: 1, children: [] };
+  let task = readTask(typed, now);
+  const other = task.found.find((f) => f.priority && f.priority !== 1);
+  if (other) task = readTask(typed, now, [other.phrase]);
+  const due = dueIn({ text: task.text, note: '' });
+  const when = due && splitDue(due.date);
+  // A time or repeat counts from tomorrow. A later day is what the task is about: "slides for friday".
+  let text = typed;
+  let to = tomorrow;
+  if (due && when && when.day <= tomorrow && (when.time || due.repeat)) {
+    to = joinDue(tomorrow, when.time, due.repeat);
+    const phrase = task.found.find((f) => f.due)?.phrase;
+    const words = phrase && !due.repeat && when.day !== tomorrow && namedDay(phrase, when.day, now);
+    text = words ? task.text.replace(`@${due.date}`, `${words} @${due.date}`) : task.text;
+  }
+  return { text: withDue({ text, note: '' }, to).v, kind: 'todo', priority: 1, children: [] };
 }
