@@ -865,10 +865,12 @@ export class Outline {
       const isKnown = ({ id }: Op) => !this.unseen.has(id);
       const once = undone.some((op) => isKnown(op) && this.was.has(op.id)) ? undone.filter(isKnown).map((op) => ({ ...op, op: newId() })) : [];
       const waiting = [...once, ...[...this.pending.values()].map((x) => x.op)];
-      const first = [...once, ...makeAgain(this.base, this.was, sent.filter((op) => !undone.includes(op)), waiting)];
+      const mayHaveArrived = ({ op }: Op) => this.inFlight.has(op) && this.pending.get(op)?.tab === this.tab && !this.confirmedElsewhere.has(op);
+      const recovery = makeAgain(this.base, this.was, sent.filter((op) => !undone.includes(op)), waiting, mayHaveArrived);
+      const first = [...once, ...recovery.first];
       this.was.clear();
       this.unseen.clear();
-      if (first.length) this.putFirst(first, change);
+      if (first.length) this.putFirst(first, change, recovery.retry);
       for (const { id } of first) touched.add(id);
     }
     const from = request.cursor;
@@ -979,8 +981,17 @@ export class Outline {
   }
 
   /** Queues edits before those that wait already, which may build on them. */
-  private putFirst(ops: Op[], change: Change) {
+  private putFirst(ops: Op[], change: Change, retry?: Set<string>) {
     const older = [...this.pending.values()];
+    // A move refused to avoid a loop can still be waiting after a lost reply. Give it a fresh
+    // id so the server tries it after the repair, at its original time and place in the queue.
+    if (retry?.size) for (const entry of older) {
+      if (!retry.has(entry.op.op)) continue;
+      this.inFlight.delete(entry.op.op);
+      change.delOps.push(entry.op.op);
+      entry.op = { ...entry.op, op: newId() };
+      change.putOps.push(entry);
+    }
     let n = older.reduce((first, e) => Math.min(first, e.n), this.now()) - ops.length - 1;
     const first = ops.map((op): Pending => ({ n: n++, op, tab: this.tab }));
     // Not all at once: there can be more than fit into one call.

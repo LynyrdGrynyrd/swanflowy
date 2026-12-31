@@ -276,6 +276,34 @@ describe('sync', () => {
     expect(o.isDeleted('journal')).toBe(false);
   });
 
+  it.each([false, true])('keeps the new Journal separate after a lost reply to emptying Trash (restart: %s)', (restart) => {
+    const server = new MemoryServer();
+    const d = new Device(server, Date.now);
+    const o = d.outline;
+    const check = (v: number) => o.run(checkIn(o, '2026-12-01', { key: 'coffee', kind: 'count' }, v));
+    const note = (v: string) => o.run([{ t: 'text', id: JOURNAL, f: 'note', base: '', v }]);
+    check(4);
+    note('Old note');
+    o.run([{ t: 'file+', id: JOURNAL, file: { id: 'f', hash: 'a'.repeat(64), name: 'old.txt', type: 'text/plain', size: 5 } }]);
+    d.sync();
+    o.run(remove(o, [JOURNAL]));
+    o.run(purge(o, JOURNAL), { undo: false });
+    d.sync(true);
+    expect(server.get(JOURNAL)?.purged).toBe(true);
+    check(2);
+    note('New note');
+    const order = o.get(JOURNAL)!.order;
+    if (restart) d.open();
+    d.sync(false, restart ? 1 : 5);
+    d.open();
+    const other = new Device(server, Date.now);
+    other.sync();
+    for (const copy of [d.outline, other.outline]) {
+      expect(copy.get(JOURNAL)).toMatchObject({ note: 'New note', files: [], order });
+      expect(copy.get('2026-12-01')?.note).toBe('#coffee:2');
+    }
+  });
+
   it('keeps what is checked in after the journal was deleted for good', () => {
     const server = new MemoryServer();
     const d = new Device(server, () => 1_000_000);
@@ -1680,6 +1708,71 @@ describe('what one device still worked on when another deleted it for good', () 
     laptop.sync();
     ends('Keep');
     expect(asked).toHaveLength(3);
+  });
+
+  it.each([
+    { which: 'child' }, { which: 'grandchild' }, { which: 'later move elsewhere' },
+    { which: 'lost reply before writing', lost: 3 }, { which: 'lost reply after writing', lost: 4 },
+    { which: 'new note before retry', lost: 4 },
+  ])('keeps the last move when a new child first landed in the moving list ($which)', ({ which, lost }) => {
+    const server = new MemoryServer(Date.now);
+    const [phone, laptop] = [new Device(server, Date.now), new Device(server, Date.now)];
+    const a = add(phone, 'A');
+    const b = add(phone, 'B', a, { note: 'Original note', files });
+    settle(phone, laptop);
+    // While offline, turn A > B into B > C > A, sometimes with D between C and A.
+    const c = add(phone, 'C', b);
+    const target = which === 'grandchild' ? add(phone, 'D', c) : c;
+    run(phone, (o) => moveTo(o, [b], ROOT, null));
+    run(phone, (o) => moveTo(o, [a], target, null));
+    type(phone, b, 'B edited');
+    expect(phone.outline.get(a)!.parent).toBe(target);
+    const stamp = phone.outline.get(a)!.st.move;
+    forGood(laptop, b);
+    const keep = which === 'later move elsewhere' ? add(laptop, 'Keep') : null;
+    if (keep) run(laptop, (o) => moveTo(o, [a], keep, null));
+    if (lost) {
+      laptop.sync();
+      phone.sync(true, lost);
+      if (which === 'new note before retry') {
+        laptop.sync();
+        run(laptop, () => [{ t: 'text', id: b, f: 'note', base: '', v: 'Newer note' }]);
+        laptop.sync();
+      }
+      phone.open();
+      // After a restart the same edits can arrive in smaller groups.
+      phone.sync(false, 1);
+      phone.open();
+    }
+    settle(laptop, phone);
+    expect(shape(phone.outline)).toEqual(shape(laptop.outline));
+    expect(phone.outline.get(b)).toMatchObject({ text: 'B edited', parent: ROOT });
+    if (which === 'new note before retry') expect(phone.outline.get(b)!.note).toBe('Newer note');
+    else expect(phone.outline.get(b)).toMatchObject({ note: 'Original note', files });
+    expect(phone.outline.get(c)!.parent).toBe(b);
+    if (target !== c) expect(phone.outline.get(target)!.parent).toBe(c);
+    expect(phone.outline.get(a)!.parent).toBe(keep ?? target);
+    if (!keep) expect(phone.outline.get(a)!.st.move).toBe(stamp);
+  });
+
+  it.each([1, 5])('does not restore a note and file cleared elsewhere just because an edit matches (batch %i)', (limit) => {
+    const { phone, laptop, bullet } = begin();
+    add(phone, 'One more thing', bullet);
+    type(phone, bullet, 'Morning flight');
+    phone.open();
+    run(laptop, (o) => remove(o, [bullet]));
+    run(laptop, (o) => restore(o, bullet));
+    type(laptop, bullet, 'Morning flight');
+    run(laptop, () => [
+      { t: 'text', id: bullet, f: 'note', base: 'at noon', v: '' },
+      { t: 'file-', id: bullet, file: files[0]! },
+    ]);
+    laptop.sync();
+    phone.sync(false, limit);
+    settle(laptop, phone);
+    for (const d of [phone, laptop]) {
+      expect(d.outline.get(bullet)).toMatchObject({ text: 'Morning flight', note: '', files: [] });
+    }
   });
 
   it('ends as if the trash had been emptied last, whatever was done in the meantime', async () => {

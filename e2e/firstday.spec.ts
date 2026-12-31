@@ -439,6 +439,15 @@ test('the phone hands over its reminders made locally before the first server re
   await context.close();
 });
 
+async function changeTime(page: import('@playwright/test').Page) {
+  const medicine = bullet(page, 'Medicine');
+  await medicine.locator('[data-date]').click();
+  const picker = page.getByRole('dialog', { name: 'Date', exact: true });
+  await picker.getByLabel('Remind me at').fill('11:00');
+  await picker.getByRole('button', { name: 'Save' }).click();
+  await expect(medicine.locator('.text')).toHaveText('Medicine @' + day(1) + ' 11:00');
+}
+
 test('the phone hands over its reminders before sleeping with changes to just one time', async ({ app, server, browser }) => {
   await write(app, 'Medicine @' + day(1) + ' 09:00\nTea @' + day(1) + ' 10:00');
   await synced(app);
@@ -460,12 +469,7 @@ test('the phone hands over its reminders before sleeping with changes to just on
   await phone.keyboard.type('Green ');
   await leave();
   expect(await last()).toMatchObject({ unsent: true, behind: true, pending: [] });
-  const medicine = bullet(phone, 'Medicine');
-  await medicine.locator('[data-date]').tap();
-  const picker = phone.getByRole('dialog', { name: 'Date', exact: true });
-  await picker.getByLabel('Remind me at').fill('11:00');
-  await picker.getByRole('button', { name: 'Save' }).tap();
-  await expect(medicine.locator('.text')).toHaveText('Medicine @' + day(1) + ' 11:00');
+  await changeTime(phone);
   await leave();
   const pending = [{ id, at: day(1) + ' 09:00' }, { id, at: day(1) + ' 11:00' }];
   expect((await last())?.reminders).toMatchObject([{ title: 'Green Tea' }, { title: 'Medicine' }]);
@@ -473,14 +477,19 @@ test('the phone hands over its reminders before sleeping with changes to just on
   await phone.clock.resume();
   await phone.reload();
   await expect.poll(last).toMatchObject({ pending, behind: true });
-  await phone.clock.pauseAt(new Date(Date.now() + 8000));
-  await phone.evaluate(() => {
-    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
+  // A failed request may still need a timer to retry. Suspend the phone only once sync is in flight.
+  await context.route('**/api/sync', async (route) => {
+    await phone.clock.pauseAt(new Date(Date.now() + 8000));
+    await phone.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await route.fallback();
+  }, { times: 1 });
   respond('real');
   await phone.evaluate(() => dispatchEvent(new Event('online')));
   await expect.poll(last).toMatchObject({ pending: [], unsent: false, behind: false });
+  expect(await phone.evaluate(() => document.visibilityState)).toBe('hidden');
   await context.unrouteAll({ behavior: 'ignoreErrors' });
   await context.close();
 });
@@ -497,10 +506,10 @@ test('the phone says when it may know less than the server, and keeps a â€œDoneâ
   await expect(bullet(phone, 'Medicine')).toBeVisible();
   expect((await handedOver(phone))[0]).toMatchObject({ reminders: [{ title: 'Medicine' }], behind: true });
   // On the notification of such a one, somebody pressed Done.
-  await caretIn(app, 'Medicine');
+  await expect(bullet(app, 'Medicine')).toBeVisible();
   // The phone recognizes this bullet, but still has the old time for it.
   const moved = (await bullet(app, 'Medicine').locator('.bullet').getAttribute('href'))!.split('/').at(-1)!;
-  await bullet(app, 'Medicine').locator('.text').fill(`Medicine @${day(1)} 11:00 `);
+  await changeTime(app);
   await caretIn(app, 'Medicine');
   await app.keyboard.press('Enter');
   await app.keyboard.type(`Water @${day(1)} 10:00 `);
