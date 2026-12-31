@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Ellipsis, Link } from 'lucide-react';
 import { blankNode, CHECK_INS, describeMoment, findingBullets, indexing, isAddress, JOURNAL, LIST_FOR, MOMENTS, nodeLink, NOTES, respelling, ROOT, searchOf, type Node } from '@swanflowy/core';
@@ -12,7 +12,7 @@ import { inPieces } from '../pieces.ts';
 import { PLACES, type Place } from '../places.ts';
 import { focusLater, isTitle, selectedRows, suggest } from '../screen.ts';
 import { useStore } from '../store.ts';
-import { said, ui, type PickerRequest } from '../ui.ts';
+import { said, toast, ui, type PickerRequest } from '../ui.ts';
 import { useRowOf, Veil } from '../Veil.tsx';
 
 /**
@@ -154,10 +154,11 @@ function* choices(request: PickerRequest, text: string) {
   if (linking) return nodes;
   // These can be chosen before there is anything in them.
   const lists = request.mode === 'jump' ? [] : Object.values(LIST_FOR).map((id) => outline.content(id) ?? blankNode(id, ROOT, '', { text: nameOf(id) }))
-    .filter((n) => n.text.toLowerCase().startsWith(typed) && fits(n));
+    .filter((n) => n.text.toLowerCase().startsWith(typed) && fits(n) && (!outline.get(n.id) || !outline.isDeleted(n.id)));
   // The first two letters are more likely to be the start of a bullet.
   const places = request.mode !== 'jump' ? [] : typed.length > 2 ? Object.values(PLACES) : [PLACES.outline];
-  return [...places.filter((p) => p.name.toLowerCase().startsWith(typed)), ...lists, ...nodes.filter((n) => !(request.mode === 'jump' && n.id === NOTES) && !lists.some((l) => l.id === n.id))];
+  const shown = new Set(request.mode === 'jump' ? [NOTES] : lists.map((l) => l.id));
+  return [...places.filter((p) => p.name.toLowerCase().startsWith(typed)), ...lists, ...nodes.filter((n) => !shown.has(n.id) && shown.add(n.id))];
 }
 
 const nextChoice = (i: number, key: string, length: number) => Math.max(0, Math.min(i + (key === 'ArrowDown' ? 1 : -1), length - 1));
@@ -165,6 +166,7 @@ const nextChoice = (i: number, key: string, length: number) => Math.max(0, Math.
 /** Find a bullet by name: to go there, or as the target for moving and mirroring. */
 export function Picker() {
   const request = useStore(ui, (s) => s.picker);
+  const sources = useMemo(() => request?.ids.map((id) => outline.get(id)?.parent), [request]);
   const [text, setText] = useState('');
   const [index, setIndex] = useState(0);
   const list = useRef<HTMLDivElement>(null);
@@ -212,7 +214,13 @@ export function Picker() {
     const node = 'id' in to ? to : null;
     const id = placeFor(node?.id ?? ROOT);
     if (request.mode === 'add') ui.set({ capture: { ...ui.get().capture!, to: id } });
-    else if (request.mode === 'move') outline.oneUndo(() => moveInto(request.ids, id), request.undoKey);
+    else if (request.mode === 'move') {
+      if (request.ids.some((k, i) => outline.isDeleted(k) || outline.get(k)?.parent !== sources?.[i]) ||
+          (outline.isDeleted(id) && (outline.get(id) || !Object.values(LIST_FOR).includes(id)) && node?.id !== JOURNAL)) {
+        return toast('The list changed. Check it and try again.');
+      }
+      outline.oneUndo(() => moveInto(request.ids, id), request.undoKey);
+    }
     else if (request.mode === 'mirror') outline.oneUndo(() => mirrorTo(request.ids, id), request.undoKey);
     else if ('to' in to) go(to.to);
     else if (searchOf(to.text)) go(searchOf(to.text)!);

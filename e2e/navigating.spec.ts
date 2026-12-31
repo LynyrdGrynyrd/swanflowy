@@ -400,13 +400,13 @@ test('[[ makes a page when there is none, and a page shows what mentions it with
   await caretIn(app, 'Buy zoéland');
   await app.keyboard.type(', [[zoe');
   // There is one with this name in it, but none that is called so.
-  await expect(app.getByRole('option').first()).toHaveText('Zoe LundNotes');
+  await expect(app.getByRole('option').first()).toHaveText('Zoe Lund');
   await expect(app.getByRole('option').last()).toHaveText('New page “zoe”Notes');
   await app.keyboard.press('Enter');
   await app.keyboard.press('Escape');
   await caretIn(app, 'Buy zoéland');
   await app.keyboard.type(' [[zoe lund');
-  await expect(app.getByRole('option').first()).toHaveText('Zoe LundNotes');
+  await expect(app.getByRole('option').first()).toHaveText('Zoe Lund');
   await expect(app.getByRole('option').filter({ hasText: 'New page' })).toHaveCount(0);
   await app.keyboard.press('Escape');
   await context.setOffline(false);

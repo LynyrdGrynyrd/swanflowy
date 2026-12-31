@@ -575,7 +575,7 @@ if (apks) test('an APK update keeps an offline table edit, file and reminder acr
   });
   const start = async () => {
     const page = await context.newPage();
-    await page.goto('https://localhost/#/');
+    await page.goto('https://localhost/#/notes');
     return page;
   };
   let phone = await start();
@@ -621,7 +621,7 @@ if (apks) test('an APK update keeps an offline table edit, file and reminder acr
   const copy = new Outline();
   await exchange(copy, app, server);
   const rows = [...copy.walk()];
-  expect(rows.map((r) => r.text)).toEqual(['Groceries', ...cells, '12', 'Errands', 'Collect order @' + at]);
+  expect(rows.map((r) => r.text)).toEqual(['Notes', 'Groceries', ...cells, '12', 'Errands', 'Collect order @' + at]);
   expect(rows.flatMap((r) => r.files)).toMatchObject([{ name: 'order.txt' }]);
   const file = rows.at(-1)!.files[0]!;
   expect(await (await app.request.get(server.url + '/api/files/' + file.hash)).text()).toBe('milk');

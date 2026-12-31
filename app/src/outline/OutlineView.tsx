@@ -15,7 +15,7 @@ import { Later } from '../panels/Part.tsx';
 import { useStore } from '../store.ts';
 import { said, say, setPreference, toast, ui, UNSELECTED } from '../ui.ts';
 import { isCovered } from '../Veil.tsx';
-import { addChild, undo } from './actions.ts';
+import { addChild, showAs, undo } from './actions.ts';
 import { Board } from './Board.tsx';
 import { endIn, setCaret } from './caret.ts';
 import { attachEditor } from './editor.ts';
@@ -335,24 +335,30 @@ function LinkedFrom({ id }: { id: string }) {
 // Old apps can still write here. Never move these on load, on sync or after Undo.
 const builtIns = Object.keys(OWN);
 function homeRows() {
-  return outline.children(ROOT).filter((id) => !isPage(id, builtIns) && !outline.isInside(NOTES, id));
+  return outline.children(ROOT).filter((id) => !isApart(id) && !outline.isInside(NOTES, id));
 }
 
 function FromHome({ ids }: { ids: string[] }) {
+  const notes = outline.get(NOTES)!;
+  if (notes.view !== 'list') return (
+    <p className="hint">There are also items from Home. <button onClick={() => showAs(titleRow(NOTES), 'list')}>Show as list</button></p>
+  );
+  // Recovery lists stay private. A mirror of Notes cannot go inside Notes itself.
+  const safe = ids.filter((id) => !isPage(id, builtIns) && canMove(outline, [id], NOTES));
   const move = () => {
     const current = new Set(homeRows());
-    if (outline.isDeleted(NOTES) || outline.get(NOTES)?.parent !== ROOT || !ids.every((id) => current.has(id))) return toast('The list changed. Check it and try again.');
-    const edits = moveTo(outline, ids, NOTES, outline.children(NOTES).at(-1) ?? null);
+    if (outline.isDeleted(NOTES) || outline.get(NOTES)?.parent !== ROOT || !safe.every((id) => current.has(id))) return toast('The list changed. Check it and try again.');
+    const edits = moveTo(outline, safe, NOTES, outline.children(NOTES).at(-1) ?? null);
     if (run(edits)) {
       ui.set(UNSELECTED);
       toast('Moved to Notes', { label: 'Undo', run: undo });
     }
   };
-  const available = ids.filter((id) => canMove(outline, [id], NOTES));
   return (
     <p className="hint">
       {ids.length} {ids.length === 1 ? 'item' : 'items'} from Home at the end of this list.{' '}
-      {available.length === ids.length && outline.get(NOTES)?.parent === ROOT && <button onClick={move}>Move to Notes</button>}
+      {safe.length < ids.length && 'Built-in pages and mirrors of Notes stay in place. '}
+      {!!safe.length && notes.parent === ROOT && <button onClick={move}>Move to Notes</button>}
     </p>
   );
 }

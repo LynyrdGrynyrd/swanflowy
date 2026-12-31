@@ -236,7 +236,7 @@ test('an offline import restores earlier edits if the browser dropped storage', 
   await expectOutline(app, 'Hill');
   await app.goto(`${server.url}/#/`);
   await app.reload();
-  await expectOutline(app, 'Imported from maps.txt\n  Hill\nUnsynced');
+  await expectOutline(app, 'Unsynced\nImported from maps.txt\n  Hill');
 });
 
 test('a saved import reaches a second tab offline, and skips copying the file when alone', async ({ app, server }) => {

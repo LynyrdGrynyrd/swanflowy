@@ -56,7 +56,7 @@ test('a link can still be a note, and words with a link stay what they are', asy
   await share(app, 'Ask Kim\nabout this\nhttps://example.net/welding', 'todo');
   await expect(app.getByRole('radio', { name: 'To-do' })).toBeChecked();
   await app.keyboard.press('Escape');
-  await app.evaluate(() => { location.hash = '#/notes'; });
+  await app.evaluate(() => { location.hash = '#/inbox'; });
   await expectOutline(app, '    [About welding](https://example.net/welding)');
 });
 

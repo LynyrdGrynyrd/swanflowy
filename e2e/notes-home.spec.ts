@@ -1,5 +1,5 @@
-import { addTo, INBOX, link, mirror, nodeLink, NOTES, Outline, PRIVATE, ROOT } from '@swanflowy/core';
-import { exchange, expect, expectOutline, synced, test, write } from './fixtures.ts';
+import { addTo, blankNode, INBOX, link, mirror, NEWER, nodeLink, NOTES, Outline, PRIVATE, ROOT } from '@swanflowy/core';
+import { bullet, exchange, expect, expectOutline, synced, test, write } from './fixtures.ts';
 
 test('both bookmarks write to Notes, and loose notes and to-dos wait in Inbox', async ({ app, server }) => {
   const copy = new Outline();
@@ -65,4 +65,24 @@ test('moving Home is one undoable edit and keeps the same links and mirrors afte
   await exchange(copy, app, server);
   expect(copy.children(ROOT)).toEqual(before);
   expect(copy.children(NOTES)).toEqual([kept]);
+});
+
+test('Home still offers safe items beside a mirror of Notes and the private recovery list', async ({ app, server }) => {
+  const copy = new Outline();
+  copy.run(addTo(copy, NOTES, [{ text: 'Recipe', children: [] }]).drafts);
+  const m = mirror(copy, NOTES, ROOT, NOTES);
+  copy.run(m.drafts);
+  copy.run(addTo(copy, ROOT, [{ text: 'Garden', children: [] }]).drafts);
+  copy.run([{ t: 'create', id: NEWER, node: blankNode(NEWER, ROOT, 'Zz', { text: 'Newer versions' }) }]);
+  await exchange(copy, app, server);
+  await app.reload();
+  await expect(bullet(app, 'Newer versions')).toBeVisible();
+  const move = app.getByRole('button', { name: 'Move to Notes' });
+  await move.click();
+  await expect(move).toHaveCount(0);
+  await synced(app);
+  await exchange(copy, app, server);
+  expect(copy.get(NEWER)?.parent).toBe(ROOT);
+  expect(copy.get(m.id)?.parent).toBe(ROOT);
+  expect(copy.children(NOTES).map((id) => copy.get(id)?.text)).toEqual(['Recipe', 'Garden']);
 });
