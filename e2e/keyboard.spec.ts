@@ -79,6 +79,24 @@ test('the menu on a phone is a box like the others: the focus goes in, stays in 
   await expect(phone.getByRole('heading', { name: 'Today', level: 1 })).toBeFocused();
 });
 
+test('a delayed page still takes the focus after leaving the phone menu', async ({ device }) => {
+  const phone = await device(PHONE);
+  // Make the browser ask for the page instead of using its offline copy.
+  await phone.addInitScript(() => Reflect.deleteProperty(Navigator.prototype, 'serviceWorker'));
+  await phone.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.unregister());
+  await phone.reload();
+  let release!: () => void;
+  const delay = new Promise<void>((resolve) => { release = resolve; });
+  await phone.route('**/assets/pages-*.js', async (route) => { await delay; await route.continue(); });
+  await press(phone.getByRole('button', { name: 'Menu', exact: true }));
+  await press(phone.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name: 'Today' }));
+  await expect(phone.getByRole('main')).toContainText('One moment…');
+  // Allow the closed menu time to return the focus before the heading arrives.
+  await phone.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  release();
+  await expect(phone.getByRole('heading', { name: 'Today', level: 1 })).toBeFocused();
+});
+
 test('Escape works as soon as the date dialog appears', async ({ app }) => {
   await write(app, 'Trip @2030-05-20');
   await app.evaluate(() => {

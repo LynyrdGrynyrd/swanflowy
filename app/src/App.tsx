@@ -158,7 +158,7 @@ function Main() {
       }
       return true;
     };
-    if (focusTitle() || !['journal', 'trends', 'trash', 'settings'].includes(page)) return;
+    if (focusTitle()) return;
     const changes = new MutationObserver(() => { if (focusTitle()) changes.disconnect(); });
     changes.observe(main, { childList: true });
     return () => changes.disconnect();

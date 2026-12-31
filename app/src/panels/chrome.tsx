@@ -150,7 +150,9 @@ const closeMenu = () => setPreference({ sidebar: false });
 
 /** Behind the menu where that lies over the page: then it is a box like the others. */
 function BehindMenu({ menu }: { menu: RefObject<HTMLElement | null> }) {
-  useFocusIn(menu, closeMenu);
+  // Closing returns to the Menu button. Following a link leaves focus for the new page, even if it is still loading.
+  const { page, root } = ui.get();
+  useFocusIn(menu, closeMenu, () => ui.get().page === page && ui.get().root === root);
   return <div className="veil side" onClick={closeMenu} />;
 }
 
