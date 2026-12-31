@@ -85,6 +85,46 @@ test.describe('ZIP restore with an older server', () => {
   });
 });
 
+test('an offline phone can keep writing through the move from Home to Notes', async ({ server, device }) => {
+  const phone = await device();
+  await write(phone, 'Trip\n  Passport\nTickets');
+  await attach(phone, 'Tickets', { name: 'train.txt', mimeType: 'text/plain', buffer: Buffer.from('Seat 8') });
+  await synced(phone);
+  const copy = new Outline();
+  await exchange(copy, phone, server);
+  const ids = [...copy.children(ROOT)];
+  const passport = copy.children(ids[0]!)[0]!;
+  const ticket = copy.get(ids[1]!)!;
+  await phone.context().setOffline(true);
+  await caretIn(phone, 'Passport');
+  await phone.keyboard.type(' and visa');
+  await phone.getByRole('button', { name: 'Add bullet' }).click();
+  await phone.keyboard.type('Late from the phone');
+  await server.stop();
+  server.builtIn = { server: HERE, app: HERE };
+  await server.start();
+  const laptop = await device();
+  await laptop.getByRole('button', { name: 'Move to Notes' }).click();
+  await synced(laptop);
+  await exchange(copy, laptop, server);
+  expect(copy.children(NOTES)).toEqual(ids);
+  await phone.context().setOffline(false);
+  await synced(phone);
+  await expect(bullet(laptop, 'Passport and visa')).toBeVisible();
+  await expect(bullet(laptop, 'Late from the phone')).toBeVisible();
+  await expect(bullet(laptop, 'Tickets').locator('.attachment')).toContainText('train.txt');
+  await phone.evaluate(() => { location.hash = '#/notes'; });
+  await expect(bullet(phone, 'Passport and visa')).toBeVisible();
+  await exchange(copy, laptop, server);
+  expect(copy.get(passport)?.text).toBe('Passport and visa');
+  expect(copy.get(ticket.id)?.files).toEqual(ticket.files);
+  expect(copy.children(NOTES)).toEqual(ids);
+  await laptop.getByRole('button', { name: 'Move to Notes' }).click();
+  await synced(laptop);
+  await exchange(copy, laptop, server);
+  expect(copy.children(NOTES).map((id) => copy.get(id)?.text)).toEqual(['Trip', 'Tickets', 'Late from the phone']);
+});
+
 test('an update keeps an offline edit, its file and a draft that belongs only to this device', async ({ server, device }) => {
   const phone = await device();
   const previous = await app(phone);

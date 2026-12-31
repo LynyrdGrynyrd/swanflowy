@@ -114,6 +114,7 @@ function Box({ request }: { request: CaptureRequest }) {
       else if (isMoment && dayOnly(trees[0]!.text ?? '')) trees[0]!.text = name + ' ' + trees[0]!.text;
     }
     if (!trees.length) return close();
+    if (to === INBOX && as === 'note') for (const t of trees) t.collapsed = t.children.length > 0;
     if (request.answers) for (const t of trees) t.note = [t.note, `#${request.answers.key}`].filter(Boolean).join(' ');
     if (usesToday) for (const t of trees) if (!dueOf(t)) t.text = `${t.text} @${formatDate(now)}`;
     if (unavailable()) return setMissing(to);

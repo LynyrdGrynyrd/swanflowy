@@ -56,6 +56,20 @@ async function undo(page: Page, near: string) {
   await page.locator(':focus').evaluate((el) => el.blur());
 }
 
+test('two taps file the selected Inbox items in a list from Notes', async ({ device, server }) => {
+  const phone = await device(devices['Pixel 7']);
+  await write(phone, 'Kitchen\nGarden');
+  await phone.goto(server.url + '/#/inbox');
+  await write(phone, 'Seeds\nTea\nSoil');
+  await pick(phone, 'Soil', 'Seeds');
+  await act(phone, 'Move to…');
+  await phone.getByRole('option', { name: 'Garden', exact: true }).tap();
+  await expectOutline(phone, 'Tea');
+  await synced(phone);
+  await phone.goto(server.url + '/#/notes');
+  await expectOutline(phone, 'Kitchen\nGarden\n  Seeds\n  Soil');
+});
+
 test('bullets that are apart move together, in the order of the page, and one undo brings them back', async ({ device }) => {
   const phone = await device(devices['Pixel 7']);
   await write(phone, HOUSE);

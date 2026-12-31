@@ -923,7 +923,7 @@ phoneWithFiles('Android shares wait in order without replacing an edited share',
   await expect(field).toHaveValue('Third');
   await box.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(box).toHaveCount(0);
-  await page.locator('aside').getByRole('link', { name: 'Notes' }).click();
+  await page.locator('aside').getByRole('link', { name: /^Inbox/ }).click();
   await expect(bullet(page, 'First, edited').locator('img')).toHaveCount(1);
   await expect(bullet(page, 'Third')).toBeVisible();
   await expect(bullet(page, 'Second')).toHaveCount(0);

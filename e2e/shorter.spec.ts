@@ -180,7 +180,7 @@ test('a note says how it goes on, and what needs no words has none', async ({ ap
   await add('Note', 'The roofer\nHe can start in **March**\nTiles are included');
   await add('To-do', 'Call Ana today');
   await expect(app.locator('.toast')).toContainText('Added to Inbox, for today');
-  await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
+  await app.locator('aside').getByRole('link', { name: /^Inbox/ }).click();
   await expect(app.locator('.first-line')).toHaveText('He can start in March');
   await bullet(app, 'The roofer').getByRole('button', { name: 'Expand' }).click();
   await expect(app.locator('.first-line')).toHaveCount(0);

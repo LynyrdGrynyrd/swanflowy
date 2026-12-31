@@ -14,13 +14,13 @@ describe('the lists of the app itself', () => {
     expect([o.isDeleted(id), o.children(id)]).toEqual([false, []]);
   });
 
-  it('there is one for whatever is written down, with the newest on top', () => {
+  it('Inbox and Ideas have the newest on top, Notes keeps the order of the writer', () => {
     expect(LIST_FOR).toEqual({ todo: INBOX, note: NOTES, idea: IDEAS });
     const o = new Outline();
     const firstIn = (id: string) => {
       for (const text of ['old', 'new']) o.run(addTo(o, id, one(text)).drafts);
       return o.get(o.children(id)[0]!)!.text;
     };
-    expect(Object.keys(LISTS).filter((id) => firstIn(id) === 'new')).toEqual(Object.values(LIST_FOR));
+    expect(Object.keys(LISTS).filter((id) => firstIn(id) === 'new')).toEqual(Object.values(LIST_FOR).filter((id) => id !== NOTES));
   });
 });
