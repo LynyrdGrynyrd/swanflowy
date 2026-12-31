@@ -481,6 +481,8 @@ button.danger { background: var(--danger); color: var(--bg); }
 .sheet .chips button { padding: 7px 13px; }
 .sheet .drop { margin-left: auto; color: var(--danger); }
 .check-in form { max-width: none; padding: 18px; gap: 14px; }
+.check-in select { min-width: 0; }
+.check-in [role=alert] { overflow-wrap: anywhere; }
 .check-in > .chips { padding: 18px 18px 0; }
 .check-in .kinds { flex-wrap: wrap; margin: 0 -6px 4px; padding: 0; }
 .stack textarea { padding: 9px 12px; border: 1px solid var(--faint); border-radius: 9px; background: var(--bg); color: inherit; font: inherit; font-weight: 400; resize: vertical; }

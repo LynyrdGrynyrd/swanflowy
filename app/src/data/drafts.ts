@@ -23,8 +23,16 @@ interface Book {
   items: Draft[];
 }
 
+/** Only in this tab. Keep numbers as typed, even halfway through a decimal. */
+interface Forms {
+  notebook?: string;
+  moments?: string;
+  fillUp?: { car: string; name: string; odometer: string; gallons: string; cost: string; day: string; full: boolean };
+}
+
 /** Text stays in this device's metadata. Neither sync nor a copy of the outline reads it. */
 export class Drafts {
+  forms: Forms = {};
   readonly state = createStore({ session: '' });
   readonly here = new Map<string, { draft: Draft; session: string; origin: string }>();
   private channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('swanflowy.drafts') : null;
@@ -46,6 +54,7 @@ export class Drafts {
   }
 
   leave() {
+    this.forms = {};
     this.here.clear();
     this.state.set({ session: '' });
   }

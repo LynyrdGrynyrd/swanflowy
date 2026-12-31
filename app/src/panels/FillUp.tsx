@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { addTo, cars, contradicts, describeDate, formatDate, insideNamed, ROOT, writeFillUp } from '@swanflowy/core';
 import { openBullet } from '../address.ts';
-import { outline } from '../data/engine.ts';
+import { localDrafts, outline, useOutlineVersion } from '../data/engine.ts';
 import { nameOf } from '../outline/names.ts';
 import { run } from '../screen.ts';
 import { useStore } from '../store.ts';
@@ -9,6 +9,7 @@ import { toast, ui } from '../ui.ts';
 import { Veil } from '../Veil.tsx';
 
 const close = () => ui.set({ fillUp: null });
+const finish = () => { delete localDrafts.forms.fillUp; close(); };
 const miles = (n: number) => `${n.toLocaleString()} mi`;
 
 /** At the pump: a few numbers, which become a line in the list of the car. */
@@ -18,60 +19,87 @@ export function FillUpBox() {
 }
 
 function Box({ at }: { at?: string }) {
-  const [all] = useState(() => cars(outline));
-  // The one of last time. Empty is for a car that has no list yet.
-  const [id, choose] = useState(at ?? all[0]?.id ?? '');
+  const version = useOutlineVersion();
+  const all = useMemo(() => cars(outline), [version]);
+  const today = formatDate(new Date());
+  // The most recent car may have changed since Back. Empty means a new car.
+  const [initial] = useState(() => ({ car: at ?? all[0]?.id ?? '', day: today }));
+  const draft = localDrafts.forms.fillUp;
+  const [id, choose] = useState(draft?.car ?? initial.car);
+  const [review, setReview] = useState(!!(draft && at && draft.car !== at));
   const [question, ask] = useState('');
   const car = all.find((c) => c.id === id);
+  const missing = !!id && !car;
+  const needsCar = missing || review;
   const last = car?.fillUps[0];
-  const today = formatDate(new Date());
+
+  const remember = (e: React.FormEvent<HTMLFormElement>) => {
+    ask('');
+    const data = new FormData(e.currentTarget);
+    const next = {
+      car: String(data.get('car') ?? id), name: String(data.get('name') ?? draft?.name ?? ''),
+      odometer: String(data.get('odometer')), gallons: String(data.get('gallons')), cost: String(data.get('cost')),
+      day: String(data.get('day')), full: data.has('full'),
+    };
+    if (next.car !== initial.car || next.name || next.odometer || next.gallons || next.cost || next.day !== initial.day || !next.full) {
+      localDrafts.forms.fillUp = next;
+    } else delete localDrafts.forms.fillUp;
+  };
 
   const save = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (needsCar) return;
     const data = new FormData(e.currentTarget);
     const number = (field: string) => Number(String(data.get(field)).replace(/[$\s]/g, '').replace(',', '.'));
     const day = String(data.get('day'));
     // The tenths of a mile are left out.
     const odometer = Math.floor(Number(String(data.get('odometer')).replace(/[,\s]/g, '')));
-    const odd = !question && car && contradicts(car, { day, odometer });
-    if (odd) return ask(`Another fill-up has ${miles(odd.odometer)} (${describeDate(odd.day)}). Is ${miles(odometer)} right?`);
+    const odd = car && contradicts(car, { day, odometer });
+    if (odd) {
+      // A second device can change the mileage while the question is open.
+      const check = `Another fill-up has ${miles(odd.odometer)} (${describeDate(odd.day)}). Is ${miles(odometer)} right?`;
+      if (check !== question) return ask(check);
+    }
     const line = { text: writeFillUp({ day, odometer, gallons: number('gallons'), cost: number('cost'), isFull: data.get('full') !== null }), children: [] };
     const name = String(data.get('name') ?? '').trim();
     const list = id || insideNamed(outline, ROOT, name);
     const { drafts, ids } = list ? addTo(outline, list, [line], 'first') : addTo(outline, ROOT, [{ text: name, children: [line] }]);
-    run(drafts);
-    close();
+    if (!run(drafts)) return;
+    finish();
     if (list) toast(`Added to ${nameOf(list)}`, { label: 'Show', run: () => openBullet(list) }, 4000);
     // The page of a new car, like any other page that is added.
     else openBullet(ids[0]!);
   };
 
   return (
-    <Veil close={close} form>
+    <Veil close={() => !localDrafts.forms.fillUp && close()} escape={finish} form>
       <div className="dialog check-in" role="dialog" aria-label="Fill-up">
-        <form className="stack" onSubmit={save} onChange={() => ask('')}>
-          {all.length > 0 && (
+        <form className="stack" onSubmit={save} onChange={remember}>
+          {missing ? <p className="error" role="alert">This car is no longer listed. Choose another car.</p>
+            : review && <p role="alert">You started a fill-up for {car?.name || draft?.name || 'another car'}. Choose a car to continue.</p>}
+          {(all.length > 0 || needsCar) && (
             <label>Car
-              <select value={id} onChange={(e) => choose(e.target.value)}>
+              <select name="car" value={needsCar ? 'choose' : id} onChange={(e) => { choose(e.target.value); setReview(false); }}>
+                {needsCar && <option value="choose" disabled>Choose a car…</option>}
                 {all.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 <option value="">Another car…</option>
               </select>
             </label>
           )}
-          {!id && <label>Name of the car<input name="name" required maxLength={60} autoFocus autoComplete="off" autoCapitalize="words" placeholder="Civic" /></label>}
-          <label>Odometer<input name="odometer" required inputMode="decimal" pattern="([0-9]{1,3}([, ][0-9]{3})+|[0-9]{1,9})([.][0-9]*)?" title="Miles, such as 41,200" autoFocus={!!id} autoComplete="off" placeholder={last && `${last.odometer.toLocaleString()} last time`} /></label>
+          {!id && <label>Name of the car<input name="name" defaultValue={draft?.name} required pattern=".*\S.*" maxLength={60} autoFocus autoComplete="off" autoCapitalize="words" placeholder="Civic" /></label>}
+          <label>Odometer<input name="odometer" defaultValue={draft?.odometer} required inputMode="decimal" pattern="([0-9]{1,3}([, ][0-9]{3})+|[0-9]{1,9})([.][0-9]*)?" title="Miles, such as 41,200" autoFocus={!!id} autoComplete="off" placeholder={last && `${last.odometer.toLocaleString()} last time`} /></label>
           <div className="pair">
-            <label>Gallons<input name="gallons" required inputMode="decimal" pattern="[0-9]{1,4}([.,][0-9]{1,3})?" title="A number, such as 11.3" autoComplete="off" /></label>
-            <label>Price paid<input name="cost" required inputMode="decimal" pattern="[$]? ?[0-9]{1,5}([.,][0-9]{1,2})?" title="Dollars, such as 38.00" autoComplete="off" /></label>
+            <label>Gallons<input name="gallons" defaultValue={draft?.gallons} required inputMode="decimal" pattern="[0-9]{1,4}([.,][0-9]{1,3})?" title="A number, such as 11.3" autoComplete="off" /></label>
+            <label>Price paid<input name="cost" defaultValue={draft?.cost} required inputMode="decimal" pattern="[$]? ?[0-9]{1,5}([.,][0-9]{1,2})?" title="Dollars, such as 38.00" autoComplete="off" /></label>
           </div>
           <div className="pair">
-            <label>Day<input name="day" type="date" required min="1980-01-01" max={today} defaultValue={today} /></label>
-            <label className="tick"><input name="full" type="checkbox" defaultChecked />Filled up</label>
+            <label>Day<input name="day" type="date" required min="1980-01-01" max={today} defaultValue={draft?.day ?? today} /></label>
+            <label className="tick"><input name="full" type="checkbox" defaultChecked={draft?.full ?? true} />Filled up</label>
           </div>
-          {question && <p className="error" role="alert">{question}</p>}
+          {question && !needsCar && <p className="error" role="alert">{question}</p>}
           <div className="actions">
-            <button type="button" onClick={close}>Cancel</button>
-            <button className="primary">{question ? 'Add anyway' : 'Add'}</button>
+            <button type="button" onClick={finish}>Cancel</button>
+            <button className="primary" disabled={needsCar}>{question ? 'Add anyway' : 'Add'}</button>
           </div>
         </form>
       </div>

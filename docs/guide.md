@@ -72,6 +72,11 @@ and question. Choose attachments again after reopening. Clear the text to discar
 If Quick add cannot save a file, leave the box open. It keeps your words and files there so you can free up space
 and press *Add* again.
 
+After Back, reopen *New notebook*, *Moments* in *Add a page…*, or *Fill-up* in the same tab to finish what you
+started. Even a partly typed number comes back. If you open a different car, choose which car the fill-up belongs to.
+*Add* saves the entry. Escape or *Cancel* discards it. These three forms stay in memory only. A browser may warn
+before reloading. Choose to stay on the page to keep the unfinished entry.
+
 To save your work, choose *Add* in Quick add or *Three for tomorrow*, even offline. Enter also works for to-dos and
 ideas. In a note, Enter begins a new line. A browser may warn before a reload with the box still open. Unsubmitted
 words can be lost if the browser or phone closes.

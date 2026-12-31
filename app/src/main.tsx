@@ -59,7 +59,10 @@ function watchDisk() {
     }
   });
   addEventListener('beforeunload', (e) => {
-    if (outline.pendingCount && (disk?.savingEdits || sync.get().diskProblem)) e.preventDefault();
+    // Back can close the form long before the tab is reloaded.
+    const forms = localDrafts?.forms;
+    if (forms?.notebook || forms?.moments || forms?.fillUp ||
+        (outline.pendingCount && (disk?.savingEdits || sync.get().diskProblem))) e.preventDefault();
   });
 }
 

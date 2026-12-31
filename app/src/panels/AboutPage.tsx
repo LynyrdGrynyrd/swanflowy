@@ -1,6 +1,6 @@
 import { CreditCard, Fuel, PenLine } from 'lucide-react';
 import { cardColumn, dayPlanned, formatDate, GOALS, isCar, isDay, isMoments, NOTES, thisWeekIn } from '@swanflowy/core';
-import { outline, useOutlineVersion } from '../data/engine.ts';
+import { localDrafts, outline, useOutlineVersion } from '../data/engine.ts';
 import { CheckLine, Questions } from '../journal/CheckLine.tsx';
 import { nameOf } from '../outline/names.ts';
 import { isOff, setOff } from './OneThing.tsx';
@@ -26,7 +26,7 @@ export function AboutPage({ id }: { id: string }) {
   if (planned) return <Later key="day" load={() => import('./Planning.tsx')}>{({ AroundPlan }) => <AroundPlan day={planned} />}</Later>;
   if (id === GOALS) return <Later key="goals" load={() => import('../journal/Tracked.tsx')}>{({ Tracked }) => <Tracked />}</Later>;
   // The first notes need no notebook.
-  if (id === NOTES) return outline.children(id).length > 0 && <div className="keep"><NewNotebook /></div>;
+  if (id === NOTES) return (outline.children(id).length > 0 || !!localDrafts.forms.notebook) && <div className="keep"><NewNotebook /></div>;
   if (isCar(outline, id)) return <div className="keep"><button className="primary" onClick={() => ui.set({ fillUp: { car: id } })}><Fuel size={16} />Add a fill-up</button></div>;
   if (thisWeekIn(outline, id)) return <Later key="week" load={() => import('./Planning.tsx')}>{({ Planning }) => <Planning page={id} />}</Later>;
   if (cardColumn(outline, id)) return <div className="keep"><button className="primary" onClick={() => ui.set({ newCard: id })}><CreditCard size={16} />New card or account</button></div>;

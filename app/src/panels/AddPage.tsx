@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { Fuel, Heart, ListTodo } from 'lucide-react';
 import { addTo, agenda, cars, MOMENTS, nodeLink, openList, PRIVATE, remove, ROOT, type Tree } from '@swanflowy/core';
 import { go } from '../address.ts';
-import { outline } from '../data/engine.ts';
+import { localDrafts, outline } from '../data/engine.ts';
 import { ADDED, FIXED, PLACES } from '../places.ts';
 import { run } from '../screen.ts';
 import { useStore } from '../store.ts';
@@ -13,6 +13,7 @@ import { HEADINGS } from './AboutPage.tsx';
 import { READY } from './ready.ts';
 
 const close = () => ui.set({ addPage: false });
+const cancel = () => { delete localDrafts.forms.moments; close(); };
 
 const BEGINNING = HEADINGS.map((text) => ({ text, kind: 'h2' as const, children: [{ text: '', children: [] }] }));
 
@@ -30,7 +31,8 @@ function addList(id: string) {
 
 function addIn(list: string, page: Tree[]) {
   const { drafts, ids } = addTo(outline, list, page);
-  run(drafts);
+  if (!run(drafts)) return;
+  if (list === MOMENTS) delete localDrafts.forms.moments;
   close();
   go(nodeLink(ids[0]!));
   // What comes up some day should be no surprise then.
@@ -50,7 +52,7 @@ export function AddPage() {
   const person = useRef<HTMLInputElement>(null);
   if (!open) return null;
   return (
-    <Veil close={() => !person.current?.value && close()} escape={close}>
+    <Veil close={() => !person.current?.value && close()} escape={cancel}>
       <div className="dialog add-page" role="dialog" aria-label="Add a page">
         {ADDED.filter((id) => !outline.children(ROOT).includes(id)).map((id) => {
           const { icon: Icon, about } = FIXED[id]!;
@@ -62,7 +64,8 @@ export function AddPage() {
         <form onSubmit={addMoments}>
           <Heart size={20} />
           <label><b>Moments</b><small>Little things about someone to keep for later, with photos and your voice: a child, a partner, a friend. Everyone gets a page.</small>
-            <span><input ref={person} name="name" required maxLength={60} autoComplete="off" autoCapitalize="words" placeholder="Their name" /><button className="primary">Add</button></span>
+            <span><input ref={person} name="name" required maxLength={60} autoComplete="off" autoCapitalize="words" placeholder="Their name"
+              defaultValue={localDrafts.forms.moments} onChange={(e) => { localDrafts.forms.moments = e.target.value; }} /><button className="primary">Add</button></span>
           </label>
         </form>
         <div>
