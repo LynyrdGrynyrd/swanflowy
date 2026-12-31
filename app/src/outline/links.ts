@@ -1,10 +1,35 @@
-import { isSearch, linkedId, linksWritten } from '@swanflowy/core';
+import { isSearch, link, linkedId, linksWritten } from '@swanflowy/core';
 import { go } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { focusLater, TITLE } from '../screen.ts';
-import { toast } from '../ui.ts';
-import { caretIn } from './caret.ts';
+import { toast, type PickerRequest } from '../ui.ts';
+import { replaceText } from './actions.ts';
+import { caretIn, selectedWords } from './caret.ts';
 import type { Spot } from './spot.ts';
+
+/** Keep the exact words and their place while the picker has the focus. */
+export function linkPicker({ el, row, field }: Spot): PickerRequest | false | undefined {
+  const caret = caretIn(el);
+  if (!caret || caret.start === caret.end || !el.isContentEditable) return;
+  if (field === 'text' && outline.get(row.cid)?.kind === 'code') return;
+  const text = el.textContent!;
+  let selection = selectedWords(text, caret);
+  if (selection) {
+    const { start, end } = selection;
+    // Editing a link changes the whole destination, even with just part of its label selected.
+    const old = linksWritten(text).find((it) => it.start <= start && end <= it.end && text[it.start] === '[');
+    if (old) selection = { start: old.start, end: old.end, words: text.slice(old.start + 1, text.indexOf('](', old.start)) };
+  }
+  if (!selection || /[[\]\n]/.test(selection.words)) {
+    toast('Select just the words to link.');
+    return false;
+  }
+  const { start, end, words } = selection;
+  return { mode: 'link', ids: [row.cid], insert: (href) => {
+    if (outline.get(row.cid)?.[field] !== text || outline.isDeleted(row.cid)) return toast('The text changed. Select the words again.');
+    replaceText(row, field, start, end, link(words, href), { spaced: false });
+  } };
+}
 
 /** With `write`, the caret goes along to another bullet. */
 export function openLink(href: string, write = false) {

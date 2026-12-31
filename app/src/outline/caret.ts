@@ -1,4 +1,5 @@
 /** Caret positions as plain character offsets into an editable's text. */
+import { datesWritten } from '@swanflowy/core';
 import { isLost, placeOf } from '../focus.ts';
 
 function selected(): Range | null {
@@ -17,6 +18,19 @@ export function caretIn(el: HTMLElement): { start: number; end: number } | null 
   };
   const start = upTo(range.startContainer, range.startOffset);
   return { start, end: range.collapsed ? start : upTo(range.endContainer, range.endOffset) };
+}
+
+/** A link or inline code around a date would silently turn off its reminder. */
+export function selectedWords(text: string, { start, end }: { start: number; end: number }) {
+  for (const date of datesWritten(text)) {
+    if (date.start >= end || date.end <= start) continue;
+    if (text.slice(date.end, end).trim()) return null;
+    end = date.start;
+  }
+  const selection = text.slice(start, end);
+  const words = selection.trim();
+  start += selection.indexOf(words);
+  return words ? { start, end: start + words.length, words } : null;
 }
 
 function locate(el: HTMLElement, offset: number): [Node, number] {

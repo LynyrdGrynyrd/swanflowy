@@ -84,9 +84,10 @@ export function commandsFor(rows: Row[], undoKey?: symbol): Command[] {
     },
     one && { id: 'star', icon: node.starred === null ? Star : StarOff, group: 0, label: node.starred === null ? 'Star' : 'Unstar', words: 'favorite pin', run: () => toggleStar(row) },
 
-    ...(one ? KINDS.map(([kind, label, icon, words]): Command => ({
-      id: kind, group: 1, label, icon, words, strip: 'kind', current: kind === node.kind, run: () => setKind(row, kind),
-    })) : []),
+    ...KINDS.map(([kind, label, icon, words]): Command => ({
+      id: kind, group: 1, label, icon, words, strip: 'kind',
+      current: rows.every((r) => outline.get(r.cid)?.kind === kind), run: (r) => setKind(r, kind),
+    })),
     ...([1, 2, 3, 0] as const).map((p): Command => ({
       id: `p${p}`, group: 0, label: p ? `Priority ${p}` : 'No priority', icon: p ? Flag : FlagOff, words: `p${p} flag urgent important`, strip: 'priority',
       current: rows.every((r) => (outline.get(r.cid)?.priority ?? 0) === p), run: (r) => setPriority(r, p || null),

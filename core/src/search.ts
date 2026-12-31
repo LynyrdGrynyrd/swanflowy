@@ -26,6 +26,11 @@ function indexed(node: Node): Indexed {
   return hit;
 }
 
+function indexedTitle(node: Node) {
+  const { text } = indexed(node);
+  return text.slice(0, text.indexOf('\n'));
+}
+
 // A lookup by name doesn't need to parse the markup for dates or tags.
 const both = (n: Node) => n.note ? `${n.text}\n${n.note}` : n.text;
 const tags = (n: Node, ix: Indexed) => ix.tags ??= tagsIn(both(n)).map(fold);
@@ -335,7 +340,7 @@ function mistakes(a: string, b: string): number {
  * For a search that finds nothing: the same one, with each word that is nowhere in the outline replaced by the one that
  * looks most like it. Null when that does not help. The first letter has to be right, and short words all of them.
  */
-export function* respelling(o: Outline, input: string): Steps<string | null> {
+export function* respelling(o: Outline, input: string, linkFrom?: string): Steps<string | null> {
   const unknown = new Set([...input.matchAll(/(?<!\S)[\p{L}\p{N}]{4,}(?!\S)/gu)].map((m) => fold(m[0])));
   if (!unknown.size) return null;
   const initials = new Set([...unknown].map((word) => word[0]!));
@@ -344,7 +349,9 @@ export function* respelling(o: Outline, input: string): Steps<string | null> {
   let n = 0;
   for (const node of inOrder(o)) {
     if (++n % STEP === 0) yield;
-    const { text } = indexed(node);
+    // A [[ link can only find other titles. A typo in a note, filename or the link itself is no match.
+    if (linkFrom && (node.id === linkFrom || node.mirrorOf || !node.text)) continue;
+    const text = linkFrom ? indexedTitle(node) : indexed(node).text;
     // A correction always starts with the same letter. Most lines may have no such word.
     if (only && !text.includes(only)) continue;
     for (const word of unknown) if (text.includes(word)) unknown.delete(word);
@@ -393,8 +400,7 @@ export function* findingBullets(o: Outline, input: string, limit: number, accept
     if (node.mirrorOf || !node.text) continue;
     let score = node.updated / 1e14 - (node.done !== null ? 2 : 0) + (node.starred !== null ? 1 : 0);
     if (words.length) {
-      const { text } = indexed(node);
-      const title = text.slice(0, text.indexOf('\n'));
+      const title = indexedTitle(node);
       if (!words.every((w) => title.includes(w))) continue;
       if (title === phrase) score += 8;
       if (title.startsWith(words[0]!)) score += 4;

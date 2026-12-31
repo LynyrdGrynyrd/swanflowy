@@ -1,4 +1,5 @@
 import { devices, type Browser } from '@playwright/test';
+import { parseDue } from '@swanflowy/core';
 import { bullet, caretIn, day, expect, expectOutline, focusedText, menu, OPEN, outlineOf, part, PASSWORD, synced, test, write, type TestServer } from './fixtures.ts';
 
 test('first visit: setup code, password, and signing in again', async ({ page, server }) => {
@@ -645,6 +646,15 @@ test('phone keyboards that build words letter by letter', async ({ device }) => 
   await caretIn(phone, 'Milk', 0);
   await fire('deleteContentBackward');
   await expect.poll(async () => (await outlineOf(phone)).slice(1)).toEqual(['  LaterMilk']);
+
+  // A phone can commit the date and the space in one word. Wait for the commit.
+  await caretIn(phone, 'LaterMilk');
+  await phone.keyboard.type(' @');
+  await compose('friday ');
+  await expect.poll(() => focusedText(phone)).toBe('LaterMilk @friday |');
+  await keys.send('Input.insertText', { text: 'friday ' });
+  await phone.keyboard.type('at home');
+  for (const page of [phone, other]) await expect.poll(async () => (await outlineOf(page))[1]).toBe('  LaterMilk @' + parseDue('friday') + ' at home');
 });
 
 test('the page is locked down', async ({ page, server }) => {

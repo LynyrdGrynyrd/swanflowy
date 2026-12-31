@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Ellipsis } from 'lucide-react';
-import { blankNode, CHECK_INS, describeMoment, findingBullets, indexing, JOURNAL, LIST_FOR, MOMENTS, respelling, ROOT, searchOf, type Node } from '@swanflowy/core';
+import { Ellipsis, Link } from 'lucide-react';
+import { blankNode, CHECK_INS, describeMoment, findingBullets, indexing, isAddress, JOURNAL, LIST_FOR, MOMENTS, nodeLink, respelling, ROOT, searchOf, type Node } from '@swanflowy/core';
 import { go, openBullet, placeFor, reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { commandsFor, FIRST, type Command } from '../outline/commands.ts';
@@ -117,7 +117,7 @@ export function ContextMenu() {
         <strong>{rows.length > 1 ? `${rows.length} bullets` : labelOf(row.cid)}</strong>
         {/* For what is no to-do, it is among the rest. */}
         {(!short || node.kind === 'todo' || node.priority) && strip('priority', 'Priority')}
-        {menu.all && strip('kind', 'Kind')}
+        {!short && strip('kind', 'Kind')}
         <div className="list">
           {plain.map((c, i) => (
             <button key={c.id} role="menuitem" className={!short && i && plain[i - 1]!.group !== c.group ? 'split' : ''} data-command={c.id} onClick={() => choose(c)}>
@@ -132,10 +132,12 @@ export function ContextMenu() {
 }
 
 function* choices(request: PickerRequest, text: string) {
+  const linking = request.mode === 'link';
+  if (linking && isAddress(text.trim())) return [{ name: text.trim(), to: text.trim(), icon: Link }];
   const typed = text.trim().toLowerCase();
   const moving = new Set(request.ids.map((id) => outline.contentId(id)));
   // Nothing goes next to the people whose moments are kept, only to one of them.
-  const fits = (n: Node) => !outline.isInside(n.id, CHECK_INS) && !(n.id === MOMENTS && request.mode !== 'jump') && ![...moving].some((id) => outline.isInside(n.id, id));
+  const fits = (n: Node) => linking ? !moving.has(n.id) : !outline.isInside(n.id, CHECK_INS) && !(n.id === MOMENTS && request.mode !== 'jump') && ![...moving].some((id) => outline.isInside(n.id, id));
   const find = (name: string) => findingBullets(outline, name, 40, (n) => fits(n) && !(n.id === JOURNAL && request.mode === 'jump'));
   // For something new the lists come first; typing finds any bullet.
   let nodes = request.mode === 'add' && !typed ? outline.children(ROOT).flatMap((id) => (id === MOMENTS ? outline.children(id) : [id])).flatMap((id) => outline.content(id) ?? []).filter((n) => n.text && n.done === null)
@@ -144,6 +146,7 @@ function* choices(request: PickerRequest, text: string) {
     const instead = yield* respelling(outline, text);
     if (instead) nodes = yield* find(instead);
   }
+  if (linking) return nodes;
   // These can be chosen before there is anything in them.
   const lists = request.mode === 'jump' ? [] : Object.values(LIST_FOR).map((id) => outline.content(id) ?? blankNode(id, ROOT, '', { text: nameOf(id) }))
     .filter((n) => n.text.toLowerCase().startsWith(typed) && fits(n));
@@ -200,6 +203,7 @@ export function Picker() {
   const close = () => ui.set({ picker: null });
   const choose = (to: Node | Place) => {
     close();
+    if (request.mode === 'link') return request.insert('to' in to ? to.to : nodeLink(to.id));
     const node = 'id' in to ? to : null;
     const id = placeFor(node?.id ?? ROOT);
     if (request.mode === 'add') ui.set({ capture: { ...ui.get().capture!, to: id } });
@@ -210,12 +214,12 @@ export function Picker() {
     else if (outline.children(id).length) openBullet(id);
     else reveal(id);
   };
-  const label = { add: 'Add to…', jump: 'Go to…', move: 'Move to…', mirror: 'Mirror to…' }[request.mode];
+  const label = { add: 'Add to…', jump: 'Go to…', move: 'Move to…', mirror: 'Mirror to…', link: 'Link to…' }[request.mode];
   return (
     <Veil close={close}>
       <div className="dialog picker" role="dialog" aria-label={label}>
         <input
-          autoFocus placeholder={request.mode === 'add' ? 'A list, or any bullet by name' : label} value={text} aria-label={label} role="combobox" aria-expanded aria-controls="results" aria-activedescendant={!busy && found[index] ? `result-${index}` : undefined}
+          autoFocus placeholder={request.mode === 'add' ? 'A list, or any bullet by name' : request.mode === 'link' ? 'Web address or bullet name' : label} value={text} aria-label={label} role="combobox" aria-expanded aria-controls="results" aria-activedescendant={!busy && found[index] ? `result-${index}` : undefined}
           onChange={(e) => { setText(e.target.value); setIndex(0); }}
           onKeyDown={(e) => {
             if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter') return;

@@ -1,16 +1,18 @@
 import { datesWritten, oneLine, setDone, type Row } from '@swanflowy/core';
+import { flushSync } from 'react-dom';
 import { comesFrom } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { caretNow, focusLater, isTitle, lastPlace, linger, live, placeOf, run } from '../screen.ts';
-import { redraw, ui, UNSELECTED } from '../ui.ts';
+import { redraw, toast, ui, UNSELECTED } from '../ui.ts';
 import { enter, joinUp, redo, undo } from './actions.ts';
-import { caretIn, endIn, openDates, setCaret } from './caret.ts';
+import { caretIn, endIn, openDates, selectedWords, setCaret } from './caret.ts';
 import { composition, refreshEditable, shown } from './Editable.tsx';
 import { activeSpot, rowBeside, spotOf, type Area, type Spot } from './spot.ts';
 import { checkSuggest, suggestKey, updateSuggest } from './suggest.ts';
 
 /** Typed at the start, as in Markdown, this makes a to-do; with an x, one that is done. */
 const BOX = /^\[([ x]?)\]\s/i;
+const PREFIX = /^(#{1,3}\s|>\s|```)/;
 
 function makeTodo(row: Row, v: string, [box, x]: RegExpMatchArray) {
   const node = outline.get(row.cid)!;
@@ -54,6 +56,15 @@ function store({ el, row, field }: Spot) {
     // On its own, so that Undo gives back what was typed.
     const box = field === 'text' && (node.kind === 'bullet' || node.kind === 'todo') && !BOX.test(base) && v.match(BOX);
     if (box) return makeTodo(row, v, box);
+    const mark = field === 'text' && node.kind === 'bullet' && !composition.active && !PREFIX.test(base) && v.match(PREFIX)?.[0];
+    if (mark && caretIn(el)?.start === mark.length) {
+      const kind = mark[0] === '>' ? 'quote' : mark[0] === '`' ? 'code' : (['h1', 'h2', 'h3'] as const)[mark.length - 2]!;
+      run([
+        { t: 'text', id: row.cid, f: field, base: v, v: v.slice(mark.length) },
+        { t: 'set', id: row.cid, f: 'kind', v: kind },
+      ], { id: row.id, key: row.key, at: 0 });
+      return;
+    }
   }
   refreshEditable(el, outline.get(row.cid)![field], node.kind === 'code' && field === 'text' ? 'code' : 'bullet');
 }
@@ -100,8 +111,58 @@ export function join(root: HTMLElement, spot: Spot, forward: boolean): boolean {
   return joinUp(spot.row, other?.row);
 }
 
+/** Keep the selected words through the first half of a two-character mark. */
+function selectionMarks(on: Area['on']) {
+  let next: { el: HTMLElement; key: string; text: string; at: number; to: number; again: () => void } | undefined;
+  const clear = () => { next = undefined; };
+  on('pointerdown', clear);
+  on('focusout', clear);
+  on('compositionstart', clear);
+  on('keydown', (e) => {
+    if (next && e.key !== next.key && e.key !== 'Shift') clear();
+  });
+  on('beforeinput', (e) => {
+    const prev = next;
+    clear();
+    const key = e.data;
+    if (e.inputType !== 'insertText' || !key || !/^(\*\*?|`|==?|~~?|\(|\[\[?)$/.test(key) || !e.cancelable || e.isComposing || composition.active) return;
+    const spot = spotOf(e.target);
+    if (!spot) return;
+    const { row, field, el } = spot;
+    const node = outline.get(row.cid);
+    const caret = caretIn(el);
+    if (!node || !caret || (field === 'text' && node.kind === 'code')) return;
+    const text = node[field];
+    if (text !== shown.get(el)) return;
+    if (prev?.el === el && prev.key === key && prev.text === text && prev.at === caret.start && prev.to === caret.end) {
+      e.preventDefault();
+      return prev.again();
+    }
+    if (caret.start === caret.end || !text.slice(caret.start, caret.end).trim()) return;
+    e.preventDefault();
+    const selection = selectedWords(text, caret);
+    if (!selection) return toast('Select the words without the date.');
+    const { start, end, words } = selection;
+    const undoKey = Symbol();
+    const wrap = (mark: string) => {
+      const half = mark === '[' || mark === '=' || mark === '~';
+      const close = mark === '(' ? ')' : half || mark === '[[' ? '' : mark;
+      const insert = mark + words + close;
+      const v = text.slice(0, start) + insert + text.slice(end);
+      const to = start + insert.length;
+      const at = half ? start + 1 : to;
+      const base = outline.get(row.cid)![field];
+      flushSync(() => outline.oneUndo(() => run([{ t: 'text', id: row.cid, f: field, base, v }], { id: row.id, key: row.key, field, at, to }), undoKey));
+      if (half || mark === '*') next = { el, key, text: v, at, to, again: () => wrap(key + key) };
+      if (mark === '[[') updateSuggest(spot, { linkUndoKey: undoKey });
+    };
+    wrap(key);
+  });
+}
+
 /** What is typed, also by input methods and phone keyboards, and which text is being edited. */
 export function attachTyping({ root, signal, on }: Area) {
+  selectionMarks(on);
   document.addEventListener('selectionchange', () => {
     const spot = !composition.active && activeSpot();
     if (!spot) return;
@@ -122,18 +183,19 @@ export function attachTyping({ root, signal, on }: Area) {
     const spot = spotOf(e.target);
     if (spot) {
       store(spot);
-      updateSuggest(spot);
+      updateSuggest(spot, { finishDate: e.data?.endsWith(' ') });
     }
   });
   on('input', (e) => {
     const spot = spotOf(e.target);
     if (!spot) return;
     store(spot);
-    updateSuggest(spot);
+    updateSuggest(spot, { finishDate: !composition.active && e instanceof InputEvent && e.inputType === 'insertText' });
   });
 
   // Phone keyboards announce Enter and Backspace this way instead of through keydown.
   on('beforeinput', (e) => {
+    if (e.defaultPrevented) return;
     const spot = spotOf(e.target);
     if (!spot) return;
     if (!composition.active) before = caretNow();
