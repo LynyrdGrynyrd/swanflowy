@@ -115,7 +115,9 @@ test('a fill-up stays in its form when the matching car is inside deleted Notes'
   await unchanged();
 });
 
-test('LubeLogger cannot connect a list inside deleted Notes', async ({ app, server }) => {
+test('LubeLogger cannot connect a list inside deleted Notes', async ({ device, server }) => {
+  // The mock for the vehicle list must also intercept requests after reloading Notes.
+  const app = await device({ serviceWorkers: 'block' });
   const unchanged = await deletedNotes(app, server);
   await app.route('**/api/services', (r) => r.fulfill({ json: {
     lubelogger: { url: 'http://cars.example', hasKey: true, vehicles: [{ id: 7, name: 'Wagon' }] },
