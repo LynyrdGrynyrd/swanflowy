@@ -460,7 +460,12 @@ test('the phone hands over its reminders before sleeping with changes to just on
   await phone.keyboard.type('Green ');
   await leave();
   expect(await last()).toMatchObject({ unsent: true, behind: true, pending: [] });
-  await bullet(phone, 'Medicine').locator('.text').fill('Medicine @' + day(1) + ' 11:00 ');
+  const medicine = bullet(phone, 'Medicine');
+  await medicine.locator('[data-date]').tap();
+  const picker = phone.getByRole('dialog', { name: 'Date', exact: true });
+  await picker.getByLabel('Remind me at').fill('11:00');
+  await picker.getByRole('button', { name: 'Save' }).tap();
+  await expect(medicine.locator('.text')).toHaveText('Medicine @' + day(1) + ' 11:00');
   await leave();
   const pending = [{ id, at: day(1) + ' 09:00' }, { id, at: day(1) + ' 11:00' }];
   expect((await last())?.reminders).toMatchObject([{ title: 'Green Tea' }, { title: 'Medicine' }]);
