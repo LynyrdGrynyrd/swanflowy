@@ -50,7 +50,8 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
   const place = () => {
     ghost.style.transform = `translate(${last.clientX + 14}px, ${last.clientY + 10}px)`;
     drop = findDrop(root, last.clientX, last.clientY, rows);
-    if (drop && !canMove(outline, rows.map((r) => r.id), drop.parent)) drop = null;
+    // A mirror can be visible while its original is in the trash.
+    if (drop && (outline.isDeleted(drop.parent) || !canMove(outline, rows.map((r) => r.id), drop.parent))) drop = null;
     marker.hidden = drop === null;
     if (!drop) return;
     const { x, y, width, height } = drop.line;

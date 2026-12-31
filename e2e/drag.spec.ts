@@ -1,0 +1,30 @@
+import { create, Outline, ROOT } from '@swanflowy/core';
+import { bullet, exchange, expect, expectOutline, synced, test } from './fixtures.ts';
+
+test('dragging a bullet under a mirror cannot move it into the trash or restore the original', async ({ app, server }) => {
+  const copy = new Outline();
+  const work = create(ROOT, 'a0', { text: 'Work' });
+  const original = create(work.id, 'a0', { text: 'Trip' });
+  const mirror = create(work.id, 'a1', { mirrorOf: original.id });
+  const ticket = create(work.id, 'a2', { text: 'Ticket' });
+  copy.run([work.draft, original.draft, mirror.draft, ticket.draft]);
+  copy.run([{ t: 'set', id: original.id, f: 'deleted', v: Date.now() }]);
+  await exchange(copy, app, server);
+  await app.goto(`${server.url}/#/${work.id}`);
+  await app.reload();
+  const target = app.locator('.line.mirror');
+  await expect(target).toContainText('The original is in the trash.');
+  const from = (await bullet(app, 'Ticket').locator('.bullet').boundingBox())!;
+  const to = (await target.boundingBox())!;
+  await app.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await app.mouse.down();
+  await app.mouse.move(from.x + 40, to.y + to.height * 0.9, { steps: 8 });
+  await expect(app.locator('.drag-ghost')).toBeVisible();
+  await expect(app.locator('.drop-line')).toBeHidden();
+  await app.mouse.up();
+  await synced(app);
+  await exchange(copy, app, server);
+  expect(copy.get(ticket.id)!.parent).toBe(work.id);
+  expect(copy.isDeleted(original.id)).toBe(true);
+  await expectOutline(app, '~ Trip\nTicket');
+});
