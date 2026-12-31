@@ -344,6 +344,63 @@ describe('sync', () => {
     d.outline.run([{ t: 'text', id, f: 'text', base: d.outline.get(id)!.text, v }]);
   const settle = (...ds: Device[]) => { for (const d of [...ds, ...ds]) d.sync(); };
 
+  it('protects only changed reminder times across an offline restart, until sync', () => {
+    const { a } = pair();
+    const id = add(a, 'Bus @2027-01-02 09:00 @2027-01-02 10:00');
+    const other = add(a, 'Tea @2027-01-02 08:00');
+    settle(a);
+    const changes = () => a.outline.pendingReminders(new Date(2027, 0, 1));
+    type(a, other, 'Green tea @2027-01-02 08:00');
+    expect(changes()).toEqual([]);
+    type(a, id, 'Bus @2027-01-02 11:00 @2027-01-02 10:00');
+    a.open();
+    expect(changes()).toEqual([{ id, at: '2027-01-02 09:00' }, { id, at: '2027-01-02 11:00' }]);
+    type(a, other, 'Green tea');
+    expect(changes()).toContainEqual({ id: other, at: '2027-01-02 08:00' });
+    settle(a);
+    expect(changes()).toEqual([]);
+  });
+
+  it('suppresses a previous alarm time that may have reached the server before a lost reply', () => {
+    const { a } = pair();
+    const id = add(a, 'Bus @2027-01-02 09:00');
+    settle(a);
+    type(a, id, 'Bus @2027-01-02 10:00');
+    a.sync(true);
+    type(a, id, 'Bus @2027-01-02 11:00');
+    a.open();
+    expect(a.outline.pendingReminders(new Date(2027, 0, 1))).toEqual([
+      { id, at: '2027-01-02 09:00' }, { id, at: '2027-01-02 10:00' }, { id, at: '2027-01-02 11:00' },
+    ]);
+  });
+
+  it('protects a reminder when its parent was restored after a lost reply to Delete', () => {
+    const { a } = pair();
+    const list = add(a, 'Trip');
+    const id = add(a, 'Bus @2027-01-02 09:00', list);
+    settle(a);
+    a.outline.run(remove(a.outline, [list]));
+    a.sync(true);
+    a.outline.run([{ t: 'set', id: list, f: 'deleted', v: null }]);
+    expect(a.outline.pendingReminders(new Date(2027, 0, 1))).toEqual([{ id, at: '2027-01-02 09:00' }]);
+  });
+
+  it('notices a reminder going into Trash with its list and coming back, even without editing its words', () => {
+    const { a } = pair();
+    const list = add(a, 'Trip');
+    const id = add(a, 'Bus @2027-01-02 09:00', list);
+    const changes = () => a.outline.pendingReminders(new Date(2027, 0, 1));
+    const bus = [{ id, at: '2027-01-02 09:00' }];
+    expect(changes()).toEqual(bus);
+    settle(a);
+    a.outline.run(remove(a.outline, [list]));
+    expect(changes()).toEqual(bus);
+    settle(a);
+    expect(changes()).toEqual([]);
+    a.outline.run([{ t: 'set', id: list, f: 'deleted', v: null }]);
+    expect(changes()).toEqual(bus);
+  });
+
   it('does not let a clock that runs ahead win from later edits', () => {
     let clock = Date.UTC(2026, 11, 23);
     const year = 365 * 86_400_000;

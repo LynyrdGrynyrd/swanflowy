@@ -239,6 +239,8 @@ On the notification you can mark it as done, or have it come back in an hour.
 The phone keeps your *Done* until the app or server saves it. Completing the task elsewhere clears the
 notification when the phone catches up. For a late snooze, the phone checks the last 50 reminders from the past week.
 If you sync, update the server too. Earlier servers only check the past day.
+While offline, the phone keeps the IDs and times of reminders you add, change or remove in its private settings.
+This lets it keep those changes when it learns about other reminders from the server. The list clears after sync.
 With *Settings → Reminders → Also remind me earlier*, they come some minutes earlier and again at their time, on that device.
 When the phone was signed out, for example by a new password, a notification says so once.
 In a browser, reminders also come while no window of Swanflowy is open, as long as the browser itself is running. The server

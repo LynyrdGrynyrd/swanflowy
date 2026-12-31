@@ -2,7 +2,7 @@ import { makeAgain, offers } from './again.ts';
 import { applyToRow, isLive, isOffer, newest, sameContent, waitsFor } from './apply.ts';
 import { isBlank, isMadeAlike, isReplacement, isShared, newId } from './id.ts';
 import { compareSiblings, isOrder, tiedOrder } from './order.ts';
-import { nodeLink } from './text.ts';
+import { nodeLink, remindersAround, remindersIn, type Reminder } from './text.ts';
 import { ROOT, type Draft, type FileRef, type Node, type Op, type ScalarField, type SyncRequest, type SyncResponse } from './types.ts';
 
 /** An edit the server has not confirmed yet. */
@@ -151,11 +151,15 @@ export class Outline {
 
   /** Whether the node or anything above it is in the trash. */
   isDeleted(id: string): boolean {
+    return this.inTrash(id, this.view);
+  }
+
+  private inTrash(id: string, rows: ReadonlyMap<string, Node>): boolean {
     let steps = 0;
     for (let p = id; p !== ROOT; ) {
-      const node = this.view.get(p);
+      const node = rows.get(p);
       // Halfway through a sync, moved bullets can be inside each other for a moment: out of reach, like deleted ones.
-      if (!node || node.deleted !== null || ++steps > this.view.size) return true;
+      if (!isLive(node) || node.deleted !== null || ++steps > rows.size) return true;
       p = node.parent;
     }
     return false;
@@ -261,6 +265,50 @@ export class Outline {
 
   get pendingCount(): number {
     return this.pending.size;
+  }
+
+  /** Times the closed phone must keep or suppress until sync. A changed title alone leaves the alarm unchanged. */
+  pendingReminders(now = new Date()): Pick<Reminder, 'id' | 'at'>[] {
+    if (!this.pendingCount) return [];
+    const alarms = (node: Node | undefined, rows: ReadonlyMap<string, Node>) =>
+      node && !node.mirrorOf && node.done === null && !this.inTrash(node.id, rows) ? remindersIn(node) : [];
+    const added: Reminder[] = [], removed: Reminder[] = [];
+    // A whole list may have gone into Trash. Also check edits that removed the last @ from a bullet.
+    const ids = new Set(this.marked);
+    for (const id of this.pendingById.keys()) ids.add(id);
+    const deleted = new Set<string>();
+    for (const { op } of this.pending.values()) {
+      if (op.t === 'set' && op.f === 'deleted' && op.v !== null) deleted.add(op.id);
+    }
+    for (const id of ids) {
+      const edits = this.pendingById.get(id);
+      // A lost reply can also leave the deletion and restoration of a parent both in the queue.
+      const restored = deleted.size > 0 && !this.isDeleted(id) && this.ancestors(id).some((n) => deleted.has(n.id));
+      if (!edits && !restored && this.inTrash(id, this.base) === this.inTrash(id, this.view)) continue;
+      let row = this.base.get(id);
+      let before = alarms(row, this.base);
+      const changes = new Map<string, Reminder>();
+      const compare = (after: Reminder[]) => {
+        const times = new Set(after.map((r) => r.at));
+        for (const r of before) if (!times.delete(r.at)) changes.set(r.at, r);
+        for (const r of after) if (times.has(r.at)) changes.set(r.at, r);
+        before = after;
+      };
+      // The server may already have an earlier edit whose reply never reached the phone.
+      if (edits && edits.size > 1) {
+        for (const key of [...edits].slice(0, -1)) {
+          row = applyToRow(row, this.pending.get(key)!.op);
+          compare(alarms(row, this.view));
+        }
+      }
+      const after = alarms(this.view.get(id), this.view);
+      if (restored) compare([]);
+      compare(after);
+      const current = new Set(after.map((r) => r.at));
+      for (const r of changes.values()) (current.has(r.at) ? added : removed).push(r);
+    }
+    // Moving a time can change both lists. Apply the phone's limits separately, after comparing them.
+    return [...remindersAround(removed, now), ...remindersAround(added, now)].map(({ id, at }) => ({ id, at }));
   }
 
   hasPending(opId: string): boolean {

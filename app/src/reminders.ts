@@ -10,10 +10,11 @@ export type Permission = 'unknown' | 'granted' | 'inexact' | 'ask' | 'denied' | 
 /** Our own Android code (see android/app/src/main/java). It keeps working while the app is closed. */
 interface RemindersPlugin {
   /**
-   * `unsent`: the server does not have all of these yet. `behind`: the server may have more, which the closed app fetched.
+   * `unsent`: some edits are still waiting. `pending`: the specific times they add or remove.
+   * `behind`: the server may have more, which the closed app fetched.
    * `ahead`: see `minutesAhead`. Android adds those itself, also for what it fetches.
    */
-  schedule(options: { reminders: Reminder[]; unsent: boolean; behind: boolean; ahead: number }): Promise<void>;
+  schedule(options: { reminders: Reminder[]; pending: Pick<Reminder, 'id' | 'at'>[]; unsent: boolean; behind: boolean; ahead: number }): Promise<void>;
   /** What was marked as done on a notification and has not arrived yet. */
   answered(): Promise<{ done: Answered[] }>;
   arrived(options: { done: Answered[] }): Promise<void>;
@@ -70,7 +71,8 @@ function plan() {
     // A sync can finish just before the phone learns that it was signed out.
     const { state } = sync.get();
     const behind = state === 'signed-out' || (state !== 'local' && !isCurrent);
-    void plugin.schedule({ reminders: list, unsent: outline.pendingCount > 0, behind, ahead }).catch(console.error);
+    const pending = state === 'local' ? [] : outline.pendingReminders();
+    void plugin.schedule({ reminders: list, pending, unsent: outline.pendingCount > 0, behind, ahead }).catch(console.error);
     return;
   }
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
@@ -134,19 +136,33 @@ async function subscribe(about: object) {
 
 export function startReminders() {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    plan();
+  };
   const soon = () => {
     clearTimeout(timer);
-    timer = setTimeout(plan, 1500);
+    timer = setTimeout(flush, 1500);
   };
   outline.subscribe(soon);
   plan();
   if (isNative) {
-    onSynced(() => { isCurrent = true; });
+    onSynced(() => {
+      const first = !isCurrent;
+      isCurrent = true;
+      // A sync can finish while the alarm list is waiting on a suspended timer.
+      if (document.visibilityState === 'hidden') flush();
+      else if (first && !timer) soon();
+    });
     const tell = () => void plugin.connect({ url: api.url, token: api.token ?? '' }).catch(console.error);
     let known = api;
     sync.subscribe(() => {
       if (api === known) return;
       known = api;
+      // Protect reminders made on this phone before the first background fetch can replace them.
+      isCurrent = false;
+      flush();
       tell();
     });
     tell();
@@ -167,6 +183,8 @@ export function startReminders() {
     // Also when only the notifications were in front of it.
     addEventListener('focus', catchUp);
     document.addEventListener('visibilitychange', () => {
+      // Android can suspend the page before its last edit reaches the alarm list.
+      if (document.visibilityState === 'hidden' && timer) flush();
       isCurrent = false;
       if (document.visibilityState === 'visible') catchUp();
     });

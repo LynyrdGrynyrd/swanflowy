@@ -274,6 +274,9 @@ const madeUpAndroid = () => {
       PluginHeaders: ['App', 'Phone', 'Reminders', 'SystemBars'].map((name) => ({ name, methods })),
       nativePromise: (_plugin: string, method: string, options: unknown) => new Promise((done) => {
         if (method === 'schedule') handedOver.push(options);
+        if (method === 'connect' && (options as { url: string }).url) {
+          sessionStorage.setItem('atConnect', JSON.stringify(handedOver.at(-1)));
+        }
         if (method === 'request') sessionStorage.setItem('state', 'granted');
         const answered: { id: string }[] = JSON.parse(sessionStorage.getItem('answered') ?? '[]');
         if (method === 'arrived') {
@@ -291,7 +294,9 @@ const madeUpAndroid = () => {
 };
 /** The lists of reminders that Android got since the page was loaded. */
 const handedOver = (page: import('@playwright/test').Page) =>
-  page.evaluate(() => (window as unknown as { handedOver: { reminders: { title: string }[]; unsent: boolean; behind: boolean; ahead: number }[] }).handedOver);
+  page.evaluate(() => (window as unknown as { handedOver: {
+    reminders: { title: string }[]; pending: { id: string; at: string }[]; unsent: boolean; behind: boolean; ahead: number;
+  }[] }).handedOver);
 
 test('the widget and tile keep unfinished words through Back, apart from shares', async ({ page, server }) => {
   await page.addInitScript(madeUpAndroid);
@@ -395,7 +400,7 @@ test('the phone hands over its reminders when they change, and not by the clock'
   await context.close();
 });
 
-test('the phone says when it may know less than the server, and keeps a “Done” for what it does not know yet', async ({ app, server, browser }) => {
+async function connectedPhone(browser: import('@playwright/test').Browser, url: string, local?: string) {
   // The files of the app come without the rules of the server's pages on a phone.
   const context = await browser.newContext({ ...devices['Pixel 7'], bypassCSP: true });
   await context.addInitScript(madeUpAndroid);
@@ -405,21 +410,84 @@ test('the phone says when it may know less than the server, and keeps a “Done�
     if (answer === 'none') return route.abort();
     if (answer === 'signed out') return route.fulfill({ status: 401, headers, json: { error: 'Not signed in' } });
     const { pathname, search } = new URL(route.request().url());
-    const response = await route.fetch({ url: server.url + pathname + search });
+    const response = await route.fetch({ url: url + pathname + search });
     return route.fulfill({ response, headers: { ...response.headers(), ...headers } });
   });
   const phone = await context.newPage();
   const last = async () => (await handedOver(phone)).at(-1);
-  await phone.goto(`${server.url}/#/`);
+  await phone.goto(`${url}/#/`);
+  if (local) {
+    await phone.getByRole('button', { name: /this phone only/ }).click();
+    await write(phone, local);
+    await phone.evaluate(() => { location.hash = '#/settings'; });
+    await phone.getByRole('heading', { name: 'Your server' }).click();
+  }
   await phone.getByLabel('Server address').fill('notes.example.com');
   await phone.getByRole('button', { name: 'Continue' }).click();
   await phone.getByLabel('Password').fill(PASSWORD);
   await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
+  return { phone, last, context, respond: (how: typeof answer) => { answer = how; } };
+}
+
+test('the phone hands over its reminders made locally before the first server refresh', async ({ app, server, browser }) => {
+  await synced(app);
+  const at = day(1) + ' 09:00';
+  const { phone, context } = await connectedPhone(browser, server.url, 'Train @' + at);
+  const saved = () => phone.evaluate(() => JSON.parse(sessionStorage.getItem('atConnect') ?? 'null'));
+  await expect.poll(saved).toMatchObject({ reminders: [{ title: 'Train' }], pending: [{ at }] });
+  await context.unrouteAll({ behavior: 'ignoreErrors' });
+  await context.close();
+});
+
+test('the phone hands over its reminders before sleeping with changes to just one time', async ({ app, server, browser }) => {
+  await write(app, 'Medicine @' + day(1) + ' 09:00\nTea @' + day(1) + ' 10:00');
+  await synced(app);
+  const { phone, last, context, respond } = await connectedPhone(browser, server.url);
+  await expect(bullet(phone, 'Medicine')).toBeVisible();
+  const id = (await bullet(phone, 'Medicine').locator('.bullet').getAttribute('href'))!.split('/').at(-1)!;
+  respond('none');
+  await phone.reload();
+  await expect(bullet(phone, 'Tea')).toBeVisible();
+  // The phone can suspend timers before the usual 1.5 seconds are up.
+  await phone.clock.install();
+  await phone.clock.pauseAt(new Date(Date.now() + 2000));
+  const leave = () => phone.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+  await caretIn(phone, 'Tea', 0);
+  await phone.keyboard.type('Green ');
+  await leave();
+  expect(await last()).toMatchObject({ unsent: true, behind: true, pending: [] });
+  await bullet(phone, 'Medicine').locator('.text').fill('Medicine @' + day(1) + ' 11:00 ');
+  await leave();
+  const pending = [{ id, at: day(1) + ' 09:00' }, { id, at: day(1) + ' 11:00' }];
+  expect((await last())?.reminders).toMatchObject([{ title: 'Green Tea' }, { title: 'Medicine' }]);
+  expect((await last())?.pending).toEqual(pending);
+  await phone.clock.resume();
+  await phone.reload();
+  await expect.poll(last).toMatchObject({ pending, behind: true });
+  await phone.clock.pauseAt(new Date(Date.now() + 8000));
+  await phone.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  respond('real');
+  await phone.evaluate(() => dispatchEvent(new Event('online')));
+  await expect.poll(last).toMatchObject({ pending: [], unsent: false, behind: false });
+  await context.unrouteAll({ behavior: 'ignoreErrors' });
+  await context.close();
+});
+
+test('the phone says when it may know less than the server, and keeps a “Done” for what it does not know yet', async ({ app, server, browser }) => {
+  await synced(app);
+  const { phone, last, context, respond } = await connectedPhone(browser, server.url);
   await write(phone, `Medicine @${day(1)} 09:00`);
   await expect.poll(last).toMatchObject({ reminders: [{ title: 'Medicine' }], unsent: false, behind: false });
 
   // Meanwhile the closed app may have fetched more than this page knows.
-  answer = 'none';
+  respond('none');
   await phone.reload();
   await expect(bullet(phone, 'Medicine')).toBeVisible();
   expect((await handedOver(phone))[0]).toMatchObject({ reminders: [{ title: 'Medicine' }], behind: true });
@@ -447,7 +515,7 @@ test('the phone says when it may know less than the server, and keeps a “Done�
   await comeBack();
   expect(await left()).toContain(id);
   expect(await left()).toContain(moved);
-  answer = 'real';
+  respond('real');
   await phone.evaluate(() => dispatchEvent(new Event('online')));
   await expect.poll(last).toMatchObject({ behind: false });
   await expect(bullet(phone, 'Water')).toBeVisible();
@@ -460,7 +528,7 @@ test('the phone says when it may know less than the server, and keeps a “Done�
   const resumed = phone.waitForResponse((r) => r.url().endsWith('/api/sync') && r.ok());
   await phone.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await resumed;
-  answer = 'signed out';
+  respond('signed out');
   await phone.evaluate(() => dispatchEvent(new Event('online')));
   await expect(phone.getByText('This device is signed out.')).toBeVisible();
   await caretIn(phone, 'Medicine');

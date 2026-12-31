@@ -32,8 +32,12 @@ final class Reminders {
     static final String REVEAL = "app.swanflowy.REVEAL";
     private static final String CHANNEL = "reminders";
     private static final String LIST = "list";
-    /** What the app has handed over since it and the server last knew the same. */
+    /** What the app last handed over. A closed phone can have newer times than that. */
     private static final String HANDED = "handed";
+    /** Unsent changes to a reminder, including its old time if moved or removed. */
+    private static final String PENDING = "pending";
+    /** Only an in-flight request can be out of date. No need to keep this across restarts. */
+    private static long revision;
     /** The buttons on a notification. */
     static final String DONE = "app.swanflowy.DONE";
     static final String SNOOZE = "app.swanflowy.SNOOZE";
@@ -61,54 +65,91 @@ final class Reminders {
      * The app's own list. When the app is `behind` the server, what it never handed over can only have been fetched, and
      * stays. What it handed over and has no more was completed or moved in it, and goes.
      */
-    static synchronized void handOver(Context context, List<Item> fresh, boolean behind) {
+    static synchronized void handOver(Context context, List<Item> fresh, boolean behind, boolean unsent, int ahead, Set<String> pending) {
         SharedPreferences store = store(context);
+        Set<String> previous = store.getStringSet(HANDED, Set.of());
         Set<String> handed = new HashSet<>();
-        if (behind || store.getBoolean("unsent", false)) handed.addAll(store.getStringSet(HANDED, Set.of()));
+        // Only a page without per-reminder changes needs the full history to recognize removals.
+        if (pending == null && (behind || unsent)) handed.addAll(previous);
         for (Item item : fresh) handed.add(item.origin());
-        store.edit().putStringSet(HANDED, handed).commit();
-        update(context, fresh, behind ? handed : null);
+        Set<String> mayRemove = behind ? previous : null;
+        if (behind && pending != null) {
+            mayRemove = new HashSet<>(previous);
+            mayRemove.addAll(pending);
+            // The server may already have removed an alarm the offline page still sees. An offline
+            // change or Undo takes precedence, and past times can still belong to a notification.
+            Set<String> gone = new HashSet<>(previous);
+            gone.removeAll(pending);
+            gone.removeAll(store.getStringSet(PENDING, Set.of()));
+            for (Item item : load(context)) gone.remove(item.origin());
+            String now = Agenda.wall(System.currentTimeMillis(), ZoneId.systemDefault());
+            fresh = new ArrayList<>(fresh);
+            fresh.removeIf((item) -> item.at().compareTo(now) > 0 && gone.contains(item.origin()));
+        }
+        // Keep the alarms and the changes that protect them together, even on a restart.
+        SharedPreferences.Editor changes = store.edit().putStringSet(HANDED, handed)
+            .putBoolean("unsent", unsent).putInt("ahead", ahead).putStringSet(PENDING, pending);
+        update(context, fresh, mayRemove, Set.of(), changes, ahead);
     }
 
-    /**
-     * The server's list. With `unsent` edits in the app, neither knows everything: what the app added stays, and what was
-     * completed or moved in it does not come back.
-     */
-    static synchronized void fetched(Context context, List<Item> fresh, boolean unsent) {
-        if (unsent) {
-            Set<String> gone = new HashSet<>(store(context).getStringSet(HANDED, Set.of()));
+    record Request(long revision, String url, String token, JSONArray done) {}
+
+    static synchronized Request request(Context context) {
+        SharedPreferences store = store(context);
+        return new Request(revision, store.getString("url", ""), store.getString("token", ""), answered(context));
+    }
+
+    /** A newer handover or refresh wins over a slow reply, including which Done actions it can acknowledge. */
+    static synchronized void fetched(Context context, List<Item> fresh, Request request) {
+        if (request.revision() != revision) return;
+        SharedPreferences store = store(context);
+        boolean unsent = store.getBoolean("unsent", false);
+        // The app still needs to see Done for a bullet the server might not know yet.
+        if (!unsent && request.done().length() > 0) arrived(context, request.done());
+        Set<String> pending = unsent ? store.getStringSet(PENDING, null) : Set.of();
+        fresh = new ArrayList<>(fresh);
+        if (pending == null) {
+            // Upgraded with unsent edits. Until the page next opens, protect the old list as before.
+            Set<String> gone = new HashSet<>(store.getStringSet(HANDED, Set.of()));
             for (Item item : load(context)) gone.remove(item.origin());
             fresh.removeIf((item) -> gone.contains(item.origin()));
+            update(context, fresh, Set.of(), Set.of(), store.edit(), store.getInt("ahead", 0));
+            return;
         }
-        update(context, fresh, unsent ? Set.of() : null);
+        // For pending times, what the phone has (or removed) is more recent.
+        fresh.removeIf((item) -> pending.contains(item.origin()));
+        update(context, fresh, null, pending, store.edit(), store.getInt("ahead", 0));
     }
 
     /** @param mayRemove which missing origins this list can rule out. A complete list (null) can rule out any. */
-    private static void update(Context context, List<Item> fresh, Set<String> mayRemove) {
+    private static void update(Context context, List<Item> fresh, Set<String> mayRemove, Set<String> protectedOrigins,
+                               SharedPreferences.Editor changes, int ahead) {
+        revision++;
         long now = System.currentTimeMillis();
         ZoneId zone = ZoneId.systemDefault();
         List<Item> known = load(context);
-        Predicate<Item> keep = (item) -> mayRemove != null && !mayRemove.contains(item.origin());
-        List<Item> items = Agenda.withEarly(Agenda.update(known, fresh, keep, now, zone), store(context).getInt("ahead", 0), known, now, zone);
+        Predicate<Item> keep = (item) -> protectedOrigins.contains(item.origin()) || (mayRemove != null && !mayRemove.contains(item.origin()));
+        List<Item> items = Agenda.withEarly(Agenda.update(known, fresh, keep, now, zone), ahead, known, now, zone);
         // Marked as done when it rang early, it may still be on a list that did not hear of that.
         JSONArray answered = answered(context);
         for (int i = 0; i < answered.length(); i++) {
             JSONObject done = answered.optJSONObject(i);
             items.removeIf((item) -> item.origin().equals(done.optString("id") + " " + done.optString("at")));
         }
-        save(context, items);
-        dismissMissing(context, fresh, mayRemove);
+        save(changes, items);
+        dismissMissing(context, fresh, mayRemove, protectedOrigins);
         run(context);
     }
 
     /** Once a reminder has rung it is no longer in the alarm list, but it can still be on the screen. */
-    private static void dismissMissing(Context context, List<Item> fresh, Set<String> mayRemove) {
+    private static void dismissMissing(Context context, List<Item> fresh, Set<String> mayRemove, Set<String> protectedOrigins) {
         if (mayRemove != null && mayRemove.isEmpty()) return;
         NotificationManager notifications = context.getSystemService(NotificationManager.class);
         var active = notifications.getActiveNotifications();
         if (active.length == 0) return;
         Set<Integer> current = new HashSet<>(), removable = new HashSet<>();
         for (Item item : fresh) current.add(item.number());
+        for (String origin : protectedOrigins) current.add(Item.numberOf(origin));
         if (mayRemove != null) {
             for (String origin : mayRemove) removable.add(Item.numberOf(origin));
         }
@@ -128,7 +169,7 @@ final class Reminders {
         List<Item> items = load(context);
         for (Item item : Agenda.due(items, now, zone)) show(context, item, item.shown(zone));
         List<Item> later = Agenda.later(items, now, zone);
-        if (later.size() != items.size()) save(context, later);
+        if (later.size() != items.size()) save(store(context).edit(), later);
 
         AlarmManager alarms = context.getSystemService(AlarmManager.class);
         PendingIntent wake = PendingIntent.getBroadcast(
@@ -148,7 +189,7 @@ final class Reminders {
         List<Item> items = load(context);
         items.removeIf((other) -> other.origin().equals(item.origin()));
         if (SNOOZE.equals(intent.getAction())) items.add(new Item(item.id(), Agenda.wall(now + HOUR, ZoneId.systemDefault()), item.title(), item.of()));
-        save(context, items);
+        save(store(context).edit(), items);
         run(context);
         if (!DONE.equals(intent.getAction())) return;
         try {
@@ -184,6 +225,7 @@ final class Reminders {
     /** Where to ask for new reminders. With another token, that the phone was signed out is old news. */
     static synchronized void connect(Context context, String url, String token) {
         SharedPreferences store = store(context);
+        if (!url.equals(store.getString("url", "")) || !token.equals(store.getString("token", ""))) revision++;
         if (!token.equals(store.getString("token", ""))) context.getSystemService(NotificationManager.class).cancel(REFUSED, 0);
         store.edit().putString("url", url).putString("token", token).apply();
     }
@@ -253,7 +295,7 @@ final class Reminders {
         }
     }
 
-    private static void save(Context context, List<Item> items) {
+    private static void save(SharedPreferences.Editor changes, List<Item> items) {
         JSONArray array = new JSONArray();
         try {
             for (Item item : items) {
@@ -262,6 +304,6 @@ final class Reminders {
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
-        store(context).edit().putString(LIST, array.toString()).commit();
+        changes.putString(LIST, array.toString()).commit();
     }
 }
