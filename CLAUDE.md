@@ -20,16 +20,39 @@ There is no plan or to-do file in this repository.
 - **The repository is public.** No personal details, private addresses or names of other private projects, in code,
   commits or pull requests. Never commit or print the signing key (`app/android/swanflowy.jks`, `keystore.properties`).
   Without them, `npm run apk` makes a new key, and phones refuse an update that is signed with it. GitHub has the right one.
-- **If a check fails, fix it or undo that change.** Never skip a test. Say what you could not check.
+- **Investigate failed checks.** Fix the cause or undo the change. Never disable a test or weaken a check to get a pass.
+  Report failures, reruns and anything you could not verify.
 - **Simple and elegant.** The smallest change that does it, no new dependency without a good reason, American spelling,
   and short comments that say why. In the app: plain words, no jargon.
 
 ## Commands
 
-Needs the Node version in `.nvmrc`; in a cloud session it is in `/opt/node24/bin`, and another one may come first in the
-`PATH`. On a new machine, run `npm ci` and `npx playwright install chromium` first; a cloud session has that browser. Run
-all of these before a push. GitHub runs the same (`.github/workflows/checks.yml`), and some browser tests also in WebKit and
-Firefox. It builds the Android app and starts it on an emulator, and installs the server with `install.sh`.
+Use the Node version in `.nvmrc`. In a cloud session it is in `/opt/node24/bin`, and another one may come first in the
+`PATH`. On a new machine, run `npm ci` and `npx playwright install chromium` first. A cloud session has that browser.
+
+### Before pushing a branch
+
+Run focused checks locally. Choose tests for the changed behavior and the nearby cases it could break. For code changes,
+run `npm run typecheck`. For docs alone, check the instructions, links and `git diff --check`.
+
+- Run the relevant unit tests, for example `npm test -- core/test/text.test.ts`. For date or time changes, also run the
+  affected tests with `npm run test:days -- core/test/tasks.test.ts`, substituting the files you need.
+- Before browser tests, build once with `npm run build`. Rebuild when the app or server changes. Run the affected tests,
+  for example `npm run e2e -- --trace off e2e/writing.spec.ts -g "Enter splits"`.
+- For typing, storage, sign-in or service worker changes, run the affected cases in WebKit and Firefox too. Append
+  the file and test filters to the other-browser command below. Run speed checks on an idle machine.
+- Widen the local run when the impact is unclear or you need to investigate a failure. The full suite runs on GitHub.
+
+### Before merging
+
+Check that **all GitHub checks passed on the latest commit**. A new push needs its own results. If checks are missing,
+pending or failing, leave the pull request open and say what remains. Include the local checks and a link to the
+GitHub run in the pull request. The owner merges.
+
+The [Checks workflow](.github/workflows/checks.yml) runs the full suites on push, builds and starts the Android app on
+an emulator, and installs the server on both architectures. It checks the merge on `main` again before publication.
+
+### Reproducing the full suites locally
 
 ```sh
 npm run typecheck && npm test
@@ -37,9 +60,7 @@ npm run test:days                              # the unit tests again, as if it 
 npm run build && npm run e2e -- --trace off    # the browser tests run on what was built
 ```
 
-One test: `npx vitest run core/test/text.test.ts`, or `npm run e2e -- --trace off -g "part of its name"`.
-After a change to typing, storage, signing in or out, or the service worker, also run those in WebKit and Firefox. They come
-in Playwright's Docker image, also in a cloud session (start `dockerd` there first):
+WebKit and Firefox come in Playwright's Docker image. In a cloud session, start `dockerd` first.
 
 ```sh
 docker run --rm --init --ipc=host -v "$PWD:$PWD" -w "$PWD" \
