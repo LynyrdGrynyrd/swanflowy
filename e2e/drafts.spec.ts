@@ -371,7 +371,7 @@ test('reopening Quick add on the same page keeps the words and the chosen place'
   await expect(bullet(app, 'Take a photo')).toBeVisible();
 });
 
-test('a deleted destination keeps the words in Quick add until another place is chosen offline', async ({ app }) => {
+test('a deleted destination keeps the words in Quick add until another place is chosen offline', async ({ app, server }) => {
   await write(app, 'Projects');
   await quick(app);
   await words(app).fill('Take a photo');
@@ -380,7 +380,8 @@ test('a deleted destination keeps the words in Quick add until another place is 
   await expect(box(app).locator('.place')).toHaveText('Goes to Projects');
   await words(app).press('Escape');
   await synced(app);
-  await app.context().setOffline(true);
+  await app.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await server.stop();
   await menu(app, 'Projects', 'Delete');
   await expect(bullet(app, 'Projects')).toHaveCount(0);
   await quick(app);
