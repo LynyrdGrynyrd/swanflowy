@@ -190,6 +190,8 @@ test('notes, ideas, choosing a place, and a box closed by accident', async ({ ap
   await app.keyboard.press('Enter');
   await expect(box(app).locator('.place')).toHaveText('Goes to Projects');
   await box(app).getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(bullet(app, 'Paint').locator('.first-line')).toHaveText('green');
+  await bullet(app, 'Paint').getByRole('button', { name: 'Expand' }).click();
   await expectOutline(app, `
     Projects
       Paint
@@ -200,6 +202,7 @@ test('notes, ideas, choosing a place, and a box closed by accident', async ({ ap
   await expect(app.locator('.page')).toContainText('for what you are curious about');
   await app.getByRole('button', { name: 'Add idea' }).click();
   await app.keyboard.type('a small boat #outdoors');
+  await expect(field(app)).toHaveValue('a small boat #outdoors');
   await app.keyboard.press('Enter');
   await app.keyboard.press('ControlOrMeta+j');
   await app.keyboard.type('learn welding');

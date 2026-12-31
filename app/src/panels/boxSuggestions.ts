@@ -85,7 +85,9 @@ export function attach(el: HTMLInputElement | HTMLTextAreaElement, id: string | 
 
   const check = () => { if (current && !current()) close(); };
   const field: HTMLElement = el;
-  field.addEventListener('input', update, { signal });
+  // Let React's onChange read the new value first. Publishing suggestions on
+  // the field can flush a pending draft render that restores the previous text.
+  document.addEventListener('input', (event) => { if (event.target === field) update(); }, { signal });
   field.addEventListener('compositionend', () => {
     if (waiting) setTimeout(waiting);
     else update();
