@@ -98,19 +98,26 @@ test('after days without the server, the app says so', async ({ app }) => {
   await write(app, 'Milk');
   await synced(app);
   const notice = app.locator('.banner');
-  const since = (days: number) => app.evaluate((ago) => localStorage.setItem('swanflowy.synced', String(Date.now() - ago)), days * 86_400_000);
+  const since = (days: number) => app.evaluate((ago) => {
+    const last = new Date(Date.now() - ago);
+    localStorage.setItem('swanflowy.synced', String(last.getTime()));
+    return last.toLocaleDateString('en-US', {
+      weekday: 'short', month: 'short', day: 'numeric',
+      year: last.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
+    });
+  }, days * 86_400_000);
   await app.route('**/api/**', (r) => r.abort());
   await since(1);
   await app.reload();
   await expect(app.locator('.sync')).toHaveClass(/offline/);
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /\(/);
   await expect(notice).toHaveCount(0);
-  await since(3);
+  const last = await since(3);
   await app.reload();
   await bullet(app, 'Milk').locator('.text').click();
   await app.keyboard.press('End');
   await app.keyboard.type(' and eggs');
-  await expect(notice).toContainText(/Not synced since \w{3}, \w{3} \d+\. 1 edit is only on this device\. Is your server on/);
+  await expect(notice).toContainText(`Not synced since ${last}. 1 edit is only on this device. Is your server on`);
   await app.getByRole('button', { name: 'Hide until tomorrow' }).click();
   await expect(notice).toHaveCount(0);
   await app.reload();
