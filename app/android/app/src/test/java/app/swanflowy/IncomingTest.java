@@ -1,6 +1,7 @@
 package app.swanflowy;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
@@ -14,6 +15,7 @@ import android.view.View;
 import android.widget.TextView;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -94,6 +96,43 @@ public class IncomingTest {
         List<Incoming.Copy> copies = Incoming.copy(app, incoming.streams());
         assertEquals(1, copies.size());
         assertEquals(3, Files.size(Path.of(copies.get(0).path())));
+    }
+
+    @Test
+    public void aShareWithOnlyRejectedFilesReportsThatNothingCouldBeRead() {
+        var streams = new ArrayList<>(List.of(Uri.parse("file:///example.txt"), Uri.parse("content://app.swanflowy.fileprovider/x")));
+        var intent = new Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, streams);
+        var incoming = Incoming.read(intent, OWN);
+        assertNotNull(incoming);
+        assertTrue(incoming.streams().isEmpty());
+        var add = PhonePlugin.addition(app, incoming);
+        assertEquals(0, add.optJSONArray("files").length());
+        assertEquals(2, add.optInt("unreadable"));
+    }
+
+    @Test
+    public void anUnreadableFileDoesNotHideTheRestOfTheShare() {
+        Uri missing = Uri.parse("content://photos/1");
+        Uri photo = Uri.parse("content://photos/2");
+        shadowOf(app.getContentResolver()).registerInputStream(missing, new InputStream() {
+            @Override public int read() throws IOException { throw new IOException("File gone"); }
+        });
+        shadowOf(app.getContentResolver()).registerInputStream(photo, new ByteArrayInputStream(new byte[] { 1, 2, 3 }));
+        var add = PhonePlugin.addition(app, new Incoming("note", false, "Trip", List.of(missing, photo)));
+        assertEquals("Trip", add.getString("text"));
+        assertEquals(1, add.optJSONArray("files").length());
+        assertEquals(1, add.optInt("unreadable"));
+    }
+
+    @Test
+    public void aCopyThatFailsOnCloseIsNotOfferedAsAFile() {
+        Uri photo = Uri.parse("content://photos/3");
+        shadowOf(app.getContentResolver()).registerInputStream(photo, new ByteArrayInputStream(new byte[] { 1 }) {
+            @Override public void close() throws IOException { throw new IOException("Read failed"); }
+        });
+        var add = PhonePlugin.addition(app, new Incoming("note", false, "", List.of(photo)));
+        assertEquals(0, add.optJSONArray("files").length());
+        assertEquals(1, add.optInt("unreadable"));
     }
 
     @Test

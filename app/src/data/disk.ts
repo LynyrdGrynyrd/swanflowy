@@ -192,6 +192,12 @@ export class Disk {
     return !this.stopped && (this.unsaved.size > 0 || this.behind);
   }
 
+  /** Wait for the edits already handed to the disk. A failed batch is still waiting for a retry. */
+  async editsSaved(): Promise<boolean> {
+    await this.last;
+    return !this.behind && !this.stopped;
+  }
+
   /**
    * IndexedDB runs overlapping transactions in the order in which they were opened, so a later state is never overtaken
    * by an earlier one. Hand the edit over before returning, even if the page closes the next moment.

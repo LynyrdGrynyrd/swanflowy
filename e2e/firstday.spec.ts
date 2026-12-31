@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { devices } from '@playwright/test';
 import { Outline } from '@swanflowy/core';
-import { bullet, caretIn, day, exchange, expect, expectOutline, focusedText, menu, outlineOf, PASSWORD, pasteFiles, synced, test, withFiles, write } from './fixtures.ts';
+import { bullet, caretIn, day, exchange, expect, expectOutline, focusedText, holdWrites, menu, outlineOf, PASSWORD, pasteFiles, synced, test, withFiles, write } from './fixtures.ts';
 
 // What people ran into who used it for the first time, and what went wrong on a bad day.
 
@@ -425,10 +425,20 @@ test('the phone says when it may know less than the server, and keeps a â€œDoneâ
   expect((await handedOver(phone))[0]).toMatchObject({ reminders: [{ title: 'Medicine' }], behind: true });
   // On the notification of such a one, somebody pressed Done.
   await caretIn(app, 'Medicine');
+  // The phone recognizes this bullet, but still has the old time for it.
+  const moved = (await bullet(app, 'Medicine').locator('.bullet').getAttribute('href'))!.split('/').at(-1)!;
+  await bullet(app, 'Medicine').locator('.text').fill(`Medicine @${day(1)} 11:00 `);
+  await caretIn(app, 'Medicine');
   await app.keyboard.press('Enter');
   await app.keyboard.type(`Water @${day(1)} 10:00 `);
+  await expect.poll(() => outlineOf(app).then((lines) => lines.map((line) => line.trim()))).toEqual([
+    `Medicine @${day(1)} 11:00`, `Water @${day(1)} 10:00`,
+  ]);
   const id = (await bullet(app, 'Water').locator('.bullet').getAttribute('href'))!.split('/').at(-1)!;
-  await phone.evaluate((done) => sessionStorage.setItem('answered', JSON.stringify([done])), { id, at: `${day(1)} 10:00`, time: Date.now(), now: `${day()} 12:00` });
+  const when = { time: Date.now(), now: `${day()} 12:00` };
+  await phone.evaluate((done) => sessionStorage.setItem('answered', JSON.stringify(done)), [
+    { id, at: `${day(1)} 10:00`, ...when }, { id: moved, at: `${day(1)} 11:00`, ...when },
+  ]);
   const left = () => phone.evaluate(() => sessionStorage.getItem('answered'));
   const comeBack = async () => {
     await phone.evaluate(() => dispatchEvent(new Event('focus')));
@@ -436,6 +446,7 @@ test('the phone says when it may know less than the server, and keeps a â€œDoneâ
   };
   await comeBack();
   expect(await left()).toContain(id);
+  expect(await left()).toContain(moved);
   answer = 'real';
   await phone.evaluate(() => dispatchEvent(new Event('online')));
   await expect.poll(last).toMatchObject({ behind: false });
@@ -443,6 +454,7 @@ test('the phone says when it may know less than the server, and keeps a â€œDoneâ
   await comeBack();
   expect(await left()).toBe('[]');
   await expect(bullet(phone, 'Water').locator('.line').first()).toHaveClass(/done/);
+  await expect(bullet(phone, 'Medicine').locator('.line').first()).toHaveClass(/done/);
 
   // A last successful sync can finish as the page comes back, just before it learns it was signed out.
   const resumed = phone.waitForResponse((r) => r.url().endsWith('/api/sync') && r.ok());
@@ -761,4 +773,165 @@ test('a to-do that is moved to another day says so, and can come back', async ({
   await expect(app.locator('.toast')).toContainText('Tomorrow');
   await app.locator('.toast').getByRole('button', { name: 'Undo' }).click();
   await expect(app.locator('.entry', { hasText: 'Call Ana' })).toBeVisible();
+});
+
+async function localPhone(page: import('@playwright/test').Page, url: string) {
+  await page.addInitScript(madeUpAndroid);
+  await page.goto(url + '/#/');
+  await page.getByRole('button', { name: /this phone only/ }).click();
+  await expect(page.locator('.outline')).toBeVisible();
+  return page.getByRole('dialog', { name: 'Quick add' });
+}
+
+const share = (page: import('@playwright/test').Page, text: string, paths: string[] = [], unreadable = 0) =>
+  page.evaluate(({ text, paths, unreadable }) => {
+    const files = paths.map((path) => ({ path, name: path.slice(1), type: 'image/png' }));
+    dispatchEvent(new CustomEvent('add', { detail: { as: 'note', voice: false, text, files, unreadable } }));
+  }, { text, paths, unreadable });
+
+test('Android learns of a late snooze without asking for permission for old reminders', async ({ page, server }) => {
+  await localPhone(page, server.url);
+  await write(page, 'Old task @' + day(-3) + ' 09:00');
+  await expect.poll(async () => (await handedOver(page)).at(-1)).toMatchObject({ reminders: [{ title: 'Old task' }] });
+  await page.evaluate(() => { location.hash = '#/today'; });
+  await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible();
+  await expect(page.getByText('Reminders are off on this device.')).toHaveCount(0);
+});
+
+test('Android warns before a reload when a share waits behind an empty Quick add', async ({ page, server }) => {
+  const box = await localPhone(page, server.url);
+  await share(page, '');
+  await expect(box.getByRole('textbox')).toHaveValue('');
+  await share(page, 'Incoming');
+  await expect(box.getByText(/1 share waiting/)).toBeVisible();
+  const warns = () => page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  await expect.poll(warns).toBe(true);
+  await box.getByRole('button', { name: 'Close' }).click();
+  await expect(box.getByRole('textbox')).toHaveValue('Incoming');
+  await box.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(box).toHaveCount(0);
+  await expect.poll(warns).toBe(false);
+});
+
+// A phone starts without a server login. As in withFiles, WebKit needs a non-private window for IndexedDB files.
+const phoneWithFiles = test.extend({
+  page: async ({ page, browser, browserName }, use) => {
+    if (browserName !== 'webkit') return use(page);
+    const context = await browser.browserType().launchPersistentContext('');
+    await use(context.pages()[0]!);
+    await context.close();
+  },
+});
+
+phoneWithFiles('Android shares wait in order without replacing an edited share', async ({ page, server }) => {
+  const box = await localPhone(page, server.url);
+  const field = box.getByRole('textbox');
+  await share(page, 'First', ['/icon-192.png']);
+  await expect(field).toHaveValue('First');
+  await field.fill('First, edited');
+  await share(page, 'Second');
+  await share(page, 'Third');
+  await expect(box.getByRole('status').filter({ hasText: '2 shares waiting' })).toBeVisible();
+  await expect(field).toHaveValue('First, edited');
+  await expect(box.getByRole('button', { name: 'Remove icon-192.png' })).toBeVisible();
+  await box.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(field).toHaveValue('Second');
+  await expect(box.getByRole('status').filter({ hasText: '1 share waiting' })).toBeVisible();
+  await page.evaluate(() => dispatchEvent(new Event('backButton')));
+  await expect(field).toHaveValue('Third');
+  await box.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(box).toHaveCount(0);
+  await page.locator('aside').getByRole('link', { name: 'Notes' }).click();
+  await expect(bullet(page, 'First, edited').locator('img')).toHaveCount(1);
+  await expect(bullet(page, 'Third')).toBeVisible();
+  await expect(bullet(page, 'Second')).toHaveCount(0);
+});
+
+phoneWithFiles('an unreadable Android share reports the missing files and keeps the rest', async ({ page, server }) => {
+  const box = await localPhone(page, server.url);
+  await page.evaluate(() => {
+    const original = window.fetch;
+    window.fetch = async (input, options) => {
+      if (String(input).endsWith('/gone.png')) return new Response('', { status: 404 });
+      if (String(input).endsWith('/lost.png')) throw new TypeError('Read failed');
+      return original(input, options);
+    };
+  });
+  await share(page, 'Keep these', ['/icon-192.png', '/gone.png', '/lost.png'], 1);
+  await expect(box.getByRole('alert')).toContainText('3 shared files');
+  await expect(box.getByRole('textbox')).toHaveValue('Keep these');
+  await expect(box.getByRole('button', { name: /^Remove / })).toHaveCount(1);
+  await expect(box.getByRole('button', { name: 'Remove icon-192.png' })).toBeVisible();
+  await box.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(box).toHaveCount(0);
+  await share(page, '', [], 1);
+  await expect(box.getByRole('alert')).toContainText('1 shared file');
+  await expect(box.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+  await expect(box.getByRole('textbox')).toHaveValue('');
+});
+
+test('Android keeps Done until the edit has reached the disk', async ({ page, server }) => {
+  await localPhone(page, server.url);
+  const at = day(1) + ' 09:00';
+  await write(page, 'Medicine @' + at);
+  const row = bullet(page, 'Medicine');
+  const id = (await row.locator('.bullet').getAttribute('href'))!.split('/').at(-1)!;
+  await holdWrites(page);
+  const left = () => page.evaluate(() => sessionStorage.getItem('answered'));
+  await page.evaluate((done) => {
+    sessionStorage.setItem('answered', JSON.stringify([done]));
+    dispatchEvent(new Event('focus'));
+    dispatchEvent(new Event('focus'));
+  }, { id, at, time: Date.now(), now: day() + ' 12:00' });
+  await expect(row.locator('.line').first()).toHaveClass(/done/);
+  expect(await left()).toContain(id);
+  await page.evaluate(() => { sessionStorage.release = 'yes'; });
+  await expect.poll(left).toBe('[]');
+  await page.reload();
+  await expect(row.locator('.line').first()).toHaveClass(/done/);
+});
+
+test('a later Android share waits for the first photo to finish opening', async ({ page, server }) => {
+  const box = await localPhone(page, server.url);
+  const field = box.getByRole('textbox');
+  await page.evaluate(() => {
+    const original = window.fetch;
+    window.fetch = async (input, options) => {
+      if (String(input).endsWith('/icon-192.png')) await new Promise<void>((done) =>
+        addEventListener('read-photo', () => done(), { once: true }));
+      return original(input, options);
+    };
+  });
+  await share(page, 'First', ['/icon-192.png']);
+  await share(page, 'Second');
+  await page.evaluate(() => dispatchEvent(new Event('read-photo')));
+  await expect(field).toHaveValue('First');
+  await expect(box.getByRole('button', { name: 'Remove icon-192.png' })).toBeVisible();
+  await field.press('Escape');
+  await expect(field).toHaveValue('Second');
+});
+
+test('a full Android disk keeps Done available through a restart', async ({ page, server }) => {
+  await localPhone(page, server.url);
+  const at = day(1) + ' 08:00';
+  await write(page, 'Train @' + at);
+  await page.reload();
+  const row = bullet(page, 'Train');
+  const id = (await row.locator('.bullet').getAttribute('href'))!.split('/').at(-1)!;
+  await page.evaluate((done) => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'ops') throw new DOMException('Disk full', 'QuotaExceededError');
+      return put.apply(this, args);
+    };
+    sessionStorage.setItem('answered', JSON.stringify([done]));
+    dispatchEvent(new Event('focus'));
+  }, { id, at, time: Date.now(), now: day() + ' 12:00' });
+  const left = () => page.evaluate(() => sessionStorage.getItem('answered'));
+  await expect(row.locator('.line').first()).toHaveClass(/done/);
+  await expect(page.locator('.toast')).toContainText('save your edits');
+  expect(await left()).toContain(id);
+  await page.reload();
+  await expect.poll(left).toBe('[]');
+  await expect(row.locator('.line').first()).toHaveClass(/done/);
 });

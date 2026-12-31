@@ -2,7 +2,7 @@ import { registerPlugin } from '@capacitor/core';
 import { DAY, describeTime, finishReminder, formatDate, parseDate, remindersAround, remindersIn, ringsOf, type Answered, type PushStatus, type Reminder, type Ring } from '@swanflowy/core';
 import { reveal } from './address.ts';
 import { isNative } from './data/api.ts';
-import { api, onSynced, outline, sync } from './data/engine.ts';
+import { api, disk, onSynced, outline, sync } from './data/engine.ts';
 import { save, saved, toast, ui } from './ui.ts';
 
 export type Permission = 'unknown' | 'granted' | 'inexact' | 'ask' | 'denied' | 'unavailable';
@@ -26,7 +26,8 @@ interface RemindersPlugin {
 }
 const plugin = registerPlugin<RemindersPlugin>('Reminders');
 
-const upcoming = (): Reminder[] => remindersAround([...outline.walkMarked()].filter((n) => n.done === null && !n.mirrorOf).flatMap(remindersIn));
+const upcoming = (history?: number): Reminder[] =>
+  remindersAround([...outline.walkMarked()].filter((n) => n.done === null && !n.mirrorOf).flatMap(remindersIn), new Date(), history);
 
 /**
  * What keeps this device from the reminders that there are, unless its owner said not to want them here. Goes by the last
@@ -35,7 +36,7 @@ const upcoming = (): Reminder[] => remindersAround([...outline.walkMarked()].fil
 export function reminderProblem(): 'ask' | 'denied' | null {
   if (saved('reminders') === 'no') return null;
   const state = isNative ? saved('permission') : browserPermission();
-  return (state === 'ask' || state === 'denied') && upcoming().length ? state : null;
+  return (state === 'ask' || state === 'denied') && upcoming(DAY).length ? state : null;
 }
 export const declineReminders = () => save('reminders', 'no');
 
@@ -62,7 +63,7 @@ let isCurrent = false;
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function plan() {
-  const list = upcoming();
+  const list = upcoming(isNative ? undefined : DAY);
   const ahead = minutesAhead();
   if (list.length) void offer();
   if (isNative) {
@@ -151,10 +152,16 @@ export function startReminders() {
     tell();
     void plugin.addListener('opened', ({ id }) => reveal(id));
     const catchUp = () => void plugin.answered().then(async ({ done }) => {
-      // The others are about something that the closed app fetched. They wait until it is here too.
-      const known = done.filter((d) => outline.get(d.id));
+      // The closed app can fetch a new time for a familiar bullet before this page learns of it.
+      const { state } = sync.get();
+      const current = state === 'local' || (state === 'synced' && isCurrent);
+      const known = done.filter((d) => {
+        const node = outline.get(d.id);
+        return node && (current || (!outline.isDeleted(d.id) && remindersIn(node).some((r) => r.at === d.at)));
+      });
       for (const d of known) outline.run(finishReminder(outline, d, new Date(d.time)), { undo: false });
-      if (known.length) await plugin.arrived({ done: known });
+      // If saving fails, the phone still has the answer for the next start.
+      if (known.length && await disk.editsSaved()) await plugin.arrived({ done: known });
     }).catch(console.error);
     catchUp();
     // Also when only the notifications were in front of it.

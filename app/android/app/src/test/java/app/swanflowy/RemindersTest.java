@@ -169,6 +169,85 @@ public class RemindersTest {
     }
 
     @Test
+    public void snoozingADayLateStillRingsUnlessCompletedOrMoved() throws Exception {
+        Item call = item("call", -25 * 60);
+        know(call);
+        Reminders.run(app);
+        press("In an hour");
+        Long snooze = alarm();
+        assertNotNull(snooze);
+        Reminders.handOver(app, List.of(call), false);
+        Reminders.fetched(app, List.of(call), false);
+        assertEquals(snooze, alarm());
+        assertEquals(List.of(), shown());
+        Reminders.fetched(app, List.of(), false);
+        assertNull(alarm());
+
+        Item later = item("call", 180);
+        know(new Item(call.id(), minutesFromNow(60), call.title(), call.at()));
+        Reminders.handOver(app, List.of(later), false);
+        assertEquals(later.time(ZoneId.systemDefault()), alarm());
+        assertEquals(List.of(later.id()), ids());
+
+        // When the alarm and the refresh come together the snooze still rings, just once.
+        know(new Item(call.id(), minutesFromNow(-1), call.title(), call.at()));
+        Reminders.fetched(app, List.of(call), false);
+        assertEquals(List.of(call.title()), shown());
+        assertNull(alarm());
+        Reminders.handOver(app, List.of(call), false);
+        assertEquals(List.of(call.title()), shown());
+        Reminders.fetched(app, List.of(), false);
+        assertEquals(List.of(), shown());
+    }
+
+    @Test
+    public void aCompletedReminderDisappearsFromThePhoneButTheOthersStay() throws Exception {
+        Item call = item("call", -1), tea = item("tea", -2);
+        know(call, tea);
+        Reminders.run(app);
+        assertEquals(2, shown().size());
+        assertEquals(0, stored().length());
+        Reminders.fetched(app, List.of(tea), false);
+        assertEquals(List.of(tea.title()), shown());
+        Reminders.handOver(app, List.of(), false);
+        assertEquals(List.of(), shown());
+    }
+
+    @Test
+    public void aMovedReminderLeavesNoOldNotificationEvenWhenItRangEarly() throws Exception {
+        Item tea = ringEarly();
+        Item later = item(tea.id(), 180);
+        Reminders.handOver(app, List.of(later), false);
+        assertEquals(List.of(), shown());
+        assertEquals(Long.valueOf(later.time(ZoneId.systemDefault()) - 10 * 60_000), alarm());
+    }
+
+    @Test
+    public void dismissesAReminderFromBeforeAnUpgradeButNotTheSignInNotice() {
+        Reminders.connect(app, "http://127.0.0.1", "old");
+        Reminders.signedOut(app, "old");
+        Item tea = item("tea", -1);
+        notifications.notify(tea.number(), new Notification.Builder(app, "reminders")
+            .setSmallIcon(R.drawable.ic_reminder).setContentTitle(tea.title()).setCategory(Notification.CATEGORY_REMINDER).build());
+        Reminders.handOver(app, List.of(), true);
+        assertEquals(2, shown().size());
+        Reminders.handOver(app, List.of(), false);
+        assertEquals(List.of("Swanflowy is signed out"), shown());
+    }
+
+    @Test
+    public void anAppThatIsBehindDoesNotDismissAnUnfamiliarNotification() throws Exception {
+        Item tea = item("tea", -1);
+        know(tea);
+        Reminders.run(app);
+        Reminders.handOver(app, List.of(), true);
+        assertEquals(List.of(tea.title()), shown());
+        Reminders.handOver(app, List.of(tea), false);
+        Reminders.handOver(app, List.of(), true);
+        assertEquals(List.of(), shown());
+    }
+
+    @Test
     public void tellsTheServerWhatWasDone() throws Exception {
         Item water = item("water", -1);
         String next = item("water", 1440).at();

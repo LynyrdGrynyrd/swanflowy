@@ -7,7 +7,7 @@ import { toBase64Url } from './passkey.ts';
 import { fail, openCapture } from './ui.ts';
 
 /** Something to add: from the home screen, the quick settings, or shared by another app. */
-interface Add { as: Capture; voice: boolean; text: string; files: { path: string; name: string; type: string }[] }
+interface Add { as: Capture; voice: boolean; text: string; files: { path: string; name: string; type: string }[]; unreadable?: number }
 
 /** What this phone lets us offer, instead of explaining how to do it by hand. */
 export interface Ways { widget: boolean; tile: boolean }
@@ -65,13 +65,22 @@ async function signedIn(link: string) {
 export function startPhone() {
   if (!isNative) return;
   void NativeApp.addListener('appUrlOpen', ({ url }) => void signedIn(url).catch(fail));
-  void phone.addListener('add', async ({ as, voice, text, files }) => {
-    // The widget and tile open an ordinary draft. Only shares bring words or files.
-    if (!text && !files.length) return openCapture({ as, voice });
-    const got = await Promise.all(files.map(async (f) => {
-      const blob = await (await fetch(Capacitor.convertFileSrc(f.path))).blob();
-      return new File([blob], f.name, { type: f.type || blob.type });
-    }));
-    openCapture({ as: isPages(text) ? 'idea' : as, voice, text, files: got });
+  // Keep the order even when the first share takes longer to read.
+  let pending = Promise.resolve();
+  void phone.addListener('add', (addition) => {
+    pending = pending.then(() => receive(addition)).catch(fail);
   });
+}
+
+async function receive({ as, voice, text, files, unreadable = 0 }: Add) {
+  // The widget and tile open an ordinary draft. Only shares bring words or files.
+  if (!text && !files.length && !unreadable) return openCapture({ as, voice });
+  const results = await Promise.allSettled(files.map(async (f) => {
+    const response = await fetch(Capacitor.convertFileSrc(f.path));
+    if (!response.ok) throw new Error('Shared file unavailable');
+    const blob = await response.blob();
+    return new File([blob], f.name, { type: f.type || blob.type });
+  }));
+  const got = results.flatMap((r) => r.status === 'fulfilled' ? [r.value] : []);
+  openCapture({ as: isPages(text) ? 'idea' : as, voice, text, files: got, unreadable: unreadable + files.length - got.length });
 }

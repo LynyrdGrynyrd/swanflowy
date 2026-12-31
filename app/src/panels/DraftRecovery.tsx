@@ -47,7 +47,7 @@ const started = (value: Writing) => !!(value.text || value.fillUp);
 
 /** A dismissed capture comes back in this tab. A saved draft from a previous visit always needs an explicit choice. */
 export function useWriting(origin: string, initial: Writing, focus: () => void,
-  { external = false, files = false, moved, onDiscard }: { external?: boolean; files?: boolean; moved?: CaptureRequest; onDiscard?: () => void } = {}) {
+  { external = false, files = false, waiting = false, moved, onDiscard }: { external?: boolean; files?: boolean; waiting?: boolean; moved?: CaptureRequest; onDiscard?: () => void } = {}) {
   const { session, generation } = useStore(localDrafts.state, (s) => s);
   // Sign-out clears all tab drafts. An open form must not put them back or block the sign-out reload.
   const [opened] = useState(generation);
@@ -72,7 +72,7 @@ export function useWriting(origin: string, initial: Writing, focus: () => void,
   const occupied = started(value);
   const hasText = isForm(key) ? occupied : !!value.text.trim();
   const committed = active && writing === session && value === saved?.value && key === saved.key;
-  useDraftWarning(!left && ((hasText && !committed) || files));
+  useDraftWarning(!left && ((hasText && !committed) || files || waiting));
 
   // On resume, discard or Add, the field must already hold the new words when a reader hears it.
   const previous = useRef(value.id);

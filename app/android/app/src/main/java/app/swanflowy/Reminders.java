@@ -67,7 +67,7 @@ final class Reminders {
         if (behind || store.getBoolean("unsent", false)) handed.addAll(store.getStringSet(HANDED, Set.of()));
         for (Item item : fresh) handed.add(item.origin());
         store.edit().putStringSet(HANDED, handed).commit();
-        update(context, fresh, (item) -> behind && !handed.contains(item.origin()));
+        update(context, fresh, behind ? handed : null);
     }
 
     /**
@@ -80,13 +80,15 @@ final class Reminders {
             for (Item item : load(context)) gone.remove(item.origin());
             fresh.removeIf((item) -> gone.contains(item.origin()));
         }
-        update(context, fresh, (item) -> unsent);
+        update(context, fresh, unsent ? Set.of() : null);
     }
 
-    private static void update(Context context, List<Item> fresh, Predicate<Item> keep) {
+    /** @param mayRemove which missing origins this list can rule out. A complete list (null) can rule out any. */
+    private static void update(Context context, List<Item> fresh, Set<String> mayRemove) {
         long now = System.currentTimeMillis();
         ZoneId zone = ZoneId.systemDefault();
         List<Item> known = load(context);
+        Predicate<Item> keep = (item) -> mayRemove != null && !mayRemove.contains(item.origin());
         List<Item> items = Agenda.withEarly(Agenda.update(known, fresh, keep, now, zone), store(context).getInt("ahead", 0), known, now, zone);
         // Marked as done when it rang early, it may still be on a list that did not hear of that.
         JSONArray answered = answered(context);
@@ -95,7 +97,28 @@ final class Reminders {
             items.removeIf((item) -> item.origin().equals(done.optString("id") + " " + done.optString("at")));
         }
         save(context, items);
+        dismissMissing(context, fresh, mayRemove);
         run(context);
+    }
+
+    /** Once a reminder has rung it is no longer in the alarm list, but it can still be on the screen. */
+    private static void dismissMissing(Context context, List<Item> fresh, Set<String> mayRemove) {
+        if (mayRemove != null && mayRemove.isEmpty()) return;
+        NotificationManager notifications = context.getSystemService(NotificationManager.class);
+        var active = notifications.getActiveNotifications();
+        if (active.length == 0) return;
+        Set<Integer> current = new HashSet<>(), removable = new HashSet<>();
+        for (Item item : fresh) current.add(item.number());
+        if (mayRemove != null) {
+            for (String origin : mayRemove) removable.add(Item.numberOf(origin));
+        }
+        for (var shown : active) {
+            var notification = shown.getNotification();
+            if (shown.getTag() != null || !CHANNEL.equals(notification.getChannelId())) continue;
+            if (!android.app.Notification.CATEGORY_REMINDER.equals(notification.category)) continue;
+            int number = shown.getId();
+            if (!current.contains(number) && (mayRemove == null || removable.contains(number))) notifications.cancel(number);
+        }
     }
 
     /** Shows what is due and sets the alarm for what comes next. */
