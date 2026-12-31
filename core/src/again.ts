@@ -93,6 +93,24 @@ export function makeAgain(rows: Rows, was: Rows, sent: Op[], waiting: Op[]): Op[
     if (!isShown(mine.parent)) return [];
     return [{ op: newId(), t: 'move', id, ts: mine.st.move ?? mine.created, parent: mine.parent, order: mine.order }];
   });
+  // A child of a missing list lands in its grandparent. Moving that grandparent into the child
+  // or one of its descendants would have made a loop. Retry that move after the child goes back.
+  if (moves.length) {
+    const repaired = new Set(moves.map((move) => move.id));
+    for (const ops of sentTo.values()) {
+      const move = ops.findLast((op) => op.t === 'move');
+      if (!move || repaired.has(move.id)) continue;
+      const row = rows.get(move.id);
+      if (!isLive(row) || row.parent === move.parent || (row.st.move ?? 0) >= move.ts) continue;
+      let throughRepair = false;
+      let p = move.parent;
+      for (let depth = 0; p !== ROOT && p !== move.id && depth < 10_000; depth++) {
+        if (repaired.has(p)) throughRepair = true;
+        p = rows.get(p)?.parent ?? ROOT;
+      }
+      if (p === move.id && throughRepair && isShown(move.parent)) moves.push({ ...move, op: newId() });
+    }
+  }
   const comeBack = [...found.values()].filter((node) => node !== null && node !== rows.get(node.id)) as Node[];
   return [...keep, ...offers(comeBack).map((op) => ({ ...op, ts: op.node.updated })), ...moves];
 }

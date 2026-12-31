@@ -1682,6 +1682,30 @@ describe('what one device still worked on when another deleted it for good', () 
     expect(asked).toHaveLength(3);
   });
 
+  it.each(['child', 'grandchild', 'later move elsewhere'])('keeps the last move when a new child first landed in the moving list (%s)', (which) => {
+    const server = new MemoryServer(Date.now);
+    const [phone, laptop] = [new Device(server, Date.now), new Device(server, Date.now)];
+    const a = add(phone, 'A');
+    const b = add(phone, 'B', a);
+    settle(phone, laptop);
+    // While offline, turn A > B into B > C > A, sometimes with D between C and A.
+    const c = add(phone, 'C', b);
+    const target = which === 'grandchild' ? add(phone, 'D', c) : c;
+    run(phone, (o) => moveTo(o, [b], ROOT, null));
+    run(phone, (o) => moveTo(o, [a], target, null));
+    type(phone, b, 'B edited');
+    expect(phone.outline.get(a)!.parent).toBe(target);
+    forGood(laptop, b);
+    const keep = which === 'later move elsewhere' ? add(laptop, 'Keep') : null;
+    if (keep) run(laptop, (o) => moveTo(o, [a], keep, null));
+    settle(laptop, phone);
+    expect(shape(phone.outline)).toEqual(shape(laptop.outline));
+    expect(phone.outline.get(b)).toMatchObject({ text: 'B edited', parent: ROOT });
+    expect(phone.outline.get(c)!.parent).toBe(b);
+    if (target !== c) expect(phone.outline.get(target)!.parent).toBe(c);
+    expect(phone.outline.get(a)!.parent).toBe(keep ?? target);
+  });
+
   it('ends as if the trash had been emptied last, whatever was done in the meantime', async () => {
     /** How it would have ended then: this server never deletes anything for good. */
     class Hoarder extends MemoryServer {
