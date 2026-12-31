@@ -7,7 +7,7 @@ import { useHasContacts } from '../appointments.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
 import { FIXED } from '../places.ts';
-import { caretNow, isApart, linger, live, peekFocus, run, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
+import { caretNow, isApart, linger, live, onDeletedNotes, peekFocus, run, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
 import { AboutHeadings, AboutPage } from '../panels/AboutPage.tsx';
 import { DraftReminder } from '../panels/DraftRecovery.tsx';
 import { KeepSearch } from '../panels/KeepSearch.tsx';
@@ -78,20 +78,23 @@ export function OutlineView() {
   useStore(ui, (s) => s.refocus);
   const tree = useSyncExternalStore(outline.subscribe, () => outline.treeVersion);
   const container = useRef<HTMLDivElement>(null);
+  const inTrash = onDeletedNotes(root);
+  // A selection made before another device deleted Notes must not apply to hidden rows or return on restore.
+  useLayoutEffect(() => { if (inTrash) ui.set(UNSELECTED); }, [inTrash]);
 
   // In a very large outline the results come a moment later; until then, those of the letters before stay.
   const [latest, setLatest] = useState<Found | null>(null);
   const [searchingNow, setSearchingNow] = useState(false);
   useLayoutEffect(() => {
-    const q = parseQuery(query);
+    const q = inTrash ? null : parseQuery(query);
     setSearchingNow(!!q);
     if (!q) return setLatest(null);
     return inPieces(finding(root, query, q, showDone), (next) => {
       setLatest(next);
       setSearchingNow(false);
     });
-  }, [query, root, showDone]);
-  const found = query && latest?.root === root ? latest : null;
+  }, [query, root, showDone, inTrash]);
+  const found = !inTrash && query && latest?.root === root ? latest : null;
 
   // An incoming edit can change a finished search. Leave the rows alone during editing
   // or selection and catch up as soon as the user returns to the search or its controls.
@@ -152,12 +155,13 @@ export function OutlineView() {
     // Notes is the implicit parent of ordinary lists. Show it in a global search only when it matches.
     const notes = outline.get(NOTES);
     let top: string[] | undefined;
-    if (legacy.length && notes?.view === 'list') top = [...outline.children(NOTES), ...legacy];
+    if (inTrash) top = legacy;
+    else if (legacy.length && notes?.view === 'list') top = [...outline.children(NOTES), ...legacy];
     else if (found && root === ROOT && notes?.parent === ROOT && found.result.shown.has(NOTES) && !found.q.testInside(notes, found.q.parts)) {
       top = outline.children(ROOT).flatMap((id) => id === NOTES ? outline.children(NOTES) : [id]);
     }
     return (live.layout = layout(outline, root, { showDone: showDone || (found?.q.wantsDone ?? false), linger, apart: isApart, search: found?.result, top }));
-  }, [tree, tick, root, showDone, found, legacy]);
+  }, [tree, tick, root, showDone, found, legacy, inTrash]);
 
   // Long lists are drawn in pieces, as they are scrolled to.
   const [limit, setLimit] = useState(CHUNK);
@@ -238,15 +242,15 @@ export function OutlineView() {
     );
   }, [view, root, picked, selection, Whole, drawn, sentinel]);
 
-  if (root === NOTES && outline.isDeleted(root)) return (
-    <div className="outline" ref={container}>
+  const body = inTrash ? (
+    <>
       <p className="empty">Notes is in the trash. <button onClick={() => run(openList(outline, NOTES))}>Restore Notes</button></p>
       <DraftReminder key={'draft:' + root} />
-      <p id="about-bullet" hidden />
-    </div>
-  );
-  return (
-    <div className={`outline${picked ? ' picking' : ''}`} ref={container} aria-busy={searchingNow}>
+      {!!legacy.length && <p className="hint">You can still edit these items from Home.</p>}
+      {lines}
+    </>
+  ) : (
+    <>
       {root !== ROOT && <Title id={root} />}
       {!!legacy.length && <FromHome ids={legacy} />}
       {query.trim() && (
@@ -271,6 +275,11 @@ export function OutlineView() {
       {!query && YEARLY.includes(root) && <AboutHeadings id={root} />}
       {!query && nothing && root === NOTES && <Hints />}
       {!query && root !== ROOT && <LinkedFrom key={root} id={root} />}
+    </>
+  );
+  return (
+    <div className={`outline${picked ? ' picking' : ''}`} ref={container} aria-busy={searchingNow}>
+      {body}
       <p id="about-bullet" hidden />
     </div>
   );

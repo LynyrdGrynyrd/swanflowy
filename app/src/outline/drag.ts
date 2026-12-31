@@ -1,6 +1,6 @@
-import { canMove, isMoments, momentDay, moveTo, unfold, type Row } from '@swanflowy/core';
+import { canMove, isMoments, momentDay, moveTo, ROOT, unfold, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
-import { isColumn, live, run } from '../screen.ts';
+import { isColumn, live, onDeletedNotes, run } from '../screen.ts';
 import { toast, ui } from '../ui.ts';
 import { undo } from './actions.ts';
 import { nameOf } from './names.ts';
@@ -81,7 +81,7 @@ export function startDrag(down: PointerEvent, root: HTMLElement, rows: Row[], on
     // Firefox selects words meanwhile, and would drag those the next time.
     getSelection()?.removeAllRanges();
     for (const el of root.querySelectorAll('.lifted')) el.classList.remove('lifted');
-    if (!apply || !drop) return;
+    if (!apply || !drop || outline.isDeleted(drop.parent) || rows.some((r) => outline.isDeleted(r.id))) return;
     const drafts = moveTo(outline, rows.map((r) => r.id), drop.parent, drop.after);
     if (drop.holder) drafts.push(...unfold(outline, drop.holder.id));
     const before = outline.children(drop.parent).join();
@@ -152,7 +152,9 @@ function findDrop(root: HTMLElement, x: number, y: number, dragged: Row[]): Drop
     while (beside.depth > depth) beside = beside.parent!;
     after = beside.id;
   }
-  const parent = after ? outline.get(after)!.parent : holder?.cid ?? ui.get().root;
+  // Above the first row, Home is the only destination while Notes is in Trash.
+  const page = ui.get().root;
+  const parent = after ? outline.get(after)!.parent : holder?.cid ?? (onDeletedNotes(page) ? ROOT : page);
   // Moments can trade places only within a day. The last of a newer day can be anywhere in storage.
   if (isMoments(outline, parent) && outline.get(parent)?.view === 'list' && dragged.every((r) => outline.get(r.id)?.parent === parent)) {
     const day = (id: string) => momentDay(outline.content(id) ?? outline.get(id)!);

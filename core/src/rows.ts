@@ -26,7 +26,7 @@ export interface RowOptions {
   linger?: ReadonlySet<string>;
   /** Bullets that have a page of their own. Only a search shows them here. */
   apart?: (id: string) => boolean;
-  /** Top-level rows when two lists are presented together. */
+  /** Show these rows as a list, even if the usual board or table is in Trash. */
   top?: readonly string[];
   search?: SearchResult | null;
 }
@@ -114,7 +114,7 @@ export function layout(o: Outline, rootCid: string, options: RowOptions): Layout
       if (row.open) add(row.cid, row, row.view);
     }
   };
-  add(rootCid, null, rootCid === ROOT || options.search ? 'list' : o.get(rootCid)?.view);
+  add(rootCid, null, rootCid === ROOT || options.search || options.top ? 'list' : o.get(rootCid)?.view);
   return out;
 }
 

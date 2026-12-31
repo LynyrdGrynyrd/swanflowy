@@ -1,5 +1,6 @@
 import { devices, type Locator, type Page } from '@playwright/test';
-import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, lines, menu, OPEN, outlineOf, paste, pasteFiles, processorTime, synced, test, UP, write } from './fixtures.ts';
+import { addTo, NOTES, Outline, remove, ROOT } from '@swanflowy/core';
+import { bullet, caretIn, exchange, expect, expectOutline, focusedText, inMenu, lines, menu, OPEN, outlineOf, paste, pasteFiles, processorTime, synced, test, UP, write } from './fixtures.ts';
 
 const HOUSE = `
   House
@@ -177,6 +178,21 @@ const drag = async (page: import('@playwright/test').Page, from: string, x: numb
   await expect(page.locator('.drop-line')).toBeVisible();
   await page.mouse.up();
 };
+
+test('dragging to the top while Notes is in Trash keeps Home items outside Trash', async ({ app, server }) => {
+  const copy = new Outline();
+  copy.run(addTo(copy, NOTES, [{ text: 'Hidden', children: [] }]).drafts);
+  copy.run(remove(copy, [NOTES]));
+  copy.run(addTo(copy, ROOT, ['House', 'Work'].map((text) => ({ text, children: [] }))).drafts);
+  await exchange(copy, app, server);
+  await expectOutline(app, 'House\nWork');
+  await drag(app, 'Work', 0, 'House', 0.1);
+  await expectOutline(app, 'Work\nHouse');
+  await synced(app);
+  await exchange(copy, app, server);
+  expect(copy.isDeleted(NOTES)).toBe(true);
+  expect(copy.children(ROOT).map((id) => copy.get(id)?.text)).toEqual(['Work', 'House']);
+});
 
 test('drag bullets with the mouse', async ({ app }) => {
   await write(app, HOUSE);

@@ -1,5 +1,58 @@
-import { addTo, blankNode, INBOX, link, mirror, NEWER, nodeLink, NOTES, Outline, PRIVATE, ROOT } from '@swanflowy/core';
-import { bullet, exchange, expect, expectOutline, synced, test, write } from './fixtures.ts';
+import { addTo, blankNode, INBOX, link, mirror, NEWER, nodeLink, NOTES, Outline, PRIVATE, remove, ROOT } from '@swanflowy/core';
+import { bullet, caretIn, exchange, expect, expectOutline, focusedText, synced, test, write } from './fixtures.ts';
+
+test('while Notes is in Trash both bookmarks and Go to still reach live items from Home', async ({ app, server }) => {
+  const copy = new Outline();
+  copy.run(addTo(copy, NOTES, [{ text: 'Hidden', kind: 'todo', children: [] }]).drafts);
+  copy.run([{ t: 'set', id: NOTES, f: 'view', v: 'board' }]);
+  await exchange(copy, app, server);
+  await app.locator('.title .more').click();
+  const actions = app.getByRole('menu', { name: 'Actions' });
+  await expect(actions).toBeVisible();
+  copy.run(remove(copy, [NOTES]));
+  await exchange(copy, app, server);
+  const restore = app.getByRole('button', { name: 'Restore Notes' });
+  await expect(actions).toHaveCount(0);
+  await expect(restore).toBeVisible();
+  // A phone with the old version comes back online.
+  copy.run(addTo(copy, ROOT, [{ text: 'Train', children: [] }]).drafts);
+  await exchange(copy, app, server);
+  await expectOutline(app, 'Train');
+  await app.goto(server.url + '/#/notes');
+  await expectOutline(app, 'Train');
+  await expect(app.getByRole('button', { name: 'Move to Notes' })).toHaveCount(0);
+  await app.keyboard.press('ControlOrMeta+k');
+  await app.keyboard.type('Train');
+  await app.keyboard.press('Enter');
+  await expect.poll(() => focusedText(app)).toBe('Train|');
+  await app.keyboard.type(' tickets');
+  await synced(app);
+  await exchange(copy, app, server);
+  expect(copy.isDeleted(NOTES)).toBe(true);
+  expect(copy.children(ROOT).map((id) => copy.get(id)?.text)).toEqual(['Train tickets']);
+  await restore.click();
+  await expect(app.getByRole('button', { name: 'Show as list' })).toBeVisible();
+  await app.getByRole('button', { name: 'Show as list' }).click();
+  await expectOutline(app, 'Hidden\nTrain tickets');
+  await caretIn(app, 'Hidden');
+  await expect(app.locator('#about-bullet')).toHaveText('To-do');
+});
+
+test('sending Notes to Trash from another device cancels a keyboard selection', async ({ app, server }) => {
+  const copy = new Outline();
+  await write(app, 'Tickets');
+  await synced(app);
+  await exchange(copy, app, server);
+  await app.keyboard.press('Escape');
+  await expectOutline(app, '> Tickets');
+  copy.run(remove(copy, [NOTES]));
+  await exchange(copy, app, server);
+  await expect(app.getByRole('button', { name: 'Restore Notes' })).toBeVisible();
+  await app.keyboard.press('Delete');
+  await synced(app);
+  await exchange(copy, app, server);
+  expect(copy.children(NOTES).map((id) => copy.get(id)?.text)).toEqual(['Tickets']);
+});
 
 test('both bookmarks write to Notes, and loose notes and to-dos wait in Inbox', async ({ app, server }) => {
   const copy = new Outline();

@@ -1,6 +1,6 @@
 import { devices, type Locator, type Page } from '@playwright/test';
-import { addDays, formatDate, moveDue } from '@swanflowy/core';
-import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, outlineOf, paste, synced, test, write } from './fixtures.ts';
+import { addDays, formatDate, moveDue, NOTES, Outline, remove } from '@swanflowy/core';
+import { bullet, caretIn, exchange, expect, expectOutline, focusedText, inMenu, outlineOf, paste, synced, test, write } from './fixtures.ts';
 
 /** Selecting bullets one by one, by touch. */
 
@@ -55,6 +55,22 @@ async function undo(page: Page, near: string) {
   await page.getByRole('button', { name: 'Undo' }).tap();
   await page.locator(':focus').evaluate((el) => el.blur());
 }
+
+test('sending Notes to Trash from another device cancels a touch selection', async ({ device, server }) => {
+  const phone = await device(devices['Pixel 7']);
+  const copy = new Outline();
+  await write(phone, 'Train\nTickets');
+  await synced(phone);
+  await exchange(copy, phone, server);
+  await pick(phone, 'Train', 'Tickets');
+  copy.run(remove(copy, [NOTES]));
+  await exchange(copy, phone, server);
+  const restore = phone.getByRole('button', { name: 'Restore Notes' });
+  await expect(restore).toBeVisible();
+  await expect(bar(phone)).toHaveCount(0);
+  await restore.tap();
+  await expectOutline(phone, 'Train\nTickets');
+});
 
 test('two taps file the selected Inbox items in a list from Notes', async ({ device, server }) => {
   const phone = await device(devices['Pixel 7']);
