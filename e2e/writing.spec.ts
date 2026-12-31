@@ -448,6 +448,20 @@ test('after bullets are deleted or cut, writing goes on in the one above', async
   await expect(app.getByRole('button', { name: 'Start writing' })).toBeVisible();
 });
 
+test('deleting from the start of Notes skips the title and the children that went with their parent', async ({ app }) => {
+  await write(app, 'Trip\n  Passport\nGarden\n  Seeds\n  Soil');
+  await caretIn(app, 'Trip');
+  await app.keyboard.press('ControlOrMeta+Shift+Backspace');
+  await expect.poll(() => focusedText(app)).toBe('|Garden');
+  // Inside an ordinary list its title is still the line above the first bullet.
+  await bullet(app, 'Garden').locator('.bullet').click();
+  await expect(app.locator('.title .text')).toHaveText('Garden');
+  await caretIn(app, 'Seeds');
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('Delete');
+  await expect.poll(() => focusedText(app)).toBe('Garden|');
+});
+
 test('a list is selected with all its levels, from anywhere in it, and copied as a list', async ({ app }) => {
   const LIST = `
     Trip
