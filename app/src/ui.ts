@@ -68,6 +68,7 @@ export interface UiState {
   newEvent: string | null;
   /** Choosing a page to add to the menu. */
   addPage: boolean;
+  reorder: boolean;
   /** The page with goals or values that begins again. */
   newYear: string | null;
   /** When it began, while the day is being closed. That says which day it is, also after midnight. */
@@ -105,7 +106,7 @@ export const save = (key: string, value: string) => {
 };
 
 /** The boxes that lie over the page, all closed, the lowest last. Two are not among them: the quick box stays open below the others, and the end of the day below that. */
-export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, fillUp: null, newCard: null, newEvent: null, addPage: false, newYear: null, picture: null, help: false, sheet: null } satisfies Partial<UiState>;
+export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, fillUp: null, newCard: null, newEvent: null, addPage: false, reorder: false, newYear: null, picture: null, help: false, sheet: null } satisfies Partial<UiState>;
 
 /** Nothing selected, in either way. */
 export const UNSELECTED = { selection: null, picked: null } satisfies Partial<UiState>;

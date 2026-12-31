@@ -11,7 +11,7 @@ import { MOD, OPEN, SHIFT } from '../keys.ts';
 import { chooseMusic, music, play } from '../music.ts';
 import { ADDED } from '../places.ts';
 import { focusLater, isTitle, outermost, placeOf, run, widthOf } from '../screen.ts';
-import { fail, toast, ui } from '../ui.ts';
+import { fail, setPreference, toast, ui } from '../ui.ts';
 import {
   deleteColumn, duplicateRows, insertColumn, insertRow, isBroken, listOf, moveColumn, pickFiles, removeRows, removeSelected, setKind, setPriority, showAs, textOf, toggleDoneRows, toggleStar, undo,
 } from './actions.ts';
@@ -41,7 +41,7 @@ const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board'
 const FOR_BROKEN = new Set(['several', 'move', 'copy', 'delete']);
 
 /** What the menu of a bullet shows at first, in this order; `share` only on its own page, and `copy` when it is selected. *More…* shows everything. */
-export const FIRST = ['done', 'todo', 'note', 'date', 'event', 'file', 'music', 'star', 'row', 'column', 'no-column', 'several', 'move', 'copy', 'year', 'quiet', 'share', 'more', 'delete'];
+export const FIRST = ['done', 'todo', 'note', 'date', 'event', 'file', 'music', 'star', 'row', 'column', 'no-column', 'several', 'move', 'copy', 'year', 'completed', 'quiet', 'share', 'more', 'delete'];
 
 const KINDS: [Kind, string, LucideIcon, string][] = [
   ['bullet', 'Plain bullet', Dot, 'text normal'], ['todo', 'To-do', SquareCheck, 'todo checkbox task'], ['idea', 'Idea', Lightbulb, 'interesting someday maybe'],
@@ -100,6 +100,7 @@ export function commandsFor(rows: Row[], undoKey?: symbol): Command[] {
     place && place.column > 0 && place.column < widthOf(place.rows) - 1 && { id: 'column-right', icon: ArrowRight, group: 1, label: 'Move column right', words: 'table', run: () => moveColumn(row, 1) },
     place && place.column > 0 && { id: 'no-column', icon: Grid2x2X, group: 1, label: 'Delete column', words: 'table remove', run: () => deleteColumn(row) },
 
+    one && title && { id: 'completed', icon: SquareCheck, group: 2, label: ui.get().showDone ? 'Hide completed' : 'Show completed', keys: `${MOD}${SHIFT}O`, run: () => setPreference({ showDone: !ui.get().showDone }) },
     one && { id: 'quiet', icon: Focus, group: 2, label: 'Focus', words: 'music only write quiet', run: () => { setQuiet(true); play(); } },
     one && !title && { id: 'open', icon: ZoomIn, group: 2, label: 'Open', words: 'zoom', keys: OPEN, run: () => openBullet(row.cid) },
     one && row.id !== row.cid && { id: 'original', icon: CornerUpLeft, group: 2, label: 'Go to original', words: 'mirror source', run: () => reveal(row.cid) },

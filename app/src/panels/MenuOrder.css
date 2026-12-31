@@ -1,0 +1,13 @@
+.menu-order { width: min(380px, 100%); }
+.menu-order h2 { font-size: 1.125rem; margin: 16px 18px 2px; }
+.menu-order p { color: var(--soft); margin: 0 18px 12px; }
+.menu-order ol { padding: 0 10px; margin: 0; list-style: none; }
+.menu-order li { display: flex; align-items: center; border-radius: 8px; }
+.menu-order .grip { display: grid; place-items: center; flex: none; width: 44px; height: 44px; cursor: grab; touch-action: none; user-select: none; color: var(--soft); }
+.menu-order .grip + span { flex: 1; overflow-wrap: anywhere; }
+.menu-order .icon[aria-disabled=true] { opacity: 0.4; cursor: default; background: none; }
+.menu-order li[data-dragging] { background: var(--select); }
+.menu-order li[data-dragging] .grip { cursor: grabbing; }
+.menu-order li[data-edge=before] { box-shadow: 0 -2px var(--accent); }
+.menu-order li[data-edge=after] { box-shadow: 0 2px var(--accent); }
+.menu-order .actions { margin-top: 6px; }
