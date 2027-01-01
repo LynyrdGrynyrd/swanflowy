@@ -223,7 +223,9 @@ function WindowTitle() {
   const root = useStore(ui, (s) => s.root);
   useOutlineVersion();
   const page = useStore(ui, (s) => s.page);
-  const title = page === 'outline' && root !== ROOT ? nameOf(root) : PLACES[page].name;
+  const searching = useStore(ui, (s) => s.page === 'outline' && !!s.query.trim());
+  const place = page === 'outline' && root !== ROOT ? nameOf(root) : PLACES[page].name;
+  const title = searching ? (root === ROOT ? 'Search' : `Search in ${place}`) : place;
   useEffect(() => { document.title = title === PLACES.outline.name ? 'Swanflowy' : `${title} – Swanflowy`; }, [title]);
   // The other pages have a heading that can be seen.
   return page === 'outline' ? <h1 className="unseen">{title}</h1> : null;
