@@ -272,7 +272,12 @@ export function OutlineView() {
       )}
       {!searchingNow && found?.instead && <p className="hint instead">Nothing matches “{found.query.trim()}”. This is for “{found.instead.trim()}”.</p>}
       {lines}
-      {!searchingNow && !day && nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && <> Completed bullets are hidden. <button onClick={() => setPreference({ showDone: true })}>Show them</button></>}</p>}
+      {!searchingNow && nothing && found && (!day || !showDone) && (
+        <p className="empty">
+          {!day && <>Nothing {root !== ROOT && 'here '}matches “{found.query}”. </>}
+          {!showDone && <>Completed bullets are hidden. <button onClick={() => setPreference({ showDone: true })}>Show them</button></>}
+        </p>
+      )}
       {!query && nothing && root in FIXED && <p className="empty">{FIXED[root]!.about}</p>}
       {!query && nothing && <DraftReminder key={'draft:' + root} />}
       {!query && !Whole && !isMoments(outline, root) && (

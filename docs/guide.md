@@ -27,7 +27,8 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
   browser stays the same bullet: links to it and mirrors of it still work
 - Select words and press `Ctrl+K` (⌘K on a Mac) to link them to a web address or another bullet. With no words selected,
   the same keys open *Go to…*. On a phone, tap *Go to…* at the top of the page. Leave it empty to see recent
-  places. This device keeps up to eight IDs, skips the private page and clears them when you sign out
+  places. Until you’ve visited another page, you’ll see built-in pages like *Today*. This device keeps up to
+  eight IDs, skips the private page and clears them when you sign out
 - Type `[[` to find another bullet by name, even with a typo. With words selected, the list opens with those words
   filled in. Choose *New page* to make one in *Notes*. An opened bullet shows what links to it and what only mentions
   its name. *Link* makes a link of that. Expand a source under *Linked from* to read its contents or check off

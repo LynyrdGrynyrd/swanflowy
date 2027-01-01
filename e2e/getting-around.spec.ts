@@ -1,4 +1,47 @@
-import { expect, test, write, synced, bullet, caretIn, expectOutline } from './fixtures.ts';
+import { addTo, fromText, Outline, PRIVATE } from '@swanflowy/core';
+import { expect, test, write, synced, bullet, caretIn, exchange, expectOutline, menu } from './fixtures.ts';
+
+test('with no recent destinations Go to offers pages without showing private text', async ({ app, server }) => {
+  const copy = new Outline();
+  copy.run(addTo(copy, PRIVATE, fromText('Birthday surprise')).drafts);
+  copy.run(addTo(copy, '2025-10-01', fromText('Diary entry')).drafts);
+  await exchange(copy, app, server);
+  await app.reload();
+  await expect(app.locator('aside').getByRole('link', { name: 'Private' })).toBeVisible();
+  await app.keyboard.press('ControlOrMeta+k');
+  const options = app.getByRole('option');
+  await expect(options.first()).toBeVisible();
+  await expect(options.filter({ hasText: /Birthday surprise|Diary entry|Notes/ })).toHaveCount(0);
+  await app.getByRole('combobox', { name: 'Go to…' }).fill('birthday');
+  await expect(options.first()).toContainText('Birthday surprise');
+});
+
+test('Go to keeps the words and updates yesterday when the year changes', async ({ app }) => {
+  await app.clock.install({ time: new Date('2025-12-31T23:58:30') });
+  await app.reload();
+  await expect(app.locator('.outline')).toBeVisible();
+  await app.keyboard.press('ControlOrMeta+k');
+  await app.getByRole('combobox', { name: 'Go to…' }).fill('yesterday');
+  const first = app.getByRole('option').first();
+  await expect(first).toContainText('December 30');
+  await app.clock.fastForward('01:00');
+  await app.clock.fastForward('01:00');
+  await expect(first).toContainText('December 31');
+  await app.keyboard.press('Enter');
+  await expect(app).toHaveURL(/#\/2025-12-31$/);
+});
+
+test('a date search still offers to show completed matches next to the journal day', async ({ app }) => {
+  await write(app, 'Postcards @2025-12-24');
+  await menu(app, 'Postcards', 'Complete');
+  await app.locator('.title .more').click();
+  await app.getByRole('menuitem', { name: 'Hide completed' }).click();
+  await expect(bullet(app, 'Postcards')).toHaveCount(0);
+  await app.locator('.search input').fill('2025-12-24');
+  await expect(app.locator('.chips').getByRole('link', { name: /Journal/ })).toBeVisible();
+  await app.getByRole('button', { name: 'Show them' }).click({ timeout: 5000 });
+  await expect(bullet(app, 'Postcards')).toBeVisible();
+});
 
 test('Go to remembers the last places on this device, excluding searches and the current page', async ({ app, device }) => {
   await write(app, 'Garden\n  Plants\nHouse\n  Books');

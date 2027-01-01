@@ -194,7 +194,7 @@ function Main() {
       {isClosing && <Later load={() => import('./panels/CloseDay.tsx')}>{({ CloseDay }) => <CloseDay />}</Later>}
       <CaptureBox />
       <Sheet />
-      <Picker />
+      <Picker day={day} />
       {picksDate && <Later load={() => import('./panels/DatePicker.tsx')}>{({ DatePicker }) => <DatePicker />}</Later>}
       {picture && <Enlarged file={picture} />}
       {showsHistory && <Later load={() => import('./panels/History.tsx')}>{({ History }) => <History />}</Later>}

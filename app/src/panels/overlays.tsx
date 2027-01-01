@@ -162,7 +162,9 @@ function* choices(request: PickerRequest, text: string) {
         if (n && !outline.isDeleted(id) && !outline.isInside(id, PRIVATE) && fits(n)) history.push(n);
       }
     }
+    // On a new device a blank search would show arbitrary titles, including private ones.
     if (history.length) return history;
+    return Object.values(PLACES).filter((p) => p !== PLACES[here.page] || (here.page === 'outline' && here.root !== NOTES));
   }
   const day = jump && typed ? dayNamed(typed) : null;
   const find = (name: string) => findingBullets(outline, name, 40, (n) => fits(n) && !(n.id === JOURNAL && request.mode === 'jump'));
@@ -209,7 +211,7 @@ function destinationPath(n: Node) {
 }
 
 /** Find a bullet by name: to go there, or as the target for moving and mirroring. */
-export function Picker() {
+export function Picker({ day }: { day: string }) {
   const request = useStore(ui, (s) => s.picker);
   const sources = useMemo(() => request?.ids.map((id) => outline.get(id)?.parent), [request]);
   const [text, setText] = useState('');
@@ -252,7 +254,7 @@ export function Picker() {
         if (key === 'Enter') break;
       }
     });
-  }, [request, text]);
+  }, [request, text, day]);
   useEffect(() => void list.current?.children[index]?.scrollIntoView({ block: 'nearest' }), [index]);
   if (!request) return null;
   const close = () => ui.set({ picker: null });
