@@ -11,7 +11,6 @@ import { FIXED } from '../places.ts';
 import { caretNow, isApart, linger, live, onDeletedNotes, peekFocus, run, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
 import { AboutHeadings, AboutPage } from '../panels/AboutPage.tsx';
 import { DraftReminder } from '../panels/DraftRecovery.tsx';
-import { KeepSearch } from '../panels/KeepSearch.tsx';
 import { useStore } from '../store.ts';
 import { said, say, setPreference, toast, ui, UNSELECTED } from '../ui.ts';
 import { isCovered } from '../Veil.tsx';
@@ -271,7 +270,8 @@ export function OutlineView() {
           {day && <a {...linkProps(nodeLink(day))}><CalendarDays size={15} />Journal · {nameOf(day)}</a>}
           {from !== ROOT && <button aria-pressed={root !== ROOT} onClick={() => searchIn(root === ROOT ? from : ROOT)}>Only in {nameOf(from)}</button>}
           {query.trim().startsWith('#') && <Later quiet load={() => import('../panels/RenameTag.tsx')}>{({ RenameTag }) => <RenameTag query={query.trim()} root={root} from={from} />}</Later>}
-          {searchingNow ? <span className="hint">Searching…</span> : <KeepSearch key={query} query={query} root={root} isEmpty={!found?.result.shown.size || !!found.instead} />}
+          {searchingNow ? <span className="hint">Searching…</span> : <Later quiet load={() => import('../panels/KeepSearch.tsx')}>{({ KeepSearch }) =>
+            <KeepSearch key={query} query={query} root={root} isEmpty={!found?.result.shown.size || !!found.instead} />}</Later>}
         </div>
       )}
       {hasContacts && (person || /^\s*@[\p{L}\p{M}\p{N}_:'’-]+\s*$/u.test(query)) && (

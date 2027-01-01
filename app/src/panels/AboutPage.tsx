@@ -9,7 +9,6 @@ import { nameOf } from '../outline/names.ts';
 import { run } from '../screen.ts';
 import { openCapture, toast, ui } from '../ui.ts';
 import { isOff, setOff } from './dontAsk.ts';
-import { NewNotebook } from './NewNotebook.tsx';
 
 /** One of yours and one of the two of you, each with a place to write. Both can be renamed or deleted. */
 export const HEADINGS = ['Mine', 'Ours'];
@@ -39,7 +38,7 @@ export function AboutPage({ id }: { id: string }) {
   if (planned) return <Later key="day" load={() => import('./Planning.tsx')}>{({ AroundPlan }) => <AroundPlan day={planned} />}</Later>;
   if (id === GOALS) return <Later key="goals" load={() => import('../journal/Tracked.tsx')}>{({ Tracked }) => <Tracked />}</Later>;
   // The first notes need no notebook.
-  if (id === NOTES) return <NewNotebook />;
+  if (id === NOTES) return <Later key="notebook" quiet load={() => import('./NewNotebook.tsx')}>{({ NewNotebook }) => <NewNotebook />}</Later>;
   if (isCar(outline, id)) return <div className="keep"><button className="primary" onClick={() => ui.set({ fillUp: { car: id } })}><Fuel size={16} />Add a fill-up</button></div>;
   if (thisWeekIn(outline, id)) return <Later key="week" load={() => import('./Planning.tsx')}>{({ Planning }) => <Planning page={id} />}</Later>;
   if (cardColumn(outline, id)) return <div className="keep"><button className="primary" onClick={() => ui.set({ newCard: id })}><CreditCard size={16} />New card or account</button></div>;

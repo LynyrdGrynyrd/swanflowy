@@ -1,0 +1,14 @@
+.find-replace .scope { display: flex; gap: .25em; white-space: nowrap; font-size: .9375rem; color: var(--soft); }
+.find-replace .scope b { overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 550; }
+.find-replace > section label { margin-top: 8px; }
+.find-replace > section label:not(.case) { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 6px; }
+.find-replace textarea { width: 100%; padding: 8px 10px; background: var(--bg); border: 1px solid var(--faint); border-radius: 9px; resize: vertical; font: inherit; font-size: max(1rem, 16px); font-weight: normal; }
+.find-replace textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); outline: none; }
+.find-replace .case { width: fit-content; cursor: pointer; gap: 8px; }
+.find-replace .navigate { display: flex; align-items: center; justify-content: space-between; min-height: 36px; }
+.find-replace .navigate > div { display: flex; flex: none; }
+.find-replace mark { color: inherit; background: var(--select); text-decoration: underline; text-underline-offset: .12em; }
+@media (max-width: 440px) {
+  .find-replace > section label:not(.case) { grid-template-columns: 34% minmax(0, 1fr); font-size: .875rem; }
+  .find-replace .buttons button { padding-inline: 9px; }
+}
