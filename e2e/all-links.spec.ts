@@ -146,3 +146,19 @@ test('a long list loads in sections, filters beyond them and closes on sign-out'
   await expect(app.getByText('This device is signed out.')).toBeVisible();
   await expect(box).toHaveCount(0);
 });
+
+test('Links leaves Add a page within reach on a short phone', async ({ device }) => {
+  const phone = await device({ ...devices['Pixel 7'], viewport: { width: 320, height: 568 } });
+  await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
+  const add = phone.locator('aside').getByRole('button', { name: 'Add a page…' });
+  // A sticky footer can cover a button that is inside the viewport, even after Tab puts focus on it.
+  for (const button of [open(phone), add]) {
+    await expect(button).toBeInViewport({ ratio: 1 });
+    expect(await button.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })).toBe(true);
+  }
+  await add.tap();
+  await expect(phone.getByRole('dialog', { name: 'Add a page' })).toBeVisible();
+});
