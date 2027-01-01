@@ -26,10 +26,16 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
   in their menu, or `Ctrl+C`, keeps the levels, also in a document or a mail. What you cut with `Ctrl+X` and paste in the same
   browser stays the same bullet: links to it and mirrors of it still work
 - Select words and press `Ctrl+K` (⌘K on a Mac) to link them to a web address or another bullet. With no words selected,
-  the same keys open *Go to…*
+  the same keys open *Go to…*. On a phone, tap *Go to…* at the top of the page. Leave it empty to see recent
+  places. This device keeps up to eight IDs, skips the private page and clears them when you sign out
 - Type `[[` to find another bullet by name, even with a typo. With words selected, the list opens with those words
   filled in. Choose *New page* to make one in *Notes*. An opened bullet shows what links to it and what only mentions
-  its name. *Link* makes a link of that
+  its name. *Link* makes a link of that. Expand a source under *Linked from* to read its contents or check off
+  a to-do there. Ctrl-click a link (⌘-click on a Mac) to open it in a new tab
+- When you rename a bullet, links that still use its old title can follow the change. A label you chose yourself
+  stays as written. A private title stays out of links on less private pages
+- The editing row on a phone scrolls sideways. Tap `[[` to start a link or `#` to start a tag. *Undo* and *Redo*
+  are there too. If Undo changes something on a different page, tap *Show* to see it
 - In a bullet's menu, *Mirror to…* shows the same bullet in a second place, and *Show as board* shows what is in it as columns.
   A card says what comes next in it: its first open to-do
 - *Show as table* makes a row of each bullet in it. The bullets in a row are its other cells, and the first row is the header.
@@ -45,7 +51,10 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
   *Restore* replaces the words and note. *Keep both* leaves them alone and puts the old words and note inside the bullet.
   Dates in the copy are quoted so the reminder sounds only once. Both choices have *Undo*
 - Search as you type, also for words that are spread over a list and what is in it, and with a typo; `#tags` and `@people`,
-  `is:done`, `has:file` and more. *Keep this search* puts one that you need again in the menu, under a name of its own
+  `is:done`, `has:file` and more. Search suggests tags and people as you type. On a phone open *Search help* in
+  the menu. *Keep this search* puts one that you need again in the menu, under a name of its own
+- Try `yesterday`, `friday` or `dec 24` in *Go to…* or search to open that day in the journal. Search also shows
+  bullets dated that day alongside matching words. Put quotes around a phrase to look for the words alone
 - Paste from web pages and documents: lists stay nested, and links and headings stay. A table stays one,
   also from and to a spreadsheet. One column of a spreadsheet, pasted into a cell, goes over that cell and those below it.
   Paste `# One heading` or `- [ ] Call` into an empty bullet to make a heading or a to-do. `Ctrl+Shift+V` keeps the marks as text
@@ -172,6 +181,12 @@ change or remove the block. That leaves the to-do alone. If you added a note, fi
 line directly to keep them. Priorities on *Private* and *Newer versions* are never offered for this shortcut.
 
 ## Journal
+
+Choose *Day before* or *Day after* on a journal day. The foot of the page shows dated items. Expand *Done*
+to see what you finished on that day. A repeating to-do remembers only its most recent completion.
+
+An undated to-do you write on today's journal page appears on *Today*. It gets no date in your writing and
+won't be overdue tomorrow. It will still be under *Without a date* in *To-dos*.
 
 Open *Journal* and choose what to check in: that you did it, how many, how much, how it was (five faces), or an answer in
 words, with a goal if you like. From then on they are on the *Today* page, one tap each, with a place to write about the
@@ -344,7 +359,9 @@ Linkding 1.47.0.
 ## Calendars
 
 Enter the calendar address under *Settings → Other services → Calendars*. *Today* shows today’s appointments.
-*To-dos* shows them alongside tasks on their day, including the next four weeks. Nothing is written back.
+*To-dos* shows them alongside tasks on their day, including the next four weeks. Tap an appointment to start
+a journal entry for that day with the time and title filled in. You can edit it before you save. The entry has
+the same permissions as the rest of your journal. Nothing is written back to the calendar.
 Any address of a calendar in the iCal format
 (`.ics`) works, also one inside your network:
 
