@@ -106,8 +106,8 @@ aside section { margin-bottom: 12px; }
 aside section:first-child h2 { margin-top: 0; }
 aside h2 { margin: 16px 10px 4px; font-size: 13px; font-weight: 600; color: var(--soft); }
 aside .foot { position: sticky; bottom: calc(-12px - env(safe-area-inset-bottom)); margin: auto 0 calc(-12px - env(safe-area-inset-bottom)); padding: 14px 0 calc(12px + env(safe-area-inset-bottom)); display: grid; gap: 1px; background: var(--panel); }
-/* Very large text, or a phone on its side: there is no room for what is always there. */
-@media (max-height: 480px) {
+/* On a short phone the four pinned buttons would cover Links or Add a page. */
+@media (max-height: 480px), (pointer: coarse) and (max-height: 640px) {
   aside { scroll-padding-bottom: 0; }
   aside .foot { position: static; }
 }

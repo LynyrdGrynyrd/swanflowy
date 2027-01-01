@@ -1,0 +1,28 @@
+.veil:has(> .all-links) { bottom: var(--lift, 0px); overflow: auto; overscroll-behavior: contain; }
+.all-links { display: flex; flex-direction: column; width: min(600px, 100%); max-height: min(100%, 680px); overflow-wrap: anywhere; }
+.all-links > :not(.matches) { flex: none; }
+.all-links .heading { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 4px 18px; }
+.all-links h2 { font-size: 1.15rem; }
+.all-links [role=group] { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px; }
+.all-links [role=group] button { padding: 6px 12px; border-radius: 9px; font-weight: 550; }
+.all-links [aria-pressed=true] { background: var(--select); color: var(--accent); }
+.dialog.all-links > input { margin: 10px 18px 0; padding: 8px 12px; width: auto; min-width: 0; border: 1px solid var(--faint); border-radius: 9px; font-size: max(16px, 1rem); }
+.dialog.all-links > input:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.all-links .hint { padding: 8px 18px 12px; }
+.all-links .matches { overflow-y: auto; min-height: 100px; padding: 0 10px 10px; }
+.all-links ul { list-style: none; padding: 0; margin: 0; }
+.all-links li { border-top: 1px solid var(--line); padding-block: 4px; }
+.all-links :is(.source, .destination, .plain) { width: 100%; padding: 6px 8px; border-radius: 8px; text-align: left; outline-offset: -2px; }
+.all-links .destination { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.all-links .destination b { font-weight: 600; }
+.all-links .destination svg { flex: none; margin-left: auto; }
+.all-links :is(a, button).destination { color: var(--accent); }
+.all-links .source { display: flex; align-items: baseline; gap: 6px; color: var(--ink); font-size: 0.9375rem; }
+.all-links .source svg { flex: none; color: var(--soft); transform: translateY(2px); }
+.all-links small { color: var(--soft); font-size: 0.875rem; }
+.all-links .source small { display: block; }
+.all-links :is(a, button:not([aria-pressed=true])):hover { background: var(--hover); }
+@media (pointer: coarse) {
+  .veil:has(> .all-links) { padding: max(8px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom)); }
+  .all-links :is(a, button, input) { min-height: 44px; }
+}

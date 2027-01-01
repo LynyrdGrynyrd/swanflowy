@@ -36,6 +36,9 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
   filled in. Choose *New page* to make one in *Notes*. An opened bullet shows what links to it and what only mentions
   its name. *Link* makes a link of that. Expand a source under *Linked from* to read its contents or check off
   a to-do there. Ctrl-click a link (⌘-click on a Mac) to open it in a new tab
+- Choose *Links* in the menu to find a web link by its label, site or the bullet it’s in. Switch to *In this outline*
+  for links to bullets and searches. Choose the link to follow it or the line below it to open its source, even offline.
+  Private, Journal, Moments and Trash are left out
 - When you rename a bullet, links that still use its old title can follow the change. A label you chose yourself
   stays as written. Links to private pages, journal entries and moments keep their existing labels so an offline
   edit can’t copy a private title into another list
