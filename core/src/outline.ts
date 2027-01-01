@@ -1,5 +1,5 @@
 import { makeAgain, offers } from './again.ts';
-import { applyToRow, isLive, isOffer, mayNeedOriginal, newest, sameContent, waitsFor } from './apply.ts';
+import { applyToRow, forRecovery, isLive, isOffer, newest, sameContent, waitsFor, writes } from './apply.ts';
 import { isMadeAlike, isReplacement, isShared, lineId, newId } from './id.ts';
 import { renameLinks } from './mentions.ts';
 import { isMoments, momentDay } from './moments.ts';
@@ -903,6 +903,8 @@ export class Outline {
       }
       this.acked.clear();
     }
+    // A tab can be the first to pull the reply, then take over from the writer.
+    const foreign = [...this.pending.values()].some((p) => p.tab !== this.tab);
     for (const row of response.rows) {
       if (!this.was.has(row.id)) this.was.set(row.id, this.base.get(row.id));
       this.base.set(row.id, row);
@@ -910,11 +912,13 @@ export class Outline {
       touched.add(row.id);
       // Keep the original of a purged or revived bullet for makeAgain, even
       // after a restart. Unrelated rows remain available for offline editing.
-      const before = this.was.get(row.id);
-      if (response.more && this.pending.size && mayNeedOriginal(before, row) && (row.purged || this.pendingById.has(row.id))) {
-        (this.checkpoint ??= { cursor: from, rows: new Map() }).rows.set(row.id, before);
+      if ((response.more || foreign) && this.pending.size) {
+        const before = forRecovery(this.was.get(row.id), row);
+        if (before && (row.purged || [...(this.pendingById.get(row.id) ?? [])].some((id) => writes(this.pending.get(id)!.op)))) {
+          (this.checkpoint ??= { cursor: from, rows: new Map() }).rows.set(row.id, before);
+        }
       }
-      if (!this.checkpoint?.rows.has(row.id)) change.putRows.push(row);
+      change.putRows.push(this.checkpoint?.rows.get(row.id) ?? row);
     }
     if (!response.more) {
       // The server deletes nothing for good that changed after this device last looked. If nobody wrote in it, it can go now.
@@ -925,11 +929,14 @@ export class Outline {
       const mayHaveArrived = ({ op }: Op) => this.inFlight.has(op) && this.pending.get(op)?.tab === this.tab && !this.confirmedElsewhere.has(op);
       const recovery = makeAgain(this.base, this.was, sent.filter((op) => !undone.includes(op)), waiting, mayHaveArrived);
       const first = [...once, ...recovery.first];
-      if (this.checkpoint) {
-        for (const id of this.checkpoint.rows.keys()) change.putRows.push(this.base.get(id)!);
-        this.checkpoint = undefined;
-      }
       this.was.clear();
+      if (this.checkpoint) {
+        for (const [id, before] of this.checkpoint.rows) {
+          if (foreign) this.was.set(id, before);
+          else change.putRows.push(this.base.get(id)!);
+        }
+        if (!foreign) this.checkpoint = undefined;
+      }
       this.unseen.clear();
       if (first.length) this.putFirst(first, change, recovery.retry);
       for (const { id } of first) touched.add(id);
@@ -1133,6 +1140,14 @@ export class Outline {
    */
   closePending(): void {
     for (const [id, { tab }] of this.pending) if (tab === this.tab && !this.refused.has(id)) this.inFlight.add(id);
+  }
+
+  /** A closed writer may have saved an edit without telling this tab. */
+  rememberOriginals(rows: Node[]) {
+    for (const before of rows) {
+      const row = this.base.get(before.id);
+      if (row && forRecovery(before, row) && (row.purged || this.pendingById.has(row.id))) this.was.set(row.id, before);
+    }
   }
 
   /** Take over unsent edits of tabs that were closed. They are frozen: they may already have been sent. */

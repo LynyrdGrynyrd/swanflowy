@@ -432,8 +432,11 @@ export function waitsFor(op: Op, missing: Set<string>, refused = false): boolean
 export const isLive = (row: Node | undefined): row is Node => row !== undefined && !row.purged;
 
 /** A purge can leave a stub, or just the words of the edit that brought it back. */
-export function mayNeedOriginal(before: Node | undefined, row: Node): before is Node {
-  return isLive(before) && !!(row.purged || (row.deleted === null && (row.st.deleted ?? 0) > (before.st.deleted ?? 0)));
+export function forRecovery(before: Node | undefined, row: Node): Node | undefined {
+  if (!isLive(before) || (!row.purged && (row.st.deleted ?? 0) <= (before.st.deleted ?? 0))) return;
+  // Keep the new position. Its old parent may now be a child of this row.
+  if ((row.st.move ?? 0) <= (before.st.move ?? 0)) return before;
+  return { ...before, parent: row.parent, order: row.order, st: { ...before.st, move: row.st.move } };
 }
 
 export function isInTrash(store: Pick<Store, 'get'>, id: string): boolean {

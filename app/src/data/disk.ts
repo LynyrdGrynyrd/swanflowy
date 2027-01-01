@@ -1,5 +1,5 @@
 import { openDB, unwrap, wrap, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
-import { DAY, mayNeedOriginal, newId, type Change, type Node, type Pending, type Snapshot } from '@swanflowy/core';
+import { DAY, forRecovery, newId, writes, type Change, type Node, type Pending, type Snapshot } from '@swanflowy/core';
 import { forget, forgetAll, leave, left } from './left.ts';
 
 export interface StoredBlob {
@@ -43,20 +43,20 @@ async function writeBatch(db: IDBPDatabase<Schema>, write: (tx: Write) => void |
 /** Another tab can finish a pull before the writer finishes its own. The journal
  * sees even edits whose tab message has not arrived. Keep the originals it needs. */
 async function originals(tx: Write, rows: Node[], saved: number) {
-  const candidates = rows.filter((row) => row.purged || (row.deleted === null && row.st.deleted));
+  const candidates = rows.filter((row) => row.purged || row.st.deleted);
   if (!candidates.length || await tx.objectStore('ops').count() <= saved) return;
   const kept = new Map<string, Node>();
   const revived: string[] = [];
   const nodes = tx.objectStore('nodes');
   await Promise.all(candidates.map(async (row) => {
-    const before = await nodes.get(row.id);
-    if (!mayNeedOriginal(before, row)) return;
+    const before = forRecovery(await nodes.get(row.id), row);
+    if (!before) return;
     kept.set(row.id, before);
     if (!row.purged) revived.push(row.id);
   }));
   // A restored row with no local edits is already complete. Do not put it back in Trash on restart.
   if (revived.length) {
-    const edited = new Set((await tx.objectStore('ops').getAll()).map(({ op }) => op.id));
+    const edited = new Set((await tx.objectStore('ops').getAll()).filter(({ op }) => writes(op)).map(({ op }) => op.id));
     for (const id of revived) if (!edited.has(id)) kept.delete(id);
   }
   return kept.size ? kept : undefined;
@@ -148,6 +148,14 @@ export class Disk {
   /** Also of those that a page left behind. */
   async journalKeys(): Promise<string[]> {
     return [...await (await this.connect()).getAllKeys('ops'), ...left().map((p) => p.op.op)];
+  }
+
+  /** Only a lagging cursor can have originals this tab has already passed. */
+  async beforeHandover(cursor: number, epoch: string | null): Promise<Node[]> {
+    const tx = (await this.connect()).transaction(['nodes', 'meta']);
+    const meta = tx.objectStore('meta');
+    if (await meta.get('epoch') !== epoch || Number(await meta.get('cursor')) >= cursor) return [];
+    return tx.objectStore('nodes').getAll();
   }
 
   async load(): Promise<Snapshot> {
@@ -313,9 +321,9 @@ export class Disk {
     const store = unwrap(nodes);
     if (check) {
       await Promise.all(change.putRows.map(async (row) => {
-        if (!kept?.has(row.id) && ((await nodes.get(row.id))?.seq ?? 0) <= row.seq) store.put(row);
+        if (((await nodes.get(row.id))?.seq ?? 0) <= row.seq) store.put(kept?.get(row.id) ?? row);
       }));
-    } else for (const row of change.putRows) if (!kept?.has(row.id)) store.put(row);
+    } else for (const row of change.putRows) store.put(kept?.get(row.id) ?? row);
     unwrap(meta).put(gap || kept ? stored : check ? Math.max(stored, cursor) : cursor, 'cursor');
     unwrap(meta).put(epoch, 'epoch');
   }

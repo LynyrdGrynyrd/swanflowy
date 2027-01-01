@@ -24,7 +24,7 @@ function journal(app: Page) {
   }));
 }
 
-test('a second tab keeps the original note on disk until the writer can recover it', async ({ app, server }) => {
+for (const how of ['restart', 'take over', 'missed message']) test(`a second tab keeps the original note after the writer closes (${how})`, async ({ app, server }) => {
   await write(app, 'Trip');
   await synced(app);
   const other = new Outline();
@@ -33,7 +33,21 @@ test('a second tab keeps the original note on disk until the writer can recover 
   other.run([{ t: 'text', id, f: 'note', base: '', v: 'Gate 5' }]);
   await exchange(other, app, server);
   await expectOutline(app, 'Trip | Gate 5');
-  // Only this tab loses its connection. The server still receives its queued edit below.
+  const context = app.context();
+  const tab = await context.newPage();
+  if (how === 'missed message') {
+    await tab.goto(app.url());
+    await expectOutline(tab, 'Trip | Gate 5');
+    await tab.evaluate(() => {
+      const fetch = window.fetch;
+      window.fetch = () => Promise.reject(new TypeError('No connection'));
+      addEventListener('reconnect', () => { window.fetch = fetch; dispatchEvent(new Event('online')); });
+      dispatchEvent(new Event('online'));
+    });
+    await expect(tab.locator('.sync')).toHaveClass(/offline/);
+    await app.evaluate(() => { BroadcastChannel.prototype.postMessage = () => {}; });
+  }
+  // The server still receives the writer's queued edit below.
   await app.evaluate(() => { window.fetch = () => Promise.reject(new TypeError('No connection')); });
   await caretIn(app, 'Trip');
   await app.keyboard.insertText(' to France');
@@ -46,14 +60,16 @@ test('a second tab keeps the original note on disk until the writer can recover 
   const reply = await app.request.post(server.url + '/api/sync', { data: { epoch, cursor, ops }, headers: { 'x-swanflowy': '1' } });
   expect((await reply.json()).rows).toMatchObject([{ id, text: 'Trip to France', note: '' }]);
 
-  const context = app.context();
-  const tab = await context.newPage();
-  await tab.goto(app.url());
+  if (how === 'missed message') await tab.evaluate(() => dispatchEvent(new Event('reconnect')));
+  else await tab.goto(app.url());
   await expectOutline(tab, 'Trip to France');
-  await tab.close();
+  expect(await journal(tab)).toHaveLength(1);
+  const keep = how !== 'restart';
+  if (!keep) await tab.close();
   await app.close();
-  const fresh = await context.newPage();
-  await fresh.goto(server.url + '/#/');
+  const fresh = keep ? tab : await context.newPage();
+  if (keep) await tab.evaluate(() => dispatchEvent(new Event('online')));
+  else await fresh.goto(server.url + '/#/');
   await synced(fresh);
   await expectOutline(fresh, 'Trip to France | Gate 5');
   await exchange(other, fresh, server);
