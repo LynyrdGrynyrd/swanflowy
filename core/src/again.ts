@@ -1,5 +1,5 @@
 import { applyToRow, isLive, newest, sameContent, writes } from './apply.ts';
-import { isMadeAlike, newId } from './id.ts';
+import { isMadeAlike, isReplacement, newId } from './id.ts';
 import { ROOT, type CreateOp, type MoveOp, type Node, type Op } from './types.ts';
 
 type Rows = ReadonlyMap<string, Node | undefined>;
@@ -30,8 +30,21 @@ export function makeAgain(rows: Rows, was: Rows, sent: Op[], waiting: Op[], mayH
   if (!sent.length && !waiting.length) return { first: [], retry };
   const [sentTo, waitingFor] = [sent, waiting].map((ops) => groupBy(ops, (op) => op.id)) as [Map<string, Op[]>, Map<string, Op[]>];
   const edited = (row: Node | undefined, ops: Op[] = []) => ops.reduce(applyToRow, row);
+  // A page saved before a restart can already contain our new child, where the
+  // server put it. A shared id or a later move makes that placement ambiguous.
+  function savedCreate(op: CreateOp) {
+    const [before, child] = [was.get(op.id), rows.get(op.id)];
+    return !op.again && isLive(before) && before.created === op.node.created && isLive(child) && !child.st.move &&
+      !isMadeAlike(op.id) && !isReplacement(op.id);
+  }
   // How a bullet would be if the other devices had done nothing, and how it is.
-  const asSent = (id: string) => edited(was.has(id) ? was.get(id) : rows.get(id), sentTo.get(id));
+  const asSent = (id: string) => {
+    const ops = sentTo.get(id);
+    const first = ops?.[0];
+    let before = was.has(id) ? was.get(id) : rows.get(id);
+    if (before && first?.t === 'create' && savedCreate(first)) before = { ...before, parent: first.node.parent, order: first.node.order };
+    return edited(before, ops);
+  };
   const asMine = (id: string) => edited(asSent(id), waitingFor.get(id));
   const asIs = (id: string) => edited(find(id) ?? rows.get(id), waitingFor.get(id));
   const isShown = (id: string, repaired?: ReadonlyMap<string, string>) => {
@@ -84,7 +97,7 @@ export function makeAgain(rows: Rows, was: Rows, sent: Op[], waiting: Op[], mayH
   function placeBeforeWriting(parent: string) {
     for (const op of sent) {
       if (op.id === parent && writes(op)) break;
-      if (op.t !== 'create' || op.again || op.node.parent !== parent || was.get(op.id)) continue;
+      if (op.t !== 'create' || op.again || op.node.parent !== parent || (was.get(op.id) && !savedCreate(op))) continue;
       const child = rows.get(op.id);
       if (isLive(child) && !child.st.move) return child.parent;
     }
