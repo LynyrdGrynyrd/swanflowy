@@ -1,0 +1,9 @@
+.linked .results .branch { display: block; }
+.linked .source { display: flex; align-items: center; gap: 4px; }
+.linked .source .check { display: grid; width: var(--box); margin: 0 4px; padding: 0; border-radius: 6px; }
+.linked .source .expand { flex: none; width: 40px; height: 40px; }
+.linked .source svg { margin: 0; }
+.linked .expand[aria-expanded='true'] svg { transform: rotate(90deg); }
+.linked .inside { margin-left: min(5%, var(--indent)); padding-left: 6px; border-left: 1px solid var(--line); }
+.linked .inside p { padding-block: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.linked .source span { white-space: normal; overflow-wrap: anywhere; }

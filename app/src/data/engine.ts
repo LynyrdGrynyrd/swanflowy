@@ -87,6 +87,15 @@ export async function saveImport(entries: Iterable<Pending>, signal: AbortSignal
 
 /** `onEdit` is called for what is edited in this tab, and not for what comes from elsewhere. */
 export async function openEngine(onEdit: () => void): Promise<void> {
+  // The outline and the to-do sheet both keep each keystroke. Wait for a pause before updating links.
+  let timer: ReturnType<typeof setTimeout>;
+  const finish = () => { clearTimeout(timer); outline.finishRename(); };
+  document.addEventListener('input', (e) => {
+    clearTimeout(timer);
+    if (!(e instanceof InputEvent && e.isComposing)) timer = setTimeout(finish, 1000);
+  });
+  document.addEventListener('focusout', finish);
+  addEventListener('pagehide', finish);
   disk = await Disk.open();
   localDrafts = new Drafts(disk, outline.tab);
   disk.onError = (error) => {

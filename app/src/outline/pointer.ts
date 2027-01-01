@@ -18,6 +18,7 @@ export function attachPointer({ root, on, signal }: Area) {
     const target = e.target as Element;
     const row = rowAt(target);
     if (!row) return;
+    if ((e.ctrlKey || e.metaKey) && target.closest('[data-href]')) return e.preventDefault();
     const spot = spotOf(target);
     // A mouse can take a card anywhere, unless its text is being edited.
     const card = e.pointerType === 'mouse' && !e.shiftKey && target.closest('.card') && !target.closest('button') && document.activeElement !== spot?.el;
@@ -138,7 +139,7 @@ export function attachPointer({ root, on, signal }: Area) {
     const tag = target.closest<HTMLElement>('[data-tag]');
     const date = target.closest<HTMLElement>('[data-date]');
     if (link) {
-      openLink(link.dataset.href!);
+      openLink(link.dataset.href!, false, e.ctrlKey || e.metaKey);
     } else if (tag) setQuery(`${tag.dataset.tag} `);
     else if (date) {
       const range = document.createRange();

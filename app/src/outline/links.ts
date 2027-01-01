@@ -32,10 +32,11 @@ export function linkPicker({ el, row, field }: Spot): PickerRequest | false | un
 }
 
 /** With `write`, the caret goes along to another bullet. */
-export function openLink(href: string, write = false) {
+export function openLink(href: string, write = false, newTab = false) {
   const id = linkedId(href);
   if (id && (!outline.get(id) || outline.isDeleted(id))) toast('That bullet has been deleted');
   else if (id || isSearch(href)) {
+    if (newTab) return void window.open(href, '_blank', 'noopener');
     go(href);
     if (id && write) focusLater({ id: TITLE, key: TITLE, at: 'end' });
   } else if (!/^(https?:|mailto:|tel:)/i.test(href)) toast('Only web, mail and phone links can be opened');

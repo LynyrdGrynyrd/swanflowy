@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, SquareCheck } from 'lucide-react';
-import { canMove, isDay, isMoments, isPage, layout, linkMention, mentioning, moveTo, nodeLink, NOTES, openList, OWN, parseQuery, respelling, ROOT, searching, titleOf, YEARLY, type Node, type Query, type Row, type SearchResult, type Steps } from '@swanflowy/core';
-import { dayNamed, linkProps, reveal, searchIn } from '../address.ts';
+import { canMove, isDay, isMadeAlike, isMoments, isPage, layout, moveTo, nodeLink, NOTES, openList, OWN, parseQuery, respelling, ROOT, searching, titleOf, YEARLY, type Query, type Row, type SearchResult, type Steps } from '@swanflowy/core';
+import { dayNamed, linkProps, searchIn } from '../address.ts';
 import { useHasContacts } from '../appointments.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
@@ -19,10 +19,9 @@ import { addChild, showAs, undo } from './actions.ts';
 import { Board } from './Board.tsx';
 import { endIn, setCaret } from './caret.ts';
 import { attachEditor } from './editor.ts';
-import { Fold } from './Fold.tsx';
 import { markWords } from './highlight.ts';
 import { arrive } from './motion.ts';
-import { labelOf, nameOf, pathOf } from './names.ts';
+import { labelOf, nameOf } from './names.ts';
 import { Check, Files, More, RowView, Texts, useNode } from './RowView.tsx';
 import { editableOf } from './spot.ts';
 import { Table } from './Table.tsx';
@@ -318,39 +317,12 @@ const Hints = () => {
   );
 };
 
-/** The bullets that point to the opened one, and those that only say its name. */
 function LinkedFrom({ id }: { id: string }) {
   const version = useOutlineVersion();
-  const person = isMoments(outline, id);
-  const [mentions, setMentions] = useState<Node[]>([]);
-  const name = outline.get(id)?.text;
-  // It looks at every bullet, so opening one does not wait for it, and neither does writing its name.
-  useEffect(() => {
-    let stop: (() => void) | undefined;
-    const timer = setTimeout(() => { stop = inPieces(mentioning(outline, id), setMentions); }, 300);
-    return () => { clearTimeout(timer); stop?.(); };
-  }, [id, name, person ? version : 0]);
   const linked = outline.linkedFrom(id);
-  // One that was changed since then may say something else, or have its link.
-  const mentioned = mentions.filter((n) => (outline.get(n.id) === n && !outline.isDeleted(n.id)) || linkMention(outline, n, id).length);
-  const list = (found: Node[], canLink = false) => () => (
-    <div className="results">
-      {found.map((n) => (
-        <div key={n.id}>
-          <button onClick={() => reveal(n.id)}><span className={n.done !== null ? 'struck' : ''}>{nameOf(n.id)}</span><small>{pathOf(n.id)}</small></button>
-          {canLink && (!person || linkMention(outline, n, id).length > 0) && (
-            <button className="link-it" aria-label={`Link ${nameOf(n.id)}`} onClick={() => { run(linkMention(outline, n, id)); say('Linked'); }}>Link</button>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-  return (
-    <>
-      {linked.length > 0 && <Fold title="Linked from" className="linked" unfolded={linked.length <= 5}>{list(linked)}</Fold>}
-      {mentioned.length > 0 && <Fold title="Mentioned, without a link" className="linked" unfolded={person && mentioned.length <= 5}>{list(mentioned, true)}</Fold>}
-    </>
-  );
+  // Fixed names, such as Notes and Today, never count as mentions.
+  if (!linked.length && isMadeAlike(id) && !isMoments(outline, id)) return null;
+  return <Later quiet load={() => import('./LinkedFrom.tsx')}>{({ References }) => <References id={id} linked={linked} version={version} />}</Later>;
 }
 
 // Old apps can still write here. Never move these on load, on sync or after Undo.
