@@ -32,11 +32,11 @@ const PATTERN = new RegExp(
   [
     '(?<code>`[^`]+`)',
     String.raw`(?<link>\[[^\[\]]+\]\([^\s()]*(?:\([^\s()]*\)[^\s()]*)*\))`,
-    String.raw`(?<url>https?://[^\s<>"]*[^\s<>".,;:!?'()\[\]*~=])`,
+    String.raw`(?<url>[hH][tT][tT][pP][sS]?://[^\s<>"]*[^\s<>".,;:!?'()\[\]*~=])`,
     String.raw`(?<open>\*\*(?=\S)|~~(?=\S)|==(?=[^\s=]))`,
     String.raw`(?<i>\*(?=[^\s*])(?:[^*]*[^\s*])?\*)`,
     `(?<![\\p{L}\\p{N}_@/&])(?<date>${DATE})`,
-    String.raw`(?<![\p{L}\p{N}_#/&])(?<tag>#[\p{L}\p{N}_][\p{L}\p{N}_:-]*(?:(?<=:\d+)\.\d+)?)`,
+    String.raw`(?<![\p{L}\p{M}\p{N}_#/&])(?<tag>#[\p{L}\p{N}_][\p{L}\p{M}\p{N}_:-]*(?:(?<=:\d+)\.\d+)?)`,
     String.raw`(?<![\p{L}\p{N}_@/&.])(?<mention>@[\p{L}_][\p{L}\p{N}_:-]*)`,
   ].join('|'),
   'gu',

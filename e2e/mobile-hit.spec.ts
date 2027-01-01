@@ -82,6 +82,14 @@ test('an empty Today leads to Notes and the other tools without a swipe', async 
   await back.tap();
   await expect(next).toBeVisible();
   await expect(bar.getByRole('button', { name: 'Indent', exact: true })).toBeInViewport({ ratio: 1 });
+
+  // A swipe needs the scroll event. A tap must update its label even when that event is still waiting.
+  await bar.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+  await expect(back).toBeVisible();
+  await bar.evaluate((el) => el.addEventListener('scroll', (e) => e.stopImmediatePropagation(), { capture: true, once: true }));
+  await back.tap();
+  await expect(next).toBeVisible();
+  await expect(bar.getByRole('button', { name: 'Indent', exact: true })).toBeInViewport({ ratio: 1 });
 });
 
 test('the phone menu uses a valid dialog host and hands focus back to Menu', async ({ device }) => {

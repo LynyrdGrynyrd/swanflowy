@@ -287,9 +287,10 @@ const openMenu = (key: string) => {
 function NextTools() {
   const ref = useRef<HTMLButtonElement>(null);
   const [last, setLast] = useState(false);
+  const readPosition = (bar: HTMLElement) => setLast(bar.scrollLeft + bar.clientWidth >= bar.scrollWidth - 1);
   useEffect(() => {
     const bar = ref.current!.parentElement!;
-    const update = () => setLast(bar.scrollLeft + bar.clientWidth >= bar.scrollWidth - 1);
+    const update = () => readPosition(bar);
     const observer = new ResizeObserver(update);
     observer.observe(bar);
     bar.addEventListener('scroll', update);
@@ -304,6 +305,8 @@ function NextTools() {
     const width = button.offsetWidth;
     const room = button.getBoundingClientRect().left - bar.getBoundingClientRect().left;
     bar.scrollLeft = last ? 0 : bar.scrollLeft + Math.max(1, Math.floor(room / width)) * width;
+    // A tap can reach the end a frame before the scroll event updates the button.
+    readPosition(bar);
   };
   return (
     <button ref={ref} className="slide" aria-label={last ? 'First tools' : 'Next tools'} onClick={advance}>

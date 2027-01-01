@@ -61,6 +61,12 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
 - Search as you type, also for words that are spread over a list and what is in it, and with a typo; `#tags` and `@people`,
   `is:done`, `has:file` and more. Search suggests tags and people as you type. On a phone open *Search help* in
   the menu. *Keep this search* puts one that you need again in the menu, under a name of its own
+- Search for one tag, such as `#train`, and choose *Rename tag…*. Pick a spelling and a list, then type the new tag.
+  Check the changes and uncheck any titles or notes to leave alone. Each checked field changes every exact match,
+  including those in completed bullets. A mirror changes with its original. If the new tag is already in use, confirm the merge.
+  *Undo* takes back the whole rename on this device. Other devices can receive large changes in parts.
+  *Whole outline* leaves out Private, Journal, Moments, Newer versions and Trash. To work in a hidden list, start there and choose
+  *Only in*. Code, links, check-ins and tags with values such as `#sleep:7.5` stay as written
 - Try `yesterday`, `friday` or `dec 24` in *Go to…* or search to open that day in the journal. Search also shows
   bullets dated that day alongside matching words. Put quotes around a phrase to look for the words alone
 - Paste from web pages and documents: lists stay nested, and links and headings stay. A table stays one,
