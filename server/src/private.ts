@@ -34,6 +34,8 @@ export function without(o: Outline, pages: readonly string[]): Outline {
     hasPending: refuse,
     pendingReminders: refuse,
     runImport: refuse,
+    // A pending title edit and its backlinks belong to the editor's whole undo history.
+    finishRename: refuse,
     isPreview: refuse,
     purgedAt: refuse,
   } satisfies Partial<Outline>;
