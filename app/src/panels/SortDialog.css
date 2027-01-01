@@ -1,0 +1,8 @@
+.sort-list > section p { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.sort-list .chips { margin-top: 10px; }
+.sort-list .chips button { min-width: 64px; justify-content: center; font-size: 1rem; }
+.sort-list ol { padding-left: 2em; font-variant-numeric: tabular-nums; }
+.sort-list li { padding: 8px 0 8px 4px; border-top: 1px solid var(--line); }
+.sort-list li::marker { color: var(--soft); }
+.sort-list li div { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; }
+.sort-list li small { white-space: nowrap; }

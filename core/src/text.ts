@@ -1,4 +1,4 @@
-import { DAY, describeDate, describeRepeat, formatDate, hasTime, parseDate, REPEAT, splitDue } from './dates.ts';
+import { DAY, describeDate, describeRepeat, formatDate, hasTime, joinDue, parseDate, REPEAT, splitDue } from './dates.ts';
 import { ROOT } from './types.ts';
 
 /** Compare words regardless of accents, capitals and curly quotes. */
@@ -249,6 +249,10 @@ export function describeDue(due: string, now = new Date(), locale?: string): str
   const { date, repeat } = splitDue(due);
   return describeDate(date, now, locale) + (repeat ? `, ${describeRepeat(repeat)}` : '');
 }
+
+/** As displayed, including link labels and dates, without formatting marks. */
+export const inWords = (text: string) =>
+  parseInline(text).map((s) => (s.syntax ? '' : s.date ? describeDue(joinDue(s.date, s.repeat ?? null)) : s.text)).join('');
 
 /** The text of a bullet has no line breaks, unless it is code. */
 export const oneLine = (text: string) => text.replace(/\s+/g, (space) => (space.includes('\n') ? ' ' : space));

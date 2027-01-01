@@ -95,6 +95,15 @@ unless you choose *Only in Notes* or limit it to another list.
   their usual order. Choose *Done* to save the order on this device, or *Reset order* and *Done* to start over.
 - In the menu next to a page title, *Hide completed* or *Show completed* applies to every list on this device.
   The shortcut is `Ctrl+Shift+O` (⌘⇧O on a Mac).
+- Open a bullet with two or more children and choose *Sort this list…* in the menu. Pick *A–Z* or *Z–A* and
+  review the order before pressing *Sort*. Only the first level changes. Each bullet keeps its sublist.
+  Numbers sort naturally, so *Train 2* comes before *Train 10*. Equal titles keep their order and blanks come last.
+  A mirror sorts by the title it shows. Its original stays where it is.
+- Sorting happens once, using the language of this device. Other devices receive the chosen positions.
+  *Undo* reverses the sort in one step. If a bullet has since moved or been deleted, Undo and Redo skip it.
+  Large lists may reach other devices in parts.
+- Clear a search and show completed bullets before sorting. Sorting is unavailable on built-in pages, in tables
+  and boards, and in lists that follow a fixed order.
 - Under *Settings → Appearance*, choose *Light*, *Dark* or *Like the device*.
 
 ## To-dos

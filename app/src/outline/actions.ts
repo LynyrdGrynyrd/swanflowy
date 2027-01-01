@@ -467,7 +467,11 @@ export function redo() {
 }
 function restoreFocus(result: ReturnType<typeof outline.undo>, what: string) {
   if (!result) return;
-  const { change } = result;
+  const { change, skipped } = result;
+  if (skipped) {
+    const reason = skipped + (skipped === 1 ? ' bullet was' : ' bullets were') + ' moved or deleted.';
+    return toast((change ? what + ' where possible. ' : 'Sort left unchanged. ') + reason);
+  }
   const focus = result.focus as FocusTarget | null;
   const { page, root, editing } = ui.get();
   const here = (id: string) => id === root || live.layout.byKey.has(id) || (focus?.key && live.layout.byKey.get(focus.key)?.cid === id);

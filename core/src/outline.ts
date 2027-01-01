@@ -36,6 +36,8 @@ export interface Snapshot {
 }
 
 interface UndoEntry {
+  /** Where a sort left each bullet. Never sent to another device. */
+  positions?: Map<string, Pick<Node, 'parent' | 'order'>>;
   group?: symbol;
   generated?: Map<string, Node>;
   drafts: Draft[];
@@ -390,9 +392,10 @@ export class Outline {
    * Apply edits. They show at once, are queued for the server, and form a
    * single undo step. `typing` joins consecutive keystrokes into one step.
    * `focus` is where the caret was, if that is not where it is now.
+   * `guardMoves` skips bullets moved or deleted since a sort when replaying its history.
    * Returns the edits that would undo them.
    */
-  run(drafts: Draft[], options: { undo?: boolean; typing?: boolean; focus?: unknown } = {}): Draft[] {
+  run(drafts: Draft[], options: { undo?: boolean; typing?: boolean; focus?: unknown; guardMoves?: boolean } = {}): Draft[] {
     if (!drafts.length) return [];
     const first = drafts[0]!;
     const writing = this.renaming?.typing;
@@ -402,7 +405,7 @@ export class Outline {
     const undeletes = (d: Draft) => d.t === 'set' && d.f === 'deleted' && d.v === null;
     const inverse = this.perform(drafts.some(undeletes) ? drafts.flatMap((d) => undeletes(d) ? this.returning(d) : d) : drafts);
     if (options.undo !== false && inverse.length) {
-      this.remember(drafts, inverse, options.typing, options.focus);
+      this.remember(drafts, inverse, options.typing, options.focus, options.guardMoves);
       if (title && this.tagged.size) {
         this.renaming = this.undoStack.at(-1);
         if (!options.typing) this.finishRename();
@@ -522,7 +525,17 @@ export class Outline {
     try { return act(); } finally { this.group = undefined; }
   }
 
-  private remember(drafts: Draft[], inverse: Draft[], isTyping = false, focus: unknown = null) {
+  private positions(inverse: Draft[]) {
+    const positions = new Map<string, Pick<Node, 'parent' | 'order'>>();
+    for (const d of inverse) {
+      if (d.t !== 'move') continue;
+      const { parent, order } = this.get(d.id)!;
+      positions.set(d.id, { parent, order });
+    }
+    return positions;
+  }
+
+  private remember(drafts: Draft[], inverse: Draft[], isTyping = false, focus: unknown = null, guardMoves = false) {
     this.redoStack = [];
     const now = this.now();
     const first = drafts[0]!;
@@ -563,7 +576,8 @@ export class Outline {
       }
       return;
     }
-    this.undoStack.push({ drafts: inverse, focus: focus ?? this.focusProbe(), typing, generated, group });
+    const positions = guardMoves ? this.positions(inverse) : undefined;
+    this.undoStack.push({ drafts: inverse, focus: focus ?? this.focusProbe(), typing, generated, group, positions });
     if (this.undoStack.length > 500) this.undoStack.shift();
   }
 
@@ -588,7 +602,17 @@ export class Outline {
     const entry = from.pop();
     if (!entry) return undefined;
     const focus = this.focusProbe();
+    let skipped = 0;
     const drafts = entry.drafts.flatMap((draft) => {
+      // A later move takes precedence. Moving a child of a trashed list could even restore the list.
+      const expected = entry.positions?.get(draft.id);
+      if (expected) {
+        const now = this.get(draft.id);
+        if (!now || now.parent !== expected.parent || now.order !== expected.order || this.isDeleted(draft.id)) {
+          skipped++;
+          return [];
+        }
+      }
       const original = entry.generated?.get(draft.id);
       if (original && draft.t === 'set' && draft.f === 'deleted' && draft.v !== null) {
         const row = this.get(draft.id);
@@ -596,12 +620,15 @@ export class Outline {
       }
       return this.returning(draft);
     });
-    const inverse = this.perform(drafts);
-    to.push({ drafts: inverse, focus, generated: entry.generated });
+    const inverse = drafts.length ? this.perform(drafts) : [];
+    if (!entry.positions || inverse.length) {
+      const positions = entry.positions && this.positions(inverse);
+      to.push({ drafts: inverse, focus, generated: entry.generated, positions });
+    }
     // Only edits that took effect have an inverse. Keep the stack itself private.
     // Replaying the entry reverses its order. Keep Show on the original edit both ways.
     const change = inverse.at(from === this.redoStack ? 0 : -1);
-    return { focus: entry.focus, change: change && { id: change.id, kind: change.t === 'set' ? change.f : change.t } };
+    return { focus: entry.focus, skipped, change: change && { id: change.id, kind: change.t === 'set' ? change.f : change.t } };
   }
 
   /** A move or deletion may have left a tie before an insertion separated the remaining siblings. */
@@ -1229,6 +1256,15 @@ export class Outline {
     const next = row?.purged ? undefined : row;
     const prev = this.view.get(id);
     if (prev === next) return false;
+    const listedBefore = prev?.deleted === null ? prev : undefined;
+    const listedNow = next?.deleted === null ? next : undefined;
+    const moved = listedBefore?.parent !== listedNow?.parent || listedBefore?.order !== listedNow?.order;
+    // While the old key is still in the view, binary search finds the row even in a tie.
+    if (moved && listedBefore) {
+      const list = this.kids.get(listedBefore.parent)!;
+      list.splice(this.place(list, listedBefore), 1);
+      if (!list.length) this.kids.delete(listedBefore.parent);
+    }
     if (next) this.view.set(id, next);
     else this.view.delete(id);
     if (next && isMarked(next)) this.marked.add(id);
@@ -1248,19 +1284,10 @@ export class Outline {
     if (!treeChanged) return true;
     this.treeVersion++;
 
-    const listedBefore = prev?.deleted === null ? prev : undefined;
-    const listedNow = next?.deleted === null ? next : undefined;
-    if (listedBefore?.parent !== listedNow?.parent || listedBefore?.order !== listedNow?.order) {
-      if (listedBefore) {
-        const list = this.kids.get(listedBefore.parent)!;
-        list.splice(list.indexOf(id), 1);
-        if (!list.length) this.kids.delete(listedBefore.parent);
-      }
-      if (listedNow) {
-        let list = this.kids.get(listedNow.parent);
-        if (!list) this.kids.set(listedNow.parent, (list = []));
-        list.splice(this.place(list, listedNow), 0, id);
-      }
+    if (moved && listedNow) {
+      let list = this.kids.get(listedNow.parent);
+      if (!list) this.kids.set(listedNow.parent, (list = []));
+      list.splice(this.place(list, listedNow), 0, id);
     }
     if (next && next.deleted !== null) this.deletedIds.add(id);
     else this.deletedIds.delete(id);

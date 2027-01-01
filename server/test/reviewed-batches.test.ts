@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { insertTrees, link, nodeLink, Outline, readOp, ROOT, type Draft, type SyncRequest } from '@swanflowy/core';
-import { makeBackup, restoreBackup } from '../src/backups.ts';
+import { insertTrees, link, moveTo, nodeLink, Outline, readOp, ROOT, type Draft, type SyncRequest } from '@swanflowy/core';
+import { checkSnapshot, makeBackup, restoreBackup } from '../src/backups.ts';
 import { Database } from '../src/db.ts';
 
 let dir: string;
@@ -64,27 +65,9 @@ function rename(outline: Outline, ids: string[]) {
   outline.oneUndo(() => outline.run(drafts), Symbol());
 }
 
-it('resumes a rename after a lost reply and a restart on either side of a page boundary', () => {
-  let laptop = new Outline();
-  let phone = new Outline();
-  // One more row than fits in a response. The note makes two edits on the same bullet.
-  const trees = Array.from({ length: 2001 }, (_, i) => ({
-    text: `Trip ${i} #train`, note: i ? '' : '🚆 #train, **#train**', children: [],
-  }));
-  const { drafts, ids } = insertTrees(laptop, trees, ROOT, null);
-  laptop.run(drafts);
-  sync(laptop);
-  sync(phone);
+function resumeBatch(laptop: Outline, phone: Outline, check: (o: Outline) => void) {
   const initial = db.latest;
-
-  rename(laptop, ids);
   expect(laptop.pendingCount).toBe(2002);
-  const titles = trees.map((_, i) => `Trip ${i} #rail`);
-  const check = (o: Outline) => {
-    expect(o.children(ROOT)).toEqual(ids);
-    expect(ids.map((id) => o.get(id)!.text)).toEqual(titles);
-    expect(o.get(ids[0]!)!.note).toBe('🚆 #rail, **#rail**');
-  };
   laptop = restart(laptop);
   check(laptop);
   const first = laptop.nextRequest();
@@ -107,6 +90,79 @@ it('resumes a rename after a lost reply and a restart on either side of a page b
   phone = restart(phone);
   sync(phone);
   check(phone);
+  return [laptop, phone];
+}
+
+it('resumes a rename after a lost reply and a restart on either side of a page boundary', () => {
+  const laptop = new Outline();
+  const phone = new Outline();
+  // One more row than fits in a response. The note makes two edits on the same bullet.
+  const trees = Array.from({ length: 2001 }, (_, i) => ({
+    text: `Trip ${i} #train`, note: i ? '' : '🚆 #train, **#train**', children: [],
+  }));
+  const { drafts, ids } = insertTrees(laptop, trees, ROOT, null);
+  laptop.run(drafts);
+  sync(laptop);
+  sync(phone);
+
+  rename(laptop, ids);
+  const titles = trees.map((_, i) => `Trip ${i} #rail`);
+  resumeBatch(laptop, phone, (o) => {
+    expect(o.children(ROOT)).toEqual(ids);
+    expect(ids.map((id) => o.get(id)!.text)).toEqual(titles);
+    expect(o.get(ids[0]!)!.note).toBe('🚆 #rail, **#rail**');
+  });
+});
+
+it('resumes a large sort after a lost reply and restarts, then restores the original positions from backup', async () => {
+  const laptop = new Outline();
+  const phone = new Outline();
+  const bytes = Buffer.from('Seat 12');
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  const folder = join(dir, 'files', hash.slice(0, 2));
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, hash), bytes);
+  const file = { id: 'ticket', hash, name: 'ticket.txt', type: 'text/plain', size: bytes.length };
+  const trees = [
+    { ref: 'trip', text: 'Trip 1', files: [file], children: [{ text: 'Seats', children: [] }] },
+    ...Array.from({ length: 2001 }, (_, i) => ({ text: `Trip ${i + 2}`, children: [] })),
+  ];
+  const made = insertTrees(laptop, [
+    { text: 'Trips', note: link('First', nodeLink('trip')), children: trees },
+    { mirrorRef: 'trip', children: [] },
+  ], ROOT, null);
+  laptop.run(made.drafts);
+  sync(laptop);
+  sync(phone);
+  const list = made.ids[0]!;
+  const ids = [...laptop.children(list)];
+  const first = ids[0]!;
+  const seat = laptop.children(first)[0]!;
+  const positions = (o: Outline) => ids.map((id) => o.get(id)!.order);
+  const original = positions(laptop);
+  const backup = makeBackup(db)!;
+  const check = (o: Outline, expected: string[], keys: string[]) => {
+    expect(o.children(list)).toEqual(expected);
+    expect(positions(o)).toEqual(keys);
+    expect(ids.every((id, i) => o.get(id)?.parent === list && o.get(id)?.text === trees[i]!.text)).toBe(true);
+    expect(o.children(first)).toEqual([seat]);
+    expect(o.get(seat)).toMatchObject({ parent: first, text: 'Seats' });
+    expect(o.get(first)?.files).toEqual([file]);
+    expect(o.get(list)?.note).toBe(link('First', nodeLink(first)));
+    expect(o.get(made.ids[1]!)?.mirrorOf).toBe(first);
+  };
+  const reversed = ids.toReversed();
+  laptop.run(moveTo(laptop, reversed, list, null));
+  const sorted = positions(laptop);
+  const devices = resumeBatch(laptop, phone, (o) => check(o, reversed, sorted));
+  expect(await checkSnapshot(backup)).toBe(1);
+  db.close();
+  restoreBackup(dir, backup);
+  db = new Database(dir);
+  for (const device of devices) {
+    sync(device);
+    check(device, ids, original);
+  }
 });
 
 it('preserves concurrent words through one Undo, Redo and restoring an earlier backup', () => {
