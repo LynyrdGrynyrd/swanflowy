@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, CalendarDays, CloudAlert, CloudCheck, CloudOff, Heart, IndentDecrease, IndentIncrease, Keyboard, Menu, MoreVertical, NotebookText,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, CalendarDays, CloudAlert, CloudCheck, CloudOff, Heart, IndentDecrease, IndentIncrease, Keyboard, Link, Menu, MoreVertical, NotebookText,
   Paperclip, Plus, Redo2, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Undo2, X,
 } from 'lucide-react';
 import { agenda, INBOX, isDay, MOMENTS, nodeLink, NOTES, openIn, ROOT, searchLink, searchOf, withJournal } from '@swanflowy/core';
@@ -169,7 +169,7 @@ function menuOrder() {
 
 export function Sidebar() {
   // Nobody sees it while it is closed, so it stays as it was.
-  const { page, root, query, sidebar, quiet, reorder } = useStore(ui, (s) => (s.sidebar ? s : null)) ?? ui.get();
+  const { page, root, query, sidebar, quiet, reorder, allLinks } = useStore(ui, (s) => (s.sidebar ? s : null)) ?? ui.get();
   useSyncExternalStore(outline.subscribe, () => sidebar && outline.version);
   const menu = useRef<HTMLElement>(null);
   const isOver = useNarrow() && sidebar && !quiet;
@@ -217,6 +217,7 @@ export function Sidebar() {
           if (id === MOMENTS) return people.map((person) => link(nodeLink(person), page === 'outline' && root === person, <Heart size={17} />, nameOf(person)));
           return id in PLACES ? place(id as Page, id === 'today' ? overdue.length + today.length : 0) : list(id, id === INBOX ? openIn(outline, INBOX) : 0);
         })}
+        <button onClick={() => ui.set({ allLinks: true })}><Link size={17} /><span>Links</span></button>
         <button onClick={() => ui.set({ addPage: true })}><Plus size={17} /><span>Add a page…</span></button>
         {cursor && outline.get(cursor.id) && !outline.isDeleted(cursor.id) && (
           <button onClick={() => { reveal(cursor.id); focusLater(cursor); }}><Undo2 size={17} /><span>Resume writing</span></button>
@@ -229,6 +230,7 @@ export function Sidebar() {
           {!usesTouch() && <button onClick={() => ui.set({ help: true })}><Keyboard size={17} /><span>Keyboard and search</span></button>}
         </div>
       </aside>
+      {allLinks && <Later load={() => import('./AllLinks.tsx')}>{({ AllLinks }) => <AllLinks />}</Later>}
       {reorder && <Later load={() => import('./MenuOrder.tsx')}>{({ MenuOrder }) =>
         <MenuOrder order={order} visible={visible} defaults={DEFAULT_MENU} change={change} />}</Later>}
     </>
