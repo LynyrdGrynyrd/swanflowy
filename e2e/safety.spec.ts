@@ -322,7 +322,15 @@ test('a failed row write cannot mark an edit as saved and then forget it on relo
   await expectOutline(app, all);
 });
 
-test('signing out empties the device, also with another tab open', async ({ app }) => {
+async function withoutMessages(app: Page) {
+  await app.context().addInitScript(() => { Reflect.deleteProperty(globalThis, 'BroadcastChannel'); });
+  await app.reload();
+  await synced(app);
+  expect(await app.evaluate(() => 'BroadcastChannel' in globalThis)).toBe(false);
+}
+
+async function signOutWithTwoTabs(app: Page, messages = true) {
+  if (!messages) await withoutMessages(app);
   const all = `
     One
     Two
@@ -338,9 +346,12 @@ test('signing out empties the device, also with another tab open', async ({ app 
   await second.evaluate(() => localStorage.setItem('swanflowy.left.closed', '[]'));
   await app.locator('aside').getByText('Settings').click();
   await part(app, 'Signed-in devices');
+  expect(await app.evaluate(() => localStorage.getItem('swanflowy.recent'))).toBeTruthy();
+  if (!messages) await app.evaluate(() => localStorage.removeItem('swanflowy.recent'));
   await app.getByRole('button', { name: 'Sign out here' }).click();
   await app.getByRole('button', { name: 'Sign out', exact: true }).click();
   for (const page of [app, second]) await expect(page.locator('.welcome')).toBeVisible();
+  expect(await second.evaluate(() => localStorage.getItem('swanflowy.recent'))).toBeNull();
   expect(await second.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('swanflowy.left.')))).toEqual([]);
   expect(await second.evaluate(() => new Promise((done, fail) => {
     const open = indexedDB.open('swanflowy');
@@ -353,6 +364,15 @@ test('signing out empties the device, also with another tab open', async ({ app 
   await second.getByLabel(/password/i).fill(PASSWORD);
   await second.getByRole('button', { name: 'Sign in' }).click();
   await expectOutline(second, all);
+  return second;
+}
+
+test('signing out reaches a second tab even without tab messages or recent places', async ({ app }) => {
+  await signOutWithTwoTabs(app, false);
+});
+
+test('signing out empties the device, also with another tab open', async ({ app }) => {
+  const second = await signOutWithTwoTabs(app);
   await caretIn(second, 'Two');
   await second.keyboard.type(' and a half');
   await synced(second);
@@ -592,12 +612,7 @@ withRoutes('sign-out keeps a file saved before its tab could announce the import
 
 for (const messages of [true, false]) {
   withRoutes(`a slow sign-out keeps new work that another tab saved after confirmation${messages ? '' : ' without tab messages'}`, async ({ app }) => {
-    if (!messages) {
-      await app.context().addInitScript(() => { Reflect.deleteProperty(globalThis, 'BroadcastChannel'); });
-      await app.reload();
-      await synced(app);
-      expect(await app.evaluate(() => 'BroadcastChannel' in globalThis)).toBe(false);
-    }
+    if (!messages) await withoutMessages(app);
     await write(app, 'Lunch');
     await synced(app);
     const other = await app.context().newPage();
@@ -617,6 +632,8 @@ for (const messages of [true, false]) {
     await app.getByRole('button', { name: 'Sign out here' }).click();
     await app.getByRole('button', { name: 'Sign out', exact: true }).click();
     await started;
+    // Clearing recent places alone must not stop another tab from saving.
+    if (!messages) await app.evaluate(() => localStorage.removeItem('swanflowy.recent'));
     await caretIn(other, 'Lunch');
     const saving = other.waitForRequest('**/api/sync');
     await other.keyboard.insertText(' for two');

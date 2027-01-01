@@ -69,7 +69,8 @@ export function useWriting(origin: string, initial: Writing, focus: () => void,
   const left = opened !== generation;
   // A copy deleted in another tab stays deleted until the next edit.
   const [{ draft: value, session: writing }, setValue] = useState<{ draft: Draft; session: string }>(() => {
-    const drafts = external ? [] : [...localDrafts.here.values()];
+    // A calendar entry comes with its own words. Keep any other draft for that day.
+    const drafts = external || initial.text ? [] : [...localDrafts.here.values()];
     const alternate = alternateKey(origin);
     const here = drafts.findLast((item) => item.origin === origin || item.origin === alternate)
       ?? drafts.findLast((item) => item.draft.key === origin || item.draft.key === alternate);

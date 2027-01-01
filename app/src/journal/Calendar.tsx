@@ -1,5 +1,5 @@
-import { addsUp, formatDate, historyOf, isKept, isYesOrNo, levels, parseDate, soFar, toFace, type CheckIn, type Day } from '@swanflowy/core';
-import { openDay } from '../address.ts';
+import { addsUp, formatDate, historyOf, isKept, isYesOrNo, levels, nodeLink, parseDate, soFar, toFace, type CheckIn, type Day } from '@swanflowy/core';
+import { go as navigate } from '../address.ts';
 import { firstDayOfWeek } from '../locale.ts';
 import { Face, inWords } from './CheckLine.tsx';
 
@@ -76,7 +76,7 @@ export function Calendar({ c, days, period, show }: { c?: CheckIn; days: Day[]; 
           {daysIn(m).map((day, i) => (
             <button
               key={day} data-day={day} {...color(day)} data-written={written.has(day) || undefined} aria-label={inWord(day)} aria-current={day === today ? 'date' : undefined}
-              disabled={day > today} tabIndex={day === (isLast ? today : at) ? 0 : -1} onClick={() => openDay(day)}
+              disabled={day > today} tabIndex={day === (isLast ? today : at) ? 0 : -1} onClick={() => navigate(nodeLink(day))}
               style={i ? undefined : under(m)}
             >{i + 1}</button>
           ))}

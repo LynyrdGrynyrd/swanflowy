@@ -1,25 +1,26 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, CalendarDays, CloudAlert, CloudCheck, CloudOff, Heart, IndentDecrease, IndentIncrease, Keyboard, Menu, MoreVertical, NotebookText,
-  Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Undo2, X,
+  Paperclip, Plus, Redo2, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Undo2, X,
 } from 'lucide-react';
-import { agenda, INBOX, isDay, MOMENTS, nodeLink, NOTES, openIn, ROOT, searchLink, searchOf } from '@swanflowy/core';
+import { agenda, INBOX, isDay, MOMENTS, nodeLink, NOTES, openIn, ROOT, searchLink, searchOf, withJournal } from '@swanflowy/core';
 import { comesFrom, endSearch, linkProps, linkTo, reveal, setQuery } from '../address.ts';
-import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, useOutlineVersion, usePendingCount, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
-import { indentRows, isBroken, outdentRows, pickFiles, setKind, shiftRows, undo } from '../outline/actions.ts';
+import { indentRows, isBroken, outdentRows, pickFiles, redo, setKind, shiftRows, undo } from '../outline/actions.ts';
 import { addDate, commandsFor, editNote } from '../outline/commands.ts';
 import { setQuiet } from '../outline/motion.ts';
 import { nameOf } from '../outline/names.ts';
 import { spotOf } from '../outline/spot.ts';
+import { startSuggestion } from '../outline/typing.ts';
 import { ADDED, FIXED, PLACES, type Page } from '../places.ts';
 import { caretNow, focusLater, isTitle, lastPlace, live, placeOf, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
-import { NARROW, openCapture, save, saved, say, setPreference, toast, ui, UNSELECTED } from '../ui.ts';
+import { NARROW, openCapture, save, saved, say, setPreference, toast, ui, UNSELECTED, usesTouch } from '../ui.ts';
 import { useFocusIn } from '../Veil.tsx';
 import { keepCaret, Music } from './Music.tsx';
 import { Later } from './Part.tsx';
+import { useSuggestions } from './useSuggestions.ts';
 
 const SYNC: Record<SyncState, [typeof CloudCheck, string]> = {
   local: [Smartphone, 'Kept on this phone only'], syncing: [RefreshCw, 'Syncing…'], synced: [CloudCheck, 'Everything is synced'],
@@ -87,6 +88,7 @@ export function TopBar() {
   const { page, root, query, quiet, sidebar } = useStore(ui, (s) => s);
   useOutlineVersion();
   const field = useRef<HTMLInputElement>(null);
+  useSuggestions(field);
   useEffect(() => {
     if (field.current && field.current.value !== query) field.current.value = query;
   }, [query]);
@@ -103,6 +105,7 @@ export function TopBar() {
         )}
       </nav>
       <Music />
+      {usesTouch() && <button className="icon jump" onClick={() => ui.set({ picker: { mode: 'jump', ids: [] } })}>Go to…</button>}
       <button className="icon add-top" aria-label="Quick add" title={`Quick add (${MOD}J)`} onClick={() => openCapture()}><Plus size={20} /></button>
       <label className={`search${query ? ' active' : ''}`}>
         <Search size={16} />
@@ -183,7 +186,8 @@ export function Sidebar() {
   const has = (id: string) => outline.children(ROOT).includes(id);
   const people = has(MOMENTS) ? outline.children(MOMENTS) : [];
   const visible = order.filter((id) => id === 'starred' ? starred.length : id === MOMENTS ? people.length : !ADDED.includes(id) || has(id));
-  const { overdue, today } = agenda(outline, new Date(), marked);
+  const now = new Date();
+  const { overdue, today } = withJournal(outline, agenda(outline, now, marked), now);
   const link = (to: string, on: boolean, icon: React.ReactNode, text: string, count = 0) => (
     <a key={to} {...linkProps(to)} aria-current={on ? 'page' : undefined}>{icon}<span>{text}</span>{count > 0 && <small>{count}</small>}</a>
   );
@@ -220,8 +224,9 @@ export function Sidebar() {
         <div className="foot">
           {place('trash')}
           {place('settings')}
+          {usesTouch() && <button onClick={() => ui.set({ help: true })}><Search size={17} /><span>Search help</span></button>}
           <button onClick={() => ui.set({ reorder: true })}><ArrowUpDown size={17} /><span>Reorder menu…</span></button>
-          {!isNative && !matchMedia('(pointer: coarse)').matches && <button onClick={() => ui.set({ help: true })}><Keyboard size={17} /><span>Keyboard and search</span></button>}
+          {!usesTouch() && <button onClick={() => ui.set({ help: true })}><Keyboard size={17} /><span>Keyboard and search</span></button>}
         </div>
       </aside>
       {reorder && <Later load={() => import('./MenuOrder.tsx')}>{({ MenuOrder }) =>
@@ -283,7 +288,7 @@ export function Toolbar() {
   const broken = isBroken(row);
   const todo = outline.get(row.cid)?.kind === 'todo';
   return (
-    <div className="toolbar" role="toolbar" aria-label="Edit bullet" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
+    <div className="toolbar edit" role="toolbar" aria-label="Edit bullet" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
       {placeOf(row) ? <>
         {button('Previous cell', <ArrowLeft size={20} />, () => outdentRows([row]))}
         {button('Next cell', <ArrowRight size={20} />, () => indentRows([row]))}
@@ -297,7 +302,10 @@ export function Toolbar() {
       {button('Date', <CalendarDays size={19} />, () => addDate(row), broken)}
       {button('Note', <StickyNote size={19} />, () => editNote(row), broken)}
       {button('Attach', <Paperclip size={19} />, () => pickFiles(row), broken)}
+      {button('Link to a bullet', '[[', () => startSuggestion('[['), broken)}
+      {button('Tag', '#', () => startSuggestion('#'), broken)}
       {button('Undo', <Undo2 size={20} />, undo)}
+      {button('Redo', <Redo2 size={20} />, redo)}
       {button('More', <MoreVertical size={20} />, () => openMenu(row.key))}
     </div>
   );

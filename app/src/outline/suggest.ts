@@ -82,7 +82,7 @@ function isName(word: string): boolean {
   return !people || people.some(({ name }) => fold(mentionOf(name).slice(1)).split('_').includes(want));
 }
 
-export function updateSuggest(spot: Spot | null, { linkUndoKey, finishDate = false }: { linkUndoKey?: symbol; finishDate?: boolean } = {}) {
+export function updateSuggest(spot: Spot | null, { linkUndoKey, spaced = !linkUndoKey, finishDate = false }: { linkUndoKey?: symbol; spaced?: boolean; finishDate?: boolean } = {}) {
   stopSpelling?.();
   stopSpelling = undefined;
   if (!spot) return suggest.get().box ? undefined : hide();
@@ -92,7 +92,7 @@ export function updateSuggest(spot: Spot | null, { linkUndoKey, finishDate = fal
   const text = outline.get(row.cid)?.[field] ?? '';
   const before = text.slice(0, caret.start);
   const at = caret.start;
-  const put = (from: number, insert: string) => () => outline.oneUndo(() => replaceText(row, field, from, at, insert, { spaced: !linkUndoKey }), linkUndoKey);
+  const put = (from: number, insert: string) => () => outline.oneUndo(() => replaceText(row, field, from, at, insert, { spaced }), linkUndoKey);
   const pickDate = (start: number) => ui.set({ datePicker: { key: row.key, field, seen: text, start, end: at, date: null, repeat: null } });
   let items: Suggestion[] = [];
   /** What the list has in it after this. */
@@ -126,7 +126,7 @@ export function updateSuggest(spot: Spot | null, { linkUndoKey, finishDate = fal
             // Another device can delete Notes while the suggestions are open.
             if (list === NOTES && notesInTrash()) return toast(RESTORE_NOTES);
             const { drafts, ids } = addTo(outline, list, [{ text: name, children: [] }]);
-            outline.oneUndo(() => replaceText(row, field, from, at, link(name, nodeLink(ids[0]!)), { first: drafts, spaced: !linkUndoKey }), linkUndoKey);
+            outline.oneUndo(() => replaceText(row, field, from, at, link(name, nodeLink(ids[0]!)), { first: drafts, spaced }), linkUndoKey);
           },
         });
       }

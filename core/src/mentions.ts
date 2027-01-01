@@ -1,9 +1,9 @@
 import { mentionOf } from './contacts.ts';
 import { isMadeAlike } from './id.ts';
-import { isMoments } from './lists.ts';
+import { hiddenFrom, isMoments, isWithin } from './lists.ts';
 import { linksTo, type Outline } from './outline.ts';
 import { says, type Steps } from './search.ts';
-import { fold, link, nodeLink, parseInline, tagsIn, titleOf } from './text.ts';
+import { fold, link, linksWritten, nodeLink, parseInline, tagsIn, titleOf } from './text.ts';
 import type { Draft, Node } from './types.ts';
 
 const isWordy = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
@@ -69,4 +69,42 @@ export function* mentioning(o: Outline, id: string): Steps<Node[]> {
     yield;
   }
   return found;
+}
+
+const hidden = hiddenFrom({ journal: false });
+
+/** Update exact link labels, never moving a private name to a less private place. */
+export function renameLinks(o: Outline, id: string, before: string, after: string): Draft[] {
+  const target = o.get(id);
+  // A title that refers to itself has no stable label.
+  if (!target || !before || !after || isMadeAlike(id) || target.kind === 'code' || linksTo(target, id) || o.isDeleted(id)) return [];
+  // Even a link in the same private list can be moved elsewhere by an offline
+  // device before these edits arrive. Never copy a hidden title automatically.
+  if (isWithin(o, id, hidden)) return [];
+  const linked = o.linkedFrom(id);
+  if (!linked.length) return [];
+  const old = titleOf(before);
+  const name = titleOf(after);
+  if (!old || !name || name === old) return [];
+  const to = nodeLink(id);
+  const was = `[${old}](${to})`;
+  const now = link(name, to);
+  const edits: Draft[] = [];
+  for (const n of linked) {
+    for (const f of ['text', 'note'] as const) {
+      const base = n[f];
+      if (!base.includes(was) || (f === 'text' && (n.kind === 'code' || isMadeAlike(n.id)))) continue;
+      let v = '';
+      let at = 0;
+      for (const { start, end, href } of linksWritten(base)) {
+        if (href !== to || base.slice(start, end) !== was) continue;
+        v += base.slice(at, start) + now;
+        at = end;
+        if (v.length > 1_000_000) break;
+      }
+      v += base.slice(at);
+      if (v !== base && v.length <= 1_000_000) edits.push({ t: 'text', id: n.id, f, base, v });
+    }
+  }
+  return edits;
 }

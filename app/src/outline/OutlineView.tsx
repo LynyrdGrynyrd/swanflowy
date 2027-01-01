@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, SquareCheck } from 'lucide-react';
-import { canMove, isMoments, isPage, layout, linkMention, mentioning, moveTo, NOTES, openList, OWN, parseQuery, respelling, ROOT, searching, titleOf, YEARLY, type Node, type Query, type Row, type SearchResult, type Steps } from '@swanflowy/core';
-import { reveal, searchIn } from '../address.ts';
+import { canMove, isDay, isMadeAlike, isMoments, isPage, layout, moveTo, nodeLink, NOTES, openList, OWN, parseQuery, respelling, ROOT, searching, titleOf, YEARLY, type Query, type Row, type SearchResult, type Steps } from '@swanflowy/core';
+import { dayNamed, linkProps, searchIn } from '../address.ts';
 import { useHasContacts } from '../appointments.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
@@ -19,10 +19,9 @@ import { addChild, showAs, undo } from './actions.ts';
 import { Board } from './Board.tsx';
 import { endIn, setCaret } from './caret.ts';
 import { attachEditor } from './editor.ts';
-import { Fold } from './Fold.tsx';
 import { markWords } from './highlight.ts';
 import { arrive } from './motion.ts';
-import { labelOf, nameOf, pathOf } from './names.ts';
+import { labelOf, nameOf } from './names.ts';
 import { Check, Files, More, RowView, Texts, useNode } from './RowView.tsx';
 import { editableOf } from './spot.ts';
 import { Table } from './Table.tsx';
@@ -43,8 +42,15 @@ interface Found {
 /** A search that forgives a typo. */
 function* finding(root: string, query: string, q: Query, showDone: boolean): Steps<Found> {
   const incoming = outline.incomingSearchVersion;
+  // A plain date adds dated bullets to the ordinary word matches. Quoted words stay literal.
+  const day = dayNamed(query);
+  if (day) {
+    const date = parseQuery('date:' + day)!;
+    const literal = q.testInside;
+    q = { ...q, testInside: (n, missing) => literal(n, missing) || date.testInside(n, date.parts) };
+  }
   const result = yield* searching(outline, root, q, showDone);
-  const instead = result.shown.size ? null : yield* respelling(outline, query);
+  const instead = day || result.shown.size ? null : yield* respelling(outline, query);
   const other = instead ? parseQuery(instead) : null;
   if (instead && other) {
     const second = yield* searching(outline, root, other, showDone);
@@ -78,8 +84,9 @@ export function OutlineView() {
   useStore(ui, (s) => s.refocus);
   const tree = useSyncExternalStore(outline.subscribe, () => outline.treeVersion);
   const container = useRef<HTMLDivElement>(null);
-  const inTrash = onDeletedNotes(root);
-  // A selection made before another device deleted Notes must not apply to hidden rows or return on restore.
+  const trashedDay = isDay(root) && outline.isDeleted(root);
+  const inTrash = onDeletedNotes(root) || trashedDay;
+  // A selection made before another device deleted the page must not apply to hidden rows or return on restore.
   useLayoutEffect(() => { if (inTrash) ui.set(UNSELECTED); }, [inTrash]);
 
   // In a very large outline the results come a moment later; until then, those of the letters before stay.
@@ -242,7 +249,13 @@ export function OutlineView() {
     );
   }, [view, root, picked, selection, Whole, drawn, sentinel]);
 
-  const body = inTrash ? (
+  const day = query && dayNamed(query);
+  const body = trashedDay ? (
+    <header className="title">
+      <div className="line"><div className="text">{nameOf(root)}</div></div>
+      <AboutPage id={root} />
+    </header>
+  ) : inTrash ? (
     <>
       <p className="empty">Notes is in the trash. <button onClick={() => run(openList(outline, NOTES))}>Restore Notes</button></p>
       <DraftReminder key={'draft:' + root} />
@@ -255,6 +268,7 @@ export function OutlineView() {
       {!!legacy.length && <FromHome ids={legacy} />}
       {query.trim() && (
         <div className="chips">
+          {day && <a {...linkProps(nodeLink(day))}><CalendarDays size={15} />Journal · {nameOf(day)}</a>}
           {from !== ROOT && <button aria-pressed={root !== ROOT} onClick={() => searchIn(root === ROOT ? from : ROOT)}>Only in {nameOf(from)}</button>}
           {searchingNow ? <span className="hint">Searching…</span> : <KeepSearch key={query} query={query} root={root} isEmpty={!found?.result.shown.size || !!found.instead} />}
         </div>
@@ -264,7 +278,12 @@ export function OutlineView() {
       )}
       {!searchingNow && found?.instead && <p className="hint instead">Nothing matches “{found.query.trim()}”. This is for “{found.instead.trim()}”.</p>}
       {lines}
-      {!searchingNow && nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && <> Completed bullets are hidden. <button onClick={() => setPreference({ showDone: true })}>Show them</button></>}</p>}
+      {!searchingNow && nothing && found && (!day || !showDone) && (
+        <p className="empty">
+          {!day && <>Nothing {root !== ROOT && 'here '}matches “{found.query}”. </>}
+          {!showDone && <>Completed bullets are hidden. <button onClick={() => setPreference({ showDone: true })}>Show them</button></>}
+        </p>
+      )}
       {!query && nothing && root in FIXED && <p className="empty">{FIXED[root]!.about}</p>}
       {!query && nothing && <DraftReminder key={'draft:' + root} />}
       {!query && !Whole && !isMoments(outline, root) && (
@@ -274,6 +293,7 @@ export function OutlineView() {
       )}
       {!query && YEARLY.includes(root) && <AboutHeadings id={root} />}
       {!query && nothing && root === NOTES && <Hints />}
+      {!query && isDay(root) && <Later quiet load={() => import('../panels/pages.tsx')}>{({ OnThisDay }) => <OnThisDay key={root} day={root} />}</Later>}
       {!query && root !== ROOT && <LinkedFrom key={root} id={root} />}
     </>
   );
@@ -308,39 +328,12 @@ const Hints = () => {
   );
 };
 
-/** The bullets that point to the opened one, and those that only say its name. */
 function LinkedFrom({ id }: { id: string }) {
   const version = useOutlineVersion();
-  const person = isMoments(outline, id);
-  const [mentions, setMentions] = useState<Node[]>([]);
-  const name = outline.get(id)?.text;
-  // It looks at every bullet, so opening one does not wait for it, and neither does writing its name.
-  useEffect(() => {
-    let stop: (() => void) | undefined;
-    const timer = setTimeout(() => { stop = inPieces(mentioning(outline, id), setMentions); }, 300);
-    return () => { clearTimeout(timer); stop?.(); };
-  }, [id, name, person ? version : 0]);
   const linked = outline.linkedFrom(id);
-  // One that was changed since then may say something else, or have its link.
-  const mentioned = mentions.filter((n) => (outline.get(n.id) === n && !outline.isDeleted(n.id)) || linkMention(outline, n, id).length);
-  const list = (found: Node[], canLink = false) => () => (
-    <div className="results">
-      {found.map((n) => (
-        <div key={n.id}>
-          <button onClick={() => reveal(n.id)}><span className={n.done !== null ? 'struck' : ''}>{nameOf(n.id)}</span><small>{pathOf(n.id)}</small></button>
-          {canLink && (!person || linkMention(outline, n, id).length > 0) && (
-            <button className="link-it" aria-label={`Link ${nameOf(n.id)}`} onClick={() => { run(linkMention(outline, n, id)); say('Linked'); }}>Link</button>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-  return (
-    <>
-      {linked.length > 0 && <Fold title="Linked from" className="linked" unfolded={linked.length <= 5}>{list(linked)}</Fold>}
-      {mentioned.length > 0 && <Fold title="Mentioned, without a link" className="linked" unfolded={person && mentioned.length <= 5}>{list(mentioned, true)}</Fold>}
-    </>
-  );
+  // Fixed names, such as Notes and Today, never count as mentions.
+  if (!linked.length && isMadeAlike(id) && !isMoments(outline, id)) return null;
+  return <Later quiet load={() => import('./LinkedFrom.tsx')}>{({ References }) => <References id={id} linked={linked} version={version} />}</Later>;
 }
 
 // Old apps can still write here. Never move these on load, on sync or after Undo.

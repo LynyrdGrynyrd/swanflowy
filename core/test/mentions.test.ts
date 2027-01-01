@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { addTo, finish, fromText, INBOX, insertTrees, linkMention, mentioning, mirror, MOMENTS, nodeLink, NOTES, Outline, remove, ROOT } from '../src/index.ts';
+import { addTo, finish, fromText, INBOX, insertTrees, linkMention, mentioning, mirror, MOMENTS, moveTo, nodeLink, NOTES, Outline, PRIVATE, remove, ROOT } from '../src/index.ts';
 
 const outline = (text: string) => {
   const o = new Outline();
@@ -100,5 +100,71 @@ describe('what mentions a bullet without a link', () => {
     const ask = o.get(idOf(o, 'Ask'))!;
     o.run([{ t: 'text', id: ask.id, f: 'text', base: ask.text, v: 'Ask Bo' }]);
     expect(linkMention(o, ask, zoe)).toEqual([]);
+  });
+});
+
+describe('link labels that follow a rename', () => {
+  it('changes just matching local links after writing, together with one Undo, including links in notes', () => {
+    const o = outline('- Boat\n- Plans\n- Tickets\n- Old');
+    const boat = idOf(o, 'Boat');
+    const plans = idOf(o, 'Plans');
+    const tickets = idOf(o, 'Tickets');
+    const old = idOf(o, 'Old');
+    const link = (name: string) => `[${name}](${nodeLink(boat)})`;
+    const see = (name: string) => `${link(name)} and ${link('Port')} and ${link(name)} with \`${link('Boat')}\``;
+    o.run([
+      { t: 'text', id: plans, f: 'text', base: 'Plans', v: see('Boat') },
+      { t: 'text', id: plans, f: 'note', base: '', v: 'Note ' + link('Boat') },
+      { t: 'text', id: tickets, f: 'text', base: 'Tickets', v: link('Boat') },
+      { t: 'set', id: tickets, f: 'kind', v: 'code' },
+      { t: 'text', id: old, f: 'text', base: 'Old', v: link('Boat') },
+      ...remove(o, [old]),
+    ]);
+    const looked = vi.spyOn(o, 'linkedFrom');
+    const rename = (v: string) => o.run([{ t: 'text', id: boat, f: 'text', base: o.get(boat)!.text, v }], { typing: true });
+    for (const name of ['', 'P', 'Po', 'Port', '**Port** map @2030-04-04']) rename(name);
+    expect(looked).not.toHaveBeenCalled();
+    o.finishRename();
+    expect(looked).toHaveBeenCalledTimes(1);
+    expect(o.get(plans)).toMatchObject({ text: see('Port map'), note: 'Note ' + link('Port map') });
+    expect(o.get(tickets)!.text).toBe(link('Boat'));
+    expect(o.get(old)!.text).toBe(link('Boat'));
+    expect(o.undo()?.change?.id).toBe(boat);
+    expect(o.get(boat)!.text).toBe('Boat');
+    expect(o.get(plans)).toMatchObject({ text: see('Boat'), note: 'Note ' + link('Boat') });
+    expect(o.redo()?.change?.id).toBe(boat);
+    expect(o.get(plans)!.text).toBe(see('Port map'));
+  });
+
+  it('cannot send a new private label along with a link moved elsewhere during Undo', () => {
+    const o = outline('- Public');
+    const privateRows = addTo(o, PRIVATE, fromText('Old\nSee'));
+    o.run(privateRows.drafts);
+    const [title, source] = privateRows.ids as [string, string];
+    const text = '[Old](' + nodeLink(title) + ')';
+    o.run([{ t: 'text', id: source, f: 'text', base: 'See', v: text }]);
+    o.run([{ t: 'text', id: title, f: 'text', base: 'Old', v: 'Private name' }]);
+    expect(o.get(source)?.text).toBe(text);
+    o.undo();
+    // Another device can file the link outside Private, even before the rename syncs.
+    o.run(moveTo(o, [source], idOf(o, 'Public'), null), { undo: false });
+    o.redo();
+    expect(o.get(title)?.text).toBe('Private name');
+    expect(o.get(source)?.text).toBe(text);
+  });
+
+  it('never writes a hidden name into a more visible list', () => {
+    for (const parent of [PRIVATE, MOMENTS, '2030-03-24']) {
+      const o = outline('- Public');
+      const source = idOf(o, 'Public');
+      const first = addTo(o, parent, fromText('Old'));
+      o.run(first.drafts);
+      const id = first.ids[0]!;
+      const text = '[Old](' + nodeLink(id) + ')';
+      o.run([{ t: 'text', id: source, f: 'text', base: 'Public', v: text }]);
+      o.run([{ t: 'text', id, f: 'text', base: 'Old', v: 'Hidden' }], { typing: true });
+      o.finishRename();
+      expect(o.get(source)!.text).toBe(text);
+    }
   });
 });

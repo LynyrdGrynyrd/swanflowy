@@ -1,7 +1,9 @@
+import { flushSync } from 'react-dom';
 import {
-  addColumn, blankCell, bringBack, canMove, cellAt, childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, isBlank, moveTo, NOTES, oneLine, orderAfter, outdent, remove, removeColumn, restore, ROOT, shift, swapColumns,
+  addColumn, blankCell, bringBack, canMove, cellAt, childKey, create, datesWritten, describeDate, dueIn, hiddenFrom, indent, insertTrees, isBlank, isWithin, moveTo, NOTES, oneLine, orderAfter, outdent, remove, removeColumn, restore, ROOT, shift, swapColumns,
   toggleDone, toList, toText, toTree, unfold, type Draft, type FileRef, type Kind, type Priority, type Row, type TableRow, type TextField, type Tree, type ViewMode,
 } from '@swanflowy/core';
+import { openBullet, reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { chooseFiles, storeFile } from '../data/files.ts';
 import { caretNow, focusLater, isCard, isTitle, linger, live, outermost, placeOf, run, visible, widthOf, type FocusTarget, type Place } from '../screen.ts';
@@ -463,12 +465,32 @@ export function undo() {
 export function redo() {
   restoreFocus(outline.redo(), 'Redone');
 }
-function restoreFocus(result: { focus: unknown } | undefined, what: string) {
+function restoreFocus(result: ReturnType<typeof outline.undo>, what: string) {
   if (!result) return;
-  say(what);
+  const { change } = result;
   const focus = result.focus as FocusTarget | null;
+  const { page, root, editing } = ui.get();
+  const here = (id: string) => id === root || live.layout.byKey.has(id) || (focus?.key && live.layout.byKey.get(focus.key)?.cid === id);
+  // Undo can bring back the row that held the caret, e.g. the blank replaced by a paste.
+  // Check the new layout before deciding that the edit was on another page.
+  if (page === 'outline' && change && !here(change.id) && (change.kind === 'deleted' || change.kind === 'move')) flushSync(redraw);
+  if (change && (page !== 'outline' || !here(change.id))) {
+    const { id, kind } = change;
+    const node = outline.get(id);
+    if (node) {
+      const undoing = what === 'Undone';
+      const action = kind === 'text' ? 'text edit' : kind === 'move' ? 'move' : kind === 'done' ? 'checkbox change'
+        : kind === 'deleted' ? (node.deleted !== null) === undoing ? 'addition' : 'deletion' : kind.startsWith('file') ? 'attachment change' : 'edit';
+      const parent = node.parent;
+      const where = parent === ROOT || isWithin(outline, id, hiddenFrom({ journal: false })) ? '' : ' in ' + nameOf(parent).slice(0, 60);
+      return toast((undoing ? 'Undid ' : 'Redid ') + action + where, {
+        label: 'Show', hideInDialog: true, run: () => outline.isDeleted(id) ? openBullet(parent) : reveal(id),
+      });
+    }
+  }
+  say(what);
   // On a phone, undo from the toolbar should not make the keyboard jump up.
-  if (focus && (ui.get().editing || !matchMedia('(pointer: coarse)').matches)) focusLater(focus);
+  if (focus && (editing || !matchMedia('(pointer: coarse)').matches)) focusLater(focus);
 }
 
 /** Wrap or unwrap the selected text in a formatting mark. */

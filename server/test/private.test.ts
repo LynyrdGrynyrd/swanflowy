@@ -53,7 +53,7 @@ it('shows nothing of a hidden page, whatever is asked', () => {
       const answer = (typeof it === 'function' ? it.call(seen, id) : it) as Iterable<unknown> | undefined;
       return JSON.stringify(typeof answer === 'object' && 'next' in answer ? [...answer] : answer) ?? '';
     };
-    if (['snapshot', 'nextRequest', 'hasPending', 'pendingReminders', 'runImport', 'isPreview', 'purgedAt'].includes(name)) expect(() => ask(open)).toThrow(/whole outline/);
+    if (['snapshot', 'nextRequest', 'hasPending', 'pendingReminders', 'runImport', 'finishRename', 'isPreview', 'purgedAt'].includes(name)) expect(() => ask(open)).toThrow(/whole outline/);
     else for (const id of [ROOT, ...ids]) for (const word of ['secret', ...hidden]) expect(ask(id), `${name} of ${id}`).not.toContain(word);
   }
   expect(seen.size).toBe(ids.length - hidden.length);

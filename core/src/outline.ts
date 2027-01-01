@@ -1,6 +1,7 @@
 import { makeAgain, offers } from './again.ts';
 import { applyToRow, isLive, isOffer, newest, sameContent, waitsFor } from './apply.ts';
 import { isBlank, isMadeAlike, isReplacement, isShared, newId } from './id.ts';
+import { renameLinks } from './mentions.ts';
 import { isMoments, momentDay } from './moments.ts';
 import { compareSiblings, isOrder, tiedOrder } from './order.ts';
 import { nodeLink, remindersAround, remindersIn, type Reminder } from './text.ts';
@@ -43,6 +44,7 @@ interface UndoEntry {
 }
 
 const NO_CHILDREN: readonly string[] = [];
+const stillTyping = (writing: NonNullable<UndoEntry['typing']>, now: number) => now - writing.last < 1000 && now - writing.since < 6000;
 /** Characters in one request. The server takes 32 MB, and a character can be several bytes. */
 const MAX_BATCH = 4_000_000;
 const TREE_FIELDS = ['parent', 'order', 'deleted', 'collapsed', 'view', 'mirrorOf', 'done'] as const;
@@ -104,6 +106,7 @@ export class Outline {
   /** Lists and days that are shown, but not made yet. */
   private previews = new Map<string, Draft & { t: 'create' }>();
   private undoStack: UndoEntry[] = [];
+  private renaming?: UndoEntry;
   private redoStack: UndoEntry[] = [];
   private group?: symbol;
   private lastTs = 0;
@@ -384,11 +387,34 @@ export class Outline {
    */
   run(drafts: Draft[], options: { undo?: boolean; typing?: boolean; focus?: unknown } = {}): Draft[] {
     if (!drafts.length) return [];
+    const first = drafts[0]!;
+    const writing = this.renaming?.typing;
+    const title = !this.group && drafts.length === 1 && first.t === 'text' && first.f === 'text';
+    if (writing && (!options.typing || !title || first.id !== writing.id || !stillTyping(writing, this.now()))) this.finishRename();
     // Like Undo, bringing a row back from Trash can rejoin a former tie.
     const undeletes = (d: Draft) => d.t === 'set' && d.f === 'deleted' && d.v === null;
     const inverse = this.perform(drafts.some(undeletes) ? drafts.flatMap((d) => undeletes(d) ? this.returning(d) : d) : drafts);
-    if (options.undo !== false && inverse.length) this.remember(drafts, inverse, options.typing, options.focus);
+    if (options.undo !== false && inverse.length) {
+      this.remember(drafts, inverse, options.typing, options.focus);
+      if (title && this.tagged.size) {
+        this.renaming = this.undoStack.at(-1);
+        if (!options.typing) this.finishRename();
+      }
+    }
     return inverse;
+  }
+
+  /** Follow a finished title edit once, not its intermediate spellings. The same Undo takes both back. */
+  finishRename() {
+    const entry = this.renaming;
+    if (!entry) return;
+    this.renaming = undefined;
+    const text = entry.drafts[0];
+    if (entry !== this.undoStack.at(-1) || text?.t !== 'text' || this.get(text.id)?.text !== text.base) return;
+    const edits = renameLinks(this, text.id, text.v, text.base);
+    if (!edits.length) return;
+    entry.typing = undefined;
+    entry.drafts = entry.drafts.concat(this.perform(edits));
   }
 
   /**
@@ -396,6 +422,7 @@ export class Outline {
    * A ZIP can also repair files alone. Returns whether there is anything to undo.
    */
   async runImport(drafts: Draft[], save: (entries: Iterable<Pending>) => Promise<'alone' | 'shared'>, source: 'import' | 'capture' = 'import'): Promise<boolean> {
+    this.finishRename();
     // A capture in an empty Inbox or a new day also needs the lists that so far only exist on screen.
     const parents = new Map<string, Draft>();
     const include = (id: string) => {
@@ -501,7 +528,7 @@ export class Outline {
     const undoText = top?.drafts[0];
     if (
       typing && top?.typing && top.typing.id === typing.id && top.typing.field === typing.field &&
-      now - top.typing.last < 1000 && now - top.typing.since < 6000 &&
+      stillTyping(top.typing, now) &&
       undoText?.t === 'text' && first.t === 'text' && undoText.base === first.base
     ) {
       undoText.base = this.view.get(first.id)![first.f];
@@ -534,15 +561,16 @@ export class Outline {
   }
 
   /** Returns the focus to restore, or undefined when there is nothing to undo. */
-  undo(): { focus: unknown } | undefined {
+  undo() {
     return this.replay(this.undoStack, this.redoStack);
   }
 
-  redo(): { focus: unknown } | undefined {
+  redo() {
     return this.replay(this.redoStack, this.undoStack);
   }
 
   private replay(from: UndoEntry[], to: UndoEntry[]) {
+    this.finishRename();
     const entry = from.pop();
     if (!entry) return undefined;
     const focus = this.focusProbe();
@@ -554,8 +582,12 @@ export class Outline {
       }
       return this.returning(draft);
     });
-    to.push({ drafts: this.perform(drafts), focus, replacements: entry.replacements });
-    return { focus: entry.focus };
+    const inverse = this.perform(drafts);
+    to.push({ drafts: inverse, focus, replacements: entry.replacements });
+    // Only edits that took effect have an inverse. Keep the stack itself private.
+    // Replaying the entry reverses its order. Keep Show on the original edit both ways.
+    const change = inverse.at(from === this.redoStack ? 0 : -1);
+    return { focus: entry.focus, change: change && { id: change.id, kind: change.t === 'set' ? change.f : change.t } };
   }
 
   /** A move or deletion may have left a tie before an insertion separated the remaining siblings. */

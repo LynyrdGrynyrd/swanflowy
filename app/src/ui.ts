@@ -23,6 +23,8 @@ export interface CaptureRequest {
   /** To-dos without a date of their own are for today. */
   today?: boolean;
   text?: string;
+  /** A journal entry begun from the calendar. Edits still belong to this device. */
+  appointment?: string;
   files?: File[];
   unreadable?: number;
   /** The question of the journal that this answers. */
@@ -82,7 +84,7 @@ export interface UiState {
   help: boolean;
   /** The text being edited. */
   editing: { key: string; field: TextField } | null;
-  toast: { text: string; action?: { label: string; run: () => void } } | null;
+  toast: { text: string; action?: ToastAction } | null;
   /** The part of the settings to open there. */
   part: PartName | '';
   /** Bumped when something outside the outline changes what is shown. */
@@ -141,6 +143,7 @@ export function applyTheme() {
 /** Where the menu lies over the page. What is done to it there says nothing about a wide window. */
 export const NARROW = matchMedia('(max-width: 900px)');
 export const isNarrow = () => NARROW.matches;
+export const usesTouch = () => isNative || matchMedia('(pointer: coarse)').matches;
 
 export function setPreference(patch: Partial<Pick<UiState, 'showDone' | 'theme' | 'sidebar'>>) {
   ui.set(patch);
@@ -161,8 +164,10 @@ export const say = (text: string) => said.set({ text, n: said.get().n + 1 });
 
 // ---- toasts --------------------------------------------------------------------
 
+interface ToastAction { label: string; run: () => void; hideInDialog?: boolean }
+
 let toastTimer: ReturnType<typeof setTimeout>;
-export function toast(text: string, action?: { label: string; run: () => void }, ms = 6000) {
+export function toast(text: string, action?: ToastAction, ms = 6000) {
   clearTimeout(toastTimer);
   ui.set({ toast: { text, action } });
   if (ms) toastTimer = setTimeout(endToast, ms);

@@ -1,4 +1,4 @@
-import { dueIn, formatDate, IDEAS, INBOX, isDay, isPages, JOURNAL, makePlan, MOMENTS, nodeLink, NOTES, openList, planOf, ROOT, searchLink, type Node } from '@swanflowy/core';
+import { dueIn, formatDate, IDEAS, INBOX, isDay, isPages, JOURNAL, makePlan, MOMENTS, nodeLink, NOTES, openList, parseWhen, planOf, ROOT, searchLink, type Node } from '@swanflowy/core';
 import { isNative } from './data/api.ts';
 import { outline } from './data/engine.ts';
 import { depart, setQuiet } from './outline/motion.ts';
@@ -30,7 +30,13 @@ function readAddress() {
   // The old Home bookmark opens Notes. A search without a path still covers every page.
   if (!path && !query) path = NOTES;
   // They are in the menu or the calendar from the beginning, and made when something is put in them.
-  outline.preview(() => (path === INBOX || ((path === NOTES || isDay(path)) && !outline.get(path)) ? openList(outline, path) : []));
+  outline.preview(() => {
+    if (path === INBOX || (path === NOTES && !outline.get(path))) return openList(outline, path);
+    if (!isDay(path) || outline.get(path)) return [];
+    // Visiting a missing day must not restore its journal.
+    const day = openList(outline, path);
+    return outline.get(JOURNAL) && outline.isDeleted(JOURNAL) ? day.filter((d) => d.t === 'create') : day;
+  });
   const page = Object.hasOwn(PLACES, path) ? path as Page : 'outline';
   const id = page === 'outline' && path ? outline.contentId(path) : ROOT;
   const root = id === ROOT || outline.get(id) !== undefined ? id : ROOT;
@@ -138,11 +144,10 @@ export function openBullet(id: string, focus?: 'end') {
   if (focus) focusLater({ id: TITLE, key: TITLE, at: focus });
 }
 
-/** Opens a day of the journal, also one that has nothing yet. */
-export function openDay(day: string) {
-  // It may be in the trash.
-  if (outline.get(day)) outline.run(openList(outline, day), { undo: false });
-  go(nodeLink(day));
+/** Treat a whole date as a destination. A clock time alone is not a day. */
+export function dayNamed(text: string) {
+  const day = parseWhen(text);
+  return day && isDay(day) ? day : null;
 }
 
 /** Opens the plan of a day. From then on there is one, and that is nothing to undo. */

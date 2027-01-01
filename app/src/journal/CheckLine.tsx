@@ -152,11 +152,13 @@ export function Questions({ day }: { day: string }) {
 export function AboutToday({ day }: { day: string }) {
   useOutlineVersion();
   const { written } = readDay(outline, day);
+  // Today already lists to-dos with their checkboxes.
+  const lines = written.filter((n) => n.kind !== 'todo');
   return (
     <div className="about">
       <CheckLine day={day} />
-      {written.length > 0 && <a className="written" {...linkProps(nodeLink(day))}><Written nodes={written} most={3} /></a>}
-      <Jot day={day} more={written.length > 0} />
+      {lines.length > 0 && <a className="written" {...linkProps(nodeLink(day))}><Written nodes={lines} most={3} /></a>}
+      <Jot day={day} more={lines.length > 0} />
     </div>
   );
 }

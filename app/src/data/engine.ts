@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { journal, Outline, SYNC_VERSION, type Pending, type SyncResponse } from '@swanflowy/core';
+import { forgetRecent, recentKey } from '../recent.ts';
 import { createStore } from '../store.ts';
 import { Api, ApiError, deviceName, isNative, messageOf } from './api.ts';
 import { Disk } from './disk.ts';
@@ -86,6 +87,15 @@ export async function saveImport(entries: Iterable<Pending>, signal: AbortSignal
 
 /** `onEdit` is called for what is edited in this tab, and not for what comes from elsewhere. */
 export async function openEngine(onEdit: () => void): Promise<void> {
+  // The outline and the to-do sheet both keep each keystroke. Wait for a pause before updating links.
+  let timer: ReturnType<typeof setTimeout>;
+  const finish = () => { clearTimeout(timer); outline.finishRename(); };
+  document.addEventListener('input', (e) => {
+    clearTimeout(timer);
+    if (!(e instanceof InputEvent && e.isComposing)) timer = setTimeout(finish, 1000);
+  });
+  document.addEventListener('focusout', finish);
+  addEventListener('pagehide', finish);
   disk = await Disk.open();
   localDrafts = new Drafts(disk, outline.tab);
   disk.onError = (error) => {
@@ -120,16 +130,18 @@ export async function openEngine(onEdit: () => void): Promise<void> {
     onEdit();
     schedule();
   };
+  const signedOut = () => {
+    forgetRecent(true);
+    localDrafts.leave();
+    disk.stop();
+    setTimeout(() => location.reload(), 500);
+  };
   if (channel) {
     channel.onmessage = async ({ data }: MessageEvent<TabMessage>) => {
       fromDisk = false;
       // It can be about the edits that are being read right now.
       await loaded;
-      if ('signedOut' in data) {
-        localDrafts.leave();
-        disk.stop();
-        return void setTimeout(() => location.reload(), 500);
-      }
+      if ('signedOut' in data) return signedOut();
       if ('ask' in data) {
         // After a tab was asleep, the answer comes too late.
         outline.closePending();
@@ -143,6 +155,10 @@ export async function openEngine(onEdit: () => void): Promise<void> {
       // With nothing in it, it says that another tab waits for this one.
       if (data.confirmed.length || !data.ops.length) schedule();
     };
+  } else {
+    addEventListener('storage', ({ key, oldValue, newValue }) => {
+      if (key === recentKey && oldValue === '[]' && newValue === null) signedOut();
+    });
   }
 
   await loaded;
@@ -368,7 +384,10 @@ export async function connect(url: string, credentials: Credentials, path: '/api
   const fresh = new Api(url);
   const { token } = await fresh.json<{ token?: string }>(path, { json: { ...credentials, device: deviceName(), token: isNative } });
   if (isNative) {
-    if (api.url && api.url !== url) await localDrafts.clear({ leaving: true });
+    if (api.url && api.url !== url) {
+      await localDrafts.clear({ leaving: true });
+      forgetRecent();
+    }
     await disk.setMeta('server', { url, token });
   }
   api = new Api(url, token ?? null);
@@ -404,6 +423,7 @@ export async function disconnect(): Promise<void> {
   }
   if (isNative) {
     await localDrafts.clear({ leaving: true });
+    forgetRecent();
     await disk.setMeta('server', undefined);
     api = new Api();
     sync.set({ state: 'local', message: '' });
@@ -412,9 +432,15 @@ export async function disconnect(): Promise<void> {
     localDrafts.leave();
     disk.stop();
     // Other tabs show the same outline; let them stop writing before everything is removed.
-    channel?.postMessage({ signedOut: true } satisfies TabMessage);
+    if (channel) channel.postMessage({ signedOut: true } satisfies TabMessage);
+    else {
+      // Only this removal means sign-out, even when there were no recent places.
+      try { localStorage.setItem(recentKey, '[]'); } catch { /* Storage may be unavailable. */ }
+      forgetRecent(true);
+    }
     await new Promise((done) => setTimeout(done, 100));
     await disk.wipe();
+    forgetRecent(true);
     // Only now: a browser may never answer that, and the WebKit of the tests loses the page over it.
     await Promise.race([endPush().catch(() => {}), new Promise((done) => setTimeout(done, 1000))]);
     location.replace('/#/');

@@ -65,6 +65,7 @@ a { color: inherit; text-decoration: none; -webkit-tap-highlight-color: transpar
 :root:has(> body > #app > .shell > .topbar:focus-within) { scroll-padding: 0; }
 .icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; color: var(--soft); flex: none; }
 .icon:hover { background: var(--hover); color: var(--ink); }
+.jump { width: auto; padding: 0 6px; white-space: nowrap; font-size: 14px; }
 .sync.syncing svg { animation: spin 1.2s linear infinite; }
 .sync.offline { color: var(--faint); position: relative; }
 .sync.offline span { position: absolute; bottom: 0; right: 0; padding: 0 3px; border-radius: 5px; font-size: 12px; line-height: 1.2; font-weight: 650; color: var(--ink); background: var(--panel); }
@@ -613,10 +614,11 @@ kbd { font: inherit; }
   }
   .popup kbd { display: none; }
   .toolbar button { flex: 1 0 44px; height: 46px; display: grid; place-items: center; color: var(--soft); }
-  /* On most phones the bar slides. Undo and More stay in sight. */
+  /* On most phones the bar slides. Undo, Redo and More stay in sight. */
+  .toolbar.edit button:nth-last-child(3) { position: sticky; right: 88px; background: var(--panel); box-shadow: -1px 0 var(--line); }
   .toolbar button:nth-last-child(-n+2) { position: sticky; right: 44px; background: var(--panel); }
   .toolbar button:last-child { right: 0; }
-  .toolbar button:nth-last-child(2) { box-shadow: -1px 0 var(--line); }
+  .toolbar:not(.edit) button:nth-last-child(2) { box-shadow: -1px 0 var(--line); }
   .toolbar button:active { background: var(--hover); color: var(--ink); }
   .toolbar button[aria-pressed='true'] { color: var(--accent); }
   .toolbar [role=status] { flex: 3 0 auto; align-self: center; padding: 0 6px; font-weight: 550; }
@@ -683,7 +685,8 @@ kbd { font: inherit; }
   :root { --indent: 22px; --gutter: 24px; --reach: 10px; }
   .page .plots { grid-template-columns: 1fr; gap: 18px; }
   main { --edge: max(12px, env(safe-area-inset-right)); padding-left: max(10px, env(safe-area-inset-left)); }
-  .search { width: 40px; padding: 0 12px; transition: width 0.15s; }
+  /* Open at full width. With no room for text, Chromium can leave the caret before the first letter. */
+  .search { min-width: 0; width: 40px; padding: 0 12px; }
   .search:focus-within, .search.active { width: 52vw; }
   .search:not(:focus-within, .active) { background: none; }
   .search:not(:focus-within, .active) input { opacity: 0; }
@@ -752,6 +755,8 @@ kbd { font: inherit; }
 .earlier:hover { color: var(--ink); }
 .earlier:not(:has(+ .appointments)) { margin-bottom: 12px; }
 .appointments li { display: flex; align-items: baseline; gap: 12px; padding: 5px 0; }
+.appointments li > button { flex: 1; display: flex; align-items: baseline; gap: 12px; min-width: 0; padding-block: 5px; margin-block: -5px; text-align: left; }
+.appointments li > button:hover span { text-decoration: underline; text-underline-offset: 3px; }
 .appointments li.planned { display: block; }
 .appointments .planned a.block { width: fit-content; padding-block: 9px; }
 .appointments .planned .entry { border: 0; }
@@ -788,6 +793,13 @@ kbd { font: inherit; }
 .about:has(+ .jot) { margin-bottom: 0; }
 .about + .jot { margin-bottom: 26px; }
 .check-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 10px; }
+.day-links { display: flex; flex-wrap: wrap; gap: 0 24px; font-size: 14px; color: var(--soft); }
+.day-links a { padding-block: 7px; }
+.day-links a:hover { text-decoration: underline; }
+.day-tasks { margin-top: 30px; }
+.day-tasks h2 { font-size: 1.05rem; margin-bottom: 6px; }
+.day-tasks time { font-size: 14px; color: var(--soft); }
+.quiet :is(.day-links, .day-tasks) { display: none; }
 .title .check-line { margin: 10px 0 0; }
 .faces { display: flex; margin: 0 4px 0 -7px; }
 .faces button { display: grid; place-items: center; min-width: 46px; padding: 5px 3px 4px; border-radius: 12px; color: var(--soft); transition: background 0.12s, color 0.12s, scale 0.12s; }
@@ -1054,6 +1066,7 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
   .planning a { min-width: 44px; padding-block: 11px; }
   .appointments a.block { margin-block: -10px; padding-block: 10px; }
   .appointments li:has(.block) { padding-block: 10px; }
+  .appointments li > button, .day-links a { min-height: 44px; padding-block: 10px; }
   .pill, .pill button { min-width: 44px; min-height: 44px; justify-content: center; }
   /* Words that are buttons: there is room around them. */
   :is(.hint, .page header) button:not(.icon) { position: relative; }

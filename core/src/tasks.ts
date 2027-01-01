@@ -1,7 +1,7 @@
 import { deadlineIn, finishedOn, isDeadline, withDeadline, workDate, type Tree } from './commands.ts';
 import { addDays, DAY, dayOf, formatDate, parseDate, parseDue, splitDue } from './dates.ts';
 import { DASHES, fromText } from './formats.ts';
-import { isBlank } from './id.ts';
+import { isBlank, planOf } from './id.ts';
 import type { Outline } from './outline.ts';
 import { addressesIn, addressOf, dueIn, duesIn, isAddress, link, parseInline, type Due } from './text.ts';
 import type { Node, Priority } from './types.ts';
@@ -83,6 +83,22 @@ export function agenda(o: Outline, now = new Date(), nodes: Iterable<Node> = o.w
 export const agendaOfDates = (o: Outline, now = new Date()): Agenda =>
   agenda(o, now, [...o.walkMarked()].filter((n) => n.done === null).sort((a, b) => o.compare(a.id, b.id)));
 
+/** On the owner's Today and To-dos pages, writing a to-do in today's journal
+ * is enough. It never gets a date in the outline or becomes overdue tomorrow. */
+export function withJournal(o: Outline, listed: Agenda, now = new Date()): Agenda {
+  const day = formatDate(now);
+  if (o.isDeleted(day)) return listed;
+  // The sidebar counts only marked bullets. Undated to-dos need no mark.
+  const plan = planOf(day);
+  const added = new Set<Node>();
+  for (const n of o.walk(day)) {
+    if (n.kind === 'todo' && n.done === null && !n.mirrorOf && !isBlank(n) && !agendaDates(n).length && !o.isInside(n.id, plan)) added.add(n);
+  }
+  if (!added.size) return listed;
+  const today = [...listed.today, ...[...added].map((node) => ({ node, due: null }))].sort(throughTheDay);
+  return { ...listed, today, undated: listed.undated.filter(({ node }) => !added.has(node)) };
+}
+
 /** Shown on Today from so many days before. */
 const DAYS_BEFORE = 3;
 
@@ -100,7 +116,11 @@ export function nearDeadlines(o: Outline, { overdue, today }: Agenda, now = new 
 /** What was checked off today, the last one first. */
 export function finishedToday(o: Outline, now = new Date()): Node[] {
   const out: Node[] = [];
-  for (const n of o.walk()) if (finishedOn(n, now) && !n.mirrorOf && n.text) out.push(n);
+  const end = addDays(now, 1).getTime();
+  for (const n of o.walk()) {
+    const at = finishedOn(n, now);
+    if (at && at < end && !n.mirrorOf && n.text) out.push(n);
+  }
   return out.sort((a, b) => finishedOn(b, now)! - finishedOn(a, now)!);
 }
 

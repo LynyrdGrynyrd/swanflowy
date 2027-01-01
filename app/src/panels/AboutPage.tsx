@@ -1,10 +1,13 @@
 import { CreditCard, Fuel, PenLine } from 'lucide-react';
-import { cardColumn, dayPlanned, formatDate, GOALS, isCar, isDay, isMoments, NOTES, thisWeekIn } from '@swanflowy/core';
+import { addDays, cardColumn, dayPlanned, formatDate, GOALS, isCar, isDay, isMoments, JOURNAL, nodeLink, NOTES, openList, parseDate, thisWeekIn } from '@swanflowy/core';
+import { linkProps } from '../address.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
-import { CheckLine, Questions } from '../journal/CheckLine.tsx';
+import { CheckLine, Questions, Written } from '../journal/CheckLine.tsx';
+import { undo } from '../outline/actions.ts';
 import { nameOf } from '../outline/names.ts';
+import { run } from '../screen.ts';
 import { isOff, setOff } from './OneThing.tsx';
-import { openCapture, ui } from '../ui.ts';
+import { openCapture, toast, ui } from '../ui.ts';
 import { NewNotebook } from './NewNotebook.tsx';
 import { Later } from './Part.tsx';
 
@@ -20,8 +23,18 @@ export function AboutHeadings({ id }: { id: string }) {
 
 /** Below the title of an opened bullet, when that is more than a list: a day, its plan, the goals, the notes, a car, a page for plans or for cards, or moments with someone. */
 export function AboutPage({ id }: { id: string }) {
-  // On a day that is still to come there is nothing to check in.
-  if (isDay(id)) return id <= formatDate(new Date()) && <><CheckLine day={id} /><Questions day={id} /></>;
+  if (isDay(id)) {
+    const day = parseDate(id);
+    return (
+      <>
+        <div className="day-links">
+          <a {...linkProps(nodeLink(formatDate(addDays(day, -1))))}>Day before</a>
+          <a {...linkProps(nodeLink(formatDate(addDays(day, 1))))}>Day after</a>
+        </div>
+        {outline.isDeleted(id) ? <DeletedDay id={id} /> : id <= formatDate(new Date()) && <><CheckLine day={id} /><Questions day={id} /></>}
+      </>
+    );
+  }
   const planned = dayPlanned(id);
   if (planned) return <Later key="day" load={() => import('./Planning.tsx')}>{({ AroundPlan }) => <AroundPlan day={planned} />}</Later>;
   if (id === GOALS) return <Later key="goals" load={() => import('../journal/Tracked.tsx')}>{({ Tracked }) => <Tracked />}</Later>;
@@ -37,5 +50,21 @@ export function AboutPage({ id }: { id: string }) {
       {!outline.children(id).length && <p className="hint">The little things that you want to keep: something that was said, a first time, a photo, your voice. Each has its date, and agents don’t see them.</p>}
       {isOff(id) && <p className="hint">Today does not ask about {nameOf(id)} on this device. <button onClick={() => setOff(id, false)}>Ask again</button></p>}
     </div>
+  );
+}
+
+/** Offer a preview without putting an editor inside a deleted page. */
+function DeletedDay({ id }: { id: string }) {
+  useOutlineVersion();
+  const journal = outline.get(JOURNAL) && outline.isDeleted(JOURNAL);
+  const lines = outline.children(id).flatMap((key) => outline.content(key) ?? []);
+  const restore = () => {
+    if (run(openList(outline, journal ? JOURNAL : id))) toast('Restored', { label: 'Undo', run: undo });
+  };
+  return (
+    <>
+      <p className="empty">{journal ? 'Journal' : 'This day'} is in the trash. <button onClick={restore}>Restore {journal ? 'Journal' : 'day'}</button></p>
+      <div className="written"><Written nodes={lines} most={3} /></div>
+    </>
   );
 }

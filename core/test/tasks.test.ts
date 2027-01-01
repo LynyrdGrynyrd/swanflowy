@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  addTo, agenda, captured, datesIn, deadlineIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, isPages, keepDeadline, layout, mirror, moveDue, nearDeadlines, nextDue, nextStep, NOTES, Outline, postpone, readTodo, setDone, splitDue, parseDue, parseInline, parseQuery,
+  addTo, agenda, agendaOfDates, withJournal, captured, datesIn, deadlineIn, describeDue, describeRepeat, dueIn, finishedToday, fromText, ideas, ideaToRevisit, INBOX, insertTrees, isPages, keepDeadline, layout, mirror, moveDue, nearDeadlines, nextDue, nextStep, NOTES, Outline, postpone, readTodo, setDone, splitDue, parseDue, parseInline, parseQuery,
   isFirst, letGo, purge, readTask, remindersIn, remove, ROOT, schedule, spoken, toClose, toggleDone, toOpml, fromOpml, toText, withDeadline, withDue, withNote, withoutSaved, withWords, workDate, type Tree,
 } from '../src/index.ts';
 
@@ -634,6 +634,23 @@ describe('what is due', () => {
     expect([a.overdue, a.today, ...a.later.map((d) => d.tasks)].map((l) => l.map((t) => `${t.node.text.slice(0, 4)} ${t.due!.date}`)))
       .toEqual([['repo 2026-12-20'], ['trip 2026-12-23'], ['trip 2026-12-26']]);
   });
+  it('counts only open, undated journal to-dos for today, without changing their text', () => {
+    const o = build(fromText('- [ ] Outside'));
+    o.run(addTo(o, '2026-12-23', fromText('- [ ] Fix\n- Garden\n  - [ ] Plant @Ana\n- [ ] Read @2026-12-24')).drafts);
+    for (const list of [agenda(o, NOW), agendaOfDates(o, NOW)]) {
+      const current = withJournal(o, list, NOW);
+      expect(names(current.today)).toEqual(['Fix', 'Plant']);
+      expect(names(current.later[0]!.tasks)).toEqual(['Read']);
+      expect(current.undated.every((t) => t.node.text === 'Outside')).toBe(true);
+    }
+    const next = new Date(2026, 11, 24);
+    const later = withJournal(o, agenda(o, next), next);
+    expect(later.overdue).toHaveLength(0);
+    expect(names(later.undated)).toEqual(['Outside', 'Fix', 'Plant']);
+    expect(find(o, 'Fix').text).toBe('Fix');
+    o.run(remove(o, ['2026-12-23']));
+    expect(withJournal(o, agenda(o, NOW), NOW).today).toHaveLength(0);
+  });
   it('remembers what was finished today, the last one first', () => {
     let now = NOW.getTime() - 24 * 3600_000;
     const done = new Outline({ now: () => now });
@@ -643,6 +660,7 @@ describe('what is due', () => {
       done.run([{ t: 'set', id: find(done, name).id, f: 'done', v: at }]);
     }
     expect(finishedToday(done, NOW).map((n) => n.text)).toEqual(['late', 'early']);
+    expect(finishedToday(done, new Date(2026, 11, 22)).map((n) => n.text)).toEqual(['yesterday']);
   });
   it('is described for people', () => {
     expect(describeDue('2026-12-24 09:00 every week', NOW, 'en-US')).toMatch(/^Tomorrow 9:00\sAM, every week$/);

@@ -4,7 +4,7 @@ import { comesFrom } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { caretNow, focusLater, isTitle, lastPlace, linger, live, placeOf, run } from '../screen.ts';
 import { redraw, toast, ui, UNSELECTED } from '../ui.ts';
-import { enter, joinUp, redo, undo } from './actions.ts';
+import { enter, joinUp, redo, replaceText, undo } from './actions.ts';
 import { caretIn, endIn, openDates, selectedWords, setCaret } from './caret.ts';
 import { composition, refreshEditable, shown } from './Editable.tsx';
 import { activeSpot, rowBeside, spotOf, type Area, type Spot } from './spot.ts';
@@ -111,6 +111,30 @@ export function join(root: HTMLElement, spot: Spot, forward: boolean): boolean {
   return joinUp(spot.row, other?.row);
 }
 
+type Shortcut = '[[' | '#';
+let afterWord: Shortcut | undefined;
+
+/** The phone's shortcuts keep selected words and join a tap on a suggestion to this Undo. */
+export function startSuggestion(mark: Shortcut) {
+  const spot = activeSpot();
+  if (!spot) return;
+  if (composition.active) {
+    afterWord = mark;
+    return;
+  }
+  const { el, row, field } = spot;
+  const caret = caretIn(el);
+  const text = outline.get(row.cid)?.[field];
+  if (!caret || text === undefined || text !== el.textContent) return;
+  const selection = caret.start === caret.end ? { ...caret, words: '' } : selectedWords(text, caret);
+  if (!selection) return toast('Select the words without the date.');
+  const { start, end, words } = selection;
+  const space = start && !/[\s(]$/.test(text.slice(0, start)) ? ' ' : '';
+  const linkUndoKey = Symbol();
+  flushSync(() => outline.oneUndo(() => replaceText(row, field, start, end, space + mark + words, { spaced: false }), linkUndoKey));
+  updateSuggest(spot, { linkUndoKey, spaced: !words });
+}
+
 /** Keep the selected words through the first half of a two-character mark. */
 function selectionMarks(on: Area['on']) {
   let next: { el: HTMLElement; key: string; text: string; at: number; to: number; again: () => void } | undefined;
@@ -180,9 +204,12 @@ export function attachTyping({ root, signal, on }: Area) {
   });
   on('compositionend', (e) => {
     composition.active = false;
+    const mark = afterWord;
+    afterWord = undefined;
     const spot = spotOf(e.target);
     if (spot) {
       store(spot);
+      if (mark && document.activeElement === spot.el) return startSuggestion(mark);
       updateSuggest(spot, { finishDate: e.data?.endsWith(' ') });
     }
   });
@@ -217,6 +244,7 @@ export function attachTyping({ root, signal, on }: Area) {
     if (spot) ui.set({ editing: { key: spot.row.key, field: spot.field }, ...UNSELECTED });
   });
   on('focusout', (e) => {
+    afterWord = undefined;
     const spot = spotOf(e.target);
     const at = spot && caretIn(spot.el);
     if (at && !isTitle(spot.row)) lastPlace.cursor = { id: spot.row.cid, field: spot.field, at: at.start };
