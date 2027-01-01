@@ -685,7 +685,8 @@ kbd { font: inherit; }
   :root { --indent: 22px; --gutter: 24px; --reach: 10px; }
   .page .plots { grid-template-columns: 1fr; gap: 18px; }
   main { --edge: max(12px, env(safe-area-inset-right)); padding-left: max(10px, env(safe-area-inset-left)); }
-  .search { min-width: 0; width: 40px; padding: 0 12px; transition: width 0.15s; }
+  /* Open at full width. With no room for text, Chromium can leave the caret before the first letter. */
+  .search { min-width: 0; width: 40px; padding: 0 12px; }
   .search:focus-within, .search.active { width: 52vw; }
   .search:not(:focus-within, .active) { background: none; }
   .search:not(:focus-within, .active) input { opacity: 0; }

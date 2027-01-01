@@ -77,7 +77,9 @@ test('a tap in phone search completes a mention without changing the outline', a
   await write(phone, 'Book @Maya\nOther');
   await phone.locator('.search').tap();
   const search = phone.getByRole('searchbox');
-  await search.fill('@');
+  await expect(search).toBeFocused();
+  await phone.keyboard.insertText('@');
+  await expect(search).toHaveJSProperty('selectionStart', 1);
   const option = phone.getByRole('option', { name: /Maya/ });
   await expect(option).toBeInViewport({ ratio: 1 });
   await option.tap();
