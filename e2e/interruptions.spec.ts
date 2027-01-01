@@ -154,11 +154,19 @@ test('a dismissed draft stays with its own destination, even after a different q
 });
 
 test('reload gives the writer a chance to keep unsubmitted words', async ({ app }) => {
+  const saved = async () => {
+    await app.evaluate(() => { sessionStorage.release = 'yes'; });
+    await expect(app.getByRole('dialog')).toContainText('Draft saved on this device');
+    await expect.poll(() => app.evaluate(() => dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
+  };
   await app.keyboard.press('ControlOrMeta+j');
   const words = app.getByRole('dialog', { name: 'Quick add' }).getByRole('textbox');
+  // A fast disk can finish the last keystroke before the reload.
+  await holdWrites(app, 'meta');
   await words.pressSequentially('Buy lemons');
   await stay(app);
   await expect(words).toHaveValue('Buy lemons');
+  await saved();
   await words.press('Enter');
   await synced(app);
   // Today offers Close the day only after noon.
@@ -168,9 +176,11 @@ test('reload gives the writer a chance to keep unsubmitted words', async ({ app 
   const box = app.getByRole('dialog', { name: 'Close the day' });
   await box.getByRole('button', { name: 'Next' }).click();
   const first = box.getByLabel('Something new for tomorrow');
+  await holdWrites(app, 'meta');
   await first.pressSequentially('Buy oranges');
   await stay(app);
   await expect(first).toHaveValue('Buy oranges');
+  await saved();
 });
 
 test('resume writing returns to the same character in this tab', async ({ app }) => {
