@@ -7,6 +7,7 @@ import { outline, useJournal } from '../data/engine.ts';
 import { Empty } from '../Empty.tsx';
 import { firstDayOfWeek } from '../locale.ts';
 import { PLACES } from '../places.ts';
+import { Radio } from '../Radio.tsx';
 import { number, withUnit } from './Calendar.tsx';
 import { faceOf } from './CheckLine.tsx';
 import { inContrast } from './JournalPage.tsx';
@@ -37,7 +38,7 @@ export function Trends() {
         <h1>Trends</h1>
         {used.length > 0 && (
           <div className="choices" role="radiogroup" aria-label="Show">
-            {(['week', 'month'] as const).map((b) => <button key={b} role="radio" aria-checked={by === b} onClick={() => setBy(b)}>{b === 'week' ? 'Weeks' : 'Months'}</button>)}
+            {(['week', 'month'] as const).map((b) => <Radio key={b} checked={by === b} onClick={() => setBy(b)}>{b === 'week' ? 'Weeks' : 'Months'}</Radio>)}
           </div>
         )}
       </header>

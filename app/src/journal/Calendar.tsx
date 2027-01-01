@@ -1,6 +1,7 @@
 import { addsUp, formatDate, historyOf, isKept, isYesOrNo, levels, nodeLink, parseDate, soFar, toFace, type CheckIn, type Day } from '@swanflowy/core';
 import { go as navigate } from '../address.ts';
 import { firstDayOfWeek } from '../locale.ts';
+import { Radio } from '../Radio.tsx';
 import { Face, inWords } from './CheckLine.tsx';
 
 /** What the calendar shows: the month that `at` is in, or the whole year. */
@@ -54,8 +55,8 @@ export function Calendar({ c, days, period, show }: { c?: CheckIn; days: Day[]; 
         <h2>{year ? y : d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h2>
         <button aria-label={year ? 'Next year' : 'Next month'} disabled={isLast} onClick={() => step(1)}>›</button>
         <div className="choices" role="radiogroup" aria-label="Show">
-          <button role="radio" aria-checked={!year} onClick={() => show({ at, year: false })}>Month</button>
-          <button role="radio" aria-checked={year} onClick={() => show({ at, year: true })}>Year</button>
+          <Radio checked={!year} onClick={() => show({ at, year: false })}>Month</Radio>
+          <Radio checked={year} onClick={() => show({ at, year: true })}>Year</Radio>
         </div>
       </header>
       {year ? (

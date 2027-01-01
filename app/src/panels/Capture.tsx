@@ -8,6 +8,7 @@ import { chooseFiles, prepareFiles, uploadNew } from '../data/files.ts';
 import { hasMod } from '../keys.ts';
 import { nameOf } from '../outline/names.ts';
 import { PLACES } from '../places.ts';
+import { Radio } from '../Radio.tsx';
 import { useStore } from '../store.ts';
 import { captureKey, closeCapture, fail, saved, toast, ui, type CaptureRequest } from '../ui.ts';
 import { Veil } from '../Veil.tsx';
@@ -57,7 +58,7 @@ function Box({ request }: { request: CaptureRequest }) {
   const isMoment = !!destination && isMoments(outline, destination);
   const as = isMoment ? 'note' : chosen;
   const now = new Date();
-  useEffect(() => { if (!saving) field.current?.focus(); }, [request.to, as, saving]);
+  useEffect(() => { if (!saving) field.current?.focus(); }, [request.to, saving]);
   // What was kept from last time goes on at its end.
   useEffect(() => field.current?.setSelectionRange(text.length, text.length), []);
   useHeight(field, text);
@@ -188,11 +189,17 @@ function Box({ request }: { request: CaptureRequest }) {
         <div className="capture-head">
           {request.answers ? <p className="question" id="capture-question">{request.answers.question}</p>
             : isMoment ? <MomentDate text={text} change={change} /> : (
-            <div className="kinds" role="radiogroup" aria-label="Kind">
-              {KINDS.map(([kind, label, Icon]) => (
-                <button key={kind} type="button" role="radio" aria-checked={as === kind} onClick={() => { update({ as: kind }); field.current?.focus(); }}><Icon size={16} />{label}</button>
-              ))}
-              {!external && !waiting && garage.length > 0 && <button type="button" role="radio" aria-checked={false} onClick={() => ui.set({ capture: null, fillUp: { car: garage.find((c) => c.id === request.to)?.id } })}><Fuel size={16} />Fill-up</button>}
+            <div className="kinds">
+              <div role="radiogroup" aria-label="Kind">
+                {KINDS.map(([kind, label, Icon]) => (
+                  <Radio key={kind} checked={as === kind} onClick={(e) => {
+                    update({ as: kind });
+                    // A click or tap goes straight back to writing. A key stays on the choice.
+                    if (e.detail) field.current?.focus();
+                  }}><Icon size={16} />{label}</Radio>
+                ))}
+              </div>
+              {!external && !waiting && garage.length > 0 && <button type="button" onClick={() => ui.set({ capture: null, fillUp: { car: garage.find((c) => c.id === request.to)?.id } })}><Fuel size={16} />Fill-up</button>}
             </div>
           )}
           {(!external || (!!request.unreadable && !text)) && canDismiss &&

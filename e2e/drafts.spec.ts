@@ -192,7 +192,7 @@ test('a fill-up for an existing car resumes with that car and clears on Add', as
   await synced(app);
   const open = async () => {
     await quick(app);
-    await box(app).getByRole('radio', { name: 'Fill-up' }).click();
+    await box(app).getByRole('button', { name: 'Fill-up', exact: true }).click();
   };
   const form = app.getByRole('dialog', { name: 'Fill-up' });
   const car = form.getByRole('combobox');

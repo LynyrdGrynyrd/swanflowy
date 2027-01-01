@@ -422,9 +422,10 @@ button.danger { background: var(--danger); color: var(--bg); }
 .kinds button:hover { background: var(--hover); }
 .kinds button[aria-checked='true'] { background: var(--select); color: var(--accent); }
 .capture .kinds { flex-wrap: wrap; white-space: nowrap; }
+.capture .kinds [role=radiogroup] { display: flex; flex-wrap: wrap; gap: inherit; }
 /* Four of them fit in one line on a small phone without their icons. */
 @media (max-width: 400px) {
-  .capture .kinds:has(> :nth-child(4)) svg { display: none; }
+  .capture .kinds:has(> button) svg { display: none; }
   .capture .kinds button { padding-inline: 8px; }
 }
 @media (max-width: 340px) { .capture .kinds svg { display: none; } }
@@ -846,8 +847,8 @@ details[open] > summary::before { rotate: 45deg; }
 .stack input { min-width: 0; padding: 9px 12px; border: 1px solid var(--faint); border-radius: 9px; background: var(--bg); font-weight: 400; font-size: 16px; }
 .stack .tick { display: flex; align-items: center; gap: 10px; font-weight: 400; }
 .stack .tick input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
-.secret { display: grid; align-items: center; max-width: 380px; }
-.secret > * { grid-area: 1 / 1; }
+.secret { display: grid; align-items: center; gap: 5px; max-width: 380px; }
+.secret > :is(input, button) { grid-area: 2 / 1; }
 .secret input { padding-right: 46px; }
 .secret .icon { justify-self: end; margin-right: 4px; }
 .stack :is(input, textarea):focus { outline: 2px solid var(--accent); outline-offset: -1px; }

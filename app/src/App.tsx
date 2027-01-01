@@ -101,7 +101,11 @@ export function App() {
 }
 
 /** With only a keyboard: from the start of the window to what the page is about. */
-const skipToPage = () => document.querySelector<HTMLElement>('main :is(button, a[href], input, select, summary, [data-field]):not([tabindex="-1"])')?.focus();
+function skipToPage() {
+  const first = document.querySelector<HTMLElement>('main :is(button, a[href], input, select, summary, [data-field]):not([tabindex="-1"])');
+  const start = first?.closest('.outline')?.querySelector<HTMLElement>(':scope > .start');
+  (start ?? first)?.focus();
+}
 
 /** What is on each page. Those with a key begin again at midnight. */
 const PAGES: Record<Page, (day: string) => React.ReactNode> = {
@@ -264,11 +268,6 @@ function globalKeys() {
     const spot = activeSpot();
     const typing = isTyping(e.target);
     const act = ((): (() => void) | null => {
-      const radio = e.target instanceof HTMLElement && e.target.closest<HTMLElement>('[role=radio]');
-      if (radio && /^arrow/.test(key) && !mod && !e.altKey) return () => {
-        const all = [...radio.closest('[role=radiogroup]')!.querySelectorAll<HTMLElement>('[role=radio]')];
-        all.at((all.indexOf(radio) + (/right|down/.test(key) ? 1 : -1)) % all.length)!.focus();
-      };
       if (mod && !e.altKey) {
         if (key === 'z' && !typing && !openBox()) return e.shiftKey ? redo : undo;
         if (key === 'y' && !typing && !openBox()) return redo;
