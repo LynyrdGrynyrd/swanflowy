@@ -16,6 +16,7 @@ const needsChromium = [
 const needsPhone = [
   /a narrow phone can review a tag offline/,
   /a narrow phone replaces text offline/,
+  /a narrow phone sorts offline/,
   /a phone: touch, toolbar, long texts fit/,
   /a phone can write about an appointment|phone tools insert|a phone can open Go to|a tap in phone search/,
   /a phone can reorder by tapping/,
@@ -43,7 +44,7 @@ const notInWebKit = [
  * and working without a connection. Not a part of `npm run e2e`, which stays as quick as it was.
  */
 export default defineConfig(usual, {
-  testMatch: /(writing|writing-marks|getting-around|focus-entry|backlinks|journal-navigation|notes-home|menu-order|moment-capture|moment-days|moment-people|box-suggestions|phone-tools|syncing|restore|safety|firstday|drafts|small-forms|restart|spoken|tables|grids|rename-tag|find-replace|google)\.spec\.ts/,
+  testMatch: /(writing|writing-marks|getting-around|focus-entry|backlinks|journal-navigation|notes-home|menu-order|moment-capture|moment-days|moment-people|box-suggestions|phone-tools|syncing|restore|safety|firstday|drafts|small-forms|restart|spoken|tables|grids|rename-tag|find-replace|sort-list|google)\.spec\.ts/,
   // The microphone of the usual ones is a flag that only Chromium knows.
   use: { launchOptions: {} },
   projects: [
