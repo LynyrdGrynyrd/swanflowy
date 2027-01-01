@@ -19,6 +19,9 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
   or `(` to put parentheses around them
 - Start a list in *Notes*. Choose *Start writing* on an empty page or *Add bullet* after the last item.
   Open a bullet by its dot to use it as a notebook. Quick add on that page puts new notes inside it
+- On a phone, an empty *Today* has a shortcut to *Notes*. When a list shows attachments, *Quick add* moves
+  to the top beside search so you can open or remove a file. While writing, swipe the tools above the keyboard
+  or tap the arrow beside *Undo* to see more. The left arrow takes you back to the first tools
 - Quick notes and to-dos without a chosen list wait in *Inbox*. Its count includes both. Ideas go to *Ideas*.
   In *Inbox*, select one or more bullets, choose *Move to…* and tap a list
 - Select several bullets by dragging across them, or on a phone with *Select several* in a bullet's menu. You can change

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, CalendarDays, CloudAlert, CloudCheck, CloudOff, Heart, IndentDecrease, IndentIncrease, Keyboard, Menu, MoreVertical, NotebookText,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, CalendarDays, ChevronLeft, ChevronRight, CloudAlert, CloudCheck, CloudOff, Heart, IndentDecrease, IndentIncrease, Keyboard, Menu, MoreVertical, NotebookText,
   Paperclip, Plus, Redo2, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Undo2, X,
 } from 'lucide-react';
 import { agenda, INBOX, isDay, MOMENTS, nodeLink, NOTES, openIn, ROOT, searchLink, searchOf, withJournal } from '@swanflowy/core';
@@ -200,10 +200,8 @@ export function Sidebar() {
     const { icon: Icon } = FIXED[id]!;
     return link(nodeLink(id), page === 'outline' && root === id && !kept, <Icon size={17} />, nameOf(id), count);
   };
-  return (
-    <>
-      {isOver && <BehindMenu menu={menu} />}
-      <aside ref={menu} className={sidebar ? 'open' : ''} inert={!sidebar} aria-label="Menu" role={isOver ? 'dialog' : undefined} aria-modal={isOver || undefined}>
+  const destinations = (
+      <div className="destinations" role={isOver ? 'dialog' : undefined} aria-label={isOver ? 'Menu' : undefined} aria-modal={isOver || undefined} tabIndex={isOver ? -1 : undefined}>
         {visible.map((id) => {
           if (id === 'starred') return (
             <section key={id}>
@@ -228,6 +226,13 @@ export function Sidebar() {
           <button onClick={() => ui.set({ reorder: true })}><ArrowUpDown size={17} /><span>Reorder menu…</span></button>
           {!usesTouch() && <button onClick={() => ui.set({ help: true })}><Keyboard size={17} /><span>Keyboard and search</span></button>}
         </div>
+      </div>
+  );
+  return (
+    <>
+      {isOver && <BehindMenu menu={menu} />}
+      <aside ref={menu} className={sidebar ? 'open' : ''} inert={!sidebar} role={isOver ? 'presentation' : undefined} aria-label={isOver ? undefined : 'Menu'}>
+        {destinations}
       </aside>
       {reorder && <Later load={() => import('./MenuOrder.tsx')}>{({ MenuOrder }) =>
         <MenuOrder order={order} visible={visible} defaults={DEFAULT_MENU} change={change} />}</Later>}
@@ -276,6 +281,35 @@ const openMenu = (key: string) => {
   ui.set({ menu: { key, x: innerWidth, y: (visualViewport?.height ?? innerHeight) - 60, back: () => caret && focusLater(caret) } });
 };
 
+/** Keep swiping available, but make each group of tools reachable by tap too. */
+function NextTools() {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [last, setLast] = useState(false);
+  useEffect(() => {
+    const bar = ref.current!.parentElement!;
+    const update = () => setLast(bar.scrollLeft + bar.clientWidth >= bar.scrollWidth - 1);
+    const observer = new ResizeObserver(update);
+    observer.observe(bar);
+    bar.addEventListener('scroll', update);
+    return () => {
+      observer.disconnect();
+      bar.removeEventListener('scroll', update);
+    };
+  }, []);
+  const advance = () => {
+    const button = ref.current!;
+    const bar = button.parentElement!;
+    const width = button.offsetWidth;
+    const room = button.getBoundingClientRect().left - bar.getBoundingClientRect().left;
+    bar.scrollLeft = last ? 0 : bar.scrollLeft + Math.max(1, Math.floor(room / width)) * width;
+  };
+  return (
+    <button ref={ref} className="slide" aria-label={last ? 'First tools' : 'Next tools'} onClick={advance}>
+      {last ? <ChevronLeft size={18} /> : <ChevronRight size={18} />}
+    </button>
+  );
+}
+
 /** Editing buttons above a phone's keyboard, for what a hardware keyboard has shortcuts for. */
 export function Toolbar() {
   // Whether it can be outdented depends on where it is now.
@@ -304,6 +338,7 @@ export function Toolbar() {
       {button('Attach', <Paperclip size={19} />, () => pickFiles(row), broken)}
       {button('Link to a bullet', '[[', () => startSuggestion('[['), broken)}
       {button('Tag', '#', () => startSuggestion('#'), broken)}
+      {usesTouch() && <NextTools />}
       {button('Undo', <Undo2 size={20} />, undo)}
       {button('Redo', <Redo2 size={20} />, redo)}
       {button('More', <MoreVertical size={20} />, () => openMenu(row.key))}

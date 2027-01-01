@@ -65,7 +65,7 @@ a { color: inherit; text-decoration: none; -webkit-tap-highlight-color: transpar
 :root:has(> body > #app > .shell > .topbar:focus-within) { scroll-padding: 0; }
 .icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; color: var(--soft); flex: none; }
 .icon:hover { background: var(--hover); color: var(--ink); }
-.jump { width: auto; padding: 0 6px; white-space: nowrap; font-size: 14px; }
+.icon.jump { width: auto; min-width: 44px; padding: 0 6px; white-space: nowrap; font-size: 14px; }
 .sync.syncing svg { animation: spin 1.2s linear infinite; }
 .sync.offline { color: var(--faint); position: relative; }
 .sync.offline span { position: absolute; bottom: 0; right: 0; padding: 0 3px; border-radius: 5px; font-size: 12px; line-height: 1.2; font-weight: 650; color: var(--ink); background: var(--panel); }
@@ -87,11 +87,13 @@ a { color: inherit; text-decoration: none; -webkit-tap-highlight-color: transpar
 .search input::placeholder { color: var(--soft); }
 
 aside {
-  position: fixed; inset: 0 auto 0 0; z-index: 20; width: var(--side); display: flex; flex-direction: column; gap: 1px; overflow-y: auto;
+  position: fixed; inset: 0 auto 0 0; z-index: 20; width: var(--side); overflow-y: auto;
   padding: calc(16px + env(safe-area-inset-top)) 10px calc(12px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
   background: var(--panel); font-size: 15px; transform: translateX(-100%); visibility: hidden; transition: transform 0.18s ease, visibility 0.18s;
   scroll-padding-bottom: calc(172px + env(safe-area-inset-bottom));
 }
+aside .destinations { min-height: 100%; display: flex; flex-direction: column; gap: 1px; }
+aside .destinations:focus { outline: none; }
 /* There at once, or it could not take the focus. */
 aside.open { transform: none; visibility: visible; transition-property: transform; }
 aside a, aside button, .switch { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 5px 10px; border-radius: 8px; color: var(--soft); text-align: left; flex: none; }
@@ -120,7 +122,7 @@ main:has(> .outline > :is(.board, .table)) { max-width: 1500px; }
 }
 
 /* Focus: only the page. What is around it is gone, except for a search that is on, and for trouble with keeping the edits. */
-.quiet > aside, .quiet > .topbar > :not(.focus, .player, .search, .sync.error), .quiet :is(.more, .check-line, .planning, .linked, .page .start) { display: none; }
+.quiet > aside, .quiet > .topbar > :not(.focus, .player, .search, .sync.error), .quiet :is(.more, .check-line, .planning, .linked, .page .start, .open-notes) { display: none; }
 .quiet > .topbar { justify-content: flex-end; }
 .quiet > .topbar > .player { margin-right: auto; }
 .quiet > .topbar > .search:not(:focus-within, .active) { position: absolute; opacity: 0; pointer-events: none; }
@@ -547,6 +549,12 @@ kbd { font: inherit; }
   .toolbar button:nth-last-child(-n+2) { position: sticky; right: 44px; background: var(--panel); }
   .toolbar button:last-child { right: 0; }
   .toolbar:not(.edit) button:nth-last-child(2) { box-shadow: -1px 0 var(--line); }
+  .toolbar button.slide { display: none; }
+  @media (max-width: 579px) {
+    .toolbar.edit { scroll-padding-right: 176px; }
+    .toolbar button.slide { display: grid; position: sticky; right: 132px; background: var(--panel); color: var(--accent); box-shadow: -1px 0 var(--line); }
+    .toolbar.edit button:nth-last-child(3) { box-shadow: none; }
+  }
   .toolbar button:active { background: var(--hover); color: var(--ink); }
   .toolbar button[aria-pressed='true'] { color: var(--accent); }
   .toolbar [role=status] { flex: 3 0 auto; align-self: center; padding: 0 6px; font-weight: 550; }
@@ -559,9 +567,20 @@ kbd { font: inherit; }
   .bubble { transition: translate 0.2s, visibility 0.2s; }
   .bubble[data-away]:not(:focus-visible) { translate: 0 110px; visibility: hidden; }
   .add-top { display: none; }
+  /* Keep Quick add clear of the file controls, even when the page has not scrolled. */
+  main:has(.files) ~ .bubble { display: none; }
+  .shell:not(.quiet) > .topbar:has(+ main .files) .add-top { display: grid; color: var(--accent); }
+  .attachment > button { min-height: 44px; }
+  .attachment > button:last-child { min-width: 44px; justify-content: center; }
+  .attachment audio { min-width: 0; }
   .title .more { width: 44px; height: 44px; right: -9px; top: -4px; }
   .add-row { width: 44px; height: 44px; margin: 0 0 0 -12px; }
   .search, .player input { height: 44px; }
+  @media (max-width: 420px) {
+    .topbar { gap: 0; padding-inline: max(4px, env(safe-area-inset-left)) max(4px, env(safe-area-inset-right)); }
+    .search:is(:focus-within, .active) { padding-inline: 6px; }
+    .search:is(:focus-within, .active) > svg { display: none; }
+  }
   .toast button { min-width: 44px; min-height: 44px; margin: -10px -8px; }
   .entry .more { opacity: 1; display: flex; }
   .toast { bottom: calc(64px + env(safe-area-inset-bottom)); }
@@ -668,6 +687,8 @@ kbd { font: inherit; }
 .page header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; }
 .page header button { color: var(--accent); font-weight: 550; font-size: 15px; }
 .page .start { margin-top: 0; }
+.page .start:has(+ .open-notes) { display: inline-flex; vertical-align: middle; }
+.open-notes { display: inline-flex; vertical-align: middle; align-items: center; min-height: 44px; padding: 0 12px; color: var(--accent); }
 .page > .chips { margin-bottom: 14px; }
 .page > .buttons + .chips { margin-top: 28px; }
 /* What is in the calendars. There is nothing to tick off or to swipe, and it looks like that. */
