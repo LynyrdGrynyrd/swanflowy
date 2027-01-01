@@ -431,6 +431,11 @@ export function waitsFor(op: Op, missing: Set<string>, refused = false): boolean
 
 export const isLive = (row: Node | undefined): row is Node => row !== undefined && !row.purged;
 
+/** A purge can leave a stub, or just the words of the edit that brought it back. */
+export function mayNeedOriginal(before: Node | undefined, row: Node): before is Node {
+  return isLive(before) && !!(row.purged || (row.deleted === null && (row.st.deleted ?? 0) > (before.st.deleted ?? 0)));
+}
+
 export function isInTrash(store: Pick<Store, 'get'>, id: string): boolean {
   for (let p = id; p !== ROOT; ) {
     const row = store.get(p);

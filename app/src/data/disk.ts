@@ -1,5 +1,5 @@
 import { openDB, unwrap, wrap, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
-import { DAY, newId, type Change, type Node, type Pending, type Snapshot } from '@swanflowy/core';
+import { DAY, mayNeedOriginal, newId, type Change, type Node, type Pending, type Snapshot } from '@swanflowy/core';
 import { forget, forgetAll, leave, left } from './left.ts';
 
 export interface StoredBlob {
@@ -38,6 +38,20 @@ async function writeBatch(db: IDBPDatabase<Schema>, write: (tx: Write) => void |
     try { tx.abort(); } catch { /* already finished */ }
     throw cause ?? error;
   }
+}
+
+/** Another tab can finish a pull before the writer finishes its own. The journal
+ * sees even edits whose tab message has not arrived. Keep the originals it needs. */
+async function originals(tx: Write, rows: Node[], saved: number) {
+  const candidates = rows.filter((row) => row.purged || (row.deleted === null && row.st.deleted));
+  if (!candidates.length || await tx.objectStore('ops').count() <= saved) return;
+  const kept = new Map<string, Node>();
+  const nodes = tx.objectStore('nodes');
+  await Promise.all(candidates.map(async (row) => {
+    const before = await nodes.get(row.id);
+    if (mayNeedOriginal(before, row)) kept.set(row.id, before);
+  }));
+  return kept.size ? kept : undefined;
 }
 
 /** Everything the app keeps on this device, in IndexedDB. */
@@ -251,12 +265,13 @@ export class Disk {
           ]);
           for (const p of pending) ops.put({ ...p, key: p.op.op });
           if (this.reupload) unwrap(meta).put(true, 'reupload');
-          // Rows are always written together with the cursor, so when that is right they are too.
+          // The cursor may stay behind while another writer needs older copies.
           if (storedEpoch !== epoch || stored < cursor || count < rows.length) {
+            const kept = storedEpoch === epoch ? await originals(tx, rows, pending.length) : undefined;
             const store = unwrap(nodes);
             store.clear();
-            for (const row of rows) store.put(row);
-            unwrap(meta).put(cursor, 'cursor');
+            for (const row of rows) store.put(kept?.get(row.id) ?? row);
+            unwrap(meta).put(kept ? stored : cursor, 'cursor');
             if (epoch === null) unwrap(meta).delete('epoch');
             else unwrap(meta).put(epoch, 'epoch');
           }
@@ -286,13 +301,14 @@ export class Disk {
     // Rows in between never got here. With the cursor where it was they are fetched again next time.
     const gap = !change.clearRows && stored < from;
     if (gap) this.catchUp();
+    const kept = await originals(tx, change.putRows, change.putOps.length);
     const store = unwrap(nodes);
     if (check) {
       await Promise.all(change.putRows.map(async (row) => {
-        if (((await nodes.get(row.id))?.seq ?? 0) <= row.seq) store.put(row);
+        if (!kept?.has(row.id) && ((await nodes.get(row.id))?.seq ?? 0) <= row.seq) store.put(row);
       }));
-    } else for (const row of change.putRows) store.put(row);
-    unwrap(meta).put(gap ? stored : check ? Math.max(stored, cursor) : cursor, 'cursor');
+    } else for (const row of change.putRows) if (!kept?.has(row.id)) store.put(row);
+    unwrap(meta).put(gap || kept ? stored : check ? Math.max(stored, cursor) : cursor, 'cursor');
     unwrap(meta).put(epoch, 'epoch');
   }
 

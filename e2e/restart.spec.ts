@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
-import type { Pending } from '@swanflowy/core';
-import { caretIn, expect, expectOutline, synced, test, write } from './fixtures.ts';
+import { Outline, purge, remove, type Pending } from '@swanflowy/core';
+import { caretIn, exchange, expect, expectOutline, synced, test, write } from './fixtures.ts';
 
 const words = 'Train tickets\nPack lunch\nPassports';
 
@@ -23,6 +23,42 @@ function journal(app: Page) {
     };
   }));
 }
+
+test('a second tab keeps the original note on disk until the writer can recover it', async ({ app, server }) => {
+  await write(app, 'Trip');
+  await synced(app);
+  const other = new Outline();
+  await exchange(other, app, server);
+  const { id } = other.all().find((n) => n.text === 'Trip')!;
+  other.run([{ t: 'text', id, f: 'note', base: '', v: 'Gate 5' }]);
+  await exchange(other, app, server);
+  await expectOutline(app, 'Trip | Gate 5');
+  // Only this tab loses its connection. The server still receives its queued edit below.
+  await app.evaluate(() => { window.fetch = () => Promise.reject(new TypeError('No connection')); });
+  await caretIn(app, 'Trip');
+  await app.keyboard.insertText(' to France');
+  await expect.poll(async () => (await journal(app)).length).toBe(1);
+  const { epoch, cursor } = other;
+  other.run(remove(other, [id]));
+  other.run(purge(other, id), { undo: false });
+  await exchange(other, app, server);
+  const ops = (await journal(app)).map((p) => p.op);
+  const reply = await app.request.post(server.url + '/api/sync', { data: { epoch, cursor, ops }, headers: { 'x-swanflowy': '1' } });
+  expect((await reply.json()).rows).toMatchObject([{ id, text: 'Trip to France', note: '' }]);
+
+  const context = app.context();
+  const tab = await context.newPage();
+  await tab.goto(app.url());
+  await expectOutline(tab, 'Trip to France');
+  await tab.close();
+  await app.close();
+  const fresh = await context.newPage();
+  await fresh.goto(server.url + '/#/');
+  await synced(fresh);
+  await expectOutline(fresh, 'Trip to France | Gate 5');
+  await exchange(other, fresh, server);
+  expect(other.get(id)?.note).toBe('Gate 5');
+});
 
 test('a single closed tab hands over its queue without rewriting it, even after a second restart', async ({ app, device }) => {
   await waiting(app);

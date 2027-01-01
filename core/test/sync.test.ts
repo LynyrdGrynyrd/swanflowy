@@ -899,6 +899,33 @@ describe('sync', () => {
     }
   });
 
+  it.each(['text', 'note', 'file', 'child'])('keeps a log line with a new %s when undoing completion on another device', (what) => {
+    const { a, b, make } = pair();
+    const task = add(a, 'Filter @2026-12-20 every month');
+    const log = add(a, 'Log', task);
+    a.outline.run(toggleDone(a.outline, [task], new Date('2026-12-23T12:00')));
+    settle(a, b);
+    const line = b.outline.children(log)[0]!;
+    if (what === 'text') type(b, line, b.outline.get(line)!.text + ' $14');
+    if (what === 'note') b.outline.run([{ t: 'text', id: line, f: 'note', base: '', v: 'Paid $14' }]);
+    if (what === 'file') b.outline.run([{ t: 'file+', id: line, file: { id: 'bill', name: 'bill.txt', hash: 'a'.repeat(64), size: 1, type: 'text/plain' } }]);
+    const child = what === 'child' ? add(b, 'Paid $14', line) : undefined;
+    settle(b, a);
+    a.outline.undo();
+    const fresh = make();
+    settle(a, b, fresh);
+    expect(fresh.outline.get(task)?.text).toBe('Filter @2026-12-20 every month');
+    expect(fresh.outline.children(log)).toEqual([line]);
+    expect(fresh.outline.trash()).toEqual([]);
+    if (what === 'text') expect(fresh.outline.get(line)?.text).toBe('Wed, Dec 23, 2026 $14');
+    if (what === 'note') expect(fresh.outline.get(line)?.note).toBe('Paid $14');
+    if (what === 'file') expect(fresh.outline.get(line)?.files).toEqual([{ id: 'bill', name: 'bill.txt', hash: 'a'.repeat(64), size: 1, type: 'text/plain' }]);
+    if (child) {
+      expect(fresh.outline.children(line)).toEqual([child]);
+      expect(fresh.outline.get(child)?.text).toBe('Paid $14');
+    }
+  });
+
   it('writes one line in its log then, with what was added to it on both', () => {
     const { a, b } = pair();
     const id = add(a, 'filter @2026-12-20 every month');
@@ -975,6 +1002,94 @@ describe('sync', () => {
     settle(b, a);
     expect([...a.outline.walk()].map((n) => n.text)).toEqual(['draft of the speech']);
     expect(shape(b.outline)).toEqual(shape(a.outline));
+  });
+
+  it.each(['journal', 'snapshot'])('keeps a purged child when reloading from the %s between sync pages', (source) => {
+    const { a, b, server, make } = pair();
+    const id = add(a, 'Trip');
+    const child = add(a, 'Tickets', id);
+    settle(a, b);
+    type(a, id, 'Trip to France');
+    b.outline.run(remove(b.outline, [id]));
+    b.outline.run(purge(b.outline, id), { undo: false });
+    b.sync();
+    // The server brings the title back. The child arrives as a stub on an earlier page.
+    const request = a.outline.nextRequest();
+    const page = server.sync(request, 1);
+    expect(page.more).toBe(true);
+    a.outline.receive(request, page);
+    if (source === 'journal') a.open();
+    else {
+      const snapshot = structuredClone(a.outline.snapshot());
+      a.outline = new Outline();
+      a.outline.load(snapshot);
+      a.outline.adopt(() => true);
+    }
+    const fresh = make();
+    settle(a, b, fresh);
+    expect(fresh.outline.get(id)?.text).toBe('Trip to France');
+    expect(fresh.outline.children(id)).toEqual([child]);
+    expect(fresh.outline.get(child)?.text).toBe('Tickets');
+  });
+
+  it('keeps the note of a revived bullet when reloading between sync pages after a lost reply', () => {
+    const { a, b, server, make } = pair();
+    const id = add(a, 'Trip');
+    a.outline.run([{ t: 'text', id, f: 'note', base: '', v: 'Gate 5' }]);
+    settle(a, b);
+    type(a, id, 'Trip to France');
+    b.outline.run(remove(b.outline, [id]));
+    b.outline.run(purge(b.outline, id), { undo: false });
+    b.sync();
+    a.sync(true);
+    add(b, 'Other work');
+    b.sync();
+    const request = a.outline.nextRequest();
+    const page = server.sync(request, 1);
+    expect(page.more).toBe(true);
+    a.outline.receive(request, page);
+    a.open();
+    const fresh = make();
+    settle(a, b, fresh);
+    expect(fresh.outline.get(id)).toMatchObject({ text: 'Trip to France', note: 'Gate 5' });
+  });
+
+  it('keeps work in a new row offline when reloading between sync pages', () => {
+    const { a, b, server } = pair();
+    const original = add(a, 'Trip');
+    settle(a, b);
+    const received = add(b, 'Tickets');
+    b.sync();
+    type(a, original, 'Trip to France');
+    const request = a.outline.nextRequest();
+    const page = server.sync(request, 1);
+    expect(page.more).toBe(true);
+    a.outline.receive(request, page);
+    type(a, received, 'Tickets for two');
+    a.open();
+    expect(a.outline.get(received)?.text).toBe('Tickets for two');
+    settle(a, b);
+    expect(b.outline.get(received)?.text).toBe('Tickets for two');
+  });
+
+  it('keeps the child if the server starts over between sync pages', () => {
+    const { a, b, server } = pair();
+    const id = add(a, 'Trip');
+    const child = add(a, 'Tickets', id);
+    settle(a, b);
+    type(a, id, 'Trip to France');
+    b.outline.run(remove(b.outline, [id]));
+    b.outline.run(purge(b.outline, id), { undo: false });
+    b.sync();
+    const request = a.outline.nextRequest();
+    const page = server.sync(request, 1);
+    expect(page.more).toBe(true);
+    a.outline.receive(request, page);
+    a.server = new MemoryServer();
+    a.sync();
+    a.open();
+    expect(a.outline.get(id)?.text).toBe('Trip to France');
+    expect(a.outline.get(child)?.text).toBe('Tickets');
   });
 
   it('joins a phone that was used without a server to an existing outline', () => {

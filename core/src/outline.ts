@@ -1,6 +1,6 @@
 import { makeAgain, offers } from './again.ts';
-import { applyToRow, isLive, isOffer, newest, sameContent, waitsFor } from './apply.ts';
-import { isBlank, isMadeAlike, isReplacement, isShared, newId } from './id.ts';
+import { applyToRow, isLive, isOffer, mayNeedOriginal, newest, sameContent, waitsFor } from './apply.ts';
+import { isMadeAlike, isReplacement, isShared, lineId, newId } from './id.ts';
 import { renameLinks } from './mentions.ts';
 import { isMoments, momentDay } from './moments.ts';
 import { compareSiblings, isOrder, tiedOrder } from './order.ts';
@@ -37,7 +37,7 @@ export interface Snapshot {
 
 interface UndoEntry {
   group?: symbol;
-  replacements?: Set<string>;
+  generated?: Map<string, Node>;
   drafts: Draft[];
   focus: unknown;
   typing?: { id: string; field: string; since: number; last: number };
@@ -94,6 +94,8 @@ export class Outline {
   private confirmedElsewhere = new Set<string>();
   /** The bullets that the sync that is going on has changed, as the server had them before. */
   private was = new Map<string, Node | undefined>();
+  /** A restart must replay all pages needed to recover work after a purge. */
+  private checkpoint?: { cursor: number; rows: Map<string, Node> };
   /** Those among them in which another device wrote something, while they were deleted for good here. */
   private unseen = new Set<string>();
   private kids = new Map<string, string[]>();
@@ -348,10 +350,15 @@ export class Outline {
     this.refused.clear();
   }
 
+  private savedRows(): Node[] {
+    const rows = [...this.base.values()];
+    return this.checkpoint ? rows.map((row) => this.checkpoint!.rows.get(row.id) ?? row) : rows;
+  }
+
   /** All there is to store. */
   snapshot(): Snapshot {
     const pending = [...this.pending.values()].filter((e) => e.tab === this.tab);
-    return { rows: [...this.base.values()], pending, cursor: this.cursor, epoch: this.epoch };
+    return { rows: this.savedRows(), pending, cursor: this.checkpoint?.cursor ?? this.cursor, epoch: this.epoch };
   }
 
   // ---- change notification ----------------------------------------------
@@ -535,8 +542,12 @@ export class Outline {
       top.typing.last = now;
       return;
     }
-    const blanks = drafts.filter((d) => d.t === 'create' && isReplacement(d.id));
-    const replacements = blanks.length ? new Set(blanks.map((d) => d.id)) : undefined;
+    // Another device may have filled the same blank or written on the same day's log line.
+    let generated: Map<string, Node> | undefined;
+    for (const d of drafts) if (d.t === 'create') {
+      const log = isMadeAlike(d.id) && d.id === lineId(d.node.parent, d.id.slice(-10));
+      if (log || isReplacement(d.id)) (generated ??= new Map()).set(d.id, d.node);
+    }
     if (group && top?.group === group) {
       // A number is stored after each digit. One inverse avoids replaying partial values.
       if (drafts.length === 1 && first.t === 'text' && undoText?.t === 'text' &&
@@ -545,11 +556,11 @@ export class Outline {
         if (top.drafts.length === 1 && undoText.base === undoText.v) this.undoStack.pop();
       } else {
         top.drafts = inverse.concat(top.drafts);
-        if (replacements) top.replacements = new Set([...(top.replacements ?? []), ...replacements]);
+        if (generated) top.generated = new Map([...(top.generated ?? []), ...generated]);
       }
       return;
     }
-    this.undoStack.push({ drafts: inverse, focus: focus ?? this.focusProbe(), typing, replacements, group });
+    this.undoStack.push({ drafts: inverse, focus: focus ?? this.focusProbe(), typing, generated, group });
     if (this.undoStack.length > 500) this.undoStack.shift();
   }
 
@@ -575,15 +586,15 @@ export class Outline {
     if (!entry) return undefined;
     const focus = this.focusProbe();
     const drafts = entry.drafts.flatMap((draft) => {
-      // Another device could have filled the same blank before we undid the deletion.
-      if (entry.replacements?.has(draft.id) && draft.t === 'set' && draft.f === 'deleted' && draft.v !== null) {
-        const cell = this.get(draft.id);
-        if (cell && (!isBlank(cell) || this.children(cell.id).length)) return [];
+      const original = entry.generated?.get(draft.id);
+      if (original && draft.t === 'set' && draft.f === 'deleted' && draft.v !== null) {
+        const row = this.get(draft.id);
+        if (row && (!sameContent(row, original) || this.children(row.id).length)) return [];
       }
       return this.returning(draft);
     });
     const inverse = this.perform(drafts);
-    to.push({ drafts: inverse, focus, replacements: entry.replacements });
+    to.push({ drafts: inverse, focus, generated: entry.generated });
     // Only edits that took effect have an inverse. Keep the stack itself private.
     // Replaying the entry reverses its order. Keep Show on the original edit both ways.
     const change = inverse.at(from === this.redoStack ? 0 : -1);
@@ -863,6 +874,7 @@ export class Outline {
     }
     const change = emptyChange();
     const touched = new Set<string>();
+    const from = this.checkpoint?.cursor ?? request.cursor;
     // Our own edits come back on the last page. Until then keep showing them from
     // the queue, or the text being typed would briefly jump back.
     const refused = new Set(response.refused);
@@ -893,7 +905,13 @@ export class Outline {
       this.base.set(row.id, row);
       this.sawRow(row);
       touched.add(row.id);
-      change.putRows.push(row);
+      // Keep the original of a purged or revived bullet for makeAgain, even
+      // after a restart. Unrelated rows remain available for offline editing.
+      const before = this.was.get(row.id);
+      if (response.more && this.pending.size && mayNeedOriginal(before, row)) {
+        (this.checkpoint ??= { cursor: from, rows: new Map() }).rows.set(row.id, before);
+      }
+      if (!this.checkpoint?.rows.has(row.id)) change.putRows.push(row);
     }
     if (!response.more) {
       // The server deletes nothing for good that changed after this device last looked. If nobody wrote in it, it can go now.
@@ -904,15 +922,18 @@ export class Outline {
       const mayHaveArrived = ({ op }: Op) => this.inFlight.has(op) && this.pending.get(op)?.tab === this.tab && !this.confirmedElsewhere.has(op);
       const recovery = makeAgain(this.base, this.was, sent.filter((op) => !undone.includes(op)), waiting, mayHaveArrived);
       const first = [...once, ...recovery.first];
+      if (this.checkpoint) {
+        for (const id of this.checkpoint.rows.keys()) change.putRows.push(this.base.get(id)!);
+        this.checkpoint = undefined;
+      }
       this.was.clear();
       this.unseen.clear();
       if (first.length) this.putFirst(first, change, recovery.retry);
       for (const { id } of first) touched.add(id);
     }
-    const from = request.cursor;
     this.cursor = response.cursor;
     this.epoch = response.epoch;
-    change.synced = { from, cursor: this.cursor, epoch: this.epoch };
+    change.synced = { from, cursor: this.checkpoint?.cursor ?? this.cursor, epoch: this.epoch };
     const changed = this.applyIncoming(touched);
     this.onChange(change);
     if (changed.length) this.notify(changed);
@@ -1007,7 +1028,8 @@ export class Outline {
         change.putOps.push(entry);
       }
     }
-    this.putFirst(offers([...this.base.values()].filter((r) => !r.purged)), change);
+    this.putFirst(offers(this.savedRows().filter((r) => !r.purged)), change);
+    this.checkpoint = undefined;
     this.base.clear();
     this.cursor = 0;
     this.epoch = epoch;
