@@ -534,11 +534,11 @@ export class Outline {
   }
 
   /** Returns the focus to restore, or undefined when there is nothing to undo. */
-  undo(): { focus: unknown } | undefined {
+  undo() {
     return this.replay(this.undoStack, this.redoStack);
   }
 
-  redo(): { focus: unknown } | undefined {
+  redo() {
     return this.replay(this.redoStack, this.undoStack);
   }
 
@@ -554,8 +554,11 @@ export class Outline {
       }
       return this.returning(draft);
     });
-    to.push({ drafts: this.perform(drafts), focus, replacements: entry.replacements });
-    return { focus: entry.focus };
+    const inverse = this.perform(drafts);
+    to.push({ drafts: inverse, focus, replacements: entry.replacements });
+    // Only edits that took effect have an inverse. Keep the stack itself private.
+    const change = inverse.at(-1);
+    return { focus: entry.focus, change: change && { id: change.id, kind: change.t === 'set' ? change.f : change.t } };
   }
 
   /** A move or deletion may have left a tie before an insertion separated the remaining siblings. */

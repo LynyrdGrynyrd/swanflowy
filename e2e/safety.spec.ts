@@ -338,9 +338,11 @@ test('signing out empties the device, also with another tab open', async ({ app 
   await second.evaluate(() => localStorage.setItem('swanflowy.left.closed', '[]'));
   await app.locator('aside').getByText('Settings').click();
   await part(app, 'Signed-in devices');
+  expect(await app.evaluate(() => localStorage.getItem('swanflowy.recent'))).toBeTruthy();
   await app.getByRole('button', { name: 'Sign out here' }).click();
   await app.getByRole('button', { name: 'Sign out', exact: true }).click();
   for (const page of [app, second]) await expect(page.locator('.welcome')).toBeVisible();
+  expect(await second.evaluate(() => localStorage.getItem('swanflowy.recent'))).toBeNull();
   expect(await second.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('swanflowy.left.')))).toEqual([]);
   expect(await second.evaluate(() => new Promise((done, fail) => {
     const open = indexedDB.open('swanflowy');

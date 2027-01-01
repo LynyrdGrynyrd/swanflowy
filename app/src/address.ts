@@ -1,4 +1,4 @@
-import { dueIn, formatDate, IDEAS, INBOX, isDay, isPages, JOURNAL, makePlan, MOMENTS, nodeLink, NOTES, openList, planOf, ROOT, searchLink, type Node } from '@swanflowy/core';
+import { dueIn, formatDate, IDEAS, INBOX, isDay, isPages, JOURNAL, makePlan, MOMENTS, nodeLink, NOTES, openList, parseWhen, planOf, ROOT, searchLink, type Node } from '@swanflowy/core';
 import { isNative } from './data/api.ts';
 import { outline } from './data/engine.ts';
 import { depart, setQuiet } from './outline/motion.ts';
@@ -136,6 +136,12 @@ export const linkTo = (id: string) => (id === IDEAS ? '#/ideas' : nodeLink(id));
 export function openBullet(id: string, focus?: 'end') {
   go(linkTo(outline.contentId(id)));
   if (focus) focusLater({ id: TITLE, key: TITLE, at: focus });
+}
+
+/** Treat a whole date as a destination. A clock time alone is not a day. */
+export function dayNamed(text: string) {
+  const day = parseWhen(text);
+  return day && isDay(day) ? day : null;
 }
 
 /** Opens a day of the journal, also one that has nothing yet. */

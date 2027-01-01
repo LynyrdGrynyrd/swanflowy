@@ -1,0 +1,80 @@
+import { expect, test, write, synced, bullet, caretIn, expectOutline } from './fixtures.ts';
+
+test('Go to remembers the last places on this device, excluding searches and the current page', async ({ app, device }) => {
+  await write(app, 'Garden\n  Plants\nHouse\n  Books');
+  const open = async (name: string) => {
+    await bullet(app, name).locator('.bullet').click();
+    await expect(app.locator('.title .text')).toHaveText(name);
+    await app.locator('aside').getByRole('link', { name: 'Notes', exact: true }).click();
+  };
+  await open('Garden');
+  await open('House');
+  await open('Garden');
+  await synced(app);
+  await app.reload();
+  await expect(bullet(app, 'Garden')).toBeVisible();
+  await app.keyboard.press('ControlOrMeta+k');
+  const options = app.getByRole('option');
+  await expect(options.first()).toContainText('Garden');
+  await expect(options.nth(1)).toContainText('House');
+  await expect(options.filter({ hasText: 'Garden' })).toHaveCount(1);
+  await app.keyboard.press('Enter');
+  await expect(app.locator('.title .text')).toHaveText('Garden');
+  const recent = await app.evaluate(() => localStorage.getItem('swanflowy.recent'));
+  expect(recent).toBeTruthy();
+  expect(recent).not.toMatch(/Garden|House/);
+  expect(await (await device()).evaluate(() => localStorage.getItem('swanflowy.recent'))).not.toEqual(recent);
+});
+
+test('Go to and search offer the journal day while keeping words and dated bullets', async ({ app }) => {
+  await write(app, 'Friday book club\nDelivery @2025-12-05\nParcel @2025-12-24\nGym @2025-12-03');
+  await app.clock.setFixedTime(new Date('2025-12-04T12:00:00'));
+  for (const [words, day, note] of [
+    ['yesterday', '2025-12-03', 'Gym'], ['friday', '2025-12-05', 'Delivery'], ['dec 24', '2025-12-24', 'Parcel'],
+  ] as const) {
+    await app.keyboard.press('ControlOrMeta+k');
+    await app.getByRole('combobox', { name: 'Go to…' }).fill(words);
+    await expect(app.getByRole('option').first()).toContainText('Journal');
+    await app.keyboard.press('Enter');
+    await expect(app).toHaveURL(new RegExp('#/' + day + '$'));
+    await app.locator('.search input').fill(words);
+    await expect(bullet(app, note)).toBeVisible();
+    if (words === 'friday') await expect(bullet(app, 'Friday book club')).toBeVisible();
+    await app.locator('.chips').getByRole('link', { name: /Journal/ }).click();
+    await expect(app).toHaveURL(new RegExp('#/' + day + '$'));
+  }
+  await app.locator('.search input').fill('"friday"');
+  await expectOutline(app, 'Friday book club');
+  await expect(app.locator('.chips').getByRole('link', { name: /Journal/ })).toHaveCount(0);
+});
+
+test('Undo on a different page explains the edit and offers to show it', async ({ app }) => {
+  await write(app, 'Garden\n  Flowers');
+  await bullet(app, 'Garden').locator('.bullet').click();
+  await caretIn(app, 'Flowers');
+  await app.keyboard.press('End');
+  await app.keyboard.type(' for bees');
+  await expectOutline(app, 'Flowers for bees');
+  await app.locator('aside').getByRole('link', { name: 'Today', exact: true }).click();
+  await expect(app.locator('h1')).toHaveText('Today');
+  await app.keyboard.press('ControlOrMeta+z');
+  const message = app.locator('.toast');
+  await expect(message).toContainText(/Undid.*text.*Garden/);
+  await expect(app.locator('h1')).toHaveText('Today');
+  await message.getByRole('button', { name: 'Show' }).click();
+  await expectOutline(app, 'Flowers');
+  await expect(app.locator('.title .text')).toHaveText('Garden');
+});
+
+test('recent places are bounded and a search never stores the words', async ({ app }) => {
+  for (let i = 1; i <= 10; i++) {
+    const day = '2025-10-' + String(i).padStart(2, '0');
+    await app.evaluate((id) => { location.hash = '#/' + id; }, day);
+    await expect.poll(() => app.evaluate(() => JSON.parse(localStorage.getItem('swanflowy.recent') ?? '[]')[0])).toBe(day);
+  }
+  await app.locator('.search input').fill('sailboat');
+  const places = await app.evaluate(() => JSON.parse(localStorage.getItem('swanflowy.recent')!) as string[]);
+  expect(places).toEqual(Array.from({ length: 8 }, (_, i) => '2025-10-' + String(10 - i).padStart(2, '0')));
+  await app.keyboard.press('ControlOrMeta+k');
+  await expect(app.getByRole('option').first()).toContainText('October 10');
+});

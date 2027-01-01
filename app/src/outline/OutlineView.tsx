@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, SquareCheck } from 'lucide-react';
-import { canMove, isMoments, isPage, layout, linkMention, mentioning, moveTo, NOTES, openList, OWN, parseQuery, respelling, ROOT, searching, titleOf, YEARLY, type Node, type Query, type Row, type SearchResult, type Steps } from '@swanflowy/core';
-import { reveal, searchIn } from '../address.ts';
+import { canMove, isMoments, isPage, layout, linkMention, mentioning, moveTo, nodeLink, NOTES, openList, OWN, parseQuery, respelling, ROOT, searching, titleOf, YEARLY, type Node, type Query, type Row, type SearchResult, type Steps } from '@swanflowy/core';
+import { dayNamed, linkProps, reveal, searchIn } from '../address.ts';
 import { useHasContacts } from '../appointments.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
@@ -43,8 +43,15 @@ interface Found {
 /** A search that forgives a typo. */
 function* finding(root: string, query: string, q: Query, showDone: boolean): Steps<Found> {
   const incoming = outline.incomingSearchVersion;
+  // A plain date adds dated bullets to the ordinary word matches. Quoted words stay literal.
+  const day = dayNamed(query);
+  if (day) {
+    const date = parseQuery('date:' + day)!;
+    const literal = q.testInside;
+    q = { ...q, testInside: (n, missing) => literal(n, missing) || date.testInside(n, date.parts) };
+  }
   const result = yield* searching(outline, root, q, showDone);
-  const instead = result.shown.size ? null : yield* respelling(outline, query);
+  const instead = day || result.shown.size ? null : yield* respelling(outline, query);
   const other = instead ? parseQuery(instead) : null;
   if (instead && other) {
     const second = yield* searching(outline, root, other, showDone);
@@ -242,6 +249,7 @@ export function OutlineView() {
     );
   }, [view, root, picked, selection, Whole, drawn, sentinel]);
 
+  const day = query && dayNamed(query);
   const body = inTrash ? (
     <>
       <p className="empty">Notes is in the trash. <button onClick={() => run(openList(outline, NOTES))}>Restore Notes</button></p>
@@ -255,6 +263,7 @@ export function OutlineView() {
       {!!legacy.length && <FromHome ids={legacy} />}
       {query.trim() && (
         <div className="chips">
+          {day && <a {...linkProps(nodeLink(day))}><CalendarDays size={15} />Journal · {nameOf(day)}</a>}
           {from !== ROOT && <button aria-pressed={root !== ROOT} onClick={() => searchIn(root === ROOT ? from : ROOT)}>Only in {nameOf(from)}</button>}
           {searchingNow ? <span className="hint">Searching…</span> : <KeepSearch key={query} query={query} root={root} isEmpty={!found?.result.shown.size || !!found.instead} />}
         </div>
@@ -264,7 +273,7 @@ export function OutlineView() {
       )}
       {!searchingNow && found?.instead && <p className="hint instead">Nothing matches “{found.query.trim()}”. This is for “{found.instead.trim()}”.</p>}
       {lines}
-      {!searchingNow && nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && <> Completed bullets are hidden. <button onClick={() => setPreference({ showDone: true })}>Show them</button></>}</p>}
+      {!searchingNow && !day && nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && <> Completed bullets are hidden. <button onClick={() => setPreference({ showDone: true })}>Show them</button></>}</p>}
       {!query && nothing && root in FIXED && <p className="empty">{FIXED[root]!.about}</p>}
       {!query && nothing && <DraftReminder key={'draft:' + root} />}
       {!query && !Whole && !isMoments(outline, root) && (

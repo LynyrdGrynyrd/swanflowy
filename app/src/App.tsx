@@ -1,8 +1,9 @@
 import { Component, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { App as NativeApp } from '@capacitor/app';
-import { formatDate, isDay, isMoments, isPlan, ROOT } from '@swanflowy/core';
+import { formatDate, isDay, isMoments, isPlan, PRIVATE, ROOT } from '@swanflowy/core';
 import { closeTop, endSearch, go, linkTo, openBullet, reveal, setQuery, START } from './address.ts';
+import { remember } from './recent.ts';
 import { isNative } from './data/api.ts';
 import { askServer, disk, outline, sync, syncNow, useOutlineVersion } from './data/engine.ts';
 import { isLost, keepGoing } from './focus.ts';
@@ -136,6 +137,10 @@ function Main() {
   useLayoutEffect(globalKeys, []);
   useEffect(onePress, []);
   useEffect(backButton, []);
+  useEffect(() => {
+    if (page !== 'outline') remember(page);
+    else if (root !== ROOT && !ui.get().query && !outline.isDeleted(root) && !outline.isInside(root, PRIVATE)) remember(root);
+  }, [page, root]);
   useEffect(liftAboveKeyboard, []);
   useEffect(keepGoing, []);
   // A bullet that goes away with its page does not say that the writing in it is over.

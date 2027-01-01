@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { journal, Outline, SYNC_VERSION, type Pending, type SyncResponse } from '@swanflowy/core';
+import { forgetRecent } from '../recent.ts';
 import { createStore } from '../store.ts';
 import { Api, ApiError, deviceName, isNative, messageOf } from './api.ts';
 import { Disk } from './disk.ts';
@@ -126,6 +127,7 @@ export async function openEngine(onEdit: () => void): Promise<void> {
       // It can be about the edits that are being read right now.
       await loaded;
       if ('signedOut' in data) {
+        forgetRecent(true);
         localDrafts.leave();
         disk.stop();
         return void setTimeout(() => location.reload(), 500);
@@ -368,7 +370,10 @@ export async function connect(url: string, credentials: Credentials, path: '/api
   const fresh = new Api(url);
   const { token } = await fresh.json<{ token?: string }>(path, { json: { ...credentials, device: deviceName(), token: isNative } });
   if (isNative) {
-    if (api.url && api.url !== url) await localDrafts.clear({ leaving: true });
+    if (api.url && api.url !== url) {
+      await localDrafts.clear({ leaving: true });
+      forgetRecent();
+    }
     await disk.setMeta('server', { url, token });
   }
   api = new Api(url, token ?? null);
@@ -404,6 +409,7 @@ export async function disconnect(): Promise<void> {
   }
   if (isNative) {
     await localDrafts.clear({ leaving: true });
+    forgetRecent();
     await disk.setMeta('server', undefined);
     api = new Api();
     sync.set({ state: 'local', message: '' });
@@ -415,6 +421,7 @@ export async function disconnect(): Promise<void> {
     channel?.postMessage({ signedOut: true } satisfies TabMessage);
     await new Promise((done) => setTimeout(done, 100));
     await disk.wipe();
+    forgetRecent(true);
     // Only now: a browser may never answer that, and the WebKit of the tests loses the page over it.
     await Promise.race([endPush().catch(() => {}), new Promise((done) => setTimeout(done, 1000))]);
     location.replace('/#/');

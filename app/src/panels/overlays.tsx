@@ -1,15 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Ellipsis, Link } from 'lucide-react';
-import { blankNode, CHECK_INS, describeMoment, findingBullets, indexing, isAddress, JOURNAL, LIST_FOR, MOMENTS, nodeLink, NOTES, respelling, ROOT, searchOf, type Node } from '@swanflowy/core';
-import { go, openBullet, placeFor, reveal } from '../address.ts';
+import { blankNode, CHECK_INS, describeMoment, findingBullets, indexing, INBOX, isAddress, isDay, JOURNAL, LIST_FOR, MOMENTS, nodeLink, NOTES, PRIVATE, respelling, ROOT, searchOf, type Node } from '@swanflowy/core';
+import { recent, remember } from '../recent.ts';
+import { dayNamed, go, openBullet, placeFor, reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { commandsFor, FIRST, type Command } from '../outline/commands.ts';
 import { labelOf, nameOf, pathOf } from '../outline/names.ts';
 import { mirrorTo, moveInto } from '../outline/place.ts';
 import { pointTo } from '../outline/suggest.ts';
 import { inPieces } from '../pieces.ts';
-import { PLACES, type Place } from '../places.ts';
+import { FIXED, PLACES, type Page, type Place } from '../places.ts';
 import { focusLater, isTitle, selectedRows, suggest } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { said, toast, ui, type PickerRequest } from '../ui.ts';
@@ -135,6 +136,7 @@ export function ContextMenu() {
 }
 
 const BATCH = 80;
+const journalPlace = (id: string): Place => ({ ...PLACES.journal, name: 'Journal · ' + nameOf(id), to: nodeLink(id) });
 
 function* choices(request: PickerRequest, text: string) {
   const linking = request.mode === 'link';
@@ -144,6 +146,24 @@ function* choices(request: PickerRequest, text: string) {
   // Nothing goes next to the people whose moments are kept, only to one of them.
   const fits = (n: Node) => !moving.has(n.id) && (linking || (!outline.isInside(n.id, CHECK_INS) &&
     !(n.id === MOMENTS && request.mode !== 'jump') && (!moving.size || !outline.ancestors(n.id).some((a) => moving.has(a.id)))));
+  const jump = request.mode === 'jump';
+  if (jump && !typed) {
+    const here = ui.get();
+    const history: (Node | Place)[] = [];
+    for (const id of recent()) {
+      if (id === (here.page === 'outline' ? here.root : here.page)) continue;
+      if (Object.hasOwn(PLACES, id)) history.push(PLACES[id as Page]);
+      else if (id === NOTES) history.push(PLACES.outline);
+      else if (isDay(id) && !outline.get(id)) history.push(journalPlace(id));
+      else if (id === INBOX && !outline.get(id)) history.push({ name: nameOf(id), to: nodeLink(id), icon: FIXED[id]!.icon });
+      else {
+        const n = outline.get(id);
+        if (n && !outline.isDeleted(id) && !outline.isInside(id, PRIVATE) && fits(n)) history.push(n);
+      }
+    }
+    if (history.length) return history;
+  }
+  const day = jump && typed ? dayNamed(typed) : null;
   const find = (name: string) => findingBullets(outline, name, 40, (n) => fits(n) && !(n.id === JOURNAL && request.mode === 'jump'));
   // For something new the lists come first; typing finds any bullet.
   let nodes: Node[] = [];
@@ -157,7 +177,7 @@ function* choices(request: PickerRequest, text: string) {
       }
     }
   } else nodes = yield* find(text);
-  if (!nodes.length && typed) {
+  if (!nodes.length && typed && !day) {
     const instead = yield* respelling(outline, text);
     if (instead) nodes = yield* find(instead);
   }
@@ -167,8 +187,12 @@ function* choices(request: PickerRequest, text: string) {
     .filter((n) => n.text.toLowerCase().startsWith(typed) && fits(n) && (!outline.get(n.id) || !outline.isDeleted(n.id)));
   // The first two letters are more likely to be the start of a bullet.
   const places = request.mode !== 'jump' ? [] : typed.length > 2 ? Object.values(PLACES) : [PLACES.outline];
-  const pages = places.filter((p) => p.name.toLowerCase().startsWith(typed));
+  const pages: Place[] = places.filter((p) => p.name.toLowerCase().startsWith(typed));
   const shown = new Set(lists.map((l) => l.id));
+  if (day) {
+    pages.push(journalPlace(day));
+    shown.add(day);
+  }
   if (pages.includes(PLACES.outline)) shown.add(NOTES);
   return [...pages, ...lists, ...nodes.filter((n) => !shown.has(n.id) && shown.add(n.id))];
 }
@@ -246,7 +270,10 @@ export function Picker() {
     else if ('to' in to) go(to.to);
     else if (searchOf(to.text)) go(searchOf(to.text)!);
     else if (outline.children(id).length) openBullet(id);
-    else reveal(id);
+    else {
+      reveal(id);
+      if (!outline.isDeleted(id) && !outline.isInside(id, PRIVATE)) remember(id);
+    }
   };
   const label = { add: 'Add to…', jump: 'Go to…', move: 'Move to…', mirror: 'Mirror to…', link: 'Link to…' }[request.mode];
   return (
