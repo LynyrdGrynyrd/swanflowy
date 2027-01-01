@@ -1,6 +1,6 @@
 import { mentionOf } from './contacts.ts';
 import { isMadeAlike } from './id.ts';
-import { hiddenFrom, isMoments, isWithin, NEVER } from './lists.ts';
+import { hiddenFrom, isMoments, isWithin } from './lists.ts';
 import { linksTo, type Outline } from './outline.ts';
 import { says, type Steps } from './search.ts';
 import { fold, link, linksWritten, nodeLink, parseInline, tagsIn, titleOf } from './text.ts';
@@ -78,6 +78,9 @@ export function renameLinks(o: Outline, id: string, before: string, after: strin
   const target = o.get(id);
   // A title that refers to itself has no stable label.
   if (!target || !before || !after || isMadeAlike(id) || target.kind === 'code' || linksTo(target, id) || o.isDeleted(id)) return [];
+  // Even a link in the same private list can be moved elsewhere by an offline
+  // device before these edits arrive. Never copy a hidden title automatically.
+  if (isWithin(o, id, hidden)) return [];
   const linked = o.linkedFrom(id);
   if (!linked.length) return [];
   const old = titleOf(before);
@@ -86,10 +89,8 @@ export function renameLinks(o: Outline, id: string, before: string, after: strin
   const to = nodeLink(id);
   const was = `[${old}](${to})`;
   const now = link(name, to);
-  const boundary = isWithin(o, id, NEVER) ? NEVER : isWithin(o, id, hidden) ? hidden : null;
   const edits: Draft[] = [];
   for (const n of linked) {
-    if (boundary && !isWithin(o, n.id, boundary)) continue;
     for (const f of ['text', 'note'] as const) {
       const base = n[f];
       if (!base.includes(was) || (f === 'text' && (n.kind === 'code' || isMadeAlike(n.id)))) continue;

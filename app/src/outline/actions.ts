@@ -480,7 +480,7 @@ function restoreFocus(result: ReturnType<typeof outline.undo>, what: string) {
       const parent = node.parent;
       const where = parent === ROOT || isWithin(outline, id, hiddenFrom({ journal: false })) ? '' : ' in ' + nameOf(parent).slice(0, 60);
       return toast((undoing ? 'Undid ' : 'Redid ') + action + where, {
-        label: 'Show', run: () => outline.isDeleted(id) ? openBullet(parent) : reveal(id),
+        label: 'Show', hideInDialog: true, run: () => outline.isDeleted(id) ? openBullet(parent) : reveal(id),
       });
     }
   }

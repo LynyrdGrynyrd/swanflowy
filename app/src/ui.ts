@@ -84,7 +84,7 @@ export interface UiState {
   help: boolean;
   /** The text being edited. */
   editing: { key: string; field: TextField } | null;
-  toast: { text: string; action?: { label: string; run: () => void } } | null;
+  toast: { text: string; action?: ToastAction } | null;
   /** The part of the settings to open there. */
   part: PartName | '';
   /** Bumped when something outside the outline changes what is shown. */
@@ -164,8 +164,10 @@ export const say = (text: string) => said.set({ text, n: said.get().n + 1 });
 
 // ---- toasts --------------------------------------------------------------------
 
+interface ToastAction { label: string; run: () => void; hideInDialog?: boolean }
+
 let toastTimer: ReturnType<typeof setTimeout>;
-export function toast(text: string, action?: { label: string; run: () => void }, ms = 6000) {
+export function toast(text: string, action?: ToastAction, ms = 6000) {
   clearTimeout(toastTimer);
   ui.set({ toast: { text, action } });
   if (ms) toastTimer = setTimeout(endToast, ms);

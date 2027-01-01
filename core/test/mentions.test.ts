@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { addTo, finish, fromText, INBOX, insertTrees, linkMention, mentioning, mirror, MOMENTS, nodeLink, NOTES, Outline, PRIVATE, remove, ROOT } from '../src/index.ts';
+import { addTo, finish, fromText, INBOX, insertTrees, linkMention, mentioning, mirror, MOMENTS, moveTo, nodeLink, NOTES, Outline, PRIVATE, remove, ROOT } from '../src/index.ts';
 
 const outline = (text: string) => {
   const o = new Outline();
@@ -129,11 +129,28 @@ describe('link labels that follow a rename', () => {
     expect(o.get(plans)).toMatchObject({ text: see('Port map'), note: 'Note ' + link('Port map') });
     expect(o.get(tickets)!.text).toBe(link('Boat'));
     expect(o.get(old)!.text).toBe(link('Boat'));
-    o.undo();
+    expect(o.undo()?.change?.id).toBe(boat);
     expect(o.get(boat)!.text).toBe('Boat');
     expect(o.get(plans)).toMatchObject({ text: see('Boat'), note: 'Note ' + link('Boat') });
-    o.redo();
+    expect(o.redo()?.change?.id).toBe(boat);
     expect(o.get(plans)!.text).toBe(see('Port map'));
+  });
+
+  it('cannot send a new private label along with a link moved elsewhere during Undo', () => {
+    const o = outline('- Public');
+    const privateRows = addTo(o, PRIVATE, fromText('Old\nSee'));
+    o.run(privateRows.drafts);
+    const [title, source] = privateRows.ids as [string, string];
+    const text = '[Old](' + nodeLink(title) + ')';
+    o.run([{ t: 'text', id: source, f: 'text', base: 'See', v: text }]);
+    o.run([{ t: 'text', id: title, f: 'text', base: 'Old', v: 'Private name' }]);
+    expect(o.get(source)?.text).toBe(text);
+    o.undo();
+    // Another device can file the link outside Private, even before the rename syncs.
+    o.run(moveTo(o, [source], idOf(o, 'Public'), null), { undo: false });
+    o.redo();
+    expect(o.get(title)?.text).toBe('Private name');
+    expect(o.get(source)?.text).toBe(text);
   });
 
   it('never writes a hidden name into a more visible list', () => {

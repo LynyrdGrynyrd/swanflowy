@@ -64,6 +64,12 @@ test('Undo on a different page explains the edit and offers to show it', async (
   await message.getByRole('button', { name: 'Show' }).click();
   await expectOutline(app, 'Flowers');
   await expect(app.locator('.title .text')).toHaveText('Garden');
+  await app.locator('aside').getByRole('link', { name: 'Today', exact: true }).click();
+  await app.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(message).toContainText('Redid');
+  await app.keyboard.press('ControlOrMeta+j');
+  await expect(app.getByRole('dialog', { name: 'Quick add' })).toBeVisible();
+  await expect(message.getByRole('button', { name: 'Show' })).toBeHidden({ timeout: 1500 });
 });
 
 test('recent places are bounded and a search never stores the words', async ({ app }) => {

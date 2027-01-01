@@ -33,7 +33,8 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
   its name. *Link* makes a link of that. Expand a source under *Linked from* to read its contents or check off
   a to-do there. Ctrl-click a link (⌘-click on a Mac) to open it in a new tab
 - When you rename a bullet, links that still use its old title can follow the change. A label you chose yourself
-  stays as written. A private title stays out of links on less private pages
+  stays as written. Links to private pages, journal entries and moments keep their existing labels so an offline
+  edit can’t copy a private title into another list
 - The editing row on a phone scrolls sideways. Tap `[[` to start a link or `#` to start a tag. *Undo* and *Redo*
   are there too. If Undo changes something on a different page, tap *Show* to see it
 - In a bullet's menu, *Mirror to…* shows the same bullet in a second place, and *Show as board* shows what is in it as columns.

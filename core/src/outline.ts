@@ -585,7 +585,8 @@ export class Outline {
     const inverse = this.perform(drafts);
     to.push({ drafts: inverse, focus, replacements: entry.replacements });
     // Only edits that took effect have an inverse. Keep the stack itself private.
-    const change = inverse.at(-1);
+    // Replaying the entry reverses its order. Keep Show on the original edit both ways.
+    const change = inverse.at(from === this.redoStack ? 0 : -1);
     return { focus: entry.focus, change: change && { id: change.id, kind: change.t === 'set' ? change.f : change.t } };
   }
 

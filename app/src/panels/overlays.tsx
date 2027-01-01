@@ -13,7 +13,7 @@ import { inPieces } from '../pieces.ts';
 import { FIXED, PLACES, type Page, type Place } from '../places.ts';
 import { focusLater, isTitle, selectedRows, suggest } from '../screen.ts';
 import { useStore } from '../store.ts';
-import { said, toast, ui, type PickerRequest } from '../ui.ts';
+import { openBox, said, toast, ui, type PickerRequest } from '../ui.ts';
 import { useRowOf, Veil } from '../Veil.tsx';
 
 /**
@@ -310,7 +310,8 @@ export function Picker() {
 }
 
 export function Toast() {
-  const toast = useStore(ui, (s) => s.toast);
+  // Following Show would close any new form and discard its unfinished fields.
+  const toast = useStore(ui, (s) => s.toast?.action?.hideInDialog && openBox() ? null : s.toast);
   const { text, n } = useStore(said, (s) => s);
   return (
     // It is here all the time, because what comes together with its region is often not read out. Only what is new in it is said.
