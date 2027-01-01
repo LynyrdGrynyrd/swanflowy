@@ -36,7 +36,7 @@ const stored = (page: Page) => page.evaluate(() => new Promise<string>((done) =>
 /** A request in the name of this device. */
 const ask = (page: Page, path: string, method = 'GET') => page.evaluate(async ([path, method]) => (await fetch(path!, { method, headers: { 'x-swanflowy': '1' } })).json(), [path, method]);
 
-/** As the owner does it: with a click here, one at Google, and one to come back. */
+/** As the owner does it, through the settings and back from Google. */
 async function connect(page: Page, ticked = 'Allow') {
   // With clicks: after Back, WebKit does not follow a new address that a script gives it.
   await page.getByRole('link', { name: 'Today', exact: true }).click();
@@ -48,7 +48,11 @@ async function connect(page: Page, ticked = 'Allow') {
   await page.getByRole('button', { name: 'Sign in with Google' }).click();
   await page.getByRole('link', { name: ticked }).click();
   await expect(page.getByRole('heading', { name: 'Google is connected' })).toBeVisible();
-  await page.getByRole('link', { name: 'Back to Swanflowy' }).click();
+  // In WebKit a click can leave this link focused on the confirmation page. The sign-in test below also uses the mouse.
+  const back = page.getByRole('link', { name: 'Back to Swanflowy' });
+  await expect(back).toBeVisible();
+  await back.press('Enter');
+  await expect(page).toHaveURL(/\/#\/settings$/);
   await part(page, 'Google');
   await expect(page.getByRole('button', { name: 'Disconnect' })).toBeVisible();
   // The rest of the app hears of it with the next answer about the appointments, which can take a moment.
