@@ -46,11 +46,19 @@ async function originals(tx: Write, rows: Node[], saved: number) {
   const candidates = rows.filter((row) => row.purged || (row.deleted === null && row.st.deleted));
   if (!candidates.length || await tx.objectStore('ops').count() <= saved) return;
   const kept = new Map<string, Node>();
+  const revived: string[] = [];
   const nodes = tx.objectStore('nodes');
   await Promise.all(candidates.map(async (row) => {
     const before = await nodes.get(row.id);
-    if (mayNeedOriginal(before, row)) kept.set(row.id, before);
+    if (!mayNeedOriginal(before, row)) return;
+    kept.set(row.id, before);
+    if (!row.purged) revived.push(row.id);
   }));
+  // A restored row with no local edits is already complete. Do not put it back in Trash on restart.
+  if (revived.length) {
+    const edited = new Set((await tx.objectStore('ops').getAll()).map(({ op }) => op.id));
+    for (const id of revived) if (!edited.has(id)) kept.delete(id);
+  }
   return kept.size ? kept : undefined;
 }
 

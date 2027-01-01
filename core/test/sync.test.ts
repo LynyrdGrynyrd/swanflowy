@@ -1054,6 +1054,31 @@ describe('sync', () => {
     expect(fresh.outline.get(id)).toMatchObject({ text: 'Trip to France', note: 'Gate 5' });
   });
 
+  it.each(['restart', 'reset'])('preserves a remote restore during an unrelated sync and %s', (how) => {
+    const { a, b, server } = pair();
+    const id = add(a, 'Trip');
+    const other = add(a, 'Other');
+    a.outline.run(remove(a.outline, [id]));
+    settle(a, b);
+    b.outline.run(restore(b.outline, id));
+    type(b, id, 'Expanded trip');
+    b.sync();
+    type(a, other, 'Other work');
+    const request = a.outline.nextRequest();
+    const page = server.sync(request, 1);
+    expect(page.more).toBe(true);
+    a.outline.receive(request, page);
+    expect(a.outline.isDeleted(id)).toBe(false);
+    a.outline.run([{ t: 'text', id, f: 'note', base: '', v: 'Gate 5' }]);
+    if (how === 'reset') {
+      a.server = new MemoryServer();
+      a.sync();
+    }
+    a.open();
+    expect(a.outline.isDeleted(id)).toBe(false);
+    expect(a.outline.get(id)).toMatchObject({ text: 'Expanded trip', note: 'Gate 5' });
+  });
+
   it('keeps work in a new row offline when reloading between sync pages', () => {
     const { a, b, server } = pair();
     const original = add(a, 'Trip');

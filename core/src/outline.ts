@@ -908,7 +908,7 @@ export class Outline {
       // Keep the original of a purged or revived bullet for makeAgain, even
       // after a restart. Unrelated rows remain available for offline editing.
       const before = this.was.get(row.id);
-      if (response.more && this.pending.size && mayNeedOriginal(before, row)) {
+      if (response.more && this.pending.size && mayNeedOriginal(before, row) && (row.purged || this.pendingById.has(row.id))) {
         (this.checkpoint ??= { cursor: from, rows: new Map() }).rows.set(row.id, before);
       }
       if (!this.checkpoint?.rows.has(row.id)) change.putRows.push(row);
