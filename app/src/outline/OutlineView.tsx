@@ -84,8 +84,9 @@ export function OutlineView() {
   useStore(ui, (s) => s.refocus);
   const tree = useSyncExternalStore(outline.subscribe, () => outline.treeVersion);
   const container = useRef<HTMLDivElement>(null);
-  const inTrash = onDeletedNotes(root);
-  // A selection made before another device deleted Notes must not apply to hidden rows or return on restore.
+  const trashedDay = isDay(root) && outline.isDeleted(root);
+  const inTrash = onDeletedNotes(root) || trashedDay;
+  // A selection made before another device deleted the page must not apply to hidden rows or return on restore.
   useLayoutEffect(() => { if (inTrash) ui.set(UNSELECTED); }, [inTrash]);
 
   // In a very large outline the results come a moment later; until then, those of the letters before stay.
@@ -249,7 +250,12 @@ export function OutlineView() {
   }, [view, root, picked, selection, Whole, drawn, sentinel]);
 
   const day = query && dayNamed(query);
-  const body = inTrash ? (
+  const body = trashedDay ? (
+    <header className="title">
+      <div className="line"><div className="text">{nameOf(root)}</div></div>
+      <AboutPage id={root} />
+    </header>
+  ) : inTrash ? (
     <>
       <p className="empty">Notes is in the trash. <button onClick={() => run(openList(outline, NOTES))}>Restore Notes</button></p>
       <DraftReminder key={'draft:' + root} />

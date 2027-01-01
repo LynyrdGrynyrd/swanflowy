@@ -30,7 +30,13 @@ function readAddress() {
   // The old Home bookmark opens Notes. A search without a path still covers every page.
   if (!path && !query) path = NOTES;
   // They are in the menu or the calendar from the beginning, and made when something is put in them.
-  outline.preview(() => (path === INBOX || ((path === NOTES || isDay(path)) && !outline.get(path)) ? openList(outline, path) : []));
+  outline.preview(() => {
+    if (path === INBOX || (path === NOTES && !outline.get(path))) return openList(outline, path);
+    if (!isDay(path) || outline.get(path)) return [];
+    // Visiting a missing day must not restore its journal.
+    const day = openList(outline, path);
+    return outline.get(JOURNAL) && outline.isDeleted(JOURNAL) ? day.filter((d) => d.t === 'create') : day;
+  });
   const page = Object.hasOwn(PLACES, path) ? path as Page : 'outline';
   const id = page === 'outline' && path ? outline.contentId(path) : ROOT;
   const root = id === ROOT || outline.get(id) !== undefined ? id : ROOT;

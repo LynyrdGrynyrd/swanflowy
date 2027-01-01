@@ -22,12 +22,71 @@ test('day links cross a year without creating empty days or restoring a deleted 
   await before.press('Enter');
   await expect(app).toHaveURL(/2024-12-31$/);
   await expect(app.locator('.title .text')).toHaveText('Tuesday, December 31, 2024');
-  await expectOutline(app, 'Last walk');
+  await expect(app.locator('.written')).toHaveText('Last walk');
   await synced(app);
   await exchange(other, app, server);
   expect(other.isDeleted('2024-12-31')).toBe(true);
   expect(other.get('2025-01-01')).toBeUndefined();
   expect(other.get('2025-01-02')).toBeUndefined();
+});
+
+test('a trashed day is read-only until restored, even offline', async ({ app, server }) => {
+  const other = new Outline();
+  other.run(addTo(other, day(), fromText('First walk')).drafts);
+  other.run(remove(other, [day()]));
+  await exchange(other, app, server);
+  await go(app, 'trash');
+  await expect(app.getByRole('button', { name: /^Restore:/ })).toBeVisible();
+  await go(app, day(-1));
+  await app.getByRole('link', { name: 'Day after' }).click();
+  await expect(app.locator('.written')).toHaveText('First walk');
+  const restore = app.getByRole('button', { name: 'Restore day' });
+  await expect(app.locator('.outline [contenteditable=plaintext-only]')).toHaveCount(0);
+  await expect(app.getByRole('button', { name: 'Add bullet' })).toHaveCount(0);
+  await expect(restore).toBeVisible();
+  await app.getByRole('link', { name: 'Day before' }).click();
+  await expect(app).toHaveURL(new RegExp(day(-1) + '$'));
+  await app.getByRole('link', { name: 'Day after' }).press('Enter');
+  await synced(app);
+  await exchange(other, app, server);
+  expect(other.isDeleted(day())).toBe(true);
+
+  await app.context().setOffline(true);
+  await restore.click();
+  const add = app.getByRole('button', { name: 'Add bullet' });
+  await expect(add).toBeVisible();
+  await app.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await expect(restore).toBeVisible();
+  await restore.press('Enter');
+  await add.click();
+  await app.keyboard.type('[] Second walk');
+  await go(app, 'today');
+  await expect(app.getByRole('checkbox', { name: 'Complete Second walk' })).toBeVisible();
+  await app.context().setOffline(false);
+  await synced(app);
+  await exchange(other, app, server);
+  expect(other.isDeleted(day())).toBe(false);
+  expect(other.children(day()).map((id) => other.get(id)?.text)).toEqual(['First walk', 'Second walk']);
+});
+
+test('an empty date leaves a deleted Journal in the trash', async ({ app, server }) => {
+  const other = new Outline();
+  other.run(addTo(other, day(-1), fromText('Yesterday')).drafts);
+  other.run(remove(other, [JOURNAL]));
+  await exchange(other, app, server);
+  await go(app, 'trash');
+  await expect(app.getByRole('button', { name: 'Restore: Journal' })).toBeVisible();
+  await go(app, day());
+  const restore = app.getByRole('button', { name: 'Restore Journal' });
+  await expect(restore).toBeVisible();
+  await synced(app);
+  await exchange(other, app, server);
+  expect(other.isDeleted(JOURNAL)).toBe(true);
+  expect(other.get(day())).toBeUndefined();
+  await restore.click();
+  await expect(app.getByRole('button', { name: 'Start writing' })).toBeVisible();
+  await app.getByRole('link', { name: 'Day before' }).click();
+  await expectOutline(app, 'Yesterday');
 });
 
 test('a day shows its dates and only its recorded completions, including the last repeat', async ({ app, server }) => {
