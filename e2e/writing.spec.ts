@@ -448,6 +448,20 @@ test('after bullets are deleted or cut, writing goes on in the one above', async
   await expect(app.getByRole('button', { name: 'Start writing' })).toBeVisible();
 });
 
+test('deleting from the start of Notes skips the title and the children that went with their parent', async ({ app }) => {
+  await write(app, 'Trip\n  Passport\nGarden\n  Seeds\n  Soil');
+  await caretIn(app, 'Trip');
+  await app.keyboard.press('ControlOrMeta+Shift+Backspace');
+  await expect.poll(() => focusedText(app)).toBe('|Garden');
+  // Inside an ordinary list its title is still the line above the first bullet.
+  await bullet(app, 'Garden').locator('.bullet').click();
+  await expect(app.locator('.title .text')).toHaveText('Garden');
+  await caretIn(app, 'Seeds');
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('Delete');
+  await expect.poll(() => focusedText(app)).toBe('Garden|');
+});
+
 test('a list is selected with all its levels, from anywhere in it, and copied as a list', async ({ app }) => {
   const LIST = `
     Trip
@@ -968,7 +982,7 @@ test('complete, and hide what is completed', async ({ app }) => {
       B1
     C
   `);
-  await app.getByLabel('Show completed').uncheck();
+  await app.keyboard.press('ControlOrMeta+Shift+o');
   await expectOutline(app, `
     A
     C
@@ -980,8 +994,8 @@ test('complete, and hide what is completed', async ({ app }) => {
     C
     A
   `);
-  // A checkbox has no undo of its own.
-  await app.getByLabel('Show completed').check();
+  // Changing visibility has no undo of its own.
+  await app.keyboard.press('ControlOrMeta+Shift+o');
   await app.keyboard.press('ControlOrMeta+z');
   await expectOutline(app, `
     A
@@ -1117,7 +1131,7 @@ test('on a Mac: Option and an arrow stay in the text, and other keys go in and o
   if (isMac) await expect.poll(() => focusedText(mac)).toBe('House |paint');
   await mac.keyboard.press('Alt+ArrowRight');
   await expect.poll(() => focusedText(mac)).toBe('House paint|');
-  await expect(mac.locator('.title')).toHaveCount(0);
+  await expect(mac.locator('.title .text')).toHaveText('Notes');
   await mac.keyboard.press('Meta+.');
   await expect(mac.locator('.title .text')).toHaveText('House paint');
   // Not away from what is open on top.
@@ -1127,7 +1141,7 @@ test('on a Mac: Option and an arrow stay in the text, and other keys go in and o
   await expect(mac.getByRole('dialog')).toBeVisible();
   await mac.keyboard.press('Escape');
   await mac.keyboard.press('Meta+,');
-  await expect(mac.locator('.title')).toHaveCount(0);
+  await expect(mac.locator('.title .text')).toHaveText('Notes');
   // A French keyboard has the period above another key.
   await caretIn(mac, 'House');
   await mac.evaluate(() => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: '.', metaKey: true, shiftKey: true, bubbles: true, cancelable: true })));

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CalendarDays, CloudAlert, CloudCheck, CloudOff, Heart, House, IndentDecrease, IndentIncrease, Keyboard, Menu, Moon, MoreVertical,
-  Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Sun, Undo2, X,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, CalendarDays, CloudAlert, CloudCheck, CloudOff, Heart, IndentDecrease, IndentIncrease, Keyboard, Menu, MoreVertical, NotebookText,
+  Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Undo2, X,
 } from 'lucide-react';
-import { agenda, INBOX, isDay, LISTS, MOMENTS, nodeLink, NOTES, openIn, ROOT, searchLink, searchOf, type Node } from '@swanflowy/core';
+import { agenda, INBOX, isDay, MOMENTS, nodeLink, NOTES, openIn, ROOT, searchLink, searchOf } from '@swanflowy/core';
 import { comesFrom, endSearch, linkProps, linkTo, reveal, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, useOutlineVersion, usePendingCount, type SyncState } from '../data/engine.ts';
@@ -16,9 +16,10 @@ import { spotOf } from '../outline/spot.ts';
 import { ADDED, FIXED, PLACES, type Page } from '../places.ts';
 import { caretNow, focusLater, isTitle, lastPlace, live, placeOf, rowOf, selectedRows } from '../screen.ts';
 import { useStore } from '../store.ts';
-import { NARROW, openCapture, say, setPreference, toast, ui, UNSELECTED } from '../ui.ts';
+import { NARROW, openCapture, save, saved, say, setPreference, toast, ui, UNSELECTED } from '../ui.ts';
 import { useFocusIn } from '../Veil.tsx';
 import { keepCaret, Music } from './Music.tsx';
+import { Later } from './Part.tsx';
 
 const SYNC: Record<SyncState, [typeof CloudCheck, string]> = {
   local: [Smartphone, 'Kept on this phone only'], syncing: [RefreshCw, 'Syncing…'], synced: [CloudCheck, 'Everything is synced'],
@@ -94,9 +95,9 @@ export function TopBar() {
     <header className="topbar">
       <button className="icon" aria-label="Menu" title="Menu" aria-expanded={sidebar} onClick={() => setPreference({ sidebar: !ui.get().sidebar })}><Menu size={19} /></button>
       <nav className="trail" aria-label="Where you are">
-        {page !== 'outline' ? <span>{PLACES[page].name}</span> : (
+        {page !== 'outline' ? <span>{PLACES[page].name}</span> : root === ROOT ? <span>Search</span> : root === NOTES ? <span>{nameOf(NOTES)}</span> : (
           <>
-            <a {...linkProps('#/')} aria-label="Home" className="home">{root === ROOT ? 'Home' : <House size={16} />}</a>
+            {trail[0]?.id !== NOTES && <a {...linkProps(nodeLink(NOTES))} aria-label="Back to Notes" className="home"><NotebookText size={16} /></a>}
             {trail.map((n) => <a key={n.id} {...linkProps(linkTo(n.id))}>{nameOf(n.id)}</a>)}
           </>
         )}
@@ -143,88 +144,88 @@ const media = (list: MediaQueryList) => {
   };
   return () => useSyncExternalStore(onChange, () => list.matches);
 };
-const useDark = media(matchMedia('(prefers-color-scheme: dark)'));
 const useNarrow = media(NARROW);
 
 const closeMenu = () => setPreference({ sidebar: false });
 
 /** Behind the menu where that lies over the page: then it is a box like the others. */
 function BehindMenu({ menu }: { menu: RefObject<HTMLElement | null> }) {
-  useFocusIn(menu, closeMenu);
+  // Closing returns to the Menu button. Following a link leaves focus for the new page, even if it is still loading.
+  const { page, root } = ui.get();
+  useFocusIn(menu, closeMenu, () => ui.get().page === page && ui.get().root === root);
   return <div className="veil side" onClick={closeMenu} />;
+}
+
+const DEFAULT_MENU = ['today', 'upcoming', INBOX, NOTES, 'ideas', 'journal', ...ADDED, MOMENTS, 'starred'];
+
+// Keep places for pages that were taken out. New ones go at the end.
+function menuOrder() {
+  const ids = saved('menuOrder')?.split(' ') ?? [];
+  return [...new Set([...ids, ...DEFAULT_MENU])].filter((id) => DEFAULT_MENU.includes(id));
 }
 
 export function Sidebar() {
   // Nobody sees it while it is closed, so it stays as it was.
-  const { page, root, query, showDone, sidebar, theme, quiet } = useStore(ui, (s) => (s.sidebar ? s : null)) ?? ui.get();
+  const { page, root, query, sidebar, quiet, reorder } = useStore(ui, (s) => (s.sidebar ? s : null)) ?? ui.get();
   useSyncExternalStore(outline.subscribe, () => sidebar && outline.version);
   const menu = useRef<HTMLElement>(null);
   const isOver = useNarrow() && sidebar && !quiet;
-  const deviceIsDark = useDark();
-  const isDark = theme === 'auto' ? deviceIsDark : theme === 'dark';
-  const look = isDark ? 'Light mode' : 'Dark mode';
+  const [order, setOrder] = useState(menuOrder);
+  const change = (ids: string[]) => {
+    setOrder(ids);
+    save('menuOrder', ids.join(' '));
+  };
   const marked = [...outline.walkMarked()];
   const starred = marked.filter((n) => n.starred !== null && !n.mirrorOf).sort((a, b) => a.starred! - b.starred! || outline.compare(a.id, b.id));
   const search = page === 'outline' && query && searchLink(query, root);
   const cursor = page !== 'outline' && lastPlace.cursor;
   const kept = search && starred.find((n) => searchOf(n.text) === search);
   const has = (id: string) => outline.children(ROOT).includes(id);
-  const lists: Node[] = [];
-  for (const id of outline.children(ROOT)) {
-    const n = outline.content(id);
-    if (n?.text && !(n.id in LISTS) && outline.children(n.id).length && (showDone || n.done === null)) lists.push(n);
-    if (lists.length === 30) break;
-  }
+  const people = has(MOMENTS) ? outline.children(MOMENTS) : [];
+  const visible = order.filter((id) => id === 'starred' ? starred.length : id === MOMENTS ? people.length : !ADDED.includes(id) || has(id));
   const { overdue, today } = agenda(outline, new Date(), marked);
   const link = (to: string, on: boolean, icon: React.ReactNode, text: string, count = 0) => (
     <a key={to} {...linkProps(to)} aria-current={on ? 'page' : undefined}>{icon}<span>{text}</span>{count > 0 && <small>{count}</small>}</a>
   );
   const place = (at: Page, count = 0) => {
     const { name, to, icon: Icon } = PLACES[at];
-    const isHere = page === 'trends' || (page === 'outline' && isDay(root)) ? at === 'journal' : page === at && (at !== 'outline' || (root === ROOT && !kept));
+    const isHere = page === 'trends' || (page === 'outline' && isDay(root)) ? at === 'journal' : page === at;
     return link(to, isHere, <Icon size={17} />, name, count);
   };
   const list = (id: string, count = 0) => {
     const { icon: Icon } = FIXED[id]!;
-    return link(nodeLink(id), page === 'outline' && root === id, <Icon size={17} />, nameOf(id), count);
+    return link(nodeLink(id), page === 'outline' && root === id && !kept, <Icon size={17} />, nameOf(id), count);
   };
   return (
     <>
       {isOver && <BehindMenu menu={menu} />}
       <aside ref={menu} className={sidebar ? 'open' : ''} inert={!sidebar} aria-label="Menu" role={isOver ? 'dialog' : undefined} aria-modal={isOver || undefined}>
-        {place('outline')}
-        {place('today', overdue.length + today.length)}
-        {place('upcoming')}
-        {list(INBOX, openIn(outline, INBOX))}
-        {list(NOTES)}
-        {place('ideas')}
-        {place('journal')}
-        {ADDED.filter(has).map((id) => list(id))}
-        {has(MOMENTS) && outline.children(MOMENTS).map((id) => link(nodeLink(id), page === 'outline' && root === id, <Heart size={17} />, nameOf(id)))}
+        {visible.map((id) => {
+          if (id === 'starred') return (
+            <section key={id}>
+              <h2>Starred</h2>
+              {starred.map((n) => {
+                const to = searchOf(n.text);
+                return to ? link(to, n === kept, <Search size={15} />, nameOf(n.id)) : link(nodeLink(n.id), root === n.id, <Star size={15} />, nameOf(n.id));
+              })}
+            </section>
+          );
+          if (id === MOMENTS) return people.map((person) => link(nodeLink(person), page === 'outline' && root === person, <Heart size={17} />, nameOf(person)));
+          return id in PLACES ? place(id as Page, id === 'today' ? overdue.length + today.length : 0) : list(id, id === INBOX ? openIn(outline, INBOX) : 0);
+        })}
         <button onClick={() => ui.set({ addPage: true })}><Plus size={17} /><span>Add a page…</span></button>
         {cursor && outline.get(cursor.id) && !outline.isDeleted(cursor.id) && (
           <button onClick={() => { reveal(cursor.id); focusLater(cursor); }}><Undo2 size={17} /><span>Resume writing</span></button>
         )}
-        {starred.length > 0 && <h2>Starred</h2>}
-        {starred.map((n) => {
-          const to = searchOf(n.text);
-          return to ? link(to, n === kept, <Search size={15} />, nameOf(n.id)) : link(nodeLink(n.id), root === n.id, <Star size={15} />, nameOf(n.id));
-        })}
-        {lists.length > 0 && <h2>Lists</h2>}
-        {lists.map((n) => link(nodeLink(n.id), page === 'outline' && root === n.id, <i className="dot" />, nameOf(n.id)))}
         <div className="foot">
-          <label className="switch"><input type="checkbox" checked={showDone} onChange={(e) => setPreference({ showDone: e.target.checked })} />Show completed</label>
           {place('trash')}
-          <div>
-            {place('settings')}
-            {/* Back to what the device has means following the device again. */}
-            <button aria-label={look} title={look} onClick={() => setPreference({ theme: isDark !== deviceIsDark ? 'auto' : isDark ? 'light' : 'dark' })}>
-              {isDark ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
-          </div>
+          {place('settings')}
+          <button onClick={() => ui.set({ reorder: true })}><ArrowUpDown size={17} /><span>Reorder menu…</span></button>
           {!isNative && !matchMedia('(pointer: coarse)').matches && <button onClick={() => ui.set({ help: true })}><Keyboard size={17} /><span>Keyboard and search</span></button>}
         </div>
       </aside>
+      {reorder && <Later load={() => import('./MenuOrder.tsx')}>{({ MenuOrder }) =>
+        <MenuOrder order={order} visible={visible} defaults={DEFAULT_MENU} change={change} />}</Later>}
     </>
   );
 }

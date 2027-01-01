@@ -587,12 +587,12 @@ describe('writing a task down', () => {
     expect(toText(o, o.children(ROOT))).toBe('- Inbox\n  - four\n- existing');
   });
 
-  it('folds notes, so that their list stays a list of titles', () => {
+  it('appends notes in order and folds them into a list of titles', () => {
     const o = build(fromText('- existing'));
     o.run(addTo(o, NOTES, captured('Paint\ngreen\nblue', 'note')).drafts);
     o.run(addTo(o, NOTES, captured('short', 'note')).drafts);
     const shown = (root: string, apart?: (id: string) => boolean) => layout(o, root, { showDone: false, apart }).rows.map((r) => `${' '.repeat(r.depth)}${o.get(r.id)!.text}`);
-    expect(shown(NOTES)).toEqual(['short', 'Paint']);
+    expect(shown(NOTES)).toEqual(['Paint', 'short']);
     // Somewhere else a note comes open.
     o.run(addTo(o, find(o, 'existing').id, captured('Paint\ngreen', 'note')).drafts);
     expect(shown(ROOT, (id) => id === NOTES)).toEqual(['existing', ' Paint', '  green']);
@@ -619,6 +619,15 @@ describe('what is due', () => {
     expect(names(a.today)).toEqual(['lunch', 'urgent', 'no time']);
     expect(a.later.map((d) => [d.day, names(d.tasks)])).toEqual([['2026-12-24', ['tomorrow']], ['2027-03-01', ['far']]]);
     expect(names(a.undated)).toEqual(['someday']);
+  });
+  it('lists undated to-dos with a note or attachment even without a title, skipping blank rows', () => {
+    const file = { id: 'photo', name: 'Gate.png', hash: 'a'.repeat(64), type: 'image/png', size: 20 };
+    const o = build([
+      { kind: 'todo', note: 'Fix the gate', children: [] },
+      { kind: 'todo', files: [file], children: [] },
+      { kind: 'todo', children: [] },
+    ]);
+    expect(agenda(o, NOW).undated.map((t) => t.node.note || t.node.files[0]?.name)).toEqual(['Fix the gate', 'Gate.png']);
   });
   it('lists something with several dates on each of them', () => {
     const a = agenda(build(fromText('- trip @2026-12-20 to @2026-12-23, back @2026-12-26\n- [ ] report @2026-12-20 and @2026-12-21')), NOW);

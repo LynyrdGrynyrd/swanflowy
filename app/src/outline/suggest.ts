@@ -6,6 +6,7 @@ import {
 import { hasContacts, known } from '../appointments.ts';
 import { outline } from '../data/engine.ts';
 import { askForLookUps, lookUps } from '../lookups.ts';
+import { notesInTrash, RESTORE_NOTES } from '../panels/notesDestination.ts';
 import { inPieces } from '../pieces.ts';
 import { run, suggest, type Suggestion } from '../screen.ts';
 import { say, toast, ui } from '../ui.ts';
@@ -118,10 +119,12 @@ export function updateSuggest(spot: Spot | null, { linkUndoKey, finishDate = fal
     if (!mirror && outline.get(row.cid)!.kind !== 'code' && /^\S.{0,79}$/.test(m[1]!)) {
       // Agents read the notes. What is written on the private page keeps its names there.
       const list = outline.isInside(row.cid, PRIVATE) ? PRIVATE : NOTES;
-      if (!items.some((i) => fold(i.label) === fold(name))) {
+      if ((list !== NOTES || !notesInTrash()) && !items.some((i) => fold(i.label) === fold(name))) {
         items.push({
           label: `New page “${name}”`, icon: Plus, detail: nameOf(list),
           pick: () => {
+            // Another device can delete Notes while the suggestions are open.
+            if (list === NOTES && notesInTrash()) return toast(RESTORE_NOTES);
             const { drafts, ids } = addTo(outline, list, [{ text: name, children: [] }]);
             outline.oneUndo(() => replaceText(row, field, from, at, link(name, nodeLink(ids[0]!)), { first: drafts, spaced: !linkUndoKey }), linkUndoKey);
           },

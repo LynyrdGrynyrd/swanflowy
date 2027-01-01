@@ -5,6 +5,8 @@ interface Props {
   label: string;
   field?: React.ComponentProps<'input'>;
   recovery?: React.ReactNode;
+  /** Claim a saved name before opening its field. */
+  resume?: () => Promise<boolean>;
   /** What the button says that ends it. */
   act: string;
   done: (name: string) => void;
@@ -14,9 +16,12 @@ interface Props {
 }
 
 /** A button that asks for a name before it does something. Escape takes that back. */
-export function NameForm({ label, field, act, done, cancel, recovery, children }: Props) {
+export function NameForm({ label, field, act, done, cancel, recovery, resume, children }: Props) {
   const [isNaming, setNaming] = useState(false);
-  if (!isNaming) return <button onClick={() => setNaming(true)}>{children}</button>;
+  const open = async () => {
+    if (!resume || await resume()) setNaming(true);
+  };
+  if (!isNaming) return <button onClick={() => void open()}>{children}</button>;
   return (
     <>
       <form onSubmit={(e) => { e.preventDefault(); done(String(new FormData(e.currentTarget).get('name')).trim()); }}>

@@ -15,13 +15,13 @@ export function Calendars() {
   const add = async (calendar: Record<string, string>) => {
     await change(calendar);
     setAdding(false);
-    toast('Its appointments are on Today and in Upcoming');
+    toast('Its appointments are on Today and in To-dos');
   };
   return (
     <ServerPart title="Calendars" value={now} now={(list) => (list.some((c) => c.problem) ? <Attention /> : list.map((c) => c.name).join(', ') || 'None')}>
       {(list) => (
         <>
-          <p>Shows your appointments on <i>Today</i> and in <i>Upcoming</i>. They are only to look at. What you change in your calendar shows here a little later.</p>
+          <p>Shows your appointments on <i>Today</i> and in <i>To-dos</i>. They are only to look at. What you change in your calendar shows here a little later.</p>
           {list.map((c) => (
             <div className="entry" key={c.id}>
               <div className="what">

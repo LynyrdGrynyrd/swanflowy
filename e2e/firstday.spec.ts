@@ -43,11 +43,16 @@ test('a search looks everywhere, and in one list when asked to', async ({ app })
   await expect(bullet(app, 'Groceries')).toBeVisible();
   await search(app).fill('');
   await expect(app.locator('.title .text')).toHaveText('Trip');
-  // From Home there is nothing to limit it to.
-  await app.locator('aside').getByRole('link', { name: 'Home' }).click();
+  // Notes has its own search scope, even when opened from the old Home bookmark.
+  await expect(app.getByRole('navigation').getByRole('link', { name: 'Notes' })).toHaveCount(1);
+  await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await search(app).fill('milk');
   await expect(bullet(app, 'Groceries')).toBeVisible();
-  await expect(app.getByRole('button', { name: /^Only in/ })).toHaveCount(0);
+  const notes = app.getByRole('button', { name: 'Only in Notes' });
+  await expect(notes).toHaveAttribute('aria-pressed', 'false');
+  await notes.click();
+  await expect(notes).toHaveAttribute('aria-pressed', 'true');
+  await expectOutline(app, 'Groceries\n  milk');
 });
 
 test('a search that began on Today goes back there', async ({ app }) => {
@@ -131,6 +136,8 @@ test('Tab goes into the outline, and Escape lets go of it', async ({ app }) => {
   `);
   await app.getByRole('banner').locator('button').last().focus();
   await app.keyboard.press('Tab');
+  await expect.poll(() => focusedText(app)).toMatch(/^\|?Notes\|?$/);
+  await app.keyboard.press('ArrowDown');
   await expect.poll(() => focusedText(app)).toMatch(/^\|?One\|?$/);
   await app.keyboard.press('ArrowDown');
   await expect.poll(() => focusedText(app)).toContain('Two');
@@ -583,6 +590,8 @@ if (apks) test('an APK update keeps an offline table edit, file and reminder acr
   await phone.getByRole('button', { name: 'Continue' }).click();
   await phone.getByLabel('Password').fill(PASSWORD);
   await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
+  // The earlier app still has Home. Open the same Notes list that the updated app shows at #/.
+  await phone.evaluate(() => { location.hash = '#/notes'; });
   const cells = ['Item', 'Count', 'Apples'];
   await expect(phone.locator('.cell .text')).toHaveText([...cells, '1']);
   await synced(phone);
@@ -621,7 +630,7 @@ if (apks) test('an APK update keeps an offline table edit, file and reminder acr
   const copy = new Outline();
   await exchange(copy, app, server);
   const rows = [...copy.walk()];
-  expect(rows.map((r) => r.text)).toEqual(['Groceries', ...cells, '12', 'Errands', 'Collect order @' + at]);
+  expect(rows.map((r) => r.text)).toEqual(['Notes', 'Groceries', ...cells, '12', 'Errands', 'Collect order @' + at]);
   expect(rows.flatMap((r) => r.files)).toMatchObject([{ name: 'order.txt' }]);
   const file = rows.at(-1)!.files[0]!;
   expect(await (await app.request.get(server.url + '/api/files/' + file.hash)).text()).toBe('milk');
@@ -843,7 +852,7 @@ test('one Back is enough after a search', async ({ app }) => {
   await expect(search(app)).toHaveValue('');
   await expect(app).not.toHaveURL(/q=/);
   await app.goBack();
-  await expect(app.locator('.title')).toHaveCount(0);
+  await expect(app.locator('.title .text')).toHaveText('Notes');
 });
 
 test('a to-do that is moved to another day says so, and can come back', async ({ app }) => {
@@ -923,7 +932,7 @@ phoneWithFiles('Android shares wait in order without replacing an edited share',
   await expect(field).toHaveValue('Third');
   await box.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(box).toHaveCount(0);
-  await page.locator('aside').getByRole('link', { name: 'Notes' }).click();
+  await page.locator('aside').getByRole('link', { name: /^Inbox/ }).click();
   await expect(bullet(page, 'First, edited').locator('img')).toHaveCount(1);
   await expect(bullet(page, 'Third')).toBeVisible();
   await expect(bullet(page, 'Second')).toHaveCount(0);

@@ -2,7 +2,7 @@ import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, rmSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { Outline, ROOT } from '@swanflowy/core';
+import { Outline, NOTES } from '@swanflowy/core';
 import { attach, bullet, caretIn, choose, exchange, expect, expectOutline, HERE, holdWrites, menu, outlineOf, part, PASSWORD, synced, test, withFiles, write } from './fixtures.ts';
 
 const withRoutes = test.extend({ webkitProfile: 'routes' });
@@ -69,6 +69,28 @@ test('nobody is bothered when it does so once more while all is written again', 
   await restartOffline(app);
   await expectOutline(app, 'First and last');
   expect(problems).toEqual([]);
+});
+
+test('an interrupted check for pending uploads leaves the next sync working', async ({ app, device }) => {
+  await synced(app);
+  await app.evaluate(() => {
+    const { getAllKeys } = IDBIndex.prototype;
+    IDBIndex.prototype.getAllKeys = function (...args) {
+      const request = getAllKeys.apply(this, args);
+      if (this.objectStore.name === 'blobs' && this.name === 'upload') {
+        IDBIndex.prototype.getAllKeys = getAllKeys;
+        const tx = this.objectStore.transaction;
+        tx.addEventListener('abort', () => { sessionStorage.interrupted = 'yes'; });
+        queueMicrotask(() => tx.abort());
+      }
+      return request;
+    };
+  });
+  await write(app, 'First');
+  await app.waitForFunction(() => sessionStorage.interrupted);
+  await app.keyboard.type(' and last');
+  await synced(app);
+  await expectOutline(await device(), 'First and last');
 });
 
 withFiles('attachments get back to a server that lost them, also when the app is closed right then', async ({ app, server }) => {
@@ -222,7 +244,7 @@ for (const failure of ['canceled', 'out of space', 'rejected asynchronously']) {
       await synced(app);
       const copy = new Outline();
       await exchange(copy, app, server);
-      const imported = copy.children(ROOT).filter((id) => copy.get(id)?.text === 'Imported from maps.opml');
+      const imported = copy.children(NOTES).filter((id) => copy.get(id)?.text === 'Imported from maps.opml');
       expect(imported).toHaveLength(1);
       expect(copy.children(imported[0]!)).toHaveLength(count);
     }
@@ -370,7 +392,7 @@ for (const where of ['on the disk', 'beside a slow disk']) withRoutes(`a closed 
   await synced(app);
   const copy = new Outline();
   await exchange(copy, app, server);
-  expect(copy.all().map((n) => n.text)).toEqual(['Train tickets for two']);
+  expect(copy.all().map((n) => n.text).sort()).toEqual(['Notes', 'Train tickets for two']);
   await app.reload();
   await expectOutline(app, 'Train tickets for two');
 });
@@ -415,7 +437,7 @@ withRoutes('without locks or messages, more typing survives a second tab sending
   await synced(owner);
   const copy = new Outline();
   await exchange(copy, app, server);
-  expect(copy.all().map((n) => n.text)).toEqual(['Train tickets for two']);
+  expect(copy.all().map((n) => n.text).sort()).toEqual(['Notes', 'Train tickets for two']);
 });
 
 withRoutes('sync takes over a known edit when the writer closes during the request', async ({ app, server }) => {
@@ -444,7 +466,7 @@ withRoutes('sync takes over a known edit when the writer closes during the reque
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', 'Everything is synced');
   const copy = new Outline();
   await exchange(copy, app, server);
-  expect(copy.all().map((n) => n.text)).toEqual(['Train tickets']);
+  expect(copy.all().map((n) => n.text).sort()).toEqual(['Notes', 'Train tickets']);
 });
 
 async function importMap(other: Page) {
@@ -495,7 +517,7 @@ for (const stillOpen of [false, true]) {
     await synced(app);
     const copy = new Outline();
     await exchange(copy, app, server);
-    expect(copy.all().map((node) => node.text).sort()).toEqual(['Hill', 'Imported from maps.txt']);
+    expect(copy.all().map((node) => node.text).sort()).toEqual(['Hill', 'Imported from maps.txt', 'Notes']);
     await expectOutline(app, 'Imported from maps.txt\n  Hill');
   });
 }
@@ -520,7 +542,7 @@ withRoutes('sync accounts for a closed tab that finished importing while a reply
   await expect(app.locator('.toast')).toContainText('Everything is synced');
   const copy = new Outline();
   await exchange(copy, app, server);
-  expect(copy.all().map((node) => node.text).sort()).toEqual(['Hill', 'Imported from maps.txt']);
+  expect(copy.all().map((node) => node.text).sort()).toEqual(['Hill', 'Imported from maps.txt', 'Notes']);
 });
 
 withRoutes('a failed tab notification leaves one undoable import on both tabs', async ({ app }) => {
@@ -564,7 +586,7 @@ withRoutes('sign-out keeps a file saved before its tab could announce the import
   await expect(app.getByRole('alert')).toContainText('kept the copy in this browser');
   await other.close();
   await app.reload();
-  await app.getByRole('link', { name: 'Home' }).click();
+  await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await expectOutline(app, 'Imported from maps.txt\n  Hill');
 });
 
@@ -604,7 +626,7 @@ for (const messages of [true, false]) {
     await expect(app.getByRole('alert')).toContainText('kept the copy in this browser');
     await other.close();
     await app.reload();
-    await app.getByRole('link', { name: 'Home' }).click();
+    await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
     await expectOutline(app, 'Lunch for two');
     await app.getByLabel(/password/i).fill(PASSWORD);
     await app.getByRole('button', { name: 'Sign in', exact: true }).click();
@@ -781,7 +803,7 @@ withRoutes('signing out keeps the last words of a tab that nobody heard of', asy
   await app.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(app.getByRole('alert')).toContainText('kept the copy in this browser');
   await app.reload();
-  await app.getByRole('link', { name: 'Home' }).click();
+  await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await expectOutline(app, 'Known\nWaiting');
 });
 
@@ -899,7 +921,7 @@ withRoutes('edits wait for a server that is too old, and those it does not accep
   await write(app, 'Known');
   await synced(app);
   // The server has it, but this one will not be asked for it again.
-  await expect.poll(() => stored(app)).toEqual(['Known']);
+  await expect.poll(async () => (await stored(app)).sort()).toEqual(['Known', 'Notes']);
   await app.route('**/api/status', (r) => r.fulfill({ json: { app: 'swanflowy', version: '0.1.0', setUp: true, signedIn: true } }));
   await app.reload();
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /server still runs version 0\.1\.0/);

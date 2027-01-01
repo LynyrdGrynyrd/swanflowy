@@ -57,7 +57,7 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   await box.getByRole('button', { name: 'Stop' }).click();
   await expect(box.getByRole('textbox')).toHaveValue('Call Ana tomorrow at 9');
   await expect(box.locator('.chips')).toContainText('Tomorrow 9:00');
-  await expect(box.getByRole('status')).toHaveText('Tomorrow 9:00 AM');
+  await expect(box.getByRole('status')).toHaveText('Tomorrow 9:00 AM. Draft saved here.');
   expect(service.heard[0]).toBeGreaterThan(1000);
 
   // Adding while still speaking takes along what is being said.
@@ -88,8 +88,8 @@ test('speak: set up, record, add, and nothing gets lost when the service fails',
   await box.getByRole('button', { name: 'Stop' }).click();
   await expect(box.getByRole('alert')).toBeVisible();
   await box.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(app.locator('.toast')).toContainText('Added to Notes');
-  await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
+  await expect(app.locator('.toast')).toContainText('Added to Inbox');
+  await app.locator('aside').getByRole('link', { name: /^Inbox/ }).click();
   await expect(app.locator('.files').first()).toContainText('Voice note');
 
   // Escape first ends the listening, and then closes the box.

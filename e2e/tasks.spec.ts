@@ -1,7 +1,8 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { devices, type Page } from '@playwright/test';
-import { caretIn, bullet, day, expect, expectOutline, focusedText, inMenu, menu, outlineOf, part, PASSWORD, paste, synced, test, write } from './fixtures.ts';
+import { addTo, fromText, INBOX, mirror, NOTES, Outline } from '@swanflowy/core';
+import { caretIn, bullet, day, exchange, expect, expectOutline, focusedText, inMenu, menu, outlineOf, part, PASSWORD, paste, synced, test, write } from './fixtures.ts';
 
 const box = (page: Page) => page.getByRole('dialog', { name: 'Quick add' });
 const field = (page: Page) => box(page).getByRole('textbox');
@@ -21,7 +22,7 @@ test('quick add reads dates and priorities, and files in the inbox', async ({ ap
   await box(app).locator('.chips button').last().click();
   await app.keyboard.press('ControlOrMeta+Enter');
   await expect(box(app)).toHaveCount(0);
-  // Home is for the owner's own lists.
+  // Notes is for the owner's own lists.
   await expectOutline(app, '');
   await openSide(app);
   await expect(side(app, 'Inbox').locator('small')).toHaveText('2');
@@ -30,22 +31,17 @@ test('quick add reads dates and priorities, and files in the inbox', async ({ ap
     call Ana @${day(1)} 09:00
     watch Friday Night Lights`);
   await expect(bullet(app, 'call Ana').locator('> .line')).toHaveClass(/kind-todo.* p1/);
-  // Each kind has its own list, wherever the box is opened.
+  // Quick notes and to-dos share the Inbox. Ideas have their own page.
   await app.keyboard.press('ControlOrMeta+j');
   await expect(box(app).locator('.place')).toHaveText('Goes to Inbox');
   await box(app).getByRole('radio', { name: 'Note' }).click();
-  await expect(box(app).locator('.place')).toHaveText('Goes to Notes');
+  await expect(box(app).locator('.place')).toHaveText('Goes to Inbox');
   await box(app).getByRole('radio', { name: 'Idea' }).click();
   await expect(box(app).locator('.place')).toHaveText('Goes to Ideas');
 });
 
 test('quick add shows the destination before saving at double text size on a small phone', async ({ device }) => {
   const phone = await device({ ...devices['Pixel 7'], viewport: { width: 320, height: 568 } });
-  await phone.evaluate(() => { location.hash = '#/settings'; });
-  await phone.getByRole('heading', { name: 'Draft recovery' }).tap();
-  await phone.getByRole('button', { name: 'Keep drafts on this device' }).tap();
-  await expect(phone.getByRole('button', { name: 'Turn off draft recovery' })).toBeVisible();
-  await phone.evaluate(() => { location.hash = '#/'; });
   await expect(phone.locator('.outline')).toBeVisible();
   await phone.evaluate(() => document.documentElement.style.setProperty('--size', '32px'));
   await phone.keyboard.press('ControlOrMeta+j');
@@ -124,45 +120,51 @@ test('quick add says which date it understood once the typing is over, and at on
     return all;
   });
   await phone.keyboard.type('Call Ana tomorrow 9am p1', { delay: 20 });
-  await expect(region).toHaveText('Priority 1, Tomorrow 9:00 AM');
+  await expect(region).toHaveText('Priority 1, Tomorrow 9:00 AM. Draft saved here.');
   await phone.keyboard.press('Enter');
   await expect(region).toHaveText('Added to Inbox, for tomorrow 9:00 AM');
   await phone.keyboard.type('Milk');
   await phone.keyboard.press('Enter');
   await expect(region).toHaveText('Added to Inbox');
   // Nothing in the middle of a word, and the same message again for the next one.
-  expect(await said.jsonValue()).toEqual(['Priority 1, Tomorrow 9:00 AM', 'Added to Inbox, for tomorrow 9:00 AM', '', 'Added to Inbox']);
+  expect(await said.jsonValue()).toEqual(['Priority 1, Tomorrow 9:00 AM. Draft saved here.', 'Added to Inbox, for tomorrow 9:00 AM', '', 'Added to Inbox']);
   const close = box(phone).getByRole('button', { name: 'Close', exact: true });
   await expect(close).toBeInViewport({ ratio: 1 });
   await close.tap();
   await expect(box(phone)).toBeHidden();
 });
 
-test('notes have a page of their own, from the beginning', async ({ app, device }) => {
+test('a quick note waits in Inbox and can move to Notes and back', async ({ app, device }) => {
   await write(app, 'Projects');
   await openSide(app);
   await side(app, 'Notes').click();
   await expect(app).toHaveURL(/#\/notes$/);
-  await expect(app.locator('.outline .empty')).toContainText('comes here');
-  // Here a note is what is most likely added.
+  await expectOutline(app, 'Projects');
   await app.keyboard.press('ControlOrMeta+j');
-  await expect(box(app).getByRole('radio', { name: 'Note' })).toBeChecked();
+  await box(app).getByRole('radio', { name: 'Note' }).click();
+  await expect(box(app).locator('.place')).toHaveText('Goes to Inbox');
   await app.keyboard.type('Paint');
   await app.keyboard.press('Enter');
   await app.keyboard.type('green in the kitchen');
   await app.keyboard.press('ControlOrMeta+Enter');
-  await expectOutline(app, '    + Paint');
-  // It can be sorted into a list that has nothing in it yet, and back.
+  await expectOutline(app, 'Projects');
+  await side(app, 'Inbox').click();
+  await expectOutline(app, '+ Paint');
   await menu(app, 'Paint', 'Move to');
-  await expect(app.getByRole('option')).toHaveText(['Home', 'Inbox', 'Notes', 'Ideas', 'Projects']);
-  await app.keyboard.type('inb');
-  await app.keyboard.press('Enter');
+  await expect(app.getByRole('option')).toHaveText(['Inbox', 'Notes', 'Ideas', 'Projects']);
+  await app.getByRole('option', { name: 'Notes', exact: true }).click();
   await expectOutline(app, '');
   await app.locator('.toast').getByRole('button', { name: 'Show' }).click();
-  await expectOutline(app, '    + Paint');
-  // Home does not show it, and moving a bullet there does not trip over it.
-  await side(app, 'Home').click();
-  await expectOutline(app, '    Projects');
+  await expectOutline(app, '+ Paint\nProjects');
+  await menu(app, 'Paint', 'Move to');
+  await app.keyboard.type('inb');
+  await app.keyboard.press('Enter');
+  await expectOutline(app, 'Projects');
+  await app.locator('.toast').getByRole('button', { name: 'Show' }).click();
+  await expectOutline(app, '+ Paint');
+  await side(app, 'Notes').click();
+  await expectOutline(app, 'Projects');
+  // A bullet in Inbox cannot become the parent of one in Notes.
   await bullet(app, 'Projects').locator('.text').click();
   await app.keyboard.press('Tab');
   await expectOutline(app, '    Projects');
@@ -190,6 +192,8 @@ test('notes, ideas, choosing a place, and a box closed by accident', async ({ ap
   await app.keyboard.press('Enter');
   await expect(box(app).locator('.place')).toHaveText('Goes to Projects');
   await box(app).getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(bullet(app, 'Paint').locator('.first-line')).toHaveText('green');
+  await bullet(app, 'Paint').getByRole('button', { name: 'Expand' }).click();
   await expectOutline(app, `
     Projects
       Paint
@@ -217,7 +221,7 @@ const menuOf = async (page: Page, entry: string, command: string) => {
   await inMenu(page, command).click();
 };
 
-test('today, upcoming and catching up', async ({ app }) => {
+test('Today, To-dos and catching up', async ({ app }) => {
   await write(app, `
     late @${day(-3)}
     meeting @${day(0)} 23:58
@@ -261,10 +265,12 @@ test('today, upcoming and catching up', async ({ app }) => {
   await expect(app.getByText('Done today')).toHaveCount(0);
   await expect.poll(() => entries(app)).toEqual(['meeting']);
 
-  await side(app, 'Upcoming').click();
-  await expect(app.locator('.page h2')).toHaveText([/Tomorrow/, /./]);
-  await app.getByText('To-dos without a date (1)').click();
-  await expect.poll(() => entries(app)).toEqual(['late', 'stretch', 'soon', 'whenever']);
+  await side(app, 'To-dos').click();
+  await expect(app.locator('.page h2')).toHaveText(['Today', 'Later', 'Without a date (1)']);
+  await expect(app.locator('.page h3')).toHaveText([/Tomorrow/, /./]);
+  await expect.poll(() => entries(app)).toEqual(['meeting', 'late', 'stretch', 'soon', 'whenever']);
+  await app.getByText('Without a date (1)').click();
+  await expect.poll(() => entries(app)).toEqual(['meeting', 'late', 'stretch', 'soon']);
   await app.locator('.what', { hasText: 'soon' }).click();
   await sheet(app).getByRole('button', { name: /^Show in/ }).click();
   await expect(app.locator('.outline')).toBeVisible();
@@ -563,13 +569,34 @@ test('writing in the note of the sheet leaves the deadline and the other dates a
     `Paint the doors @${day(1)} | Deadline @${day(1)}`, `Buy paint | Dad red @${day()}\nDeadline @${day()}`]);
 });
 
-test('steps of what is planned are not to-dos without a date, but those of what has passed are', async ({ app }) => {
+test('the old Upcoming link lists all open to-dos by day with their source lists', async ({ app, server }) => {
+  const o = new Outline();
+  const notes = addTo(o, NOTES, fromText(`- House\n  - [ ] Buy wood @${day(-2)}\n  - [ ] Paint @${day(2)}\n  - [x] Finished\n  - [ ] Choose a rug`));
+  o.run(notes.drafts);
+  const inbox = addTo(o, INBOX, fromText(`[ ] Read @${day()}`));
+  o.run(inbox.drafts);
+  o.run(mirror(o, inbox.ids[0]!, NOTES, null).drafts);
+  await exchange(o, app, server);
+  await app.reload();
+  await app.evaluate(() => { location.hash = '#/upcoming'; });
+  await expect(app.locator('.page h1')).toHaveText('To-dos');
+  await expect(app.locator('.page h2')).toHaveText(['Overdue', 'Today', 'Later', 'Without a date (1)']);
+  await expect.poll(() => entries(app)).toEqual(['Buy wood', 'Read', 'Paint', 'Choose a rug']);
+  await expect(app.locator('.entry .what small')).toHaveText([/House$/, 'Inbox', /House$/, /House$/]);
+  await app.getByRole('checkbox', { name: 'Complete Read' }).click();
+  await expect.poll(() => entries(app)).toEqual(['Buy wood', 'Paint', 'Choose a rug']);
+  await expect(app.locator('.page h2')).toHaveText(['Overdue', 'Later', 'Without a date (1)']);
+  await app.locator('.toast button').click();
+  await expect.poll(() => entries(app)).toEqual(['Buy wood', 'Read', 'Paint', 'Choose a rug']);
+});
+
+test('undated steps are visible even when their parent has a date', async ({ app }) => {
   await write(app, 'First');
   await paste(app, `\n- [ ] Plan the week @${day(3)} every week\n  - [ ] Empty the inbox\n- Meeting @${day(-3)}\n  - [ ] Send the notes\n- [ ] Paint the door`);
   await openSide(app);
-  await side(app, 'Upcoming').click();
-  await app.getByText('To-dos without a date (2)').click();
-  await expect.poll(() => entries(app)).toEqual(['Plan the week', 'Send the notes', 'Paint the door']);
+  await side(app, 'To-dos').click();
+  await expect(app.getByText('Without a date (3)')).toBeVisible();
+  await expect.poll(() => entries(app)).toEqual(['Plan the week', 'Empty the inbox', 'Send the notes', 'Paint the door']);
 });
 
 test('a to-do is changed without leaving Today', async ({ app }) => {
@@ -600,13 +627,14 @@ test('a to-do is changed without leaving Today', async ({ app }) => {
   await expect(app.locator('.entry')).toHaveCount(0);
   await app.keyboard.press('Escape');
   await expect(sheet(app)).toHaveCount(0);
-  await side(app, 'Home').click();
+  await side(app, 'Notes').click();
   await expect.poll(() => outlineOf(app)).toEqual(['House', `  Buy bread @${day(1)} 17:00  | two\nof them`]);
 
-  await side(app, 'Upcoming').click();
+  await side(app, 'To-dos').click();
   await app.locator('.entry .what').click();
   await sheet(app).getByRole('button', { name: 'Delete' }).click();
   await expect(app.locator('.entry')).toHaveCount(0);
+  await expect(app.getByText('No open to-dos')).toBeVisible();
   await app.locator('.toast button').click();
   await expect(app.getByRole('button', { name: 'Buy bread Has a note House', exact: true })).toBeVisible();
   await app.locator('.entry .what').click();
@@ -823,9 +851,9 @@ test('a phone starts on Today, and says what to tap', async ({ device, server })
   expect(check.width).toBeGreaterThanOrEqual(24);
   await phone.touchscreen.tap(check.x + check.width / 2, check.y - 9);
   await expect(phone.getByText('Done today (1)')).toBeVisible();
-  // Home is one tap further, and stays when the page is loaded again.
+  // Notes is one tap further, and stays when the page is loaded again.
   await openSide(phone);
-  await side(phone, 'Home').tap();
+  await side(phone, 'Notes').tap();
   await phone.reload();
   await expect(phone.getByRole('button', { name: 'Start writing' })).toBeVisible();
   // Written down from somewhere else, there is Today behind the box.
@@ -854,7 +882,7 @@ test('on a phone', async ({ device }) => {
 test('on a phone, one thing comes after another, whatever kind it is', async ({ device }) => {
   const phone = await device(devices['Pixel 7']);
   await phone.getByRole('button', { name: 'Quick add' }).last().tap();
-  for (const [kind, text, list] of [['To-do', 'Buy milk', 'Inbox'], ['Note', 'Paint: green', 'Notes'], ['Idea', 'A sauna', 'Ideas']] as const) {
+  for (const [kind, text, list] of [['To-do', 'Buy milk', 'Inbox'], ['Note', 'Paint: green', 'Inbox'], ['Idea', 'A sauna', 'Ideas']] as const) {
     await box(phone).getByRole('radio', { name: kind }).tap();
     await field(phone).fill(text);
     await box(phone).getByRole('button', { name: 'Add', exact: true }).tap();

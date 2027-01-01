@@ -97,7 +97,7 @@ test('pages for goals, values and moments: only there for who adds them', async 
   await go(app, '#/');
   await expectOutline(app, '    House');
   const phone = await device(devices['Pixel 7']);
-  await phone.getByRole('button', { name: 'Menu' }).click();
+  await phone.getByRole('button', { name: 'Menu', exact: true }).click();
   await inMenu(phone, 'Values').click();
   await expect(phone.locator('.rows')).toContainText('Curiosity');
 
@@ -223,12 +223,12 @@ test('a notebook: a bullet in the notes that takes notes, and is in the menu wit
   await expect(app.getByRole('button', { name: 'Start writing' })).toBeVisible();
   await expect(app.getByRole('button', { name: 'New notebook' })).toHaveCount(0);
   await write(app, 'Sizes');
-  await press(app, 'New notebook');
-  await app.keyboard.press('Escape');
-  await press(app, 'New notebook');
+  await expect(app.getByRole('button', { name: 'New notebook' })).toHaveCount(0);
+  await press(app, 'Add bullet');
   await app.keyboard.type('Recipes');
-  await app.keyboard.press('Enter');
+  await app.getByRole('link', { name: 'Open Recipes', exact: true }).click();
   await expect(app.locator('.title .text')).toHaveText('Recipes');
+  await press(app, 'Start writing');
   await app.keyboard.type('From Ana');
   await expectOutline(app, 'From Ana');
   await expect(app.locator('.trail')).toContainText('Notes');
@@ -303,10 +303,10 @@ test('the private page: hidden from agents that see everything else, with pages 
 
   // The dialog fits a phone, and does not offer the page that is there.
   const phone = await device(devices['Pixel 7']);
-  await phone.getByRole('button', { name: 'Menu' }).click();
+  await phone.getByRole('button', { name: 'Menu', exact: true }).click();
   await inMenu(phone, 'Private').click();
   await expect(bullet(phone, 'Where the spare key is')).toBeVisible();
-  await phone.getByRole('button', { name: 'Menu' }).click();
+  await phone.getByRole('button', { name: 'Menu', exact: true }).click();
   await press(phone, 'Add a page…');
   const dialog = phone.getByRole('dialog', { name: 'Add a page' });
   await expect(dialog.getByRole('button', { name: /^Goals/ })).toBeVisible();
@@ -321,7 +321,7 @@ test('a page for cards and bonuses: a name is enough, also without a network, an
   const TODAY = `${new Date().getFullYear() - 1}-06-10`;
   const phone = await device(devices['Pixel 7']);
   await phone.clock.setFixedTime(new Date(`${TODAY}T10:00:00`));
-  await phone.getByRole('button', { name: 'Menu' }).tap();
+  await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
   await press(phone, 'Add a page…');
   await press(phone, 'Cards and bonuses');
   await expect(phone.locator('.title .text')).toHaveText('Cards and bonuses');
@@ -525,7 +525,7 @@ test('years with somebody: everything in full size, in a folder with a page that
   o.run([{ t: 'file+', id: ids[0]!, file: { id: 'movie', hash: 'a'.repeat(64), name: 'movie.mp4', type: 'video/mp4', size: 5e9 } }]);
   await exchange(o, laptop, server);
   await expect(bullet(laptop, 'Learned to swim')).toBeVisible();
-  await laptop.getByLabel('Show completed').uncheck();
+  await laptop.keyboard.press('ControlOrMeta+Shift+o');
   await expect(bullet(laptop, 'First tooth').locator('img')).toHaveCount(2);
   await laptop.context().setOffline(true);
   const second = await save(laptop);

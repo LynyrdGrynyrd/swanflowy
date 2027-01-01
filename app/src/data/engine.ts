@@ -368,10 +368,7 @@ export async function connect(url: string, credentials: Credentials, path: '/api
   const fresh = new Api(url);
   const { token } = await fresh.json<{ token?: string }>(path, { json: { ...credentials, device: deviceName(), token: isNative } });
   if (isNative) {
-    if (api.url && api.url !== url) {
-      await localDrafts.enable(false);
-      localDrafts.leave();
-    }
+    if (api.url && api.url !== url) await localDrafts.clear({ leaving: true });
     await disk.setMeta('server', { url, token });
   }
   api = new Api(url, token ?? null);
@@ -405,14 +402,14 @@ export async function disconnect(): Promise<void> {
       throw new Error('New work arrived. Swanflowy kept the copy in this browser. Sync it before signing out again.');
     }
   }
-  localDrafts.leave();
   if (isNative) {
-    await localDrafts.enable(false);
+    await localDrafts.clear({ leaving: true });
     await disk.setMeta('server', undefined);
     api = new Api();
     sync.set({ state: 'local', message: '' });
   } else {
     // The page itself stays as it is until it loads again: a form to sign in would lose what is typed there meanwhile.
+    localDrafts.leave();
     disk.stop();
     // Other tabs show the same outline; let them stop writing before everything is removed.
     channel?.postMessage({ signedOut: true } satisfies TabMessage);

@@ -68,14 +68,32 @@ test('the menu on a phone is a box like the others: the focus goes in, stays in 
   await expect(box).toHaveAttribute('aria-modal', 'true');
   await expect(box).toBeFocused();
   await phone.keyboard.press('Shift+Tab');
-  await expect(box.getByRole('button', { name: /mode$/ })).toBeFocused();
+  await expect(box.getByRole('button', { name: 'Reorder menu' })).toBeFocused();
   await phone.keyboard.press('Tab');
-  await expect(box.getByRole('link', { name: 'Home' })).toBeFocused();
+  await expect(box.getByRole('link', { name: 'Today' })).toBeFocused();
   await phone.keyboard.press('Escape');
   await expect(box).toHaveCount(0);
   await expect(button).toBeFocused();
   await button.tap();
   await box.getByRole('link', { name: 'Today' }).tap();
+  await expect(phone.getByRole('heading', { name: 'Today', level: 1 })).toBeFocused();
+});
+
+test('a delayed page still takes the focus after leaving the phone menu', async ({ device }) => {
+  const phone = await device(PHONE);
+  // Make the browser ask for the page instead of using its offline copy.
+  await phone.addInitScript(() => Reflect.deleteProperty(Navigator.prototype, 'serviceWorker'));
+  await phone.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.unregister());
+  await phone.reload();
+  let release!: () => void;
+  const delay = new Promise<void>((resolve) => { release = resolve; });
+  await phone.route('**/assets/pages-*.js', async (route) => { await delay; await route.continue(); });
+  await press(phone.getByRole('button', { name: 'Menu', exact: true }));
+  await press(phone.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name: 'Today' }));
+  await expect(phone.getByRole('main')).toContainText('One moment…');
+  // Allow the closed menu time to return the focus before the heading arrives.
+  await phone.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  release();
   await expect(phone.getByRole('heading', { name: 'Today', level: 1 })).toBeFocused();
 });
 

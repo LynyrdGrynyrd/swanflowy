@@ -1,6 +1,8 @@
-import { addTo, cars, connectCar, hiddenFrom, insideNamed, isWithin, ROOT, vehicleLink, type LubeLoggerSettings, type Services } from '@swanflowy/core';
+import { addTo, cars, connectCar, hiddenFrom, isWithin, NOTES, vehicleLink, type LubeLoggerSettings, type Services } from '@swanflowy/core';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { run } from '../screen.ts';
+import { toast } from '../ui.ts';
+import { carList, notesInTrash, RESTORE_NOTES } from './notesDestination.ts';
 import { Connection, ServerPart, type OnServer } from './Part.tsx';
 
 type Vehicle = LubeLoggerSettings['vehicles'][number];
@@ -25,11 +27,15 @@ export const LubeLogger = ({ now, send }: OnServer<Services>) => (
 function Vehicles({ all, address }: { all: Vehicle[]; address: string }) {
   useOutlineVersion();
   // Nothing goes out from the other ones.
-  const lists = cars(outline).filter(({ id }) => !isWithin(outline, id, hiddenFrom({ journal: false })));
+  const hidden = hiddenFrom({ journal: false });
+  const lists = cars(outline).filter(({ id }) => !isWithin(outline, id, hidden));
   const connect = (vehicle: Vehicle, to: string) => {
-    const list = to === 'new' ? insideNamed(outline, ROOT, vehicle.name) : to || null;
+    const list = to === 'new' ? carList(vehicle.name) : to || null;
+    if (list === undefined && notesInTrash()) return toast(RESTORE_NOTES);
+    const target = list === undefined ? NOTES : list;
+    if ((list && outline.isDeleted(list)) || (target && isWithin(outline, target, hidden))) return toast('This list can’t connect to LubeLogger. Choose another list.');
     run(list === undefined
-      ? [...connectCar(outline, vehicle, address, null), ...addTo(outline, ROOT, [{ text: vehicle.name, note: vehicleLink(vehicle, address), children: [] }]).drafts]
+      ? [...connectCar(outline, vehicle, address, null), ...addTo(outline, NOTES, [{ text: vehicle.name, note: vehicleLink(vehicle, address), children: [] }]).drafts]
       : connectCar(outline, vehicle, address, list));
   };
   if (!all.length) return <p>There is no car in LubeLogger yet. Add one there, then choose <i>Change</i> and <i>Connect</i> here.</p>;

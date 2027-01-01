@@ -48,7 +48,7 @@ export function onePress() {
 }
 
 /** For what lies over the page, as long as it is there: the focus goes in, stays in, and goes back to where it was. Esc closes it. */
-export function useFocusIn(box: RefObject<HTMLElement | null>, escape: () => void) {
+export function useFocusIn(box: RefObject<HTMLElement | null>, escape: () => void, canReturn = () => true) {
   const latest = useRef(escape);
   latest.current = escape;
   // Before anything inside takes the focus. When this one takes the place of another, that one knows where to go back to.
@@ -80,7 +80,7 @@ export function useFocusIn(box: RefObject<HTMLElement | null>, escape: () => voi
     document.addEventListener('keydown', onKey);
     return () => {
       boxes.splice(boxes.indexOf(me), 1);
-      goBack();
+      if (canReturn()) goBack();
       // The focus says nothing when it goes back to no place in particular.
       if (!isCovered()) document.dispatchEvent(new Event('uncovered'));
       document.removeEventListener('keydown', onKey);

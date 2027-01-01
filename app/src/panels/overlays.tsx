@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Ellipsis, Link } from 'lucide-react';
-import { blankNode, CHECK_INS, describeMoment, findingBullets, indexing, isAddress, JOURNAL, LIST_FOR, MOMENTS, nodeLink, respelling, ROOT, searchOf, type Node } from '@swanflowy/core';
+import { blankNode, CHECK_INS, describeMoment, findingBullets, indexing, isAddress, JOURNAL, LIST_FOR, MOMENTS, nodeLink, NOTES, respelling, ROOT, searchOf, type Node } from '@swanflowy/core';
 import { go, openBullet, placeFor, reveal } from '../address.ts';
 import { outline } from '../data/engine.ts';
 import { commandsFor, FIRST, type Command } from '../outline/commands.ts';
@@ -12,7 +12,7 @@ import { inPieces } from '../pieces.ts';
 import { PLACES, type Place } from '../places.ts';
 import { focusLater, isTitle, selectedRows, suggest } from '../screen.ts';
 import { useStore } from '../store.ts';
-import { said, ui, type PickerRequest } from '../ui.ts';
+import { said, toast, ui, type PickerRequest } from '../ui.ts';
 import { useRowOf, Veil } from '../Veil.tsx';
 
 /**
@@ -134,17 +134,29 @@ export function ContextMenu() {
   );
 }
 
+const BATCH = 80;
+
 function* choices(request: PickerRequest, text: string) {
   const linking = request.mode === 'link';
   if (linking && isAddress(text.trim())) return [{ name: text.trim(), to: text.trim(), icon: Link }];
   const typed = text.trim().toLowerCase();
   const moving = new Set(request.ids.map((id) => outline.contentId(id)));
   // Nothing goes next to the people whose moments are kept, only to one of them.
-  const fits = (n: Node) => linking ? !moving.has(n.id) : !outline.isInside(n.id, CHECK_INS) && !(n.id === MOMENTS && request.mode !== 'jump') && ![...moving].some((id) => outline.isInside(n.id, id));
+  const fits = (n: Node) => !moving.has(n.id) && (linking || (!outline.isInside(n.id, CHECK_INS) &&
+    !(n.id === MOMENTS && request.mode !== 'jump') && (!moving.size || !outline.ancestors(n.id).some((a) => moving.has(a.id)))));
   const find = (name: string) => findingBullets(outline, name, 40, (n) => fits(n) && !(n.id === JOURNAL && request.mode === 'jump'));
   // For something new the lists come first; typing finds any bullet.
-  let nodes = request.mode === 'add' && !typed ? outline.children(ROOT).flatMap((id) => (id === MOMENTS ? outline.children(id) : [id])).flatMap((id) => outline.content(id) ?? []).filter((n) => n.text && n.done === null)
-    : yield* find(text);
+  let nodes: Node[] = [];
+  if ((request.mode === 'add' || request.mode === 'move') && !typed) {
+    let count = 0;
+    for (const parent of [NOTES, ROOT, MOMENTS]) {
+      for (const id of outline.children(parent)) {
+        if (++count % BATCH === 0) yield;
+        const n = outline.content(id);
+        if (n?.text && n.done === null && !outline.isDeleted(n.id) && fits(n)) nodes.push(n);
+      }
+    }
+  } else nodes = yield* find(text);
   if (!nodes.length && typed) {
     const instead = yield* respelling(outline, text);
     if (instead) nodes = yield* find(instead);
@@ -152,21 +164,34 @@ function* choices(request: PickerRequest, text: string) {
   if (linking) return nodes;
   // These can be chosen before there is anything in them.
   const lists = request.mode === 'jump' ? [] : Object.values(LIST_FOR).map((id) => outline.content(id) ?? blankNode(id, ROOT, '', { text: nameOf(id) }))
-    .filter((n) => n.text.toLowerCase().startsWith(typed) && fits(n));
+    .filter((n) => n.text.toLowerCase().startsWith(typed) && fits(n) && (!outline.get(n.id) || !outline.isDeleted(n.id)));
   // The first two letters are more likely to be the start of a bullet.
-  const places = request.mode === 'jump' && typed.length > 2 ? Object.values(PLACES) : [PLACES.outline];
-  return [...places.filter((p) => p.name.toLowerCase().startsWith(typed)), ...lists, ...nodes.filter((n) => !lists.some((l) => l.id === n.id))];
+  const places = request.mode !== 'jump' ? [] : typed.length > 2 ? Object.values(PLACES) : [PLACES.outline];
+  const pages = places.filter((p) => p.name.toLowerCase().startsWith(typed));
+  const shown = new Set(lists.map((l) => l.id));
+  if (pages.includes(PLACES.outline)) shown.add(NOTES);
+  return [...pages, ...lists, ...nodes.filter((n) => !shown.has(n.id) && shown.add(n.id))];
 }
 
 const nextChoice = (i: number, key: string, length: number) => Math.max(0, Math.min(i + (key === 'ArrowDown' ? 1 : -1), length - 1));
 
+/** A personal list may have the same name as one of the app's own destinations. */
+function destinationPath(n: Node) {
+  const path = pathOf(n.id);
+  if (path) return path;
+  const name = nameOf(n.id);
+  if (Object.values(LIST_FOR).some((id) => id !== n.id && nameOf(id) === name)) return `in ${nameOf(n.parent)}`;
+}
+
 /** Find a bullet by name: to go there, or as the target for moving and mirroring. */
 export function Picker() {
   const request = useStore(ui, (s) => s.picker);
+  const sources = useMemo(() => request?.ids.map((id) => outline.get(id)?.parent), [request]);
   const [text, setText] = useState('');
   const [index, setIndex] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const [found, setFound] = useState<(Node | Place)[]>([]);
+  const [limit, setLimit] = useState(BATCH);
   const [busy, setBusy] = useState(true);
   const press = useRef<(key: string) => void>(() => {});
   useEffect(() => { setText(''); setIndex(0); }, [request]);
@@ -185,6 +210,8 @@ export function Picker() {
     return inPieces(choices(request, text), (items) => {
       setBusy(false);
       setFound(items);
+      setLimit(BATCH);
+      if (list.current) list.current.scrollTop = 0;
       let at = 0;
       press.current = (key) => {
         if (key === 'Enter') {
@@ -209,6 +236,10 @@ export function Picker() {
     if (request.mode === 'link') return request.insert('to' in to ? to.to : nodeLink(to.id));
     const node = 'id' in to ? to : null;
     const id = placeFor(node?.id ?? ROOT);
+    if (request.mode !== 'jump') {
+      const gone = outline.isDeleted(id) && (outline.get(id) || (!Object.values(LIST_FOR).includes(id) && node?.id !== JOURNAL));
+      if (gone || request.ids.some((k, i) => outline.isDeleted(k) || outline.get(k)?.parent !== sources?.[i])) return toast('The list changed. Check it and try again.');
+    }
     if (request.mode === 'add') ui.set({ capture: { ...ui.get().capture!, to: id } });
     else if (request.mode === 'move') outline.oneUndo(() => moveInto(request.ids, id), request.undoKey);
     else if (request.mode === 'mirror') outline.oneUndo(() => mirrorTo(request.ids, id), request.undoKey);
@@ -231,13 +262,16 @@ export function Picker() {
             e.preventDefault();
           }}
         />
-        <div className="results" ref={list} id="results" role="listbox" aria-label="Found" aria-busy={busy} inert={busy}>
-          {found.map((n, i) => 'to' in n ? (
+        <div className="results" ref={list} id="results" role="listbox" aria-label="Found" aria-busy={busy} inert={busy}
+          onScroll={({ currentTarget: el }) => {
+            if (limit < found.length && el.scrollTop + el.clientHeight + 200 >= el.scrollHeight) setLimit(limit + BATCH);
+          }}>
+          {found.slice(0, Math.max(limit, index + 1)).map((n, i) => 'to' in n ? (
             <button key={n.to} id={`result-${i}`} role="option" tabIndex={-1} aria-selected={i === index} onClick={() => choose(n)}><span><n.icon size={16} />{n.name}</span></button>
           ) : (
             <button key={n.id} id={`result-${i}`} role="option" tabIndex={-1} aria-selected={i === index} onClick={() => choose(n)}>
               <span className={n.done ? 'struck' : ''}>{nameOf(n.id)}</span>
-              <small>{pathOf(n.id)}</small>
+              <small>{destinationPath(n)}</small>
             </button>
           ))}
           {!found.length && <p>{busy ? 'Searching…' : 'No bullet has that name.'}</p>}

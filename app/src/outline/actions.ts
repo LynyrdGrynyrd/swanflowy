@@ -1,5 +1,5 @@
 import {
-  addColumn, blankCell, bringBack, canMove, cellAt, childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, isBlank, moveTo, oneLine, orderAfter, outdent, remove, removeColumn, restore, ROOT, shift, swapColumns,
+  addColumn, blankCell, bringBack, canMove, cellAt, childKey, create, datesWritten, describeDate, dueIn, indent, insertTrees, isBlank, moveTo, NOTES, oneLine, orderAfter, outdent, remove, removeColumn, restore, ROOT, shift, swapColumns,
   toggleDone, toList, toText, toTree, unfold, type Draft, type FileRef, type Kind, type Priority, type Row, type TableRow, type TextField, type Tree, type ViewMode,
 } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
@@ -270,6 +270,11 @@ export function toggleDoneRows(rows: Row[]) {
 export function removeRows(selected: Row[], focus?: Row, at: 'end' | 0 = 'end') {
   if (selected.some(isTitle)) return;
   const rows = outermost(selected);
+  // At the top of Notes, keep typing in the next bullet without renaming the page.
+  if (focus && isTitle(focus) && focus.cid === NOTES) {
+    focus = beyond(document, rows.at(-1)!, 1);
+    at = 0;
+  }
   const count = rows.reduce((n, r) => n + 1 + (r.id === r.cid ? [...outline.walk(r.id)].length : 0), 0);
   const drafts = remove(outline, ids(rows));
   // The caret stays in a cell that is blank now.

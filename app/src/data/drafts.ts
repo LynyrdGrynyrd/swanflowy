@@ -46,13 +46,19 @@ export class Drafts {
   }
 
   async load() {
-    const book = await this.disk.getMeta<Book>('drafts');
-    this.state.set({ session: book?.session ?? '' });
+    // Tabs opening together need the same session. Keep an older build’s drafts intact.
+    const { generation } = this.state.get();
+    let session = '';
+    await this.disk.changeMeta<Book>('drafts', (book) => {
+      session = book?.session ?? newId();
+      return book ?? { session, items: [] };
+    });
+    if (this.state.get().generation === generation) this.state.set({ session });
   }
 
-  leave() {
+  leave(session = '') {
     this.here.clear();
-    this.state.set({ session: '', generation: this.state.get().generation + 1 });
+    this.state.set({ session, generation: this.state.get().generation + 1 });
   }
 
   /** Back can close a form while its last write is still on the way to disk. */
@@ -61,13 +67,16 @@ export class Drafts {
     return [...this.here.values()].some((item) => isForm(item.origin) && (!item.saved || item.session !== session));
   }
 
-  async enable(on: boolean) {
-    await this.disk.changeMeta<Book>('drafts', (book) => on ? book ?? { session: newId(), items: [] } : undefined);
-    await this.load();
+  /** Retire the old session so late writes in other tabs cannot bring back deleted text. */
+  async clear({ leaving = false } = {}) {
+    const session = newId();
+    await this.disk.changeMeta<Book>('drafts', () => ({ session, items: [] }));
+    if (leaving) this.leave(session);
+    else this.state.set({ session });
     this.channel?.postMessage('changed');
   }
 
-  /** Only the tab that started this draft can replace it. A late write after sign-out or opt-out cannot recreate it. */
+  /** Only the tab that started this draft can replace it. A late write after sign-out cannot recreate it. */
   async save(id: string, draft?: Draft, afterEdit = false) {
     const { session } = this.state.get();
     if (!session) return false;
@@ -83,14 +92,14 @@ export class Drafts {
     return saved;
   }
 
-  async available(key?: string): Promise<Draft[]> {
+  async available(key?: string, alternate?: string): Promise<Draft[]> {
     const book = await this.disk.getMeta<Book>('drafts');
     if (!book || book.session !== this.state.get().session) return [];
     if (key === undefined) return book.items.reverse();
     const locks = await navigator.locks?.query().catch(() => undefined);
     const busy = new Set(locks?.held?.map((l) => l.name));
     // Our own drafts are already available in memory, or waiting to be removed after Add.
-    return book.items.filter((d) => key === d.key && d.owner !== this.owner && !busy.has('draft:' + d.owner)).reverse();
+    return book.items.filter((d) => (key === d.key || alternate === d.key) && d.owner !== this.owner && !busy.has('draft:' + d.owner)).reverse();
   }
 
   /** A simultaneous recovery in a second tab must not take the same draft. */

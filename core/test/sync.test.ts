@@ -248,6 +248,7 @@ describe('sync', () => {
     look('2026-12-01');
     expect(o.children('journal')).toEqual(['2026-12-01']);
     expect(o.all()).toEqual([]);
+    expect(o.size).toBe(0);
     look('2026-12-02');
     expect(o.children('journal')).toEqual(['2026-12-02']);
     expect(o.pendingCount).toBe(0);
@@ -265,6 +266,7 @@ describe('sync', () => {
     other.sync();
     d.sync();
     expect(o.get('2026-12-03')!.note).toBe('#walk');
+    expect(o.size).toBe(o.all().length);
     o.run([create('2026-12-03', 'a0', { text: 'Ice' }).draft]);
     d.sync();
     other.sync();

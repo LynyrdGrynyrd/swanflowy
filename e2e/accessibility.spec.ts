@@ -88,7 +88,7 @@ for (const [size, options] of Object.entries({ phone: devices['Pixel 7'], wide: 
     const found: string[] = [];
     const see = async (name: string) => { found.push(...await check(page, name)); };
     for (const [name, where, has] of [
-      ['Home', '', 'Pay the insurance'], ['Upcoming', 'upcoming', 'Order firewood'], ['Inbox', INBOX, 'A new lamp'], ['Notes', NOTES, 'Recipe'], ['Ideas', 'ideas', 'A sauna'],
+      ['Notes with old Home items', '', 'Pay the insurance'], ['To-dos', 'upcoming', 'Order firewood'], ['Inbox', INBOX, 'A new lamp'], ['Notes', NOTES, 'Recipe'], ['Ideas', 'ideas', 'A sauna'],
       ['Journal', 'journal', 'Rain on the roof'], ['A day', TODAY, 'Rain on the roof'], ['Trends', 'trends', 'Mood'], ['Goals', GOALS, 'Read twelve books'], ['Values', VALUES, 'Curiosity'],
       ['Private', PRIVATE, 'Begin a new week'], ['The plan of a day', planOf(TODAY), 'Bake a cake'], ['Today', 'today', 'until 7:30 PM'],
     ] as const) {
@@ -120,6 +120,10 @@ for (const [size, options] of Object.entries({ phone: devices['Pixel 7'], wide: 
       await page.getByRole('button', { name: 'Menu', exact: true }).tap();
       await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible();
       await see('The menu');
+      await page.getByRole('button', { name: 'Reorder menu' }).tap();
+      await expect(page.getByRole('dialog', { name: 'Reorder menu' })).toBeVisible();
+      await see('Reorder menu');
+      await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');
     }
 

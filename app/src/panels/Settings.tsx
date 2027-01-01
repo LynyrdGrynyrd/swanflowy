@@ -10,7 +10,7 @@ import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
 import { Agents } from './Agents.tsx';
 import { Calendars } from './Calendars.tsx';
 import { ConnectForm } from './Connect.tsx';
-import { DraftRecovery } from './DraftSettings.tsx';
+import { SavedDrafts } from './DraftSettings.tsx';
 import { Google } from './Google.tsx';
 import { Links } from './Links.tsx';
 import { LookUps } from './LookUps.tsx';
@@ -54,7 +54,7 @@ export function SettingsPage() {
           )}
         </Part>
         {hasServer ? <ServerReminders /> : <Reminders />}
-        <DraftRecovery />
+        <SavedDrafts />
         {isNative && <AddAnywhere />}
         {isNative && <Lock />}
         {!isNative && matchMedia('(pointer: fine)').matches && <Part title="Save a web page">{() => <Clipper />}</Part>}

@@ -1,6 +1,6 @@
 import { memo, useCallback, useState, useSyncExternalStore } from 'react';
 import { Download, File as FileIcon, Lightbulb, Play, X } from 'lucide-react';
-import { checkIns, describeDate, dueIn, formatDate, isDay, isMoments, isOnlyCheckIns, momentDay, nextStep, nodeLink, NOTES, titleOf, type FileRef, type Node, type Row } from '@swanflowy/core';
+import { checkIns, describeDate, dueIn, formatDate, INBOX, isDay, isMoments, isOnlyCheckIns, momentDay, nextStep, nodeLink, NOTES, titleOf, type FileRef, type Node, type Row } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { openFile, showsInline, useFileUrl } from '../data/files.ts';
 import { DayInWords } from '../journal/CheckLine.tsx';
@@ -102,7 +102,7 @@ export function Texts({ row, node, readOnly, title, cell }: { row: Row; node: No
     <>
       {isMoments(outline, outline.get(row.id)?.parent ?? node.parent) && <small className="written-on">{describeDate(momentDay(node))}</small>}
       <Editable field="text" value={node.text} kind={node.kind} name={cell ?? textName(node.kind)} readOnly={readOnly} day={day} placeholder={title ? 'Untitled' : undefined} />
-      {!title && !row.open && row.hasChildren && outline.isInside(node.parent, NOTES) && <FirstLine of={row.cid} />}
+      {!title && !readOnly && node.kind === 'bullet' && !row.open && row.hasChildren && (node.parent === INBOX || outline.isInside(node.parent, NOTES)) && <FirstLine of={row.cid} />}
       {isChecks && !title && !editingNote && <DayInWords day={node.id} />}
       {((node.note && !isChecks) || editingNote) && (
         <Editable field="note" value={node.note} kind="bullet" name={cell ? `Note for ${cell}` : 'Note'} readOnly={readOnly} day={day} placeholder="Note" />

@@ -1,5 +1,6 @@
 import { devices, type Locator, type Page } from '@playwright/test';
-import { bullet, caretIn, expect, expectOutline, focusedText, inMenu, lines, menu, OPEN, outlineOf, paste, pasteFiles, processorTime, synced, test, UP, write } from './fixtures.ts';
+import { addTo, NOTES, Outline, remove, ROOT } from '@swanflowy/core';
+import { bullet, caretIn, exchange, expect, expectOutline, focusedText, inMenu, lines, menu, OPEN, outlineOf, paste, pasteFiles, processorTime, synced, test, UP, write } from './fixtures.ts';
 
 const HOUSE = `
   House
@@ -49,7 +50,7 @@ test('links in the menu and the trail begin at the top, and open in another tab 
   await app.getByRole('navigation').getByText('House').click();
   await expect(app.locator('.title .text')).toHaveText('House');
   expect(await app.evaluate(() => scrollY)).toBe(0);
-  const upcoming = app.locator('aside').getByRole('link', { name: 'Upcoming' });
+  const upcoming = app.locator('aside').getByRole('link', { name: 'To-dos' });
   // Asks the browser which tabs it has: a tab that begins in a process of its own is one that Playwright misses now and then.
   const browser = await app.context().browser()!.newBrowserCDPSession();
   const tabs = async () => (await browser.send('Target.getTargets')).targetInfos.filter((x) => x.type === 'page' && x.url.startsWith(new URL(app.url()).origin));
@@ -59,11 +60,11 @@ test('links in the menu and the trail begin at the top, and open in another tab 
   await app.mouse.down();
   await app.mouse.up();
   await app.keyboard.up('ControlOrMeta');
-  await expect.poll(async () => (await tabs()).map((x) => [new URL(x.url).hash, x.title])).toContainEqual(['#/upcoming', expect.stringContaining('Upcoming')]);
+  await expect.poll(async () => (await tabs()).map((x) => [new URL(x.url).hash, x.title])).toContainEqual(['#/upcoming', expect.stringContaining('To-dos')]);
   expect(await tabs()).toHaveLength(before + 1);
   await expect(app.locator('.title .text')).toHaveText('House');
   await upcoming.click();
-  await expect(app.getByRole('heading', { name: 'Upcoming' })).toBeVisible();
+  await expect(app.getByRole('heading', { name: 'To-dos' })).toBeVisible();
 });
 
 test('closing the menu in a narrow window does not hide it in a wide one', async ({ app }) => {
@@ -178,6 +179,21 @@ const drag = async (page: import('@playwright/test').Page, from: string, x: numb
   await page.mouse.up();
 };
 
+test('dragging to the top while Notes is in Trash keeps Home items outside Trash', async ({ app, server }) => {
+  const copy = new Outline();
+  copy.run(addTo(copy, NOTES, [{ text: 'Hidden', children: [] }]).drafts);
+  copy.run(remove(copy, [NOTES]));
+  copy.run(addTo(copy, ROOT, ['House', 'Work'].map((text) => ({ text, children: [] }))).drafts);
+  await exchange(copy, app, server);
+  await expectOutline(app, 'House\nWork');
+  await drag(app, 'Work', 0, 'House', 0.1);
+  await expectOutline(app, 'Work\nHouse');
+  await synced(app);
+  await exchange(copy, app, server);
+  expect(copy.isDeleted(NOTES)).toBe(true);
+  expect(copy.children(ROOT).map((id) => copy.get(id)?.text)).toEqual(['Work', 'House']);
+});
+
 test('drag bullets with the mouse', async ({ app }) => {
   await write(app, HOUSE);
   await drag(app, 'New tap', 0, 'Report', 0.9);
@@ -226,7 +242,7 @@ test('star, delete, and restore from the trash', async ({ app }) => {
   await app.locator('aside').getByText('Trash').click();
   await expect(app.getByText('Garden #room')).toBeVisible();
   await app.getByRole('button', { name: 'Restore' }).first().click();
-  await app.locator('aside').getByText('Home').click();
+  await app.locator('aside').getByText('Notes').click();
   await expectOutline(app, HOUSE);
 });
 
@@ -407,13 +423,13 @@ test('[[ makes a page when there is none, and a page shows what mentions it with
   await caretIn(app, 'Buy zoéland');
   await app.keyboard.type(', [[zoe');
   // There is one with this name in it, but none that is called so.
-  await expect(app.getByRole('option').first()).toHaveText('Zoe LundNotes');
+  await expect(app.getByRole('option').first()).toHaveText('Zoe Lund');
   await expect(app.getByRole('option').last()).toHaveText('New page “zoe”Notes');
   await app.keyboard.press('Enter');
   await app.keyboard.press('Escape');
   await caretIn(app, 'Buy zoéland');
   await app.keyboard.type(' [[zoe lund');
-  await expect(app.getByRole('option').first()).toHaveText('Zoe LundNotes');
+  await expect(app.getByRole('option').first()).toHaveText('Zoe Lund');
   await expect(app.getByRole('option').filter({ hasText: 'New page' })).toHaveCount(0);
   await app.keyboard.press('Escape');
   await context.setOffline(false);
@@ -501,10 +517,10 @@ test('one box at a time, and back to where the caret was', async ({ app }) => {
   await expect.poll(() => focusedText(app)).toBe('Rep|ort');
 
   await app.keyboard.press('ControlOrMeta+k');
-  await app.keyboard.type('upco');
+  await app.keyboard.type('to-d');
   await app.keyboard.press('Enter');
-  await expect(app.getByRole('heading', { name: 'Upcoming' })).toBeVisible();
-  await expect(app).toHaveTitle('Upcoming – Swanflowy');
+  await expect(app.getByRole('heading', { name: 'To-dos' })).toBeVisible();
+  await expect(app).toHaveTitle('To-dos – Swanflowy');
 });
 
 const straight = `Don't say "red kite"`;
@@ -595,8 +611,8 @@ test('Back closes what lies over the page before it leaves the page', async ({ d
   await expect(phone.locator('aside.open')).toHaveCount(0);
   await expect(bullet(phone, 'House')).toBeVisible();
   await phone.getByRole('button', { name: 'Menu', exact: true }).tap();
-  await phone.locator('aside').getByRole('link', { name: 'Upcoming' }).tap();
-  await expect(phone.getByRole('heading', { name: 'Upcoming' })).toBeVisible();
+  await phone.locator('aside').getByRole('link', { name: 'To-dos' }).tap();
+  await expect(phone.getByRole('heading', { name: 'To-dos' })).toBeVisible();
   await phone.goBack();
   await expect(bullet(phone, 'House')).toBeVisible();
 });

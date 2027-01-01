@@ -2,7 +2,7 @@ import type { Appointment } from './answers.ts';
 import { addDays, formatDate, parseDate } from './dates.ts';
 import type { AgendaDay } from './tasks.ts';
 
-/** For how many days ahead Upcoming has them. */
+/** How far ahead the To-dos page includes calendar appointments. */
 export const DAYS_AHEAD = 28;
 
 /** The calendar with the birthdays of the owner's contacts. */

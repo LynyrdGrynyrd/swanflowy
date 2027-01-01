@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addTo, agenda, checkIn, checkIns, CHECK_INS, finishedToday, fromText, INBOX, isEvening, isFirst, letGo, newFirst, Outline, postpone, putFirst, remove, ROOT, setDone, takeBack, toClose,
+  addTo, agenda, checkIn, checkIns, CHECK_INS, finishedToday, fromText, INBOX, isEvening, isFirst, letGo, mirror, newFirst, Outline, postpone, putFirst, remove, ROOT, setDone, takeBack, toClose,
   type Draft, type Node, type Tree,
 } from '../src/index.ts';
 
@@ -68,6 +68,22 @@ describe('closing the day', () => {
     expect([later.inbox, later.tomorrow]).toEqual([['New lamp', 'A number: 12'], ['New lamp']]);
     o.run(remove(o, [INBOX]));
     expect(closing().inbox).toEqual([]);
+  });
+
+  it('keeps the Inbox occurrence of a mirror for moving and considers its contents for scheduling', () => {
+    const { o, write, find, run } = outline('A recipe');
+    write(INBOX, 'Bread');
+    const recipe = find('A recipe');
+    const copy = mirror(o, recipe.id, INBOX, null);
+    o.run(copy.drafts);
+    expect(toClose(o, NOW).inbox.map((n) => n.id)).toEqual([copy.id, find('Bread').id]);
+    expect(toClose(o, NOW, new Set([recipe.id])).inbox).toEqual([find('Bread')]);
+    // Another device can have deleted the original without knowing the mirror.
+    o.run([{ t: 'set', id: recipe.id, f: 'deleted', v: NOW.getTime() }]);
+    expect(toClose(o, NOW).inbox).toEqual([find('Bread')]);
+    o.undo();
+    run((n) => postpone(n, NOW), 'A recipe');
+    expect(toClose(o, NOW).inbox).toEqual([find('Bread')]);
   });
 
   it('offers all of tomorrow to begin with, and then what is important or recent, only as long as the list is short', () => {

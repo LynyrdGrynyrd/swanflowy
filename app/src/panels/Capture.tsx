@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, FileText, Fuel, Image, Lightbulb, Mic, Paperclip, Square, SquareCheck, X } from 'lucide-react';
-import { addTo, captured, cars, dateInside, dayOf, deadlineIn, deadlineInWords, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, isDay, isMoments, isPlan, LIST_FOR, merge3, nameOfList, readTodo, spoken, withDue, withoutSaved, workDate, type Capture, type Tree, type Found } from '@swanflowy/core';
+import { addTo, captured, cars, dateInside, dayOf, deadlineIn, deadlineInWords, describeDate, describeDue, dueIn, formatDate, fromText, IDEAS, INBOX, isDay, isMoments, isPlan, LIST_FOR, merge3, nameOfList, NOTES, readTodo, spoken, withDue, withoutSaved, workDate, type Capture, type Tree, type Found } from '@swanflowy/core';
 import { go, openBullet, openSettings, reveal } from '../address.ts';
 import { messageOf } from '../data/api.ts';
 import { disk, outline } from '../data/engine.ts';
@@ -13,6 +13,7 @@ import { captureKey, closeCapture, fail, saved, toast, ui, type CaptureRequest }
 import { Veil } from '../Veil.tsx';
 import { canListen, canRecord, listen, transcribe, VoiceError, type Listening } from '../voice.ts';
 import { useAfterTyping, useWriting } from './DraftRecovery.tsx';
+import { notesInTrash } from './notesDestination.ts';
 import { useHeight } from './Sheet.tsx';
 import { useSuggestions } from './useSuggestions.ts';
 
@@ -76,10 +77,10 @@ function Box({ request }: { request: CaptureRequest }) {
     ? 'The work date is after the deadline.' : '';
 
   // The list that a bullet opened from the page belongs to is only right for as long as that is what is being added.
-  const to = destination ?? LIST_FOR[as];
+  const to = destination ?? (as === 'note' ? INBOX : LIST_FOR[as]);
   const place = isDay(to) ? describeDate(to) : nameOf(to);
-  // A remembered place can be gone. Only the app's own lists and days can be made by adding to them.
-  const unavailable = () => !nameOfList(to) && outline.isDeleted(to);
+  // A new Notes list can be created on first use. Restoring a deleted one requires a separate choice.
+  const unavailable = () => to === NOTES ? notesInTrash() : !nameOfList(to) && outline.isDeleted(to);
   const [missing, setMissing] = useState<string>();
   // Later, the voice says more than the words.
   const canSpeak = canWrite || (isMoment && canRecord());
@@ -114,6 +115,7 @@ function Box({ request }: { request: CaptureRequest }) {
       else if (isMoment && dayOnly(trees[0]!.text ?? '')) trees[0]!.text = name + ' ' + trees[0]!.text;
     }
     if (!trees.length) return close();
+    if (to === INBOX && as === 'note') for (const t of trees) t.collapsed = t.children.length > 0;
     if (request.answers) for (const t of trees) t.note = [t.note, `#${request.answers.key}`].filter(Boolean).join(' ');
     if (usesToday) for (const t of trees) if (!dueOf(t)) t.text = `${t.text} @${formatDate(now)}`;
     if (unavailable()) return setMissing(to);
@@ -136,6 +138,7 @@ function Box({ request }: { request: CaptureRequest }) {
         }, 'capture');
         void uploadNew().catch(fail);
       } catch (error) {
+        if (unavailable()) return setMissing(to);
         setFileProblem(error instanceof DOMException && error.name === 'QuotaExceededError'
           ? 'Storage is full. Free up space or remove a file and try again.'
           : 'Couldn’t save the files. ' + messageOf(error));
@@ -230,7 +233,7 @@ function Box({ request }: { request: CaptureRequest }) {
         {warning && <p className="hint">{warning}</p>}
         {waiting > 0 && <p className="hint" role="status">{waiting} {waiting === 1 ? 'share' : 'shares'} waiting.{external && (text.trim() || files.length > 0) ? ' Back discards this share.' : ''}</p>}
         {!!request.unreadable && <p className="problem" role="alert">Couldn’t read {request.unreadable} shared {request.unreadable === 1 ? 'file. Share it' : 'files. Share them'} again.</p>}
-        {missing === to && unavailable() && <p className="problem" role="alert">That place is no longer available. Choose another place.</p>}
+        {missing === to && unavailable() && <p className="problem" role="alert">{to === NOTES ? 'Notes is in Trash.' : 'That place is no longer available.'} Choose another place.</p>}
         {fileProblem && <p className="problem" role="alert">{fileProblem}</p>}
         {!text && recovery}
         {added && <p className="added"><Check size={16} />{added}</p>}

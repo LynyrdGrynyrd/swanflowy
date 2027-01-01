@@ -32,7 +32,7 @@ export function Google() {
     <ServerPart title="Google" value={now} now={({ connected }) => (connected ? 'On' : 'Off')}>
       {(google) => (
         <>
-          <p>Mention somebody from your Google contacts: type <code>@</code> and a part of the name. Click the mention for their phone number, email and birthday. Birthdays are also on <i>Today</i> and in <i>Upcoming</i>.</p>
+          <p>Mention somebody from your Google contacts: type <code>@</code> and a part of the name. Click the mention for their phone number, email and birthday. Birthdays are also on <i>Today</i> and in <i>To-dos</i>.</p>
           {google.may && <p>To put a bullet into your calendar, choose <i>Add to Google Calendar…</i> in its menu. Nothing else is changed at Google.</p>}
           {google.connected ? <Connected {...google} connected={google.connected} disconnect={() => remove('Disconnected')} />
             : isNative ? <p>To connect, open Swanflowy in a browser.</p>

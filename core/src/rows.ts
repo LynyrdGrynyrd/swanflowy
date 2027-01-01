@@ -26,6 +26,8 @@ export interface RowOptions {
   linger?: ReadonlySet<string>;
   /** Bullets that have a page of their own. Only a search shows them here. */
   apart?: (id: string) => boolean;
+  /** Show these rows as a list, even if the usual board or table is in Trash. */
+  top?: readonly string[];
   search?: SearchResult | null;
 }
 
@@ -88,7 +90,8 @@ export function layout(o: Outline, rootCid: string, options: RowOptions): Layout
   /** `fixed` is how many of the first stay when they are completed. */
   const list = (cid: string, parent: Row | null, fixed = 0): Row[] => {
     const rows: Row[] = [];
-    for (const [i, id] of listedChildren(o, cid).entries()) {
+    const ids = !parent && options.top ? options.top : listedChildren(o, cid);
+    for (const [i, id] of ids.entries()) {
       const row = makeRow(o, id, parent, rootCid, i < fixed ? all : options);
       if (!row) continue;
       out.byKey.set(row.key, row);
@@ -111,7 +114,7 @@ export function layout(o: Outline, rootCid: string, options: RowOptions): Layout
       if (row.open) add(row.cid, row, row.view);
     }
   };
-  add(rootCid, null, rootCid === ROOT || options.search ? 'list' : o.get(rootCid)?.view);
+  add(rootCid, null, rootCid === ROOT || options.search || options.top ? 'list' : o.get(rootCid)?.view);
   return out;
 }
 

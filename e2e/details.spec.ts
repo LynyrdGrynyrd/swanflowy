@@ -64,7 +64,7 @@ test('on a phone the writing goes on after choosing a priority', async ({ device
 
 test('[x] makes a to-do that is done, and brackets work in a to-do too', async ({ app }) => {
   await write(app, 'Paint');
-  await app.locator('aside').getByLabel('Show completed').uncheck();
+  await app.keyboard.press('ControlOrMeta+Shift+o');
   await caretIn(app, 'Paint', 0);
   await app.keyboard.type('[x] ');
   await expect(bullet(app, 'Paint').getByRole('checkbox')).toBeChecked();
@@ -152,6 +152,8 @@ test('with a keyboard it is two keys to the outline, and a screen reader hears h
   await app.keyboard.press('Tab');
   await expect(app.getByRole('button', { name: 'Skip to the page' })).toBeInViewport({ ratio: 1 });
   await app.keyboard.press('Enter');
+  await expect.poll(() => focusedText(app)).toMatch(/^\|?Notes\|?$/);
+  await app.keyboard.press('ArrowDown');
   await expect.poll(() => focusedText(app)).toMatch(/^\|?House\|?$/);
   const level = (n: number) => app.getByRole('list').getByRole('listitem').and(app.locator(`[aria-level="${n}"]`)).locator('.text').allTextContents();
   expect([await level(1), await level(2), await level(3)]).toEqual([['House', 'Work'], ['Kitchen'], ['Paint']]);
@@ -180,7 +182,7 @@ test('settings: nothing moves when the server answers, also with large text', as
     const rows = () => phone.locator('.part > summary').evaluateAll((all) => all.map((row) => [row.querySelector('h3')!.textContent, row.getBoundingClientRect().top]));
     await part(phone, 'Other services');
     await phone.getByRole('heading', { name: 'LubeLogger' }).waitFor();
-    const deviceSettings = ['Like the device', 'Off', 'Off']; // Appearance, Reminders, Draft recovery.
+    const deviceSettings = ['Like the device', 'Off']; // Appearance, Reminders.
     await expect(values.filter({ hasText: /./ })).toHaveText([...deviceSettings, 'Calendars, lookups, weather, voice…']);
     const before = await rows();
     answer();
@@ -227,7 +229,7 @@ test('Undo in a message is about what the message says', async ({ app }) => {
   await app.getByRole('checkbox', { name: 'Complete Pay the rent' }).click();
   const message = app.locator('.toast');
   await expect(message).toContainText('Completed');
-  await app.getByRole('link', { name: 'Home' }).click();
+  await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await caretIn(app, 'Milk');
   await expect(message).toBeVisible();
   // Undo would delete this now, and not open the to-do again.

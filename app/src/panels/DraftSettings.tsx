@@ -7,22 +7,20 @@ import { useStore } from '../store.ts';
 import { fail } from '../ui.ts';
 import { Part } from './Part.tsx';
 
-export function DraftRecovery() {
-  const on = useStore(localDrafts.state, (s) => !!s.session);
-  return <Part title="Draft recovery" now={on ? 'On' : 'Off'}>{() => <Options on={on} />}</Part>;
+export function SavedDrafts() {
+  return <Part title="Read saved drafts">{() => <Copies />}</Part>;
 }
 
-function Options({ on }: { on: boolean }) {
+function Copies() {
+  const session = useStore(localDrafts.state, (s) => s.session);
   const action = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [sure, setSure] = useState(false);
-  const [items, setItems] = useState<Draft[]>([]);
+  const [items, setItems] = useState<Draft[]>();
   useEffect(() => {
-    if (!on) {
-      setSure(false);
-      setItems([]);
-      return;
-    }
+    setSure(false);
+    setItems(undefined);
+    if (!session) return;
     let live = true;
     const refresh = () => void localDrafts.available().then((items) => { if (live) setItems(items); }, fail);
     refresh();
@@ -31,12 +29,12 @@ function Options({ on }: { on: boolean }) {
       live = false;
       removeEventListener('focus', refresh);
     };
-  }, [on, sure]);
-  const toggle = async () => {
-    if (on) action.current?.focus();
+  }, [session]);
+  const clear = async () => {
+    action.current?.focus();
     setBusy(true);
     try {
-      await localDrafts.enable(!on);
+      await localDrafts.clear();
     } catch (error) {
       fail(error);
     } finally {
@@ -45,27 +43,26 @@ function Options({ on }: { on: boolean }) {
   };
   return (
     <>
-      <p id="draft-storage">Keep unfinished entries from Quick add, Three for tomorrow, New notebook, Moments and Fill-up. Reopen the same box to continue.
-        Drafts stay on this device and are left out of backups. Choose attachments again after a restart.</p>
-      <p id="draft-privacy">Anyone using this app here can read these drafts. Signing out or turning this off removes the saved drafts.</p>
-      {on && items.length > 0 && <details>
-        <summary>Read saved drafts ({items.length})</summary>
-        {items.map((d) => <div key={d.id} className="draft-copy">
-          <small>{isForm(d.key) ? forms[d.key] : d.key.startsWith('tomorrow:') ? 'Three for tomorrow' : 'Quick add'} · {describeMoment(d.at, false)}</small>
-          {d.fillUp ? <p>
-            {d.fillUp.car ? nameOf(d.fillUp.car) : d.fillUp.name} · {d.fillUp.day || 'No day'} · {d.fillUp.full ? 'Filled up' : 'Not full'}<br />
-            Odometer {d.fillUp.odometer || '—'} · Gallons {d.fillUp.gallons || '—'} · Price paid {d.fillUp.cost || '—'}
-          </p> : <p>{d.text}</p>}
-        </div>)}
-      </details>}
-      {on && sure && <p role="alert" id="draft-delete">Delete all saved drafts on this device? Open tabs still remember their own text until they close.</p>}
+      <p>Unfinished entries are saved on this device. Reopen the same box to continue. Choose attachments again after a restart.</p>
+      <p id="draft-privacy">Anyone using this app here can read these drafts. They stay out of sync, exports and backups. Signing out removes them.</p>
+      {session && items?.map((d) => <div key={d.id} className="draft-copy">
+        <small>{isForm(d.key) ? forms[d.key] : d.key.startsWith('tomorrow:') ? 'Three for tomorrow' : 'Quick add'} · {describeMoment(d.at, false)}</small>
+        {d.fillUp ? <p>
+          {d.fillUp.car ? nameOf(d.fillUp.car) : d.fillUp.name} · {d.fillUp.day || 'No day'} · {d.fillUp.full ? 'Filled up' : 'Not full'}<br />
+          Odometer {d.fillUp.odometer || '—'} · Gallons {d.fillUp.gallons || '—'} · Price paid {d.fillUp.cost || '—'}
+        </p> : <p>{d.text}</p>}
+      </div>)}
+      <p id="draft-count" role="status">
+        {!session ? 'Couldn’t check for saved drafts.' : items?.length === 0 && 'No saved drafts on this device.'}
+      </p>
+      {sure && <p role="alert" id="draft-delete">Delete all saved drafts on this device? Open tabs keep their own text. Editing it saves a new draft.</p>}
       <div className="buttons">
         {/* A second press of Enter cancels. Deleting takes a separate move. */}
-        <button ref={action} aria-disabled={busy} aria-describedby={on ? undefined : 'draft-storage draft-privacy'}
-          onClick={() => !busy && (on ? setSure(!sure) : void toggle())}>
-          {!on ? 'Keep drafts on this device' : sure ? 'Cancel' : 'Turn off draft recovery'}
+        <button ref={action} aria-disabled={busy || !items?.length} aria-describedby={items?.length ? 'draft-privacy' : 'draft-count'}
+          onClick={() => !busy && items?.length && setSure(!sure)}>
+          {sure ? 'Cancel' : 'Delete saved drafts'}
         </button>
-        {on && sure && <button disabled={busy} aria-describedby="draft-delete" onClick={() => void toggle()}>Delete drafts and turn off</button>}
+        {sure && <button disabled={busy} aria-describedby="draft-delete" onClick={() => void clear()}>Delete drafts</button>}
       </div>
     </>
   );

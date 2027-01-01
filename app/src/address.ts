@@ -26,15 +26,18 @@ function readAddress() {
     [path, params] = [START.slice(2), undefined];
     openCapture({ as: as === 'note' || as === 'idea' ? as : 'todo', text, voice: given.has('voice') });
   }
+  const query = new URLSearchParams(params).get('q') ?? '';
+  // The old Home bookmark opens Notes. A search without a path still covers every page.
+  if (!path && !query) path = NOTES;
   // They are in the menu or the calendar from the beginning, and made when something is put in them.
-  outline.preview(() => (path === INBOX || path === NOTES || (isDay(path) && !outline.get(path)) ? openList(outline, path) : []));
+  outline.preview(() => (path === INBOX || ((path === NOTES || isDay(path)) && !outline.get(path)) ? openList(outline, path) : []));
   const page = Object.hasOwn(PLACES, path) ? path as Page : 'outline';
   const id = page === 'outline' && path ? outline.contentId(path) : ROOT;
   const root = id === ROOT || outline.get(id) !== undefined ? id : ROOT;
   awaited = root === id ? '' : id;
   if (page === 'outline' && ui.get().page === 'outline') depart(ui.get().root, root);
   ui.set({
-    page, root, query: new URLSearchParams(params).get('q') ?? '', from: (history.state as { from?: string } | null)?.from ?? root, ...UNSELECTED, ...CLOSED, closing: null,
+    page, root, query, from: (history.state as { from?: string } | null)?.from ?? root, ...UNSELECTED, ...CLOSED, closing: null,
     ...(isNarrow() ? { sidebar: false } : {}),
   });
 }

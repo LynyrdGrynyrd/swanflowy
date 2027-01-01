@@ -245,8 +245,11 @@ export class Outline {
     return inside.filter((d) => !inside.some((other) => other !== d && this.isInside(d, other)));
   }
 
+  /** Same count as all(). Opening Notes on a fresh device must still show the sign-in screen. */
   get size(): number {
-    return this.view.size;
+    let count = this.view.size;
+    for (const id of this.previews.keys()) if (this.isPreview(id)) count--;
+    return count;
   }
 
   /** Every bullet, also the ones in the trash. */

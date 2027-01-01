@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, SquareCheck } from 'lucide-react';
-import { isMoments, layout, linkMention, mentioning, parseQuery, respelling, ROOT, searching, titleOf, YEARLY, type Node, type Query, type Row, type SearchResult, type Steps } from '@swanflowy/core';
+import { canMove, isMoments, isPage, layout, linkMention, mentioning, moveTo, NOTES, openList, OWN, parseQuery, respelling, ROOT, searching, titleOf, YEARLY, type Node, type Query, type Row, type SearchResult, type Steps } from '@swanflowy/core';
 import { reveal, searchIn } from '../address.ts';
 import { useHasContacts } from '../appointments.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { inPieces } from '../pieces.ts';
 import { FIXED } from '../places.ts';
-import { caretNow, isApart, linger, live, peekFocus, run, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
+import { caretNow, isApart, linger, live, onDeletedNotes, peekFocus, run, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
 import { AboutHeadings, AboutPage } from '../panels/AboutPage.tsx';
 import { DraftReminder } from '../panels/DraftRecovery.tsx';
 import { KeepSearch } from '../panels/KeepSearch.tsx';
 import { Later } from '../panels/Part.tsx';
 import { useStore } from '../store.ts';
-import { said, say, setPreference, ui, UNSELECTED } from '../ui.ts';
+import { said, say, setPreference, toast, ui, UNSELECTED } from '../ui.ts';
 import { isCovered } from '../Veil.tsx';
-import { addChild } from './actions.ts';
+import { addChild, showAs, undo } from './actions.ts';
 import { Board } from './Board.tsx';
 import { endIn, setCaret } from './caret.ts';
 import { attachEditor } from './editor.ts';
@@ -78,20 +78,23 @@ export function OutlineView() {
   useStore(ui, (s) => s.refocus);
   const tree = useSyncExternalStore(outline.subscribe, () => outline.treeVersion);
   const container = useRef<HTMLDivElement>(null);
+  const inTrash = onDeletedNotes(root);
+  // A selection made before another device deleted Notes must not apply to hidden rows or return on restore.
+  useLayoutEffect(() => { if (inTrash) ui.set(UNSELECTED); }, [inTrash]);
 
   // In a very large outline the results come a moment later; until then, those of the letters before stay.
   const [latest, setLatest] = useState<Found | null>(null);
   const [searchingNow, setSearchingNow] = useState(false);
   useLayoutEffect(() => {
-    const q = parseQuery(query);
+    const q = inTrash ? null : parseQuery(query);
     setSearchingNow(!!q);
     if (!q) return setLatest(null);
     return inPieces(finding(root, query, q, showDone), (next) => {
       setLatest(next);
       setSearchingNow(false);
     });
-  }, [query, root, showDone]);
-  const found = query && latest?.root === root ? latest : null;
+  }, [query, root, showDone, inTrash]);
+  const found = !inTrash && query && latest?.root === root ? latest : null;
 
   // An incoming edit can change a finished search. Leave the rows alone during editing
   // or selection and catch up as soon as the user returns to the search or its controls.
@@ -145,11 +148,20 @@ export function OutlineView() {
     };
   }, [found, searchingNow]);
 
+  const legacy = useMemo(() => root === NOTES && !query ? homeRows() : [], [tree, root, query]);
   const before = live.layout;
   const view = useMemo(() => {
     live.search = found?.result ?? null;
-    return (live.layout = layout(outline, root, { showDone: showDone || (found?.q.wantsDone ?? false), linger, apart: isApart, search: found?.result }));
-  }, [tree, tick, root, showDone, found]);
+    // Notes is the implicit parent of ordinary lists. Show it in a global search only when it matches.
+    const notes = outline.get(NOTES);
+    let top: string[] | undefined;
+    if (inTrash) top = legacy;
+    else if (legacy.length && notes?.view === 'list') top = [...outline.children(NOTES), ...legacy];
+    else if (found && root === ROOT && notes?.parent === ROOT && found.result.shown.has(NOTES) && !found.q.testInside(notes, found.q.parts)) {
+      top = outline.children(ROOT).flatMap((id) => id === NOTES ? outline.children(NOTES) : [id]);
+    }
+    return (live.layout = layout(outline, root, { showDone: showDone || (found?.q.wantsDone ?? false), linger, apart: isApart, search: found?.result, top }));
+  }, [tree, tick, root, showDone, found, legacy, inTrash]);
 
   // Long lists are drawn in pieces, as they are scrolled to.
   const [limit, setLimit] = useState(CHUNK);
@@ -230,9 +242,17 @@ export function OutlineView() {
     );
   }, [view, root, picked, selection, Whole, drawn, sentinel]);
 
-  return (
-    <div className={`outline${picked ? ' picking' : ''}`} ref={container} aria-busy={searchingNow}>
+  const body = inTrash ? (
+    <>
+      <p className="empty">Notes is in the trash. <button onClick={() => run(openList(outline, NOTES))}>Restore Notes</button></p>
+      <DraftReminder key={'draft:' + root} />
+      {!!legacy.length && <p className="hint">You can still edit these items from Home.</p>}
+      {lines}
+    </>
+  ) : (
+    <>
       {root !== ROOT && <Title id={root} />}
+      {!!legacy.length && <FromHome ids={legacy} />}
       {query.trim() && (
         <div className="chips">
           {from !== ROOT && <button aria-pressed={root !== ROOT} onClick={() => searchIn(root === ROOT ? from : ROOT)}>Only in {nameOf(from)}</button>}
@@ -246,15 +266,20 @@ export function OutlineView() {
       {lines}
       {!searchingNow && nothing && found && <p className="empty">Nothing {root !== ROOT && 'here '}matches “{found.query}”.{!showDone && <> Completed bullets are hidden. <button onClick={() => setPreference({ showDone: true })}>Show them</button></>}</p>}
       {!query && nothing && root in FIXED && <p className="empty">{FIXED[root]!.about}</p>}
-      {!query && nothing && <DraftReminder key={root} />}
+      {!query && nothing && <DraftReminder key={'draft:' + root} />}
       {!query && !Whole && !isMoments(outline, root) && (
         <button className={nothing ? 'start' : 'add-row'} aria-label={nothing ? undefined : 'Add bullet'} onClick={() => addChild(null, root, 'last')}>
           <Plus size={16} />{nothing && 'Start writing'}
         </button>
       )}
       {!query && YEARLY.includes(root) && <AboutHeadings id={root} />}
-      {!query && nothing && root === ROOT && <Hints />}
+      {!query && nothing && root === NOTES && <Hints />}
       {!query && root !== ROOT && <LinkedFrom key={root} id={root} />}
+    </>
+  );
+  return (
+    <div className={`outline${picked ? ' picking' : ''}`} ref={container} aria-busy={searchingNow}>
+      {body}
       <p id="about-bullet" hidden />
     </div>
   );
@@ -315,6 +340,37 @@ function LinkedFrom({ id }: { id: string }) {
       {linked.length > 0 && <Fold title="Linked from" className="linked" unfolded={linked.length <= 5}>{list(linked)}</Fold>}
       {mentioned.length > 0 && <Fold title="Mentioned, without a link" className="linked" unfolded={person && mentioned.length <= 5}>{list(mentioned, true)}</Fold>}
     </>
+  );
+}
+
+// Old apps can still write here. Never move these on load, on sync or after Undo.
+const builtIns = Object.keys(OWN);
+function homeRows() {
+  return outline.children(ROOT).filter((id) => !isApart(id) && !outline.isInside(NOTES, id));
+}
+
+function FromHome({ ids }: { ids: string[] }) {
+  const notes = outline.get(NOTES)!;
+  if (notes.view !== 'list') return (
+    <p className="hint">There are also items from Home. <button onClick={() => showAs(titleRow(NOTES), 'list')}>Show as list</button></p>
+  );
+  // Recovery lists stay private. A mirror of Notes cannot go inside Notes itself.
+  const safe = ids.filter((id) => !isPage(id, builtIns) && canMove(outline, [id], NOTES));
+  const move = () => {
+    const current = new Set(homeRows());
+    if (outline.isDeleted(NOTES) || outline.get(NOTES)?.parent !== ROOT || !safe.every((id) => current.has(id))) return toast('The list changed. Check it and try again.');
+    const edits = moveTo(outline, safe, NOTES, outline.children(NOTES).at(-1) ?? null);
+    if (run(edits)) {
+      ui.set(UNSELECTED);
+      toast('Moved to Notes', { label: 'Undo', run: undo });
+    }
+  };
+  return (
+    <p className="hint">
+      {ids.length} {ids.length === 1 ? 'item' : 'items'} from Home at the end of this list.{' '}
+      {safe.length < ids.length && 'Built-in pages and mirrors of Notes stay in place. '}
+      {!!safe.length && notes.parent === ROOT && <button onClick={move}>Move to Notes</button>}
+    </p>
   );
 }
 

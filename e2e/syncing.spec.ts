@@ -599,7 +599,7 @@ test('a phone: touch, toolbar, long texts fit', async ({ device }) => {
   await phone.getByRole('button', { name: 'Collapse' }).tap();
   await expectOutline(phone, '+ Groceries');
   await phone.getByRole('button', { name: 'Menu' }).tap();
-  await phone.locator('aside').getByText('Upcoming').tap();
+  await phone.locator('aside').getByText('To-dos').tap();
   await expect(phone.locator('aside')).not.toBeInViewport();
   await expect(phone.locator('.page')).toBeVisible();
 });

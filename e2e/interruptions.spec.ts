@@ -66,7 +66,7 @@ test('closing the day survives an offline restart at each step with double-size 
   await app.clock.setFixedTime(evening);
   await app.getByRole('link', { name: 'Journal' }).click();
   await app.getByRole('button', { name: 'Walk', exact: true }).click();
-  await app.getByRole('link', { name: 'Home' }).click();
+  await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   for (const text of ['Call Ana today', 'Buy stamps']) {
     await app.keyboard.press('ControlOrMeta+j');
     await app.getByRole('dialog', { name: 'Quick add' }).getByRole('textbox').fill(text);
@@ -124,7 +124,7 @@ test('closing the day survives an offline restart at each step with double-size 
   await other.getByRole('link', { name: 'Today' }).click();
   await expect(other.getByRole('button', { name: 'Walk', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await other.clock.setFixedTime(new Date(`${today.slice(0, 4)}-06-12T08:00:00`));
-  await other.getByRole('link', { name: 'Home' }).click();
+  await other.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await other.getByRole('link', { name: 'Today' }).click();
   await expect(other.locator('.page section .what > span')).toHaveText(['Call Ana', 'Buy stamps']);
   await expect(other.locator('.page section .p1')).toHaveCount(1);
@@ -143,7 +143,7 @@ test('a dismissed draft stays with its own destination, even after a different q
   await field.fill('Learn welding');
   await field.press('Enter');
   await expect(box).toHaveCount(0);
-  await app.getByRole('link', { name: 'Home' }).click();
+  await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await app.keyboard.press('ControlOrMeta+j');
   await expect(field).toHaveValue('Unfinished note');
   await expect(box.getByRole('radio', { name: 'Note' })).toBeChecked();

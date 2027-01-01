@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { LISTS, ROOT, siblingsBetween, type Draft, type Layout, type Row, type SearchResult, type TableRow, type TextField } from '@swanflowy/core';
+import { LISTS, NOTES, ROOT, siblingsBetween, type Draft, type Layout, type Row, type SearchResult, type TableRow, type TextField } from '@swanflowy/core';
 import { outline } from './data/engine.ts';
 import { createStore } from './store.ts';
 import { redraw, toast, ui } from './ui.ts';
@@ -32,8 +32,11 @@ export const titleRow = (id: string): Row =>
 
 // ---- rows -----------------------------------------------------------------------
 
-/** The inbox, the notes, the ideas and the journal are in the menu. Home is for the lists that the owner made. */
+/** Built-in lists have their own menu entries. Show ordinary top-level items alongside Notes. */
 export const isApart = (id: string) => id in LISTS && outline.get(id)?.parent === ROOT;
+
+/** Only items from Home are editable here until the owner restores Notes. */
+export const onDeletedNotes = (root: string) => root === NOTES && outline.isDeleted(root);
 
 /** Which bullets can be seen now: the others should not get in the way of moving these. A search shows only some, also completed ones. */
 export function visible(): (id: string) => boolean {
@@ -51,7 +54,8 @@ export function rowOf(key: string): Row | undefined {
     // Lists such as Today name a bullet by its id, and what is in the trash is on none of them. The actions for rows work on this.
     return outline.isDeleted(key) ? undefined : { key, id: key, cid: key, depth: 0, parent: null, hasChildren: false, open: false, loop: false, view: 'list' };
   }
-  return key === TITLE ? titleRow(root) : live.layout.byKey.get(key);
+  if (key === TITLE) return onDeletedNotes(root) ? undefined : titleRow(root);
+  return live.layout.byKey.get(key);
 }
 
 /** Whether a row is drawn as a column of a board; the rows in it are its cards. */

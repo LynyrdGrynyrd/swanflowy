@@ -236,7 +236,7 @@ test('an offline import restores earlier edits if the browser dropped storage', 
   await expectOutline(app, 'Hill');
   await app.goto(`${server.url}/#/`);
   await app.reload();
-  await expectOutline(app, 'Imported from maps.txt\n  Hill\nUnsynced');
+  await expectOutline(app, 'Unsynced\nImported from maps.txt\n  Hill');
 });
 
 test('a saved import reaches a second tab offline, and skips copying the file when alone', async ({ app, server }) => {
@@ -413,7 +413,7 @@ test('a bookmark saves the page you are reading', async ({ app, server }) => {
   const [added] = await Promise.all([app.context().waitForEvent('page'), site.evaluate(() => document.querySelector('a')!.click())]);
   await expect(added.getByLabel('What is on your mind?')).toHaveValue('Heat pumps & "you": 100% #1\nhttps://example.com/pumps?a=1&b=2\nThey are quiet.');
   await added.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(added.locator('.toast')).toContainText('Added to Notes');
+  await expect(added.locator('.toast')).toContainText('Added to Inbox');
   await synced(added);
 });
 

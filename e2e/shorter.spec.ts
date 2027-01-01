@@ -187,7 +187,7 @@ test('a note says how it goes on, and what needs no words has none', async ({ ap
   await add('Note', 'The roofer\nHe can start in **March**\nTiles are included');
   await add('To-do', 'Call Ana today');
   await expect(app.locator('.toast')).toContainText('Added to Inbox, for today');
-  await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
+  await app.locator('aside').getByRole('link', { name: /^Inbox/ }).click();
   await expect(app.locator('.first-line')).toHaveText('He can start in March');
   await bullet(app, 'The roofer').getByRole('button', { name: 'Expand' }).click();
   await expect(app.locator('.first-line')).toHaveCount(0);
@@ -230,8 +230,10 @@ test('on a phone, pages start at one edge, and a finger finds what is small', as
   await side('Today');
   await expect(phone.locator('h1')).toHaveText('Today');
   const edge = await left('h1');
-  await side('House');
+  await side('Notes');
+  await bullet(phone, 'House').locator('> .line .bullet').tap();
   await expect(phone.locator('.title .text')).toHaveText('House');
-  expect(await left('.title .text')).toBe(edge);
+  // Opening the dot animates the title from its old position in the list.
+  await expect.poll(() => left('.title .text')).toBe(edge);
   for (const size of await reach(phone.locator('.title .more'))) expect(size).toBeGreaterThanOrEqual(44);
 });
