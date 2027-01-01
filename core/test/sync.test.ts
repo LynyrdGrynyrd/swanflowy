@@ -926,6 +926,29 @@ describe('sync', () => {
     }
   });
 
+  it.each(['untouched', 'annotated'])('undoes a second completion on the same day with an %s log line', (state) => {
+    const { a, b, make } = pair();
+    const task = add(a, 'Filter @2026-12-20 every month');
+    const log = add(a, 'Log', task);
+    const complete = () => a.outline.run(toggleDone(a.outline, [task], new Date('2026-12-23T12:00')));
+    complete();
+    const line = a.outline.children(log)[0]!;
+    a.outline.undo();
+    expect(a.outline.isDeleted(line)).toBe(true);
+    complete();
+    settle(a, b);
+    expect(b.outline.children(log)).toEqual([line]);
+    if (state === 'annotated') b.outline.run([{ t: 'text', id: line, f: 'note', base: '', v: 'Paid $14' }]);
+    settle(b, a);
+    a.outline.undo();
+    const fresh = make();
+    settle(a, b, fresh);
+    expect(fresh.outline.get(task)?.text).toBe('Filter @2026-12-20 every month');
+    expect(fresh.outline.isDeleted(line)).toBe(state === 'untouched');
+    expect(fresh.outline.children(log)).toEqual(state === 'untouched' ? [] : [line]);
+    if (state === 'annotated') expect(fresh.outline.get(line)?.note).toBe('Paid $14');
+  });
+
   it('writes one line in its log then, with what was added to it on both', () => {
     const { a, b } = pair();
     const id = add(a, 'filter @2026-12-20 every month');

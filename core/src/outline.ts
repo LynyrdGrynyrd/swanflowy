@@ -544,9 +544,12 @@ export class Outline {
     }
     // Another device may have filled the same blank or written on the same day's log line.
     let generated: Map<string, Node> | undefined;
-    for (const d of drafts) if (d.t === 'create') {
-      const log = isMadeAlike(d.id) && d.id === lineId(d.node.parent, d.id.slice(-10));
-      if (log || isReplacement(d.id)) (generated ??= new Map()).set(d.id, d.node);
+    for (const d of drafts) {
+      // Completing again on the same day brings the original log line back from Trash.
+      const node = d.t === 'create' ? d.node : d.t === 'set' && d.f === 'deleted' && d.v === null ? this.get(d.id) : undefined;
+      if (!node) continue;
+      const log = isMadeAlike(d.id) && d.id === lineId(node.parent, d.id.slice(-10));
+      if (log || (d.t === 'create' && isReplacement(d.id))) (generated ??= new Map()).set(d.id, node);
     }
     if (group && top?.group === group) {
       // A number is stored after each digit. One inverse avoids replaying partial values.
