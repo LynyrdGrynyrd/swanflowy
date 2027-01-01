@@ -552,6 +552,8 @@ test('Journal, Trends and Settings still open offline on their first visit', asy
   await go(app, '#/journal');
   await expect(heading('Journal')).toBeFocused();
   await press(app, 'Mood');
+  // The calendar and the charts bring their own styles, including on the first visit offline.
+  await expect(app.locator('.calendar .days')).toHaveCSS('display', 'grid');
   await press(app, 'New check-in');
   const editor = app.getByRole('dialog', { name: 'New check-in' });
   await expect(editor).toBeVisible();
@@ -561,6 +563,7 @@ test('Journal, Trends and Settings still open offline on their first visit', asy
   await press(app, 'Trends');
   await expect(heading('Trends')).toBeFocused();
   await expect(app.locator('.trend h2')).toHaveText('Mood');
+  await expect(app.locator('.trend .plots')).toHaveCSS('display', 'grid');
   await go(app, '#/settings');
   await expect(heading('Settings')).toBeFocused();
   await app.getByRole('heading', { name: 'Appearance' }).click();

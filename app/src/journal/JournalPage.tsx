@@ -15,6 +15,7 @@ import { saveCheckIn } from './CheckInDialog.tsx';
 import { CheckLine, Face, inside, inWords, Jot, Written } from './CheckLine.tsx';
 import { STARTERS } from './starters.ts';
 import { WeatherSource } from './WeatherSource.tsx';
+import './charts.css';
 
 export function JournalPage() {
   const [chosen, choose] = useState<string | null>(null);

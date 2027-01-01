@@ -6,17 +6,9 @@ import { DayInWords, Written } from '../journal/CheckLine.tsx';
 import { nameOf } from '../outline/names.ts';
 import { useStore } from '../store.ts';
 import { CLOSED, openCapture, redraw, save, saved, toast, ui } from '../ui.ts';
+import { off, setOff } from './dontAsk.ts';
 import { Beginnings } from './NewYear.tsx';
 
-/** What this device was told not to ask any more: the ids of people, and a page with its year. */
-const off = () => new Set(saved('dontAsk')?.split(' '));
-export const isOff = (key: string) => off().has(key);
-export function setOff(key: string, isOff: boolean) {
-  const keys = off();
-  keys[isOff ? 'add' : 'delete'](key);
-  save('dontAsk', [...keys].join(' '));
-  redraw();
-}
 function dontAsk(key: string, said: string) {
   setOff(key, true);
   toast(said, { label: 'Undo', run: () => setOff(key, false) });

@@ -836,65 +836,6 @@ small.asked { display: block; margin: 4px 0 0; color: var(--soft); font-size: 13
 .feeling { flex: none; width: 24px; padding-top: 1px; color: var(--accent); }
 .journal .buttons button, .journal > header button { display: inline-flex; align-items: center; gap: 6px; }
 
-/* A month with its days to tap, or a year of small months. */
-.calendar header { display: flex; align-items: center; gap: 2px; margin-bottom: 8px; }
-.calendar h2 { min-width: 8.2em; margin: 0; text-align: center; }
-.calendar header > button { width: 40px; height: 40px; border-radius: 9px; color: var(--soft); font-size: 22px; line-height: 1; }
-.calendar header > button:hover { background: var(--hover); }
-:is(.calendar, .trends) .choices { flex-wrap: nowrap; gap: 2px; margin: 0; padding: 3px; border-radius: 10px; background: var(--panel); }
-:is(.calendar, .trends) .choices button { padding: 5px 12px; background: none; color: var(--soft); font-size: 14px; }
-:is(.calendar, .trends) .choices button[aria-checked='true'] { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px light-dark(#16323c2e, #0006); }
-.calendar .choices { margin-left: auto; }
-.days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; text-align: center; font-variant-numeric: tabular-nums; }
-.days span { padding-bottom: 1px; color: var(--soft); font-size: 13px; }
-.days button { position: relative; height: 46px; border-radius: 10px; background: var(--panel); font-size: 15px; }
-.days button:not(:disabled):hover { outline: 2px solid var(--ink); }
-.days button:disabled { background: none; }
-.days [aria-current] { font-weight: 700; box-shadow: inset 0 0 0 2px var(--accent); }
-/* Something was written that day. */
-.days [data-written]::after { content: ''; position: absolute; bottom: 6px; left: calc(50% - 2px); width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
-.year { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px 6px; }
-.year button { display: grid; grid-template-columns: repeat(7, 1fr); align-content: start; gap: 2px; padding: 8px; border-radius: 10px; }
-.year button:not(:disabled):hover { background: var(--hover); }
-.year small { grid-column: 1 / -1; margin-bottom: 2px; text-align: left; font-size: 13px; font-weight: 550; }
-.year i { aspect-ratio: 1; border-radius: 2.5px; background: var(--line); }
-.tally { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; color: var(--soft); font-variant-numeric: tabular-nums; }
-.tally span { display: flex; align-items: center; gap: 7px; }
-.page .calendar > p { margin: 14px 0 0; }
-.calendar p i { display: inline-block; width: 12px; height: 12px; margin: 0 7px -1px 8px; border-radius: 3.5px; }
-.findings { margin: -14px 0 26px; color: var(--soft); max-width: 62ch; }
-
-/* One check-in after the other, over weeks or months. */
-.trends header { align-items: center; }
-.trend { padding: 22px 0 24px; border-top: 1px solid var(--line); }
-.trends header + .trend { margin-top: 18px; }
-.trend h2 { margin: 0 0 10px; }
-.plots { display: grid; grid-template-columns: 1.9fr 1fr; gap: 34px; }
-.plot { min-width: 0; font-variant-numeric: tabular-nums; }
-.plot figcaption { margin-bottom: max(10px, 1.2ch); color: var(--soft); font-size: 14px; }
-/* What the lines stand for is next to them. "ch" grows with large text, also on Android. */
-.plot > div { --side: max(46px, 5.2ch); position: relative; display: flex; margin-right: var(--side); }
-.plot > :is(.columns, .dots) { height: 104px; border-bottom: 1px solid var(--line); }
-.plot .dots { border-bottom-color: transparent; }
-.plot div > :is(span, small) { flex: 1; min-width: 0; position: relative; }
-.plot span b { position: absolute; }
-.plot .columns span b { left: 50%; bottom: 0; width: min(22px, 100% - 4px); min-height: 2px; translate: -50% 0; border-radius: 4px 4px 0 0; background: var(--accent); }
-.plot .dots span b { left: 50%; width: 10px; height: 10px; translate: -50% 50%; border-radius: 50%; background: var(--mood, var(--accent)); box-shadow: 0 0 0 2px var(--bg); }
-/* It is not over yet. */
-.plot [data-now] b { opacity: 0.5; }
-.plot .dots [data-now] b { opacity: 1; background: var(--bg); box-shadow: inset 0 0 0 2.5px var(--mood, var(--accent)), 0 0 0 2px var(--bg); }
-.plot span[data-here]::before { content: ''; position: absolute; inset: 0 1px; border-radius: 6px 6px 0 0; background: var(--panel); }
-.plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.plot path { fill: none; stroke: color-mix(in oklab, var(--accent) 55%, var(--bg)); stroke-width: 2; stroke-linejoin: round; }
-.plot .line { position: absolute; inset-inline: 0 calc(-1 * var(--side)); height: 0; padding: 0; border-top: 1px solid var(--line); pointer-events: none; font-style: normal; }
-.plot .line.aim { z-index: 1; border-top: 1.5px dashed var(--soft); }
-.plot .line small { position: absolute; right: 0; top: 0; translate: 0 -50%; padding-left: 5px; background: var(--bg); color: var(--soft); font-size: 12px; line-height: 1.3; }
-.plot .ticks small { padding-top: 4px; min-height: 22px; color: var(--soft); font-size: 12px; text-align: center; white-space: nowrap; }
-.trend dl { display: flex; flex-wrap: wrap; gap: 10px 30px; margin-top: 12px; }
-.trend dt { color: var(--soft); font-size: 13px; }
-.trend dd { font-weight: 550; }
-.page .trend > p { margin: 12px 0 0; }
-
 /* How the goals go that the journal knows about. */
 .tracked { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin: 14px 0 6px; font-size: 15px; font-weight: 400; line-height: 1.4; }
 .tracked a { display: grid; grid-template-columns: 1fr auto; align-content: start; gap: 7px 10px; padding: 12px 14px; border-radius: 12px; background: var(--panel); }

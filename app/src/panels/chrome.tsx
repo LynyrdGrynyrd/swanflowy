@@ -7,6 +7,7 @@ import { agenda, INBOX, isDay, MOMENTS, nodeLink, NOTES, openIn, ROOT, searchLin
 import { comesFrom, endSearch, linkProps, linkTo, reveal, setQuery } from '../address.ts';
 import { outline, sync, syncNow, useOutlineVersion, usePendingCount, type SyncState } from '../data/engine.ts';
 import { MOD } from '../keys.ts';
+import { Later } from '../Later.tsx';
 import { indentRows, isBroken, outdentRows, pickFiles, redo, setKind, shiftRows, undo } from '../outline/actions.ts';
 import { addDate, commandsFor, editNote } from '../outline/commands.ts';
 import { setQuiet } from '../outline/motion.ts';
@@ -19,7 +20,6 @@ import { useStore } from '../store.ts';
 import { NARROW, openCapture, save, saved, say, setPreference, toast, ui, UNSELECTED, usesTouch } from '../ui.ts';
 import { useFocusIn } from '../Veil.tsx';
 import { keepCaret, Music } from './Music.tsx';
-import { Later } from './Part.tsx';
 import { useSuggestions } from './useSuggestions.ts';
 
 const SYNC: Record<SyncState, [typeof CloudCheck, string]> = {
