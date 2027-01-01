@@ -2,9 +2,9 @@ import { memo, useEffect, useState } from 'react';
 import { CalendarDays, ExternalLink, Lightbulb, Plus, Repeat, StickyNote } from 'lucide-react';
 import {
   addressesIn, agendaOfDates, appointmentsOn, blocksOn, dateInside, dayOf, deadlineIn, deadlineInWords, describeDate, describeRepeat, describeTime, dueIn, finishedToday, formatDate, INBOX,
-  nearDeadlines, postpone, schedule, setDone, titleOf, withDeadline, withJournal, workDate, type Node, type Task,
+  nearDeadlines, nodeLink, NOTES, postpone, schedule, setDone, titleOf, withDeadline, withJournal, workDate, type Node, type Task,
 } from '@swanflowy/core';
-import { openBullet, openSettings } from '../address.ts';
+import { linkProps, openBullet, openSettings } from '../address.ts';
 import { useAppointments } from '../appointments.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { Empty } from '../Empty.tsx';
@@ -17,7 +17,7 @@ import { CheckMark } from '../outline/RowView.tsx';
 import { AboutToday } from '../journal/CheckLine.tsx';
 import { askPermission, declineReminders, permissionState, reminderProblem } from '../reminders.ts';
 import { rowOf, run } from '../screen.ts';
-import { openCapture, toast, ui } from '../ui.ts';
+import { openCapture, toast, ui, usesTouch } from '../ui.ts';
 import { AppointmentsToday } from './Appointments.tsx';
 import { OneThing } from './OneThing.tsx';
 import { swipe } from './swipe.ts';
@@ -112,6 +112,7 @@ export function Today() {
   const day = formatDate(new Date());
   const appointments = appointmentsOn([...(useAppointments()?.appointments ?? []), ...blocksOn(outline, day)], day);
   const planned = new Set(appointments.flatMap((a) => a.task ?? []));
+  const other = overdue.length + deadlines.length + appointments.length;
   const inPlan = (id: string) => {
     const node = outline.get(id)!;
     const due = dueIn(node);
@@ -138,12 +139,14 @@ export function Today() {
         <AppointmentsToday day={day} shown={appointments} task={inPlan} />
         {entries(today.filter(({ node, due }) => !planned.has(node.id) || due?.date !== dueIn(node)?.date))}
         {!today.length && (
-          overdue.length + deadlines.length + appointments.length ? <p>Nothing else for today.</p>
+          other ? <p>Nothing else for today.</p>
           : finished.length ? <Empty title="All done for today">{finished.length === 1 ? 'One thing finished.' : `${finished.length} things finished.`} The rest of the day is yours.</Empty>
           : <Empty title="Nothing is due today">Write the day into a to-do, like “Call Ana friday 3pm”, and it shows up here when it is time.</Empty>
         )}
       </section>
       <AddButton label="Add to-do" />
+      {usesTouch() && !today.length && !other && !finished.length &&
+        <a className="open-notes" {...linkProps(nodeLink(NOTES))}>Open Notes</a>}
       <AboutToday day={formatDate(new Date())} />
       <OneThing />
       {finished.length > 0 && (

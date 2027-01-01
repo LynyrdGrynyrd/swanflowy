@@ -18,6 +18,7 @@ test('at the pump, without a connection: the car of last time, and a question wh
   // Who has no car sees nothing of it, but for the page to add.
   await phone.getByRole('button', { name: 'Quick add' }).tap();
   await expect(phone.getByRole('radio')).toHaveText(['To-do', 'Note', 'Idea']);
+  await expect(phone.getByRole('button', { name: 'Fill-up', exact: true })).toHaveCount(0);
   await phone.keyboard.press('Escape');
   await phone.getByRole('button', { name: 'Menu' }).tap();
   await phone.getByRole('button', { name: 'Add a page…' }).tap();
@@ -32,7 +33,7 @@ test('at the pump, without a connection: the car of last time, and a question wh
 
   await phone.context().setOffline(true);
   await phone.getByRole('button', { name: 'Quick add' }).tap();
-  await phone.getByRole('radio', { name: 'Fill-up' }).tap();
+  await phone.getByRole('button', { name: 'Fill-up', exact: true }).tap();
   await expect(form(phone).getByLabel('Car')).toHaveValue(/./);
   await expect(form(phone).getByLabel('Odometer')).toBeFocused();
   await fill(phone, '4120', '11,347', '$38.5');
@@ -115,7 +116,7 @@ test('LubeLogger gets the fill-ups of a car that is connected, and the app never
     await expect(settings.getByLabel('2019 Example Wagon').locator('option:checked')).toHaveText('2019 Example Wagon');
 
     await app.keyboard.press('ControlOrMeta+j');
-    await app.getByRole('radio', { name: 'Fill-up' }).click();
+    await app.getByRole('button', { name: 'Fill-up', exact: true }).click();
     await fill(app, '41200', '11.3', '38');
     await add(app);
     await app.getByRole('button', { name: 'Show' }).click();

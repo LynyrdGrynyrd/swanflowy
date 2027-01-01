@@ -69,7 +69,7 @@ function NewPasskey({ only, send, close }: { only: boolean; send: OnServer<Passk
   return (
     <AskForm isBanner label="Add" send={add} close={close}>
       <label>Name, to tell them apart<input name="name" required maxLength={60} defaultValue={deviceName()} /></label>
-      {only ? <p>First show one that you have, then make the new one.</p> : <label>Your password<Secret name="password" autoComplete="current-password" required autoFocus /></label>}
+      {only ? <p>First show one that you have, then make the new one.</p> : <Secret label="Your password" name="password" autoComplete="current-password" required autoFocus />}
     </AskForm>
   );
 }
@@ -83,8 +83,8 @@ function NewPassword({ only, hasPasskeys, close }: { only: boolean; hasPasskeys:
   };
   return (
     <AskForm isBanner label="Change password" send={change} close={close}>
-      {!only && <label>Current password<Secret name="current" autoComplete="current-password" required autoFocus /></label>}
-      <label>New password<Secret name="password" autoComplete="new-password" minLength={MIN_PASSWORD} required autoFocus={only} /></label>
+      {!only && <Secret label="Current password" name="current" autoComplete="current-password" required autoFocus />}
+      <Secret label="New password" name="password" autoComplete="new-password" minLength={MIN_PASSWORD} required autoFocus={only} />
       <label className="tick"><input name="agents" type="checkbox" defaultChecked />Disconnect all agents too</label>
       {hasPasskeys && <p>Your passkeys go on working.</p>}
     </AskForm>

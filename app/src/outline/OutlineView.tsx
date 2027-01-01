@@ -308,6 +308,7 @@ export function OutlineView() {
 const KEYS: [React.ReactNode, string][] = [
   ['Enter', 'starts the next bullet'], ['Tab', 'puts it under the one above'], ['/', 'turns it into a to-do, a heading, a board…'],
   ['@', 'gives it a date, like @friday 5pm'], ['#', 'tags it'], ['[[', 'links to another bullet'],
+  ['Esc', 'twice lets Tab leave the outline'],
 ];
 /** The buttons above the keyboard of a phone. */
 const BUTTONS: [React.ReactNode, string][] = [

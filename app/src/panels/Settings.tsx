@@ -5,6 +5,7 @@ import { isNative } from '../data/api.ts';
 import { api, disconnect, disk, localDrafts, outline, sync, usePendingCount } from '../data/engine.ts';
 import { Later } from '../Later.tsx';
 import { phone } from '../phone.ts';
+import { Radio } from '../Radio.tsx';
 import { askPermission, minutesAhead, permissionState, remindAhead, tellServer, type Permission } from '../reminders.ts';
 import { useStore } from '../store.ts';
 import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
@@ -50,7 +51,7 @@ export function SettingsPage() {
           {() => (
             <div className="choices" role="radiogroup" aria-label="Theme">
               {(Object.entries(themes) as [Theme, string][]).map(([t, label]) => (
-                <button key={t} role="radio" aria-checked={theme === t} onClick={() => setPreference({ theme: t })}>{label}</button>
+                <Radio key={t} checked={theme === t} onClick={() => setPreference({ theme: t })}>{label}</Radio>
               ))}
             </div>
           )}
