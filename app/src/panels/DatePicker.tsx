@@ -10,6 +10,7 @@ import { focusLater, run } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { say, toast, ui } from '../ui.ts';
 import { useRowOf, Veil } from '../Veil.tsx';
+import './dialogs.css';
 
 export function DatePicker() {
   const target = useStore(ui, (s) => s.datePicker);

@@ -22,6 +22,7 @@ import { SigningIn } from './SigningIn.tsx';
 import { Clipper, Export } from './Transfer.tsx';
 import { VoiceNotes } from './VoiceNotes.tsx';
 import { Weather } from './Weather.tsx';
+import './Settings.css';
 
 export function SettingsPage() {
   const theme = useStore(ui, (s) => s.theme);

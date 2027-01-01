@@ -13,6 +13,7 @@ export * from './text.ts';
 export * from './tasks.ts';
 export * from './lists.ts';
 export * from './journal.ts';
+export * from './trends.ts';
 export * from './years.ts';
 export * from './closing.ts';
 export * from './asks.ts';

@@ -1,10 +1,11 @@
 import type { PasskeyInvite } from '@swanflowy/core';
 import { isNative } from './data/api.ts';
+import { disk } from './data/engine.ts';
 
 /** Browsers want https for a passkey, and a name in place of numbers. The pages of the Android app are at no address of the server's. */
 export const canPasskey = !isNative && 'PublicKeyCredential' in globalThis && !/^[\d.]+$|^\[/.test(location.hostname);
 
-export const toBase64Url = (bytes: ArrayBuffer | Uint8Array) =>
+const toBase64Url = (bytes: ArrayBuffer | Uint8Array) =>
   btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 const read = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
@@ -41,4 +42,18 @@ export async function signWithPasskey({ challenge }: { challenge: string }) {
     id: toBase64Url(used.rawId), clientDataJSON: toBase64Url(clientDataJSON), authenticatorData: toBase64Url(authenticatorData), signature: toBase64Url(signature),
     userHandle: userHandle && toBase64Url(userHandle),
   };
+}
+
+// ---- signing in through the phone's browser, where passkeys work ----------------
+
+/** Kept on disk: Android may close the app while the browser is in front. */
+export interface Asked { url: string; state: string; verifier: string }
+
+/** Opens the server's own page for it, which gives us a code. `signedIn` in phone.ts goes on from there. Only we know what goes with that code. */
+export async function signInWithBrowser(url: string) {
+  const random = () => toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const asked: Asked = { url, state: random(), verifier: random() };
+  await disk.setMeta('signing-in', asked);
+  const code_challenge = toBase64Url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(asked.verifier)));
+  location.href = `${url}/api/app/sign-in?${new URLSearchParams({ code_challenge, state: asked.state })}`;
 }

@@ -3,8 +3,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { MIN_PASSWORD, type ServerStatus } from '@swanflowy/core';
 import { Api, isNative } from '../data/api.ts';
 import { connect } from '../data/engine.ts';
-import { canPasskey, signWithPasskey } from '../passkey.ts';
-import { signInWithBrowser } from '../phone.ts';
+import { canPasskey, signInWithBrowser, signWithPasskey } from '../passkey.ts';
 import { useAttempt } from './Part.tsx';
 
 /** A password that can be looked at, because it is only asked for once. */

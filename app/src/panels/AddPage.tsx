@@ -12,6 +12,7 @@ import { Veil } from '../Veil.tsx';
 import { HEADINGS } from './AboutPage.tsx';
 import { useFormDraft } from './DraftRecovery.tsx';
 import { READY } from './ready.ts';
+import './dialogs.css';
 
 const close = () => ui.set({ addPage: false });
 

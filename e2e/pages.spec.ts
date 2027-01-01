@@ -566,8 +566,12 @@ test('Journal, Trends and Settings still open offline on their first visit', asy
   await expect(app.locator('.trend .plots')).toHaveCSS('display', 'grid');
   await go(app, '#/settings');
   await expect(heading('Settings')).toBeFocused();
+  await expect(app.locator('.part > summary').first()).toHaveCSS('flex-wrap', 'wrap');
   await app.getByRole('heading', { name: 'Appearance' }).click();
   await expect(app.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+  await app.keyboard.press('ControlOrMeta+/');
+  await expect(app.getByRole('dialog', { name: 'Keyboard and search help' })).toHaveCSS('display', 'grid');
+  await app.keyboard.press('Escape');
   await go(app, '#/journal');
   await expect(app.getByRole('button', { name: 'Mood: good' })).toHaveAttribute('aria-pressed', 'true');
   await app.context().setOffline(false);
