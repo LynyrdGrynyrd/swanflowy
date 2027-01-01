@@ -23,6 +23,7 @@ describe('markup', () => {
   });
   it('finds tags but not in urls, addresses or numbers', () => {
     expect(addressesIn('https://a.b/x [c](https://c.d) mailto:e@f.g [h](#/abcdefgh) https://a.b/x, [i](https://) [j](https://[)')).toEqual(['https://a.b/x', 'https://c.d']);
+    expect(tagsIn('HTTP://a.b/q=#work #e\u0301te\u0301 e\u0301#work')).toEqual(['#e\u0301te\u0301']);
     expect(tagsIn('#work a#b me@x.com https://a.b/#frag @Ann (#two) &#39;')).toEqual(['#work', '@Ann', '#two']);
   });
   it('leaves trailing punctuation out of links', () => {

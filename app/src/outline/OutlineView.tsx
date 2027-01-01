@@ -87,7 +87,7 @@ export function OutlineView() {
   const trashedDay = isDay(root) && outline.isDeleted(root);
   const inTrash = onDeletedNotes(root) || trashedDay;
   // A selection made before another device deleted the page must not apply to hidden rows or return on restore.
-  useLayoutEffect(() => { if (inTrash) ui.set(UNSELECTED); }, [inTrash]);
+  useLayoutEffect(() => { if (inTrash) ui.set({ ...UNSELECTED, renameTag: false }); }, [inTrash]);
 
   // In a very large outline the results come a moment later; until then, those of the letters before stay.
   const [latest, setLatest] = useState<Found | null>(null);
@@ -270,6 +270,7 @@ export function OutlineView() {
         <div className="chips">
           {day && <a {...linkProps(nodeLink(day))}><CalendarDays size={15} />Journal · {nameOf(day)}</a>}
           {from !== ROOT && <button aria-pressed={root !== ROOT} onClick={() => searchIn(root === ROOT ? from : ROOT)}>Only in {nameOf(from)}</button>}
+          {query.trim().startsWith('#') && <Later quiet load={() => import('../panels/RenameTag.tsx')}>{({ RenameTag }) => <RenameTag query={query.trim()} root={root} from={from} />}</Later>}
           {searchingNow ? <span className="hint">Searching…</span> : <KeepSearch key={query} query={query} root={root} isEmpty={!found?.result.shown.size || !!found.instead} />}
         </div>
       )}
