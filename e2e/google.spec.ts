@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { addDays, parseDate } from '@swanflowy/core';
-import { CLIENT, person, type MadeUpGoogle } from '../server/test/made-up-google.ts';
+import { CLIENT, OTHER, person, type MadeUpGoogle } from '../server/test/made-up-google.ts';
 import { bullet, caretIn, day, expect, menu, outlineOf, part, PASSWORD, synced, test as base, write } from './fixtures.ts';
 import { withGoogle } from './made-up-google.ts';
 
@@ -16,6 +16,8 @@ const test = base.extend<{ google: { there: MadeUpGoogle } }>({
 const withRoutes = test.extend({ webkitProfile: 'routes' });
 
 const open = (page: Page, name: string) => page.evaluate((name) => { location.hash = `#/${name}`; }, name);
+const googlePanel = (page: Page) => page.locator('.part .part', { has: page.getByRole('heading', { name: 'Google', exact: true }) });
+const disconnectDialog = (page: Page) => page.getByRole('dialog', { name: 'Disconnect Google?' });
 const appointments = (page: Page) => page.getByRole('list', { name: 'Appointments' }).getByRole('listitem');
 const options = (page: Page) => page.getByRole('listbox', { name: 'Suggestions' }).getByRole('option');
 const born = (n: number, year?: number) => {
@@ -36,6 +38,12 @@ const stored = (page: Page) => page.evaluate(() => new Promise<string>((done) =>
 /** A request in the name of this device. */
 const ask = (page: Page, path: string, method = 'GET') => page.evaluate(async ([path, method]) => (await fetch(path!, { method, headers: { 'x-swanflowy': '1' } })).json(), [path, method]);
 
+async function enterClient(page: Page, client = CLIENT) {
+  await page.getByLabel('Client ID').fill(client.id);
+  await page.getByLabel('Client secret').fill(client.secret);
+  await page.getByRole('button', { name: 'Sign in with Google' }).click();
+}
+
 /** As the owner does it, through the settings and back from Google. */
 async function connect(page: Page, ticked = 'Allow') {
   // With clicks: after Back, WebKit does not follow a new address that a script gives it.
@@ -43,9 +51,7 @@ async function connect(page: Page, ticked = 'Allow') {
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await part(page, 'Google');
-  await page.getByLabel('Client ID').fill(CLIENT.id);
-  await page.getByLabel('Client secret').fill(CLIENT.secret);
-  await page.getByRole('button', { name: 'Sign in with Google' }).click();
+  await enterClient(page);
   await page.getByRole('link', { name: ticked }).click();
   await expect(page.getByRole('heading', { name: 'Google is connected' })).toBeVisible();
   // In WebKit a click can leave this link focused on the confirmation page. The sign-in test below also uses the mouse.
@@ -61,6 +67,12 @@ async function connect(page: Page, ticked = 'Allow') {
   await expect(page.getByRole('button', { name: 'Disconnect' })).toBeVisible();
   // The rest of the app hears of it with the next answer about the appointments, which can take a moment.
   await expect.poll(() => stored(page)).toContain('"adds"');
+}
+
+async function disconnect(page: Page) {
+  await googlePanel(page).getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await disconnectDialog(page).getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await expect(page.getByLabel('Client ID')).toBeVisible();
 }
 
 test('Google setup fits a narrow page even with large text and long labels', async ({ device }) => {
@@ -93,22 +105,40 @@ test('after signing in with Google, people are found with @, and their number, m
   google.there.people = PEOPLE;
   await open(app, 'settings');
   await part(app, 'Google');
-  await expect(app.locator('.copy')).toContainText(`${server.url}/api/google/back`);
-  await app.getByLabel('Client ID').fill(CLIENT.id);
-  await app.getByLabel('Client secret').fill(CLIENT.secret);
-  await app.getByRole('button', { name: 'Sign in with Google' }).click();
+  const settings = googlePanel(app);
+  await expect(settings.locator('.copy')).toContainText(`${server.url}/api/google/back`);
+  await expect(settings.getByRole('button', { name: 'Copy Redirect URI' })).toBeVisible();
+  await expect(settings.getByRole('link', { name: 'Create a client at Google' })).toHaveAttribute('href', 'https://console.cloud.google.com/auth/overview/personal');
+  await expect(settings.getByRole('link', { name: 'People API' })).toHaveAttribute('href', /\/people\.googleapis\.com$/);
+  await expect(settings.getByRole('link', { name: 'Google Calendar API' })).toHaveAttribute('href', /\/calendar-json\.googleapis\.com$/);
+  await expect(settings).toContainText('edit and delete events');
+  await enterClient(app);
   // The owner thinks better of it, and then does it after all, without typing that again.
   await app.getByRole('link', { name: 'Cancel' }).click();
   await expect(app.getByRole('heading', { name: 'Google is not connected' })).toBeVisible();
+  await expect(app.locator('main')).toContainText('choose Sign in again');
   await app.getByRole('link', { name: 'Back to Swanflowy' }).click();
-  await part(app, 'Google');
-  await expect(app.getByLabel('Client ID')).toHaveValue('');
-  await app.getByRole('button', { name: 'Sign in with Google' }).click();
+  // Use the keyboard from the heading. In WebKit a click can leave Tab starting inside the heading text.
+  await part(app, 'Other services');
+  await settings.locator('summary').press('Enter');
+  const again = settings.getByRole('button', { name: 'Sign in again' });
+  await expect(again).toBeVisible();
+  await expect(settings.getByLabel('Client ID')).toHaveCount(0);
+  await expect(settings.getByLabel('Client secret')).toHaveCount(0);
+  await expect(settings.locator('summary')).toBeFocused();
+  await app.keyboard.press('Tab');
+  await expect(again).toBeFocused();
+  const retry = app.waitForRequest('**/api/google');
+  await app.keyboard.press('Enter');
+  expect((await retry).postDataJSON()).toEqual({});
   await app.getByRole('link', { name: 'Allow' }).click();
   await expect(app.locator('main')).toContainText('It has 4 contacts.');
   await app.getByRole('link', { name: 'Back to Swanflowy' }).click();
   await part(app, 'Google');
-  await expect(app.locator('.part').filter({ hasText: 'Disconnect' }).last()).toContainText('4 contacts, read');
+  await expect(settings.getByRole('heading', { name: 'Contacts' })).toBeVisible();
+  await expect(settings.getByText(/4 contacts, read .*\d/)).toBeVisible();
+  await expect(settings.getByRole('heading', { name: 'Calendar events' })).toBeVisible();
+  await expect(settings).toContainText('Permission granted.');
 
   await open(app, 'today');
   await expect(appointments(app)).toHaveText(['Ana Souza’s birthday']);
@@ -153,7 +183,7 @@ test('after signing in with Google, people are found with @, and their number, m
   expect(google.there.asked.filter((it) => it.includes('/connections'))).toHaveLength(1);
 });
 
-withRoutes('contacts are there without a connection, and forgotten when the owner signs out or disconnects Google', async ({ app, device, google }) => {
+withRoutes('contacts are there without a connection and forgotten on both devices after disconnecting Google', async ({ app, device, google }) => {
   google.there.people = PEOPLE;
   await connect(app);
   await open(app, '');
@@ -192,8 +222,7 @@ withRoutes('contacts are there without a connection, and forgotten when the owne
   await expect(options(phone)).toHaveText([/^@Conor_OBrien/]);
   await open(app, 'settings');
   await part(app, 'Google');
-  await app.getByRole('button', { name: 'Disconnect' }).click();
-  await expect(app.getByLabel('Client ID')).toBeVisible();
+  await disconnect(app);
   await expect.poll(() => stored(app)).not.toMatch(/Souza|555-?0142/);
   expect(google.there.lasting.size).toBe(0);
   expect(await stored(phone)).toContain('555-0142');
@@ -203,6 +232,26 @@ withRoutes('contacts are there without a connection, and forgotten when the owne
   await phone.getByRole('searchbox').fill('@Ana_Souza');
   await expect(phone.locator('.outline .chips')).toBeVisible();
   await expect(phone.locator('main').getByRole('region')).toHaveCount(0);
+});
+
+withRoutes('signing out clears contacts after disconnecting and reconnecting Google', async ({ app, google }) => {
+  google.there.people = PEOPLE;
+  await connect(app);
+  await open(app, '');
+  await write(app, 'Call @Ana_Souza');
+  await synced(app);
+  await expect.poll(() => stored(app)).toContain('555-0142');
+  await open(app, 'settings');
+  await part(app, 'Google');
+  const remove = googlePanel(app).getByRole('button', { name: 'Disconnect', exact: true });
+  await remove.press('Enter');
+  await expect(disconnectDialog(app)).toContainText('the same project');
+  await expect(disconnectDialog(app).getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await app.keyboard.press('Escape');
+  await expect(remove).toBeFocused();
+  expect(google.there.lasting.size).toBe(1);
+  await disconnect(app);
+  await expect.poll(() => stored(app)).not.toMatch(/Souza|555-?0142/);
 
   await connect(app);
   await open(app, '');
@@ -539,8 +588,7 @@ withRoutes('disconnecting counts in every tab at once, whatever else is still un
   const tab = await app.context().newPage();
   await tab.goto(app.url().replace(/#.*/, '#/settings'));
   await part(tab, 'Google');
-  await tab.getByRole('button', { name: 'Disconnect' }).click();
-  await expect(tab.getByLabel('Client ID')).toBeVisible();
+  await disconnect(tab);
   await expect.poll(() => stored(tab)).not.toMatch(/Souza|555-?0142/);
   // This one shows them no longer either, without an answer of the server.
   await expect(app.getByRole('region', { name: 'Ana Souza' })).toHaveCount(0);
@@ -558,9 +606,7 @@ withRoutes('disconnecting counts here at once, whatever else is still under way'
   const late = await withLateAnswers(app);
   await open(app, 'settings');
   await part(app, 'Google');
-  await expect(app.getByText('the same project')).toBeVisible();
-  await app.getByRole('button', { name: 'Disconnect' }).click();
-  await expect(app.getByLabel('Client ID')).toBeVisible();
+  await disconnect(app);
   await expect.poll(() => stored(app)).not.toMatch(/Souza|555-?0142/);
   for (const answer of late) answer();
   await app.waitForTimeout(300);
@@ -579,8 +625,7 @@ withRoutes('with another address book, nobody from the one before is offered', a
   await app.keyboard.press('Escape');
   await open(app, 'settings');
   await part(app, 'Google');
-  await app.getByRole('button', { name: 'Disconnect' }).click();
-  await expect(app.getByLabel('Client ID')).toBeVisible();
+  await disconnect(app);
   google.there.people = [person('Sol Marin')];
   await connect(await device());
   await app.evaluate(() => dispatchEvent(new Event('online')));
@@ -662,17 +707,42 @@ withRoutes('what is above a search is always about who is searched for now', asy
   for (const other of ['1-800-FLOWERS', '+44 20 ٧٩٤٦', 'ext 12٣']) await expect(cards.getByText(other)).not.toHaveAttribute('href');
 });
 
+withRoutes('Google setup can be tried again when the server is back', async ({ app, google }) => {
+  await app.route('**/api/google', (r) => r.abort(), { times: 1 });
+  await open(app, 'settings');
+  await part(app, 'Google');
+  const settings = googlePanel(app);
+  await expect(settings.getByRole('alert')).toContainText('server');
+  await expect(settings.getByLabel('Client ID')).toHaveCount(0);
+  await settings.getByRole('button', { name: 'Try again' }).click();
+  await expect(settings.getByLabel('Client ID')).toBeVisible();
+  await expect(settings.getByRole('alert')).toHaveCount(0);
+  expect(google.there.asked).toEqual([]);
+});
+
 test('what was entered can be removed again, and a sign-in that was called off takes nothing away', async ({ app, google }) => {
   google.there.people = PEOPLE;
   await open(app, 'settings');
   await part(app, 'Google');
   await expect(app.getByRole('button', { name: 'Remove what is saved' })).toHaveCount(0);
-  await app.getByLabel('Client ID').fill('mistyped');
-  await app.getByLabel('Client secret').fill('mistyped');
-  await app.getByRole('button', { name: 'Sign in with Google' }).click();
+  await enterClient(app, { id: 'mistyped', secret: 'mistyped' });
   await expect(app.getByText('invalid_client')).toBeVisible();
   await app.goBack();
   await part(app, 'Google');
+  const settings = googlePanel(app);
+  const change = settings.getByRole('button', { name: 'Change client' });
+  await change.press('Enter');
+  await expect(settings.getByLabel('Client ID')).toHaveValue('');
+  await expect(settings.getByLabel('Client secret')).toHaveValue('');
+  await settings.getByLabel('Client ID').fill(CLIENT.id);
+  await settings.getByLabel('Client secret').fill(CLIENT.secret);
+  await settings.getByRole('button', { name: 'Cancel' }).click();
+  await expect(settings.getByLabel('Client secret')).toHaveCount(0);
+  await expect(change).toBeFocused();
+  await change.click();
+  await expect(settings.getByLabel('Client ID')).toHaveValue('');
+  await expect(settings.getByLabel('Client secret')).toHaveValue('');
+  await settings.getByRole('button', { name: 'Cancel' }).click();
   await app.getByRole('button', { name: 'Remove what is saved' }).click();
   await expect(app.getByRole('button', { name: 'Remove what is saved' })).toHaveCount(0);
   await expect(app.getByLabel('Client secret')).toHaveAttribute('required');
@@ -680,6 +750,13 @@ test('what was entered can be removed again, and a sign-in that was called off t
   await app.getByRole('button', { name: 'Sign in again' }).click();
   await app.getByRole('link', { name: 'Cancel' }).click();
   await expect(app.getByRole('heading')).toHaveText('Google is connected as before');
+  await app.getByRole('link', { name: 'Back to Swanflowy' }).click();
+  await part(app, 'Google');
+  await expect(settings).toContainText('4 contacts, read');
+  await change.click();
+  await enterClient(app, OTHER);
+  await expect(app.getByRole('link', { name: 'Allow' })).toBeVisible();
+  expect(new URL(app.url()).searchParams.get('client_id')).toBe(OTHER.id);
 });
 
 test('a birthday on February 29 is on the 28th in other years', async ({ app, google }) => {
@@ -700,8 +777,13 @@ withRoutes('the settings say what Google said was wrong, and at which address it
   google.there.people = PEOPLE;
   google.there.isOn = false;
   await connect(app);
-  await expect(app.getByText('The People API is off for your project at Google')).toBeVisible();
-  await expect(app.getByRole('link', { name: 'Turn it on' })).toHaveAttribute('href', /^https:\/\/console\.cloud\.google\.com\//);
+  const settings = googlePanel(app);
+  await expect(settings).toContainText('Access granted. No contacts read since the server started.');
+  await expect(settings).not.toContainText('0 contacts, read');
+  await expect(settings).toContainText('Permission granted.');
+  await expect(settings.getByRole('alert')).toContainText('The People API is off for your project at Google');
+  await expect(settings.getByRole('alert')).toContainText('wait a few minutes and sign in again');
+  await expect(settings.getByRole('link', { name: 'Turn it on' })).toHaveAttribute('href', /^https:\/\/console\.cloud\.google\.com\/.*people\.googleapis\.com$/);
   await expect(app.locator('.part > summary').filter({ hasText: 'Google' })).toContainText('Need attention');
   // Today says it too, and leads here.
   await open(app, 'today');
@@ -714,17 +796,21 @@ withRoutes('the settings say what Google said was wrong, and at which address it
   await app.getByRole('link', { name: 'Back to Swanflowy' }).click();
   await expect(app.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
   // Google only sends the owner back to the address that they entered there.
-  const other = { back: 'https://notes.example.com/api/google/back', connected: `${server.url}/api/google/back`, hasClient: true, count: 4, read: 1 };
+  const other = { back: 'https://notes.example.com/api/google/back', connected: `${server.url}/api/google/back`, hasClient: true, count: 4, read: 1, may: ['contacts', 'events'] };
   await app.route('**/api/google', (r) => r.fulfill({ json: other }));
   await app.reload();
   await part(app, 'Google');
   await expect(app.getByText(`You connected at ${server.url}. To sign in again, open Swanflowy there.`)).toBeVisible();
   await expect(app.getByRole('button', { name: 'Sign in again' })).toHaveCount(0);
-  await app.route('**/api/google', (r) => r.fulfill({ json: { ...other, back: 'http://192.168.1.20:8420/api/google/back', connected: undefined } }));
+  await expect(settings.getByRole('button', { name: 'Change client' })).toHaveCount(0);
+  await expect(settings.getByLabel('Client secret')).toHaveCount(0);
+  const insecure = { back: 'http://192.168.1.20:8420/api/google/back', hasClient: true, count: 0, read: null, may: [] };
+  await app.route('**/api/google', (r) => r.fulfill({ json: insecure }));
   await app.reload();
   await part(app, 'Google');
   await expect(app.getByText('open Swanflowy at an address that begins with https')).toBeVisible();
   await expect(app.getByLabel('Client ID')).toHaveCount(0);
+  await expect(settings.getByRole('button', { name: /Sign in again|Change client/ })).toHaveCount(0);
 });
 
 test('without Google nothing is asked of it, and nothing is loaded for it', async ({ app }) => {
@@ -995,7 +1081,8 @@ withRoutes('what was typed stays when the calendar is turned off on another devi
 test('who left the calendar out at Google keeps the contacts, and is told how to turn it on', async ({ app, google }) => {
   google.there.people = PEOPLE;
   await connect(app, 'Only contacts');
-  const settings = app.locator('.part').filter({ hasText: 'Disconnect' }).last();
+  const settings = googlePanel(app);
+  await expect(settings).toContainText('4 contacts, read');
   await expect(settings).toContainText('Adding to your calendar is off.');
   await expect(settings).not.toContainText('Your contacts are off');
   await open(app, '');
@@ -1008,6 +1095,10 @@ test('who left the calendar out at Google keeps the contacts, and is told how to
   await app.getByRole('button', { name: 'Sign in again' }).click();
   await app.getByRole('link', { name: 'Allow' }).click();
   await app.getByRole('link', { name: 'Back to Swanflowy' }).click();
+  await part(app, 'Google');
+  await expect(settings).toContainText('Permission granted.');
+  await expect(settings).not.toContainText('Adding to your calendar is off.');
+  expect(google.there.asked.filter((it) => it.includes('/calendar/'))).toEqual([]);
   await open(app, '');
   await menu(app, 'Call', ADD);
   await adding(app).getByRole('button', { name: 'Add' }).click();
@@ -1017,7 +1108,10 @@ test('who left the calendar out at Google keeps the contacts, and is told how to
 test('who left the contacts out at Google can add to the calendar', async ({ app, google }) => {
   google.there.people = PEOPLE;
   await connect(app, 'Only events');
-  await expect(app.locator('.part').filter({ hasText: 'Disconnect' }).last()).toContainText('Your contacts are off.');
+  const settings = googlePanel(app);
+  await expect(settings).toContainText('Your contacts are off.');
+  await expect(settings).toContainText('Permission granted.');
+  await expect(settings).not.toContainText('contacts, read');
   await open(app, '');
   await write(app, 'Call @so');
   google.there.isCalendarOn = false;
@@ -1036,8 +1130,7 @@ test('who left the contacts out at Google can add to the calendar', async ({ app
   // Without Google there is no such command, on any device.
   await open(app, 'settings');
   await part(app, 'Google');
-  await app.getByRole('button', { name: 'Disconnect' }).click();
-  await expect(app.getByLabel('Client ID')).toBeVisible();
+  await disconnect(app);
   await open(app, 'today');
   await expect(appointments(app)).toHaveCount(0);
   await open(app, '');
@@ -1049,7 +1142,8 @@ test('who left the contacts out at Google can add to the calendar', async ({ app
 
 withRoutes('a server that only knows the contacts is not asked for more', async ({ app }) => {
   await connect(app);
-  await expect(app.locator('.part').filter({ hasText: 'Disconnect' }).last()).toContainText(ADD);
+  const settings = googlePanel(app);
+  await expect(settings).toContainText(ADD);
   // As version 0.22 answers.
   await app.route('**/api/google', async (r) => {
     const { may: _, ...rest } = await (await r.fetch()).json();
@@ -1063,9 +1157,12 @@ withRoutes('a server that only knows the contacts is not asked for more', async 
   await app.reload();
   await answered;
   await part(app, 'Google');
-  const settings = app.locator('.part').filter({ hasText: 'Disconnect' }).last();
+  await expect(settings).toContainText('0 contacts, read');
   await expect(settings).toContainText('Mention somebody');
-  await expect(settings).not.toContainText(/calendar/i);
+  await expect(settings).not.toContainText(/calendar|events/i);
+  await settings.getByRole('button', { name: 'Change client' }).click();
+  await expect(settings.getByRole('link', { name: 'People API' })).toBeVisible();
+  await expect(settings).not.toContainText(/calendar|events/i);
   await open(app, '');
   await write(app, 'Dentist');
   await bullet(app, 'Dentist').locator('> .line').hover();

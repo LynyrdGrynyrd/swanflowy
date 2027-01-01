@@ -167,7 +167,7 @@ describe('signing in with Google', () => {
     expect((await call('POST', '/api/google', { id: CLIENT.id })).status).toBe(400);
     expect((await call('POST', '/api/google', { ...CLIENT, id: 'two words' })).status).toBe(400);
     expect(existsSync(file())).toBe(false);
-    expect((await comeBack(await agree('Cancel'))).says).toContain('Google was not allowed to share anything');
+    expect((await comeBack(await agree('Cancel'))).says).toContain('open Google in Settings and choose Sign in again');
     // Google shows the secret only once.
     expect((await comeBack(await agree('Nothing ticked', {}))).says).toContain('Nothing was ticked at Google, so nothing has changed.');
     expect((await call('GET', '/api/google')).body).toMatchObject({ hasClient: true, count: 0 });
@@ -178,7 +178,7 @@ describe('signing in with Google', () => {
     await call('POST', '/api/google', { id: 'another', secret: 'wrong' });
     // The secret goes only with its own client ID.
     expect((await call('POST', '/api/google', { id: 'another' })).status).toBe(400);
-    expect((await comeBack(await agree('Cancel'))).says).toBe('Google is connected as before  Google was not allowed to share anything, so nothing has changed.');
+    expect((await comeBack(await agree('Cancel'))).says).toBe('Google is connected as before  Google was not allowed to share anything, so nothing has changed. To retry, open Google in Settings and choose Sign in again.');
     await comeBack(await agree('Nothing ticked'));
     // Neither does one of another project, with which the contacts can't be read, also when Google had a bad moment before that.
     there.isOn = false;

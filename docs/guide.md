@@ -417,21 +417,31 @@ Connect Google under *Settings → Other services → Google*, and Swanflowy kno
 - Click that tag. Above everything that mentions Ana are the phone number, the email address and the birthday. Tap a number to call it.
 - Birthdays are among your appointments, on *Today* and in *To-dos*, and one of February 29 is on the 28th in other years.
 
-Google only sends you back to an address that begins with `https`, so [set that up first](../README.md#reach-it-with-https), and
-use a computer. You make a *client* at Google that belongs to you. It costs nothing, and nobody has to review it:
+To connect, open Swanflowy in a browser, including on Android. Use [HTTPS](../README.md#reach-it-with-https).
+Google also accepts HTTP on `localhost` if you use a browser on the server itself.
 
-1. Open Google's page for [a client in personal mode](https://console.cloud.google.com/auth/overview/personal), with the account
-   that has your contacts. Only this account can sign in with it. At work or school, an administrator may have to allow it.
-   Make a new project there that is only for this: when you disconnect Swanflowy, Google ends all that uses the same project.
-2. Choose *Web application*. Under *Authorized redirect URIs*, enter the address that the settings of Swanflowy show, accept the
-   terms, and continue. Google shows the client ID and the client secret. It shows the whole secret only this once.
-3. Turn on the [People API](https://console.cloud.google.com/apis/library/people.googleapis.com) and the
-   [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) for the same project. The
-   first is Google's name for the way to your contacts.
-4. Enter the client ID and the client secret in the settings of Swanflowy, and sign in. Google asks for your contacts and
-   for your calendar. What you leave out there stays off, and the other works.
+If your server already has a client, choose *Sign in again*. Select all the permissions you want to keep.
+You can allow contacts alone for mentions and birthdays. Adding events is separate. Google's event permission also
+allows reading, editing and deleting events in calendars you own. See [how Swanflowy uses it](#adding-to-google-calendar).
+To display an existing calendar here, [subscribe to its feed](#calendars).
 
-Swanflowy may only read your contacts, not change them. It reads them again when they are older than an hour and you have the
+For a first connection, open *Settings → Other services → Google*.
+
+1. [Create a client at Google](https://console.cloud.google.com/auth/overview/personal) with the account that has your contacts.
+   Use a separate project for Swanflowy. Disconnecting can also revoke access for other apps in the same project.
+   At work or school, an administrator may have to allow it.
+2. Choose *Web application*. Copy the *Redirect URI* from Swanflowy into *Authorized redirect URIs* at Google.
+   Include the entire address. Save the client details when Google shows them.
+3. In that project, enable the [People API](https://console.cloud.google.com/apis/library/people.googleapis.com) for contacts
+   and birthdays. To add events, enable the [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com).
+4. Use *Choose Google client file* to select the JSON file downloaded from Google, or enter the *Client ID* and
+   *Client secret* by hand. Keep the file private. The browser checks the redirect address locally. Only the two fields
+   go to your server when you choose *Sign in with Google*. Choose what to share at Google and return to Swanflowy.
+
+Under *Contacts*, check the count and last successful read. If the People API is off, turn it on, wait a few minutes and
+choose *Sign in again*. If you canceled, use the same button to retry. Use *Change client* to replace the saved details.
+
+Swanflowy has read-only access to your contacts. It reads them again when they are older than an hour and you have the
 app open. What it may do in your calendar is [below](#adding-to-google-calendar). The server keeps what Google gave it
 encrypted in `data/google.json`, with the key to that in `data/google.key`. Only the server can read these files, and neither
 is part of the nightly backups. When one of them is lost or damaged, sign in again. The server has the contacts in its memory

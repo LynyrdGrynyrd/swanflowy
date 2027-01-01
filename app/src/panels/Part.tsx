@@ -26,7 +26,10 @@ export type Answer<T> = T | undefined | null | false;
 /** What the server has at an address. A change is answered with how it stands then. */
 export function useServer<T>(path: string) {
   const [now, setNow] = useState<Answer<T>>();
-  const load = () => void api.json<T>(path).then(setNow, (error) => setNow(error instanceof ApiError && error.status === 404 ? false : null));
+  const load = () => {
+    setNow((before) => before === null ? undefined : before);
+    void api.json<T>(path).then(setNow, (error) => setNow(error instanceof ApiError && error.status === 404 ? false : null));
+  };
   useEffect(load, []);
   const send = async (init: Parameters<typeof api.send>[1], to = path) => setNow(await api.json<T>(to, init));
   return { now, load, send };
@@ -41,6 +44,7 @@ export const Attention = () => <b className="error">Need attention</b>;
 interface ServerPartProps<T> {
   title: PartName;
   value: Answer<T>;
+  retry?: () => void;
   now: (value: T) => React.ReactNode;
   children: (value: T) => React.ReactNode;
 }
@@ -50,14 +54,19 @@ interface ServerPartProps<T> {
  * server that is too old for it has no such part. This device remembers that for the next time. What went wrong is seen
  * without opening it.
  */
-export function ServerPart<T extends object>({ title, value, now, children }: ServerPartProps<T>) {
+export function ServerPart<T extends object>({ title, value, now, children, retry }: ServerPartProps<T>) {
   const key = `without.${title}`;
   const wasMissing = saved(key) === 'yes';
   const isMissing = value === undefined || value === null ? wasMissing : value === false;
   useEffect(() => { if (isMissing !== wasMissing) save(key, isMissing ? 'yes' : 'no'); });
   if (isMissing) return null;
   const line = value && ('problem' in value && value.problem ? <Attention /> : now(value));
-  return <Part title={title} now={line || null}>{() => (value ? children(value) : <NoAnswer now={value} />)}</Part>;
+  return <Part title={title} now={line || null}>{() => value ? children(value)
+    : value === null && retry ? <>
+      <p role="alert" className="error">Couldn’t reach the server. Check your connection and try again.</p>
+      <button onClick={retry}>Try again</button>
+    </> : <NoAnswer now={value} />
+  }</Part>;
 }
 
 /** What the device says, also when its owner comes back from the settings of the device. */
