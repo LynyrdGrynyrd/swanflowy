@@ -51,6 +51,10 @@ async function connect(page: Page, ticked = 'Allow') {
   // In WebKit a click can leave this link focused on the confirmation page. The sign-in test below also uses the mouse.
   const back = page.getByRole('link', { name: 'Back to Swanflowy' });
   await expect(back).toBeVisible();
+  // WebKit can receive the reply before Playwright sees the navigation back to the app.
+  if (test.info().project.use.browserName === 'webkit') {
+    await page.route(new URL('/', page.url()).href, (route) => route.continue(), { times: 1 });
+  }
   await back.press('Enter');
   await expect(page).toHaveURL(/\/#\/settings$/);
   await part(page, 'Google');
