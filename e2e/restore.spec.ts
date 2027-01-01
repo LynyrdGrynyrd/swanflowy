@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
-import { blankNode, Outline, ROOT, type Node } from '@swanflowy/core';
+import { blankNode, Outline, ROOT, type Node, type SyncRequest } from '@swanflowy/core';
 import { makeZip } from '../app/test/make-zip.ts';
 import { bullet, caretIn, choose, confirmCopy, exchange, expect, expectOutline, menu, outlineOf, part, synced, test, type TestServer, withFiles, write } from './fixtures.ts';
 
@@ -192,29 +192,39 @@ withRoutes('a ZIP review stays open when the server confirms what is already on 
   await expect.poll(async () => (await outlineOf(app)).sort()).toEqual(['Hotel', 'Mine']);
 });
 
-withRoutes('a server downgrade during a ZIP restore keeps the edits queued until the upgrade', async ({ app, server }) => {
+test('a server downgrade during a ZIP restore keeps the edits queued until the upgrade', async ({ app, server }) => {
   await openCopies(app, server);
-  // The app already checked this address. Now an older server takes its place.
-  await app.route('**/api/status', (r) => r.fulfill({ json: { app: 'swanflowy', version: '0.19.3', sync: 5, setUp: true, signedIn: true } }));
-  await app.route('**/api/sync', async (route) => {
-    const data = route.request().postDataJSON();
-    const refused = data.ops.map((op: { op: string }) => op.op);
-    const response = await route.fetch({ postData: { ...data, ops: [] } });
-    await route.fulfill({ json: { ...await response.json(), acked: refused, refused } });
+  // Change servers after the first version check. Intercept before the service worker can take over the page.
+  const older = await app.evaluateHandle(() => {
+    const { fetch } = window;
+    const rejected: string[] = [];
+    window.fetch = async (url, init) => {
+      if (url === '/api/status') return Response.json({ app: 'swanflowy', version: '0.19.3', sync: 5, setUp: true, signedIn: true });
+      if (url !== '/api/sync') return fetch(url, init);
+      const data: SyncRequest = JSON.parse(String(init?.body));
+      const response = await fetch(url, { ...init, body: JSON.stringify({ ...data, ops: [] }) });
+      const refused = data.ops.map((op) => op.op);
+      for (const op of data.ops) if (op.t === 'restore') rejected.push(op.id);
+      return Response.json({ ...await response.json(), acked: refused, refused });
+    };
+    return { rejected, upgrade: () => { window.fetch = fetch; } };
   });
   await reviewCopy(app, [blankNode('trip', ROOT, 'a0', { text: 'Trip' })]);
   await confirmCopy(app);
+  await expect.poll(() => older.evaluate((s) => s.rejected)).toEqual(['trip']);
   await expect(app.locator('.sync')).toHaveAttribute('aria-label', /server still runs version 0\.19\.3/);
   await expectOutline(app, 'Trip');
   const reader = new Outline();
   await exchange(reader, app, server);
   expect(reader.all()).toHaveLength(0);
-  await app.unroute('**/api/sync');
-  await app.unroute('**/api/status');
-  await app.evaluate(() => dispatchEvent(new Event('online')));
+  await older.evaluate((s) => {
+    s.upgrade();
+    dispatchEvent(new Event('online'));
+  });
   await synced(app);
   await exchange(reader, app, server);
   expect(reader.get('trip')?.text).toBe('Trip');
+  expect(reader.all()).toHaveLength(1);
 });
 
 withFiles('an edit from another device invalidates a ZIP review before it can write files', async ({ app, server, device }) => {
