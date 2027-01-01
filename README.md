@@ -1,16 +1,27 @@
-<a name="swanflowy"></a>![Swanflowy shows the same train tickets in a Lisbon trip outline and on a phone in Today.](docs/showcase/swanflowy.png)
+# Swanflowy
 
-# One outline for your notes, tasks and journal
+An offline-first outliner for your notes, tasks and daily journal. Start on Android without a server or
+run your own sync server with Docker.
 
-Plan a trip and give “Pick up train tickets” a time. It shows up in *Today*. Check it off on your phone and it’s
-done in the trip plan too.
+[**Get the Android app**](#android) · [**Install the server**](#install-the-server) ·
+[**Take the tour**](docs/tour.md) · [**Download the demo**](docs/showcase/one-task.mp4?raw=true) (20 seconds, MP4)
 
-[**Install the server**](#install-the-server) · [**Get the Android app**](#android) ·
-[**Take the tour**](docs/tour.md) · [**Download the demo**](docs/showcase/swanflowy.mp4?raw=true) (27 seconds, MP4)
+![A Lisbon trip in Swanflowy. Pick up train tickets is due today at 3 PM, next to the packing list and the weekend plans.](docs/showcase/lisbon.png)
 
-Swanflowy is for one person. Each device keeps the whole outline, so you can work offline. Start on Android without
-a server, or run your own server with Docker to sync Android, the web and an [installed laptop app](#laptop).
-If your phone holds the only copy, [save a backup somewhere else](#android).
+Give “Pick up train tickets” a time in your trip plan. It appears in *Today* and on that day's journal page.
+Check it off on your phone and the same task updates on your laptop.
+[See it happen on two screens](docs/tour.md#one-task-on-two-screens).
+
+## Where to start
+
+- **Just your phone.** [Install the Android app](#android) and start writing. If your phone holds the only copy,
+  [save a backup somewhere else](#android).
+- **A browser or several devices.** [Install the server](#install-the-server) on a computer or NAS.
+  Set up [HTTPS](#reach-it-with-https) to connect your phone or [install the web app on a laptop](#laptop).
+  You can connect an existing Android outline later.
+
+Swanflowy is for one person. Each device keeps your outline so you can keep writing offline.
+Changes sync when your server is reachable again.
 
 ## What you can do
 
@@ -42,7 +53,7 @@ If your phone holds the only copy, [save a backup somewhere else](#android).
 
 [User guide](docs/guide.md) · [Backups](#backups) · [Agents](#agents) · [Development](#development) · [License](#license)
 
-Press `Ctrl` + `/` in the app for shortcuts and search words.
+Press `Ctrl` + `/` in the app for shortcuts and search words. On a phone, open *Search help* in the menu.
 
 ## Install the server
 
@@ -203,11 +214,16 @@ and the text you selected on that page.
 
 ## Android
 
-Install [Obtainium](https://github.com/ImranR98/Obtainium) and add the address of this repository in it. It gets the app
-from the [releases](https://github.com/lynyrdgrynyrd/swanflowy/releases) and says when there is a new version. Or copy
-the APK from there to the phone and open it; Android asks once whether you allow installing from that source. It needs
-Android 8 or later and an up-to-date Android System WebView. The app works on its own. To connect it, enter the HTTPS
-address at the start or later under *Settings*; what is on the phone is added to what is on the server.
+You need Android 8 or later and an up-to-date Android System WebView.
+
+1. Open the [latest release](https://github.com/LynyrdGrynyrd/swanflowy/releases/latest) on your phone.
+   Under *Assets*, download the file ending in `.apk` and open it. Android asks once whether you allow
+   installation from that source.
+2. Start writing on the phone, or enter your server’s HTTPS address. You can also enter it later under
+   *Settings*. Swanflowy adds the outline on your phone to the one on the server.
+
+For update notifications, you can also install the app with [Obtainium](https://github.com/ImranR98/Obtainium).
+Add `https://github.com/LynyrdGrynyrd/swanflowy` as the source.
 
 To write something down without opening the outline first, there are the *Add something…* widget on the home screen, a tile in
 the quick settings, holding the app's icon, and sharing a text, link or picture from another app. *Settings → Add from
