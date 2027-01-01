@@ -7,6 +7,7 @@ const needsChromium = [
   /over plain http, a tab that (stands still|is behind the Back button)/,
   // type as the keyboard of a phone does,
   /phone keyboards that build words letter by letter/,
+  /phone tools wait for a word that the keyboard is still composing/,
   // and take the storage away from under a page.
   /typing goes on when the browser drops the storage/,
   /nobody is bothered when it does so once more/,
@@ -14,7 +15,7 @@ const needsChromium = [
 // Playwright can't make a phone of Firefox (isMobile), and the phones here have no WebKit.
 const needsPhone = [
   /a phone: touch, toolbar, long texts fit/,
-  /phone tools insert|a phone can open Go to|a tap in phone search/,
+  /a phone can write about an appointment|phone tools insert|a phone can open Go to|a tap in phone search/,
   /a phone can reorder by tapping/,
   /on a phone the date dialog fits/,
   /Today says at once that reminders are off/,
@@ -39,7 +40,7 @@ const notInWebKit = [
  * and working without a connection. Not a part of `npm run e2e`, which stays as quick as it was.
  */
 export default defineConfig(usual, {
-  testMatch: /(writing|writing-marks|getting-around|notes-home|menu-order|moment-capture|moment-days|moment-people|box-suggestions|phone-tools|syncing|restore|safety|firstday|drafts|small-forms|restart|spoken|tables|grids|google)\.spec\.ts/,
+  testMatch: /(writing|writing-marks|getting-around|backlinks|journal-navigation|notes-home|menu-order|moment-capture|moment-days|moment-people|box-suggestions|phone-tools|syncing|restore|safety|firstday|drafts|small-forms|restart|spoken|tables|grids|google)\.spec\.ts/,
   // The microphone of the usual ones is a flag that only Chromium knows.
   use: { launchOptions: {} },
   projects: [
