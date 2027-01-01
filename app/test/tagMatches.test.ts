@@ -2,8 +2,8 @@ import { expect, it } from 'vitest';
 import {
   addTo, CHECK_INS, finish, fromText, JOURNAL, mirror, MOMENTS, moveTo, NOTES, openList, Outline, PRIVATE, ROOT,
 } from '@swanflowy/core';
-import { applyReview } from '../src/panels/reviewEdits.ts';
-import { area, isTagName, tagMatches } from '../src/panels/tagMatches.ts';
+import { applyReview, area } from '../src/panels/reviewEdits.ts';
+import { isTagName, tagMatches } from '../src/panels/tagMatches.ts';
 
 const scan = (o: Outline, root = ROOT, from = '#train', to = '#rail') => finish(tagMatches(o, root, from, to));
 

@@ -67,6 +67,14 @@ Swanflowy tries again on its own. Check the sync button before closing the page.
   *Undo* takes back the whole rename on this device. Other devices can receive large changes in parts.
   *Whole outline* leaves out Private, Journal, Moments, Newer versions and Trash. To work in a hidden list, start there and choose
   *Only in*. Code, links, check-ins and tags with values such as `#sleep:7.5` stay as written
+- Open a page and choose *Find and replace…* in the menu, or select words and press `Ctrl+Shift+F` (`⌘⇧F` on a Mac).
+  It checks titles and notes on that page and in its sublists, including completed bullets. Accents and quotation marks
+  must match exactly. Turn on *Match case* to distinguish `Bus` from `bus`.
+  Use the arrows to choose one occurrence and press *Replace*. Or choose *Review all*, uncheck any titles or notes
+  to leave alone and press *Replace all*. Leave *Replace with* empty to preview removals. *Undo* takes back the batch.
+  Links, tags, code, dates and reminder lines stay as written. A mirror can show a change to its original, but the
+  search does not follow mirrors into other lists. If a change would affect formatting or protected text, the whole
+  title or note is skipped
 - Try `yesterday`, `friday` or `dec 24` in *Go to…* or search to open that day in the journal. Search also shows
   bullets dated that day alongside matching words. Put quotes around a phrase to look for the words alone
 - Paste from web pages and documents: lists stay nested, and links and headings stay. A table stays one,

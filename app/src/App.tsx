@@ -124,6 +124,7 @@ function Main() {
   const page = useStore(ui, (s) => s.page);
   const editCheckIn = useStore(ui, (s) => !!s.checkIn);
   const isClosing = useStore(ui, (s) => !!s.closing);
+  const replacing = useStore(ui, (s) => s.replace);
   const needsHelp = useStore(ui, (s) => s.help);
   const picture = useStore(ui, (s) => s.picture);
   const picksDate = useStore(ui, (s) => !!s.datePicker);
@@ -208,6 +209,7 @@ function Main() {
       {newEvent && <Later load={() => import('./panels/NewEvent.tsx')}>{({ NewEventBox }) => <NewEventBox bullet={newEvent} />}</Later>}
       {addsPage && <Later load={() => import('./panels/AddPage.tsx')}>{({ AddPage }) => <AddPage />}</Later>}
       <NewYear />
+      {replacing && <Later load={() => import('./panels/FindReplace.tsx')}>{({ FindReplace }) => <FindReplace root={root} />}</Later>}
       {needsHelp && <Later load={() => import('./panels/Help.tsx')}>{({ Help }) => <Help />}</Later>}
       <Toast />
     </div>
@@ -281,6 +283,8 @@ function globalKeys() {
           return rows.length && !openBox() ? () => ui.set({ picker: { mode: 'move', ids: rows.map((r) => r.id) } }) : null;
         }
         if (key === 'o' && e.shiftKey) return () => setPreference({ showDone: !ui.get().showDone });
+        if (key === 'f' && e.shiftKey && !e.isComposing && e.keyCode !== 229 && !typing && !openBox() &&
+            ui.get().page === 'outline' && !ui.get().query) return () => ui.set({ replace: true });
         // A second press gives the browser's own find.
         if (key === 'f' && !e.shiftKey && !document.activeElement?.closest('.search')) return () => {
           const field = document.querySelector<HTMLInputElement>('.search input');

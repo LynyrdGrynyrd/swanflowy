@@ -217,6 +217,7 @@ export function Sidebar() {
           return id in PLACES ? place(id as Page, id === 'today' ? overdue.length + today.length : 0) : list(id, id === INBOX ? openIn(outline, INBOX) : 0);
         })}
         <button onClick={() => ui.set({ allLinks: true })}><Link size={17} /><span>Links</span></button>
+        {page === 'outline' && !query && <button onClick={() => ui.set({ replace: true })}><Search size={17} /><span>Find and replace…</span></button>}
         <button onClick={() => ui.set({ addPage: true })}><Plus size={17} /><span>Add a page…</span></button>
         {cursor && outline.get(cursor.id) && !outline.isDeleted(cursor.id) && (
           <button onClick={() => { reveal(cursor.id); focusLater(cursor); }}><Undo2 size={17} /><span>Resume writing</span></button>

@@ -4,17 +4,16 @@ import { ROOT } from '@swanflowy/core';
 import { searchIn, setQuery } from '../address.ts';
 import { outline, sync, useOutlineVersion } from '../data/engine.ts';
 import { undo } from '../outline/actions.ts';
-import { nameOf, pathOf } from '../outline/names.ts';
+import { nameOf } from '../outline/names.ts';
 import { inPieces } from '../pieces.ts';
 import { useStore } from '../store.ts';
 import { toast, ui, usesTouch } from '../ui.ts';
 import { Veil } from '../Veil.tsx';
-import { applyReview, fieldKey, sameFields } from './reviewEdits.ts';
-import { area, isTagName, tagMatches, type TagRow, type TagScan } from './tagMatches.ts';
-import './RenameTag.css';
+import { applyReview, area, fieldKey, sameFields } from './reviewEdits.ts';
+import { isTagName, tagMatches, type TagScan } from './tagMatches.ts';
+import { Change, count } from './Change.tsx';
 
 const close = () => ui.set({ renameTag: false });
-const count = (n: number, word: string) => n + ' ' + word + (n === 1 ? '' : 's');
 const BATCH = 30;
 
 export function RenameTag({ query, root, from }: { query: string; root: string; from: string }) {
@@ -38,7 +37,7 @@ function Dialog({ query, root, local }: { query: string; root: string; local: st
   const name = value.trim();
   const target = name.startsWith('#') ? name : '#' + name;
   return <Veil close={close} form>
-    <div className="dialog rename-tag" role="dialog" aria-label="Rename tag">
+    <div className="dialog edit-review" role="dialog" aria-label="Rename tag">
       <section>
         <h2>Rename {source}</h2>
         <div className="chips" role="group" aria-label="Where to rename">
@@ -120,7 +119,7 @@ function Review({ scope, source, target, choose, excluded, setExcluded }: {
         </div>}
         {scan.rows.slice(0, limit).map((row) => {
           const key = fieldKey(row);
-          return <Change key={key} row={row} changed={changed} checked={!excluded.has(key)} check={(include) => {
+          return <Change key={key} row={row} start={row.start} changed={changed} checked={!excluded.has(key)} check={(include) => {
             const next = new Set(excluded);
             if (include) next.delete(key); else next.add(key);
             setExcluded(next);
@@ -139,30 +138,4 @@ function Review({ scope, source, target, choose, excluded, setExcluded }: {
       </div>
     </footer>
   </>;
-}
-
-/** Keep the first change in view even when the tag is at the end of a long note. */
-function Change({ row, changed, checked, check }: { row: TagRow; changed: boolean; checked: boolean; check: (on: boolean) => void }) {
-  const [expanded, setExpanded] = useState(false);
-  const long = Math.max(row.before.length, row.after.length) > 300;
-  const excerpt = (text: string) => {
-    if (!long || expanded) return text;
-    const first = Math.max(0, row.start - 70);
-    const end = first + 180;
-    return (first ? '…' : '') + text.slice(first, end) + (text.length > end ? '…' : '');
-  };
-  const path = [pathOf(row.id), row.field === 'note' ? nameOf(row.id) + ' · Note' : ''].filter(Boolean).join(' › ');
-  return <div className="change">
-    <label>
-      <input type="checkbox" checked={checked} onChange={(e) => check(e.target.checked)} />
-      <span>
-        {path && <small>{path}</small>}
-        <span>{excerpt(row.before)}</span>
-        {changed && <span className="after">→ {excerpt(row.after)}</span>}
-      </span>
-    </label>
-    {long && <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      {expanded ? 'Show less' : 'Show in full · ' + count(row.count, 'occurrence')}
-    </button>}
-  </div>;
 }
