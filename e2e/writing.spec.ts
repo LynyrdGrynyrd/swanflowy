@@ -244,6 +244,39 @@ test('undo and redo', async ({ app }) => {
   `);
 });
 
+test('undo after deleting the last bullet puts the caret back in it', async ({ app }) => {
+  await write(app, 'Read');
+  await app.keyboard.press('ControlOrMeta+Shift+Backspace');
+  await expect(app.getByRole('button', { name: 'Start writing' })).toBeVisible();
+  await app.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => focusedText(app)).toBe('Read|');
+  await expect(app.locator('.toast').getByRole('button', { name: 'Show' })).toHaveCount(0);
+  await app.keyboard.type(' more');
+  await expectOutline(app, 'Read more');
+});
+
+test('undo and redo of a deletion in another list still offer to show it', async ({ app }) => {
+  await write(app, 'Garden\n  Flowers\nHouse\n  Books');
+  const house = await bullet(app, 'House').locator('.bullet').getAttribute('href');
+  await bullet(app, 'Garden').locator('.bullet').click();
+  await expectOutline(app, 'Flowers');
+  await caretIn(app, 'Flowers');
+  await app.keyboard.press('ControlOrMeta+Shift+Backspace');
+  await expect(app.getByRole('button', { name: 'Start writing' })).toBeVisible();
+  await app.evaluate((to) => { location.hash = to!; }, house);
+  await expectOutline(app, 'Books');
+  const message = app.locator('.toast');
+  await app.keyboard.press('ControlOrMeta+z');
+  await expect(message).toContainText('Undid deletion in Garden');
+  await expectOutline(app, 'Books');
+  await app.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(message).toContainText('Redid deletion in Garden');
+  await expectOutline(app, 'Books');
+  await message.getByRole('button', { name: 'Show' }).click();
+  await expect(app.locator('.title .text')).toHaveText('Garden');
+  await expect(app.getByRole('button', { name: 'Start writing' })).toBeVisible();
+});
+
 test('undo puts the caret back where the typing began, and selects again what was typed over', async ({ app }) => {
   await write(app, 'hello world\nend');
   await caretIn(app, 'hello', 6);
@@ -920,6 +953,7 @@ test('a real copy from a web page keeps its lists and links', async ({ app }) =>
   await expect(bullet(app, 'Sencha').locator('.m-i:not(.syn)')).toHaveText('Sencha');
   // As plain text, with Shift.
   await app.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => focusedText(app)).toBe('|');
   // Playwright does not know that key on a Mac.
   if (isMac) await paste(app, await app.evaluate(() => (globalThis as { copied?: string }).copied!));
   else await app.keyboard.press('ControlOrMeta+Shift+v');

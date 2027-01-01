@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import {
   addColumn, blankCell, bringBack, canMove, cellAt, childKey, create, datesWritten, describeDate, dueIn, hiddenFrom, indent, insertTrees, isBlank, isWithin, moveTo, NOTES, oneLine, orderAfter, outdent, remove, removeColumn, restore, ROOT, shift, swapColumns,
   toggleDone, toList, toText, toTree, unfold, type Draft, type FileRef, type Kind, type Priority, type Row, type TableRow, type TextField, type Tree, type ViewMode,
@@ -468,9 +469,12 @@ function restoreFocus(result: ReturnType<typeof outline.undo>, what: string) {
   if (!result) return;
   const { change } = result;
   const focus = result.focus as FocusTarget | null;
-  const { page, root } = ui.get();
-  if (change && (page !== 'outline' || (change.id !== root && !live.layout.byKey.has(change.id) &&
-      !(focus?.key && live.layout.byKey.get(focus.key)?.cid === change.id)))) {
+  const { page, root, editing } = ui.get();
+  const here = (id: string) => id === root || live.layout.byKey.has(id) || (focus?.key && live.layout.byKey.get(focus.key)?.cid === id);
+  // Undo can bring back the row that held the caret, e.g. the blank replaced by a paste.
+  // Check the new layout before deciding that the edit was on another page.
+  if (page === 'outline' && change && !here(change.id) && (change.kind === 'deleted' || change.kind === 'move')) flushSync(redraw);
+  if (change && (page !== 'outline' || !here(change.id))) {
     const { id, kind } = change;
     const node = outline.get(id);
     if (node) {
@@ -486,7 +490,7 @@ function restoreFocus(result: ReturnType<typeof outline.undo>, what: string) {
   }
   say(what);
   // On a phone, undo from the toolbar should not make the keyboard jump up.
-  if (focus && (ui.get().editing || !matchMedia('(pointer: coarse)').matches)) focusLater(focus);
+  if (focus && (editing || !matchMedia('(pointer: coarse)').matches)) focusLater(focus);
 }
 
 /** Wrap or unwrap the selected text in a formatting mark. */

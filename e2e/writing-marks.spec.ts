@@ -186,6 +186,7 @@ test('paste as plain text leaves marks alone on one line or several', async ({ a
     await expect(text).toHaveText(lines);
     await app.keyboard.press('ControlOrMeta+z');
     await expect(text).toHaveText('');
+    await expect(text).toBeFocused();
   }
   await paste(app, '# One heading');
   await expect(text).toHaveText('One heading');
