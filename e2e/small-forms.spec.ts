@@ -117,7 +117,7 @@ test('a fill-up keeps its car and asks for another if that car goes away', async
   await synced(app);
   const open = async () => {
     await app.keyboard.press('ControlOrMeta+j');
-    await app.getByRole('radio', { name: 'Fill-up' }).click();
+    await app.getByRole('button', { name: 'Fill-up', exact: true }).click();
   };
   const box = app.getByRole('dialog', { name: 'Fill-up' });
   const car = box.getByRole('combobox', { name: 'Car' });

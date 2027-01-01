@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { addTo, CHECK_INS, checkIns, isYesOrNo, newKey, noteOf, remove, type CheckIn, type CheckKind, type Draft, type Goal } from '@swanflowy/core';
 import { outline } from '../data/engine.ts';
 import { undo } from '../outline/actions.ts';
+import { Radio } from '../Radio.tsx';
 import { run } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { toast, ui } from '../ui.ts';
@@ -80,7 +81,7 @@ function Form({ from, old }: { from?: Starter; old?: CheckIn }) {
       {kinds.length > 0 && (
         <div>
           <div className="kinds" role="radiogroup" aria-label="Kind">
-            {kinds.map(({ kind: k, label }) => <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}>{label}</button>)}
+            {kinds.map(({ kind: k, label }) => <Radio key={k} checked={kind === k} onClick={() => setKind(k)}>{label}</Radio>)}
           </div>
           <p>{about}</p>
         </div>

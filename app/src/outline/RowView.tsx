@@ -59,8 +59,10 @@ export function GridParts(props: Parts) {
 function RowParts({ row, count, cell }: Parts & { tree?: number }) {
   const node = useNode(row.cid);
   if (!node) return null;
-  const name = labelOf(row.cid);
   const mirrored = row.id !== row.cid;
+  // Only children shown inside a mirror have its key in front of their own id.
+  const context = mirrored ? ', mirror' : row.key !== row.id ? ', in a mirror' : '';
+  const name = labelOf(row.cid) + context;
   const broken = isBroken(row);
   const state = [
     node.done !== null && 'done', `kind-${node.kind}`, mirrored && 'mirror', broken && 'broken',
@@ -75,7 +77,7 @@ function RowParts({ row, count, cell }: Parts & { tree?: number }) {
         </button>
       )}
       <a className="bullet" href={nodeLink(row.cid)} data-act="open" tabIndex={-1} draggable={false}
-        aria-label={[`Open ${name}`, mirrored && 'mirror', node.starred !== null && 'starred'].filter(Boolean).join(', ')}>
+        aria-label={`Open ${name}${node.starred !== null ? ', starred' : ''}`}>
         <i />
       </a>
       {node.kind === 'todo' && <Check node={node} />}
@@ -84,7 +86,7 @@ function RowParts({ row, count, cell }: Parts & { tree?: number }) {
         {cell?.show && <small className="cell-name" aria-hidden>{cell.name}</small>}
         <Texts row={row} node={node} readOnly={broken} cell={cell?.name} />
         {broken && <p className="hint">The original is in the trash. <button data-act="restore-original">Restore it</button></p>}
-        <Files node={node} />
+        <Files node={node} context={context} />
         {count && node.done === null && <NextStep of={row.cid} />}
       </div>
       {kids > 0 && <span className="count">{kids}</span>}
@@ -124,50 +126,52 @@ function NextStep({ of }: { of: string }) {
   return next && <p className="hint next" data-act="open"><span>Next: {labelOf(next.id)}</span>{due && <span><i> · </i>{describeDate(due.date)}</span>}</p>;
 }
 
-export function Files({ node }: { node: Node }) {
+export function Files({ node, context = '' }: { node: Node; context?: string }) {
   if (!node.files.length) return null;
   return (
     <div className="files">
       {node.files.map((f) => {
         const Shown = showsInline(f) ? Picture : f.type.startsWith('audio/') ? Recording : Attachment;
-        return <Shown key={f.id} file={f} id={node.id} />;
+        return <Shown key={f.id} file={f} id={node.id} context={context} />;
       })}
     </div>
   );
 }
 
-interface OfBullet { file: FileRef; id: string }
+interface OfBullet { file: FileRef; id: string; context: string }
 
-function Remove({ file, id }: OfBullet) {
+function Remove({ file, id, context }: OfBullet) {
   const remove = (e: React.MouseEvent) => {
     const row = rowAt(e.currentTarget);
     // With the keyboard, the focus would go away together with the file.
     if (!run([{ t: 'file-', id, file }], row && !e.detail ? { id: row.id, key: row.key, at: 'end' } : undefined)) return;
     toast(`Removed ${file.name}`, { label: 'Undo', run: () => run([{ t: 'file+', id, file }]) });
   };
-  return <button tabIndex={-1} onClick={remove} aria-label={`Remove ${file.name}`}><X size={14} /></button>;
+  return <button tabIndex={-1} onClick={remove} aria-label={`Remove ${file.name}${context}`}><X size={14} /></button>;
 }
 const open = (file: FileRef) => void openFile(file).catch((e: unknown) => fail(e, 'Could not open the file'));
 
-function Picture({ file, id }: OfBullet) {
+function Picture(props: OfBullet) {
+  const { file } = props;
   const { url, error } = useFileUrl(file);
   const ratio = file.w && file.h ? { aspectRatio: `${file.w} / ${file.h}`, width: Math.min(file.w, (320 * file.w) / file.h) } : { width: 240 };
   return (
     <figure className="picture" style={ratio}>
       {url ? <img src={url} alt={file.name} role="button" aria-label={`Enlarge ${file.name}`} tabIndex={0} draggable={false} onClick={() => ui.set({ picture: file })} /> : <span>{error ?? 'Loading…'}</span>}
-      <Remove file={file} id={id} />
+      <Remove {...props} />
     </figure>
   );
 }
 
 /** Something to listen to. It is only fetched when someone wants to hear it. */
-function Recording({ file, id }: OfBullet) {
+function Recording(props: OfBullet) {
+  const { file } = props;
   const [on, setOn] = useState(false);
   return (
     <span className="attachment">
       {on ? <Player file={file} /> : <button onClick={() => setOn(true)} aria-label={`Play ${file.name}`}><Play size={15} />{file.name}<small>{sizeOf(file.size)}</small></button>}
       {on && <button onClick={() => open(file)} aria-label={`Save ${file.name}`} title="Save"><Download size={15} /></button>}
-      <Remove file={file} id={id} />
+      <Remove {...props} />
     </span>
   );
 }
@@ -179,11 +183,12 @@ function Player({ file }: { file: FileRef }) {
 
 const sizeOf = (n: number) => (n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1000)} KB` : `${(n / 1e6).toFixed(1)} MB`);
 
-function Attachment({ file, id }: OfBullet) {
+function Attachment(props: OfBullet) {
+  const { file } = props;
   return (
     <span className="attachment">
       <button onClick={() => open(file)}><FileIcon size={15} />{file.name}<small>{sizeOf(file.size)}</small></button>
-      <Remove file={file} id={id} />
+      <Remove {...props} />
     </span>
   );
 }

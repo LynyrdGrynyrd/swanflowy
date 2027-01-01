@@ -101,7 +101,11 @@ export function App() {
 }
 
 /** With only a keyboard: from the start of the window to what the page is about. */
-const skipToPage = () => document.querySelector<HTMLElement>('main :is(button, a[href], input, select, summary, [data-field]):not([tabindex="-1"])')?.focus();
+function skipToPage() {
+  const first = document.querySelector<HTMLElement>('main :is(button, a[href], input, select, summary, [data-field]):not([tabindex="-1"])');
+  const start = first?.closest('.outline')?.querySelector<HTMLElement>(':scope > .start');
+  (start ?? first)?.focus();
+}
 
 /** What is on each page. Those with a key begin again at midnight. */
 const PAGES: Record<Page, (day: string) => React.ReactNode> = {
@@ -223,7 +227,9 @@ function WindowTitle() {
   const root = useStore(ui, (s) => s.root);
   useOutlineVersion();
   const page = useStore(ui, (s) => s.page);
-  const title = page === 'outline' && root !== ROOT ? nameOf(root) : PLACES[page].name;
+  const searching = useStore(ui, (s) => s.page === 'outline' && !!s.query.trim());
+  const place = page === 'outline' && root !== ROOT ? nameOf(root) : PLACES[page].name;
+  const title = searching ? (root === ROOT ? 'Search' : `Search in ${place}`) : place;
   useEffect(() => { document.title = title === PLACES.outline.name ? 'Swanflowy' : `${title} – Swanflowy`; }, [title]);
   // The other pages have a heading that can be seen.
   return page === 'outline' ? <h1 className="unseen">{title}</h1> : null;
@@ -262,11 +268,6 @@ function globalKeys() {
     const spot = activeSpot();
     const typing = isTyping(e.target);
     const act = ((): (() => void) | null => {
-      const radio = e.target instanceof HTMLElement && e.target.closest<HTMLElement>('[role=radio]');
-      if (radio && /^arrow/.test(key) && !mod && !e.altKey) return () => {
-        const all = [...radio.closest('[role=radiogroup]')!.querySelectorAll<HTMLElement>('[role=radio]')];
-        all.at((all.indexOf(radio) + (/right|down/.test(key) ? 1 : -1)) % all.length)!.focus();
-      };
       if (mod && !e.altKey) {
         if (key === 'z' && !typing && !openBox()) return e.shiftKey ? redo : undo;
         if (key === 'y' && !typing && !openBox()) return redo;

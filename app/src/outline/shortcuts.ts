@@ -64,7 +64,7 @@ export function attachTextKeys({ root, on, signal }: Area) {
         } else pressEnter(spot);
         return true;
       }
-      if (e.key === 'Tab' && !mod && !e.altKey) {
+      if (e.key === 'Tab' && !mod && !e.altKey && !isTitle(row)) {
         (e.shiftKey ? outdentRows : indentRows)([row]);
         return true;
       }

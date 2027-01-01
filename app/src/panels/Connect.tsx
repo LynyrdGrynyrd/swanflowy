@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { MIN_PASSWORD, type ServerStatus } from '@swanflowy/core';
 import { Api, isNative } from '../data/api.ts';
@@ -7,13 +7,15 @@ import { canPasskey, signInWithBrowser, signWithPasskey } from '../passkey.ts';
 import { useAttempt } from './Part.tsx';
 
 /** A password that can be looked at, because it is only asked for once. */
-export function Secret(props: React.ComponentProps<'input'>) {
+export function Secret({ label, ...props }: { label: string } & React.ComponentProps<'input'>) {
+  const id = useId();
   const [shown, setShown] = useState(false);
   const Icon = shown ? EyeOff : Eye;
   return (
     <span className="secret">
-      <input {...props} type={shown ? 'text' : 'password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-      <button type="button" className="icon" aria-label={shown ? 'Hide what is typed' : 'Show what is typed'} onClick={() => setShown(!shown)}><Icon size={17} /></button>
+      <label htmlFor={id} id={id + '-label'}>{label}</label>
+      <input {...props} id={id} type={shown ? 'text' : 'password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      <button type="button" className="icon" aria-controls={id} aria-describedby={id + '-label'} aria-label={shown ? 'Hide what is typed' : 'Show what is typed'} onClick={() => setShown(!shown)}><Icon size={17} /></button>
     </span>
   );
 }
@@ -65,9 +67,8 @@ export function ConnectForm({ ways = { setUp: true }, onDone }: { ways?: Ways; o
               <label>Setup code<input name="code" autoComplete="off" autoCapitalize="characters" placeholder="ABCD-EFGH-JKLM" required autoFocus /></label>
             </>
           )}
-          {hasPassword && <label>{found.setUp ? 'Password' : `New password (at least ${MIN_PASSWORD} characters)`}
-            <Secret name="password" autoComplete={found.setUp ? 'current-password' : 'new-password'} minLength={found.setUp ? undefined : MIN_PASSWORD} required autoFocus={found.setUp} />
-          </label>}
+          {hasPassword && <Secret label={found.setUp ? 'Password' : `New password (at least ${MIN_PASSWORD} characters)`}
+            name="password" autoComplete={found.setUp ? 'current-password' : 'new-password'} minLength={found.setUp ? undefined : MIN_PASSWORD} required autoFocus={found.setUp} />}
           {!hasPassword && !hasPasskey && <p>This server only allows passkeys, and none of them is for this address. Go to the address where you made one.</p>}
         </>
       )}

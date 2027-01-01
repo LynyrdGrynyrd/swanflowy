@@ -50,7 +50,7 @@ async function fill(page: Page, server: TestServer) {
   await exchange(o, page, server);
 }
 
-/** What axe calls serious or critical, by day and by night, in words that say where it is. */
+/** Invalid roles and what axe calls serious or critical, by day and by night, in words that say where it is. */
 async function check(page: Page, where: string): Promise<string[]> {
   const found = [];
   for (const colorScheme of ['light', 'dark'] as const) {
@@ -61,7 +61,7 @@ async function check(page: Page, where: string): Promise<string[]> {
     const only = colorScheme === 'dark' ? ['color-contrast'] : undefined;
     const violations = await page.evaluate(async (runOnly) => (await (globalThis as unknown as { axe: typeof axe }).axe.run(document, { resultTypes: ['violations'], ...(runOnly && { runOnly }) })).violations, only);
     for (const v of violations) {
-      if (v.impact !== 'serious' && v.impact !== 'critical') continue;
+      if (v.impact !== 'serious' && v.impact !== 'critical' && v.id !== 'aria-allowed-role') continue;
       for (const n of v.nodes) found.push(`${where}, ${colorScheme}: ${v.id}, ${n.target.join(' ')}: ${(n.any[0] ?? n.all[0] ?? n.none[0])?.message ?? v.help}`);
     }
   }
