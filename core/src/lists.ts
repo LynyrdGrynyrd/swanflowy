@@ -1,4 +1,4 @@
-import { insertTrees, orderAfter, ordersAt, restore, type Tree } from './commands.ts';
+import { insertTrees, insideNamed, orderAfter, ordersAt, restore, type Tree } from './commands.ts';
 import { isDay, parseDate } from './dates.ts';
 import { blankNode, isPlan } from './id.ts';
 import { isMoments } from './moments.ts';
@@ -31,6 +31,14 @@ export function isWithin(o: Outline, id: string, pages: readonly string[]): bool
 export const inList = (o: Outline, id: string): readonly string[] => (o.isDeleted(id) ? [] : o.children(id));
 /** How much of it is still open. */
 export const openIn = (o: Outline, id: string) => inList(o, id).filter((k) => o.content(k)?.done === null).length;
+
+/** Where a new card goes on a page, which is one for cards when it has *Bonus received*. The others can have any name. */
+export function cardColumn(o: Outline, page: string): string | undefined {
+  const received = insideNamed(o, page, 'Bonus received');
+  if (!received) return;
+  const columns = o.children(page).map((id) => o.contentId(id));
+  return insideNamed(o, page, 'Working on it') ?? columns[Math.max(0, columns.indexOf(received) - 1)];
+}
 
 /** Pages that can begin again every year. What was there is then in a bullet with the old year. */
 export const YEARLY: readonly string[] = ownLists((l) => l.yearly);

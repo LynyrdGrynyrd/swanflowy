@@ -20,6 +20,7 @@ import { useAfterTyping, useWriting } from './DraftRecovery.tsx';
 import { complete, deadlineLabel, later, listOf } from './pages.tsx';
 import { useSuggestions } from './useSuggestions.ts';
 import { swipe } from './swipe.ts';
+import './dialogs.css';
 
 /** So many at a time. When one is decided, the next one comes. */
 const HANDFUL = 4;

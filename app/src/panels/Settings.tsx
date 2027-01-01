@@ -3,6 +3,7 @@ import { describeMoment, LOOK_UPS, type BackupStatus, type PushStatus, type Serv
 import { version } from '../../package.json';
 import { isNative } from '../data/api.ts';
 import { api, disconnect, disk, localDrafts, outline, sync, usePendingCount } from '../data/engine.ts';
+import { Later } from '../Later.tsx';
 import { phone } from '../phone.ts';
 import { askPermission, minutesAhead, permissionState, remindAhead, tellServer, type Permission } from '../reminders.ts';
 import { useStore } from '../store.ts';
@@ -16,11 +17,12 @@ import { Links } from './Links.tsx';
 import { LookUps } from './LookUps.tsx';
 import { LubeLogger } from './LubeLogger.tsx';
 import { copies } from './OnlyHere.tsx';
-import { Attention, Later, NoAnswer, Part, ServerPart, useAttempt, useDevice, useServer, type OnServer } from './Part.tsx';
+import { Attention, NoAnswer, Part, ServerPart, useAttempt, useDevice, useServer, type OnServer } from './Part.tsx';
 import { SigningIn } from './SigningIn.tsx';
 import { Clipper, Export } from './Transfer.tsx';
 import { VoiceNotes } from './VoiceNotes.tsx';
 import { Weather } from './Weather.tsx';
+import './Settings.css';
 
 export function SettingsPage() {
   const theme = useStore(ui, (s) => s.theme);

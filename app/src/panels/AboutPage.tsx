@@ -3,13 +3,13 @@ import { addDays, cardColumn, dayPlanned, formatDate, GOALS, isCar, isDay, isMom
 import { linkProps } from '../address.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { CheckLine, Questions, Written } from '../journal/CheckLine.tsx';
+import { Later } from '../Later.tsx';
 import { undo } from '../outline/actions.ts';
 import { nameOf } from '../outline/names.ts';
 import { run } from '../screen.ts';
-import { isOff, setOff } from './OneThing.tsx';
 import { openCapture, toast, ui } from '../ui.ts';
+import { isOff, setOff } from './dontAsk.ts';
 import { NewNotebook } from './NewNotebook.tsx';
-import { Later } from './Part.tsx';
 
 /** One of yours and one of the two of you, each with a place to write. Both can be renamed or deleted. */
 export const HEADINGS = ['Mine', 'Ours'];

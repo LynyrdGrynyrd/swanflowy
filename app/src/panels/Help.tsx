@@ -1,6 +1,7 @@
 import { ALT, IN_OUT, MOD, MOVE } from '../keys.ts';
 import { ui, usesTouch } from '../ui.ts';
 import { Veil } from '../Veil.tsx';
+import './dialogs.css';
 
 const KEYS: [string, [string, string][]][] = (() => {
   const [M, A] = [MOD, ALT].map((k) => k.replace('+', ''));

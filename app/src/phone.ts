@@ -3,7 +3,7 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 import { isPages, type Capture } from '@swanflowy/core';
 import { isNative } from './data/api.ts';
 import { connect, disk } from './data/engine.ts';
-import { toBase64Url } from './passkey.ts';
+import type { Asked } from './passkey.ts';
 import { fail, openCapture } from './ui.ts';
 
 /** Something to add: from the home screen, the quick settings, or shared by another app. */
@@ -38,20 +38,6 @@ interface PhonePlugin {
   addListener(event: 'add', fn: (data: Add) => void): Promise<PluginListenerHandle>;
 }
 export const phone = registerPlugin<PhonePlugin>('Phone');
-
-// ---- signing in through the phone's browser, where passkeys work ----------------
-
-/** Kept on disk: Android may close the app while the browser is in front. */
-interface Asked { url: string; state: string; verifier: string }
-
-/** Opens the server's own page for it, which gives us a code; `signedIn` goes on from there. Only we know what goes with that code. */
-export async function signInWithBrowser(url: string) {
-  const random = () => toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
-  const asked: Asked = { url, state: random(), verifier: random() };
-  await disk.setMeta('signing-in', asked);
-  const code_challenge = toBase64Url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(asked.verifier)));
-  location.href = `${url}/api/app/sign-in?${new URLSearchParams({ code_challenge, state: asked.state })}`;
-}
 
 /** Any app can send us an address like this one. It only counts when it answers what we asked last, and once. */
 async function signedIn(link: string) {

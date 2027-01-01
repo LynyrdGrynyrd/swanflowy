@@ -552,6 +552,8 @@ test('Journal, Trends and Settings still open offline on their first visit', asy
   await go(app, '#/journal');
   await expect(heading('Journal')).toBeFocused();
   await press(app, 'Mood');
+  // The calendar and the charts bring their own styles, including on the first visit offline.
+  await expect(app.locator('.calendar .days')).toHaveCSS('display', 'grid');
   await press(app, 'New check-in');
   const editor = app.getByRole('dialog', { name: 'New check-in' });
   await expect(editor).toBeVisible();
@@ -561,10 +563,15 @@ test('Journal, Trends and Settings still open offline on their first visit', asy
   await press(app, 'Trends');
   await expect(heading('Trends')).toBeFocused();
   await expect(app.locator('.trend h2')).toHaveText('Mood');
+  await expect(app.locator('.trend .plots')).toHaveCSS('display', 'grid');
   await go(app, '#/settings');
   await expect(heading('Settings')).toBeFocused();
+  await expect(app.locator('.part > summary').first()).toHaveCSS('flex-wrap', 'wrap');
   await app.getByRole('heading', { name: 'Appearance' }).click();
   await expect(app.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+  await app.keyboard.press('ControlOrMeta+/');
+  await expect(app.getByRole('dialog', { name: 'Keyboard and search help' })).toHaveCSS('display', 'grid');
+  await app.keyboard.press('Escape');
   await go(app, '#/journal');
   await expect(app.getByRole('button', { name: 'Mood: good' })).toHaveAttribute('aria-pressed', 'true');
   await app.context().setOffline(false);

@@ -12,6 +12,7 @@ import { faceOf } from './CheckLine.tsx';
 import { inContrast } from './JournalPage.tsx';
 import { Plot } from './Plot.tsx';
 import { WeatherSource } from './WeatherSource.tsx';
+import './charts.css';
 
 type By = 'week' | 'month';
 

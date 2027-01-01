@@ -31,6 +31,7 @@ export function without(o: Outline, pages: readonly string[]): Outline {
     // What is stored or sent is always the whole outline.
     snapshot: refuse,
     nextRequest: refuse,
+    rememberOriginals: refuse,
     hasPending: refuse,
     pendingReminders: refuse,
     runImport: refuse,

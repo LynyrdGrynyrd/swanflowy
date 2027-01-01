@@ -7,6 +7,7 @@ import { run } from '../screen.ts';
 import { useStore } from '../store.ts';
 import { toast, ui } from '../ui.ts';
 import { useRowOf, Veil } from '../Veil.tsx';
+import './dialogs.css';
 
 export function History() {
   const close = () => ui.set({ history: null });

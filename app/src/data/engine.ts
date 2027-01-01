@@ -238,6 +238,7 @@ async function adoptClosedTabs(when: 'startup' | 'before' | 'after') {
   // Read only after taking ownership. The writer could have closed with one more edit.
   const { entries, needsWrite } = handover(gone, held, await disk.journal(), left());
   outline.importPending(entries);
+  if (when !== 'startup') outline.rememberOriginals(await disk.beforeHandover(outline.cursor, outline.epoch));
   adopt((tab) => gone.has(tab), needsWrite);
   return true;
 }

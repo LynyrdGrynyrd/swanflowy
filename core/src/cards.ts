@@ -1,6 +1,6 @@
-import { insideNamed, moveTo, type Tree } from './commands.ts';
+import { moveTo, type Tree } from './commands.ts';
 import { addDays, dayInWords, formatDate, isDay, nextDue, parseDate, parseWhen } from './dates.ts';
-import { addTo } from './lists.ts';
+import { addTo, cardColumn } from './lists.ts';
 import type { Outline } from './outline.ts';
 import { titleOf } from './text.ts';
 import type { Draft } from './types.ts';
@@ -41,15 +41,7 @@ export function linesFor({ opened, spendBy, amount, hasFee }: Card, now = new Da
   return lines;
 }
 
-/** Where a new card goes on a page, which is one for cards when it has *Bonus received*. The others can have any name. */
-export function cardColumn(o: Outline, page: string): string | undefined {
-  const received = insideNamed(o, page, 'Bonus received');
-  if (!received) return;
-  const columns = o.children(page).map((id) => o.contentId(id));
-  return insideNamed(o, page, 'Working on it') ?? columns[Math.max(0, columns.indexOf(received) - 1)];
-}
-
-/** Adds a card there. One with that name that stands in a column before it moves over, instead of a second one. */
+/** Adds a card in its column. One with that name that stands in a column before it moves over, instead of a second one. */
 export function addCard(o: Outline, page: string, card: Card, now = new Date()): { drafts: Draft[]; column: string; card: string } {
   const column = cardColumn(o, page)!;
   const columns = o.children(page).map((id) => o.contentId(id));

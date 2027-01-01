@@ -5,13 +5,13 @@ import { canMove, isDay, isMadeAlike, isMoments, isPage, layout, moveTo, nodeLin
 import { dayNamed, linkProps, searchIn } from '../address.ts';
 import { useHasContacts } from '../appointments.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
+import { Later } from '../Later.tsx';
 import { inPieces } from '../pieces.ts';
 import { FIXED } from '../places.ts';
 import { caretNow, isApart, linger, live, onDeletedNotes, peekFocus, run, selectedRows, takeFocus, TITLE, titleRow } from '../screen.ts';
 import { AboutHeadings, AboutPage } from '../panels/AboutPage.tsx';
 import { DraftReminder } from '../panels/DraftRecovery.tsx';
 import { KeepSearch } from '../panels/KeepSearch.tsx';
-import { Later } from '../panels/Part.tsx';
 import { useStore } from '../store.ts';
 import { said, say, setPreference, toast, ui, UNSELECTED } from '../ui.ts';
 import { isCovered } from '../Veil.tsx';
@@ -293,7 +293,7 @@ export function OutlineView() {
       )}
       {!query && YEARLY.includes(root) && <AboutHeadings id={root} />}
       {!query && nothing && root === NOTES && <Hints />}
-      {!query && isDay(root) && <Later quiet load={() => import('../panels/pages.tsx')}>{({ OnThisDay }) => <OnThisDay key={root} day={root} />}</Later>}
+      {!query && isDay(root) && <Later quiet load={() => import('../panels/Lists.tsx')}>{({ OnThisDay }) => <OnThisDay key={root} day={root} />}</Later>}
       {!query && root !== ROOT && <LinkedFrom key={root} id={root} />}
     </>
   );
