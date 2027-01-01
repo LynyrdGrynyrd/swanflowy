@@ -34,9 +34,9 @@ export function Plot({ values, ticks, form, isTime = false, goal, isFaces = fals
   const n = values.length;
   const path = values.map((v, i) => (v === null ? '' : `${values[i - 1] == null ? 'M' : 'L'}${i + 0.5} ${100 - height(v)}`)).join('');
   return (
-    <figure className="plot" role="img" aria-label={values.flatMap((v, i) => (v === null ? [] : [say(i)])).join('; ')}>
+    <figure className="plot">
       <figcaption>{say(here)}</figcaption>
-      <div className={form} onPointerLeave={() => point(null)}>
+      <div className={form} role="img" aria-label={values.flatMap((v, i) => (v === null ? [] : [say(i)])).join('; ')} onPointerLeave={() => point(null)}>
         {lines.map((v, i) => <i key={v} className={goal && i === 0 ? 'line aim' : 'line'} style={{ bottom: `${height(v)}%` }}><small>{tick(v)}</small></i>)}
         {form === 'dots' && isTime && <svg viewBox={`0 0 ${n} 100`} preserveAspectRatio="none"><path d={path} vectorEffect="non-scaling-stroke" /></svg>}
         {values.map((v, i) => (
@@ -50,7 +50,7 @@ export function Plot({ values, ticks, form, isTime = false, goal, isFaces = fals
           </span>
         ))}
       </div>
-      <div className="ticks">{ticks.map((t, i) => <small key={i}>{t}</small>)}</div>
+      <div className="ticks" aria-hidden="true">{ticks.map((t, i) => <small key={i}>{t}</small>)}</div>
     </figure>
   );
 }

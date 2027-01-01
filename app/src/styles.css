@@ -552,7 +552,7 @@ kbd { font: inherit; }
   .toolbar:not(.edit) button:nth-last-child(2) { box-shadow: -1px 0 var(--line); }
   .toolbar button.slide { display: none; }
   @media (max-width: 579px) {
-    .toolbar.edit { scroll-padding-right: 176px; }
+    .toolbar.edit button:nth-last-child(n+5) { scroll-margin-right: 176px; }
     .toolbar button.slide { display: grid; position: sticky; right: 132px; background: var(--panel); color: var(--accent); box-shadow: -1px 0 var(--line); }
     .toolbar.edit button:nth-last-child(3) { box-shadow: none; }
   }

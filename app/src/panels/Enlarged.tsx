@@ -11,10 +11,10 @@ export function Enlarged({ file }: { file: FileRef }) {
   const close = () => ui.set({ picture: null });
   return (
     <Veil close={close}>
-      <figure className="enlarged" ref={pinch} role="dialog" aria-label={file.name} onClick={close}>
+      <div className="enlarged" ref={pinch} role="dialog" aria-label={file.name} onClick={close}>
         {url ? <img src={url} alt={file.name} /> : <span>{error ?? 'Loading…'}</span>}
         <button aria-label="Close" autoFocus><X size={20} /></button>
-      </figure>
+      </div>
     </Veil>
   );
 }

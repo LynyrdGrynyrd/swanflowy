@@ -200,7 +200,8 @@ export function Sidebar() {
     const { icon: Icon } = FIXED[id]!;
     return link(nodeLink(id), page === 'outline' && root === id && !kept, <Icon size={17} />, nameOf(id), count);
   };
-  const destinations = (
+  const pane = (
+    <aside ref={menu} className={sidebar ? 'open' : ''} inert={!sidebar} role={isOver ? 'presentation' : undefined} aria-label={isOver ? undefined : 'Menu'}>
       <div className="destinations" role={isOver ? 'dialog' : undefined} aria-label={isOver ? 'Menu' : undefined} aria-modal={isOver || undefined} tabIndex={isOver ? -1 : undefined}>
         {visible.map((id) => {
           if (id === 'starred') return (
@@ -227,13 +228,12 @@ export function Sidebar() {
           {!usesTouch() && <button onClick={() => ui.set({ help: true })}><Keyboard size={17} /><span>Keyboard and search</span></button>}
         </div>
       </div>
+    </aside>
   );
   return (
     <>
       {isOver && <BehindMenu menu={menu} />}
-      <aside ref={menu} className={sidebar ? 'open' : ''} inert={!sidebar} role={isOver ? 'presentation' : undefined} aria-label={isOver ? undefined : 'Menu'}>
-        {destinations}
-      </aside>
+      {pane}
       {reorder && <Later load={() => import('./MenuOrder.tsx')}>{({ MenuOrder }) =>
         <MenuOrder order={order} visible={visible} defaults={DEFAULT_MENU} change={change} />}</Later>}
     </>
