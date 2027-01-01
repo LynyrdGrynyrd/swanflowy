@@ -819,6 +819,8 @@ withRoutes('signing out keeps the last words of a tab that nobody heard of', asy
   await app.getByRole('button', { name: 'Sign out here' }).click();
   await app.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(app.getByRole('alert')).toContainText('kept the copy in this browser');
+  // The account is signed out. Reloading before this form arrives can cancel its script in Firefox.
+  await expect(app.getByLabel('Password', { exact: true })).toBeVisible();
   await app.reload();
   await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await expectOutline(app, 'Known\nWaiting');

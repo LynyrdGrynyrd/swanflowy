@@ -295,20 +295,21 @@ export async function processorTime(page: Page, ...acts: (() => Promise<unknown>
   return (after - before) / acts.length;
 }
 
-/** A read that goes on holds up all writes to the device, as a slow disk does, until `sessionStorage.release` is set or the page is gone. */
-export const holdWrites = (page: Page) => page.evaluate(() => new Promise<void>((resolve, reject) => {
+/** A long read holds up writes to the chosen store, as a slow disk does, until `sessionStorage.release` is set or the page is gone. */
+export const holdWrites = (page: Page, store: 'ops' | 'meta' = 'ops') => page.evaluate((store) => new Promise<void>((resolve, reject) => {
+  delete sessionStorage.release;
   const open = indexedDB.open('swanflowy');
   open.onerror = () => reject(open.error);
   open.onsuccess = () => {
-    const ops = open.result.transaction('ops').objectStore('ops');
+    const held = open.result.transaction(store).objectStore(store);
     const hold = () => {
-      if (!sessionStorage.release) ops.get('unused').onsuccess = hold;
+      if (!sessionStorage.release) held.get('unused').onsuccess = hold;
       else open.result.close();
     };
     hold();
     resolve();
   };
-}));
+}), store);
 
 /** Opens a part of the settings. */
 export async function part(page: Page, title: string) {
