@@ -293,7 +293,7 @@ export function OutlineView() {
       )}
       {!query && YEARLY.includes(root) && <AboutHeadings id={root} />}
       {!query && nothing && root === NOTES && <Hints />}
-      {!query && isDay(root) && <Later quiet load={() => import('../panels/pages.tsx')}>{({ OnThisDay }) => <OnThisDay key={root} day={root} />}</Later>}
+      {!query && isDay(root) && <Later quiet load={() => import('../panels/Lists.tsx')}>{({ OnThisDay }) => <OnThisDay key={root} day={root} />}</Later>}
       {!query && root !== ROOT && <LinkedFrom key={root} id={root} />}
     </>
   );

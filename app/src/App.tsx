@@ -107,8 +107,8 @@ const skipToPage = () => document.querySelector<HTMLElement>('main :is(button, a
 const PAGES: Record<Page, (day: string) => React.ReactNode> = {
   outline: (day) => <OutlineView key={day} />,
   today: (day) => <Later key="today" load={() => import('./panels/pages.tsx')}>{({ Today }) => <Today key={day} />}</Later>,
-  upcoming: (day) => <Later key="upcoming" load={() => import('./panels/pages.tsx')}>{({ Upcoming }) => <Upcoming key={day} />}</Later>,
-  ideas: (day) => <Later key="ideas" load={() => import('./panels/pages.tsx')}>{({ Ideas }) => <Ideas key={day} />}</Later>,
+  upcoming: (day) => <Later key="upcoming" load={() => import('./panels/Lists.tsx')}>{({ Upcoming }) => <Upcoming key={day} />}</Later>,
+  ideas: (day) => <Later key="ideas" load={() => import('./panels/Lists.tsx')}>{({ Ideas }) => <Ideas key={day} />}</Later>,
   // Later keeps the loaded module. Give each page its own instance when going straight from one to the next.
   journal: (day) => <Later key="journal" load={() => import('./journal/JournalPage.tsx')}>{({ JournalPage }) => <JournalPage key={day} />}</Later>,
   trends: (day) => <Later key="trends" load={() => import('./journal/Trends.tsx')}>{({ Trends }) => <Trends key={day} />}</Later>,

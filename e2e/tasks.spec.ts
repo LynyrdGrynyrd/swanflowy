@@ -675,12 +675,16 @@ test('an idea opens as its own page, and leads back to all of them', async ({ ap
   await app.getByRole('radio', { name: 'Idea' }).click();
   await app.keyboard.type('Learn to sail');
   await app.keyboard.press('Enter');
+  await synced(app);
+  await app.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await app.context().setOffline(true);
   await side(app, 'Ideas').click();
   await app.locator('.entry .what').click();
   await expect(app.locator('.title .text')).toHaveText('Learn to sail');
   await app.locator('.trail').getByRole('link', { name: 'Ideas' }).click();
   await expect(app).toHaveURL(/#\/ideas$/);
   await expect(app.locator('.entry')).toHaveCount(1);
+  await app.context().setOffline(false);
 });
 
 test('repeating: typed, chosen, completed and undone', async ({ app }) => {
