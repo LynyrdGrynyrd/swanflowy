@@ -19,6 +19,9 @@
 .part a { color: var(--accent); font-weight: 550; }
 .part > .banner { margin: 12px 0; max-width: none; }
 .part form details { margin: 0; }
+.google-actions button, .stack .google-file { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.stack:has(.google-file) { max-width: none; }
+.stack:has(.google-file) label { max-width: 380px; }
 .settings .versions { margin: 28px 0 0; }
 .copy { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; margin-bottom: 10px; }
 .copy small { grid-column: 1 / -1; color: var(--soft); }

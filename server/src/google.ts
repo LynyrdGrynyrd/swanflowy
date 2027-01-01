@@ -150,7 +150,7 @@ export class Google {
   async #finish({ id, secret, back, verifier, turn }: Begun, code: string | null): Promise<Known & { may: GoogleMay[] }> {
     const check = () => { if (this.#turn !== turn) throw new HttpError(409, 'The connection was changed meanwhile. Start again in the settings.'); };
     check();
-    if (!code) throw new HttpError(400, 'Google was not allowed to share anything, so nothing has changed.');
+    if (!code) throw new HttpError(400, 'Google was not allowed to share anything, so nothing has changed. To retry, open Google in Settings and choose Sign in again.');
     const { refresh_token: key, scope } = await this.#askForKey({ id, secret }, { grant_type: 'authorization_code', code, redirect_uri: back, code_verifier: verifier }, 'That took too long. Start again in the settings');
     // What is asked for can be unticked there, and then that part is off.
     const given = textOf(scope).split(' ');
