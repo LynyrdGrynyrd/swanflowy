@@ -6,13 +6,18 @@ export function useSuggestions(field: RefObject<HTMLInputElement | HTMLTextAreaE
     const el = field.current!;
     const off = new AbortController();
     const { signal } = off;
-    const first = el.value;
     let composing = false;
     el.addEventListener('compositionstart', () => { composing = true; }, { signal });
     el.addEventListener('compositionend', () => { composing = false; }, { signal });
-    void import('./boxSuggestions.ts').then(({ attach }) => {
-      if (!signal.aborted) attach(el, id, signal, () => composing, first !== el.value);
-    }, () => {});
+    const load = () => {
+      const first = el.value;
+      void import('./boxSuggestions.ts').then(({ attach }) => {
+        if (!signal.aborted) attach(el, id, signal, () => composing, first !== el.value);
+      }, () => {});
+    };
+    // Search is on every page. Leave this out of the first load.
+    if (el.type === 'search') el.addEventListener('focus', load, { once: true, signal });
+    else load();
     return () => off.abort();
   }, [id]);
 }

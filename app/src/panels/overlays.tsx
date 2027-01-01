@@ -67,7 +67,8 @@ export function SuggestList() {
     </div>
   );
   // Screen readers stay inside the open dialog.
-  return box ? createPortal(list, box.closest('[role=dialog]')!) : list;
+  const dialog = box?.closest('[role=dialog]');
+  return dialog ? createPortal(list, dialog) : list;
 }
 
 export function ContextMenu() {

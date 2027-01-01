@@ -143,6 +143,7 @@ export function applyTheme() {
 /** Where the menu lies over the page. What is done to it there says nothing about a wide window. */
 export const NARROW = matchMedia('(max-width: 900px)');
 export const isNarrow = () => NARROW.matches;
+export const usesTouch = () => isNative || matchMedia('(pointer: coarse)').matches;
 
 export function setPreference(patch: Partial<Pick<UiState, 'showDone' | 'theme' | 'sidebar'>>) {
   ui.set(patch);

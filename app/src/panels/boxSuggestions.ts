@@ -7,6 +7,7 @@ import { suggest, type Suggestion } from '../screen.ts';
 
 /** The same list as in a bullet, but a choice here can only write into the field. */
 export function attach(el: HTMLInputElement | HTMLTextAreaElement, id: string | undefined, signal: AbortSignal, composing: () => boolean, changed: boolean) {
+  const search = el.type === 'search';
   let waiting: (() => void) | undefined;
   let current: (() => boolean) | undefined;
   const ours = () => suggest.get().box === el;
@@ -42,7 +43,7 @@ export function attach(el: HTMLInputElement | HTMLTextAreaElement, id: string | 
       const { left, top, bottom } = el.getBoundingClientRect();
       suggest.set({ box: el, items: choices, index: complete ? -1 : 0, chosen: false, x: left, y: bottom, top });
     };
-    const page = before.match(LINK_TRIGGER);
+    const page = !search && before.match(LINK_TRIGGER);
     const mention = before.match(AT_TRIGGER);
     // A date can span several words, including the beginning of a new tag.
     const tag = before.match(TAG_TRIGGER)?.[1] ?? (mention && '@' + mention[1]);
@@ -53,7 +54,7 @@ export function attach(el: HTMLInputElement | HTMLTextAreaElement, id: string | 
     } else if (tag) {
       const from = at - tag.length;
       const typed = tag.slice(1);
-      if (tag.startsWith('@')) {
+      if (!search && tag.startsWith('@')) {
         const now = new Date();
         for (const word of typed ? [typed] : ['today', 'tomorrow', 'next week']) {
           const due = parseDue(word, now);
