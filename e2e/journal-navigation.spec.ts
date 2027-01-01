@@ -185,3 +185,18 @@ test('a phone can write about an appointment in the journal without losing a dra
   await phone.keyboard.press('ControlOrMeta+j');
   await expect(field).toHaveValue('Keep this');
 });
+
+test('opening a date on the journal calendar leaves its deleted entry in Trash', async ({ app, server }) => {
+  const other = new Outline();
+  other.run(addTo(other, day(-1), fromText('At the station')).drafts);
+  other.run(addTo(other, day(), fromText('Morning train')).drafts);
+  other.run(remove(other, [day()]));
+  await exchange(other, app, server);
+  await go(app, 'journal');
+  await app.locator(`[data-day="${day()}"]`).click();
+  await expect(app.locator('.title .text')).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Restore day' })).toBeVisible();
+  await synced(app);
+  await exchange(other, app, server);
+  expect(other.isDeleted(day())).toBe(true);
+});

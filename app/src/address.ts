@@ -150,13 +150,6 @@ export function dayNamed(text: string) {
   return day && isDay(day) ? day : null;
 }
 
-/** Opens a day of the journal, also one that has nothing yet. */
-export function openDay(day: string) {
-  // It may be in the trash.
-  if (outline.get(day)) outline.run(openList(outline, day), { undo: false });
-  go(nodeLink(day));
-}
-
 /** Opens the plan of a day. From then on there is one, and that is nothing to undo. */
 export function openPlan(day: string) {
   outline.run(makePlan(outline, day), { undo: false });

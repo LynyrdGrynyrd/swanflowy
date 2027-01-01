@@ -186,6 +186,7 @@ line directly to keep them. Priorities on *Private* and *Newer versions* are nev
 
 Choose *Day before* or *Day after* on a journal day. The foot of the page shows dated items. Expand *Done*
 to see what you finished on that day. A repeating to-do remembers only its most recent completion.
+If you open a day you deleted, you’ll see a preview. Choose *Restore day* to write there again. You can undo the restore.
 
 An undated to-do you write on today's journal page appears on *Today*. It gets no date in your writing and
 won't be overdue tomorrow. It will still be under *Without a date* in *To-dos*.
