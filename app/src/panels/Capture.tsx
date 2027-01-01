@@ -43,7 +43,7 @@ function Box({ request }: { request: CaptureRequest }) {
   const waiting = useStore(ui, (s) => s.shares.length);
   const field = useRef<HTMLTextAreaElement>(null);
   const { value: { as: chosen, text, keep, today }, to: destination, update, forget, note: recovery, description, notice } = useWriting(captureKey(opened),
-    { as: request.as, text: request.text ?? '', keep: [], today: request.today === true, to: request.to },
+    { as: request.as, text: request.appointment ?? request.text ?? '', keep: [], today: request.today === true, to: request.to },
     () => field.current?.focus(), {
       external, files: files.length > 0, waiting: waiting > 0, moved: request === opened ? undefined : request,
       onDiscard: () => { voice.cancel(); voice.forget(); setFiles([]); setFileProblem(''); },

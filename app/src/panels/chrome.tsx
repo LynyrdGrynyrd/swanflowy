@@ -3,7 +3,7 @@ import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, CalendarDays, CloudAlert, CloudCheck, CloudOff, Heart, IndentDecrease, IndentIncrease, Keyboard, Menu, MoreVertical, NotebookText,
   Paperclip, Plus, RefreshCw, Search, Smartphone, SquareCheck, Star, StickyNote, Undo2, X,
 } from 'lucide-react';
-import { agenda, INBOX, isDay, MOMENTS, nodeLink, NOTES, openIn, ROOT, searchLink, searchOf } from '@swanflowy/core';
+import { agenda, INBOX, isDay, MOMENTS, nodeLink, NOTES, openIn, ROOT, searchLink, searchOf, withJournal } from '@swanflowy/core';
 import { comesFrom, endSearch, linkProps, linkTo, reveal, setQuery } from '../address.ts';
 import { isNative } from '../data/api.ts';
 import { outline, sync, syncNow, useOutlineVersion, usePendingCount, type SyncState } from '../data/engine.ts';
@@ -183,7 +183,8 @@ export function Sidebar() {
   const has = (id: string) => outline.children(ROOT).includes(id);
   const people = has(MOMENTS) ? outline.children(MOMENTS) : [];
   const visible = order.filter((id) => id === 'starred' ? starred.length : id === MOMENTS ? people.length : !ADDED.includes(id) || has(id));
-  const { overdue, today } = agenda(outline, new Date(), marked);
+  const now = new Date();
+  const { overdue, today } = withJournal(outline, agenda(outline, now, marked), now);
   const link = (to: string, on: boolean, icon: React.ReactNode, text: string, count = 0) => (
     <a key={to} {...linkProps(to)} aria-current={on ? 'page' : undefined}>{icon}<span>{text}</span>{count > 0 && <small>{count}</small>}</a>
   );

@@ -2,7 +2,7 @@ import { memo, useEffect, useState } from 'react';
 import { CalendarDays, ExternalLink, Lightbulb, Plus, Repeat, StickyNote } from 'lucide-react';
 import {
   addressesIn, agenda, agendaOfDates, appointmentsOn, blocksOn, dateInside, DAY, dayOf, deadlineIn, deadlineInWords, describeDate, describeRepeat, describeTime, dueIn, finishedToday, formatDate, IDEAS, ideas, ideaToRevisit, INBOX, moveTo,
-  nearDeadlines, openList, plainText, postpone, schedule, setDone, tagsIn, titleOf, withAppointments, withDeadline, workDate, type Node, type Task,
+  nearDeadlines, openList, parseDate, plainText, postpone, schedule, setDone, tagsIn, titleOf, withAppointments, withDeadline, withJournal, workDate, type Node, type Task,
 } from '@swanflowy/core';
 import { openBullet, openSettings, reveal } from '../address.ts';
 import { useAppointments } from '../appointments.ts';
@@ -16,7 +16,7 @@ import { labelOf, nameOf, pathOf } from '../outline/names.ts';
 import { CheckMark } from '../outline/RowView.tsx';
 import { AboutToday } from '../journal/CheckLine.tsx';
 import { askPermission, declineReminders, permissionState, reminderProblem } from '../reminders.ts';
-import { rowOf, run } from '../screen.ts';
+import { rowOf, run, titleRow } from '../screen.ts';
 import { openCapture, toast, ui } from '../ui.ts';
 import { AppointmentList, AppointmentsToday } from './Appointments.tsx';
 import { OneThing } from './OneThing.tsx';
@@ -104,7 +104,8 @@ function RemindersOff() {
 
 export function Today() {
   useOutlineVersion();
-  const dated = agendaOfDates(outline);
+  const now = new Date();
+  const dated = withJournal(outline, agendaOfDates(outline, now), now);
   const { overdue, today } = dated;
   const deadlines = nearDeadlines(outline, dated);
   const finished = finishedToday(outline);
@@ -152,12 +153,55 @@ export function Today() {
   );
 }
 
+/** A day needs no journal entry before it can show its dates. Repeating
+ * to-dos remember only their latest completion and cannot be reopened here. */
+export const OnThisDay = memo(function OnThisDay({ day }: { day: string }) {
+  const [{ dated, finished }, show] = useState<{ dated: Task[]; finished: Node[] }>({ dated: [], finished: [] });
+  useEffect(() => {
+    // Completions can be anywhere. Never scan the whole outline on each keystroke.
+    const date = parseDate(day);
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => show({ dated: agendaOfDates(outline, date).today, finished: finishedToday(outline, date) }), 250);
+    };
+    const stop = outline.subscribe(refresh);
+    refresh();
+    return () => { stop(); clearTimeout(timer); };
+  }, [day]);
+  if (!dated.length && !finished.length) return null;
+  const item = (node: Node, time?: string) => {
+    const title = labelOf(node.id);
+    const done = time === undefined;
+    // Another tab may have completed or deleted it while the list waits to refresh.
+    const current = () => outline.get(node.id) === node && !outline.isDeleted(node.id);
+    return (
+      <div key={node.id} className={done ? 'entry done' : 'entry'}>
+        {!done && node.kind === 'todo' && (
+          <button className="check" role="checkbox" aria-checked={false} aria-label={`Complete ${title}`} onClick={() => current() && toggleDoneRows([titleRow(node.id)])}><CheckMark /></button>
+        )}
+        <button className="what" onClick={() => current() && reveal(node.id)}>
+          <span>{title}</span><small>{pathOf(node.id) || nameOf(node.parent)}</small>
+        </button>
+        {time && <time>{time}</time>}
+      </div>
+    );
+  };
+  return (
+    <section className="day-tasks" aria-label="On this day">
+      {!!dated.length && <h2>On this day</h2>}
+      {dated.map((t) => item(t.node, timeOf(t)))}
+      {!!finished.length && <Fold title={`Done (${finished.length})`}>{() => finished.map((n) => item(n))}</Fold>}
+    </section>
+  );
+});
+
 // Keep the old address. Unlike Today, this page names every source, including Inbox.
 export function Upcoming() {
   useOutlineVersion();
   const now = new Date();
   const day = formatDate(now);
-  const { overdue, today, later, undated } = agenda(outline, now);
+  const { overdue, today, later, undated } = withJournal(outline, agenda(outline, now), now);
   const appointments = useAppointments()?.appointments ?? [];
   const shown = appointmentsOn(appointments, day);
   const days = withAppointments(later, appointments, now);

@@ -752,6 +752,8 @@ kbd { font: inherit; }
 .earlier:hover { color: var(--ink); }
 .earlier:not(:has(+ .appointments)) { margin-bottom: 12px; }
 .appointments li { display: flex; align-items: baseline; gap: 12px; padding: 5px 0; }
+.appointments li > button { flex: 1; display: flex; align-items: baseline; gap: 12px; min-width: 0; padding-block: 5px; margin-block: -5px; text-align: left; }
+.appointments li > button:hover span { text-decoration: underline; text-underline-offset: 3px; }
 .appointments li.planned { display: block; }
 .appointments .planned a.block { width: fit-content; padding-block: 9px; }
 .appointments .planned .entry { border: 0; }
@@ -788,6 +790,13 @@ kbd { font: inherit; }
 .about:has(+ .jot) { margin-bottom: 0; }
 .about + .jot { margin-bottom: 26px; }
 .check-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 10px; }
+.day-links { display: flex; flex-wrap: wrap; gap: 0 24px; font-size: 14px; color: var(--soft); }
+.day-links a { padding-block: 7px; }
+.day-links a:hover { text-decoration: underline; }
+.day-tasks { margin-top: 30px; }
+.day-tasks h2 { font-size: 1.05rem; margin-bottom: 6px; }
+.day-tasks time { font-size: 14px; color: var(--soft); }
+.quiet :is(.day-links, .day-tasks) { display: none; }
 .title .check-line { margin: 10px 0 0; }
 .faces { display: flex; margin: 0 4px 0 -7px; }
 .faces button { display: grid; place-items: center; min-width: 46px; padding: 5px 3px 4px; border-radius: 12px; color: var(--soft); transition: background 0.12s, color 0.12s, scale 0.12s; }
@@ -1054,6 +1063,7 @@ main.welcome { min-height: 100dvh; padding: calc(16vh + env(safe-area-inset-top)
   .planning a { min-width: 44px; padding-block: 11px; }
   .appointments a.block { margin-block: -10px; padding-block: 10px; }
   .appointments li:has(.block) { padding-block: 10px; }
+  .appointments li > button, .day-links a { min-height: 44px; padding-block: 10px; }
   .pill, .pill button { min-width: 44px; min-height: 44px; justify-content: center; }
   /* Words that are buttons: there is room around them. */
   :is(.hint, .page header) button:not(.icon) { position: relative; }

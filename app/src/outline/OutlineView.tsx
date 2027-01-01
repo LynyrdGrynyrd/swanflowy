@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { CalendarDays, IndentIncrease, MoreVertical, Paperclip, Plus, SquareCheck } from 'lucide-react';
-import { canMove, isMoments, isPage, layout, linkMention, mentioning, moveTo, nodeLink, NOTES, openList, OWN, parseQuery, respelling, ROOT, searching, titleOf, YEARLY, type Node, type Query, type Row, type SearchResult, type Steps } from '@swanflowy/core';
+import { canMove, isDay, isMoments, isPage, layout, linkMention, mentioning, moveTo, nodeLink, NOTES, openList, OWN, parseQuery, respelling, ROOT, searching, titleOf, YEARLY, type Node, type Query, type Row, type SearchResult, type Steps } from '@swanflowy/core';
 import { dayNamed, linkProps, reveal, searchIn } from '../address.ts';
 import { useHasContacts } from '../appointments.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
@@ -283,6 +283,7 @@ export function OutlineView() {
       )}
       {!query && YEARLY.includes(root) && <AboutHeadings id={root} />}
       {!query && nothing && root === NOTES && <Hints />}
+      {!query && isDay(root) && <Later quiet load={() => import('../panels/pages.tsx')}>{({ OnThisDay }) => <OnThisDay key={root} day={root} />}</Later>}
       {!query && root !== ROOT && <LinkedFrom key={root} id={root} />}
     </>
   );

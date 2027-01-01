@@ -1,5 +1,6 @@
 import { CreditCard, Fuel, PenLine } from 'lucide-react';
-import { cardColumn, dayPlanned, formatDate, GOALS, isCar, isDay, isMoments, NOTES, thisWeekIn } from '@swanflowy/core';
+import { addDays, cardColumn, dayPlanned, formatDate, GOALS, isCar, isDay, isMoments, nodeLink, NOTES, parseDate, thisWeekIn } from '@swanflowy/core';
+import { linkProps } from '../address.ts';
 import { outline, useOutlineVersion } from '../data/engine.ts';
 import { CheckLine, Questions } from '../journal/CheckLine.tsx';
 import { nameOf } from '../outline/names.ts';
@@ -20,8 +21,18 @@ export function AboutHeadings({ id }: { id: string }) {
 
 /** Below the title of an opened bullet, when that is more than a list: a day, its plan, the goals, the notes, a car, a page for plans or for cards, or moments with someone. */
 export function AboutPage({ id }: { id: string }) {
-  // On a day that is still to come there is nothing to check in.
-  if (isDay(id)) return id <= formatDate(new Date()) && <><CheckLine day={id} /><Questions day={id} /></>;
+  if (isDay(id)) {
+    const day = parseDate(id);
+    return (
+      <>
+        <div className="day-links">
+          <a {...linkProps(nodeLink(formatDate(addDays(day, -1))))}>Day before</a>
+          <a {...linkProps(nodeLink(formatDate(addDays(day, 1))))}>Day after</a>
+        </div>
+        {id <= formatDate(new Date()) && <><CheckLine day={id} /><Questions day={id} /></>}
+      </>
+    );
+  }
   const planned = dayPlanned(id);
   if (planned) return <Later key="day" load={() => import('./Planning.tsx')}>{({ AroundPlan }) => <AroundPlan day={planned} />}</Later>;
   if (id === GOALS) return <Later key="goals" load={() => import('../journal/Tracked.tsx')}>{({ Tracked }) => <Tracked />}</Later>;

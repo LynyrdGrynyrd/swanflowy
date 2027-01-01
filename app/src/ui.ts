@@ -23,6 +23,8 @@ export interface CaptureRequest {
   /** To-dos without a date of their own are for today. */
   today?: boolean;
   text?: string;
+  /** A journal entry begun from the calendar. Edits still belong to this device. */
+  appointment?: string;
   files?: File[];
   unreadable?: number;
   /** The question of the journal that this answers. */
