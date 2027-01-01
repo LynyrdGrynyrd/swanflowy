@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { journal, Outline, SYNC_VERSION, type Pending, type SyncResponse } from '@swanflowy/core';
-import { forgetRecent } from '../recent.ts';
+import { forgetRecent, recentKey } from '../recent.ts';
 import { createStore } from '../store.ts';
 import { Api, ApiError, deviceName, isNative, messageOf } from './api.ts';
 import { Disk } from './disk.ts';
@@ -130,17 +130,18 @@ export async function openEngine(onEdit: () => void): Promise<void> {
     onEdit();
     schedule();
   };
+  const signedOut = () => {
+    forgetRecent(true);
+    localDrafts.leave();
+    disk.stop();
+    setTimeout(() => location.reload(), 500);
+  };
   if (channel) {
     channel.onmessage = async ({ data }: MessageEvent<TabMessage>) => {
       fromDisk = false;
       // It can be about the edits that are being read right now.
       await loaded;
-      if ('signedOut' in data) {
-        forgetRecent(true);
-        localDrafts.leave();
-        disk.stop();
-        return void setTimeout(() => location.reload(), 500);
-      }
+      if ('signedOut' in data) return signedOut();
       if ('ask' in data) {
         // After a tab was asleep, the answer comes too late.
         outline.closePending();
@@ -154,6 +155,10 @@ export async function openEngine(onEdit: () => void): Promise<void> {
       // With nothing in it, it says that another tab waits for this one.
       if (data.confirmed.length || !data.ops.length) schedule();
     };
+  } else {
+    addEventListener('storage', ({ key, oldValue, newValue }) => {
+      if (key === recentKey && oldValue === '[]' && newValue === null) signedOut();
+    });
   }
 
   await loaded;
@@ -427,7 +432,12 @@ export async function disconnect(): Promise<void> {
     localDrafts.leave();
     disk.stop();
     // Other tabs show the same outline; let them stop writing before everything is removed.
-    channel?.postMessage({ signedOut: true } satisfies TabMessage);
+    if (channel) channel.postMessage({ signedOut: true } satisfies TabMessage);
+    else {
+      // Only this removal means sign-out, even when there were no recent places.
+      try { localStorage.setItem(recentKey, '[]'); } catch { /* Storage may be unavailable. */ }
+      forgetRecent(true);
+    }
     await new Promise((done) => setTimeout(done, 100));
     await disk.wipe();
     forgetRecent(true);
