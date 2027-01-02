@@ -159,6 +159,9 @@ test('opening a different car asks which one the unfinished fill-up belongs to',
   await app.goBack();
   await expect(box).toHaveCount(0);
   await app.setViewportSize({ width: 320, height: 640 });
+  const menu = app.getByRole('button', { name: 'Menu', exact: true });
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await menu.click();
   await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await open('Van');
   await expect(box.getByRole('alert')).toContainText(wagon);

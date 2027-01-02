@@ -140,14 +140,17 @@ export function TopBar() {
   );
 }
 
-const media = (list: MediaQueryList) => {
-  const onChange = (tell: () => void) => {
-    list.addEventListener('change', tell);
-    return () => list.removeEventListener('change', tell);
+// A docked sidebar must not turn into a modal over the caret when the writer zooms in.
+function watchWidth(tell: () => void) {
+  let wide: boolean | undefined;
+  const change = () => {
+    if (NARROW.matches) wide = ui.get().sidebar;
+    ui.set({ sidebar: !NARROW.matches && (wide ?? (saved('sidebar') !== 'no' && innerWidth > 1100)) });
+    tell();
   };
-  return () => useSyncExternalStore(onChange, () => list.matches);
-};
-const useNarrow = media(NARROW);
+  NARROW.addEventListener('change', change);
+  return () => NARROW.removeEventListener('change', change);
+}
 
 const closeMenu = () => setPreference({ sidebar: false });
 
@@ -172,7 +175,7 @@ export function Sidebar() {
   const { page, root, query, sidebar, quiet, reorder, allLinks, sortList } = useStore(ui, (s) => (s.sidebar ? s : null)) ?? ui.get();
   useSyncExternalStore(outline.subscribe, () => sidebar && outline.version);
   const menu = useRef<HTMLElement>(null);
-  const isOver = useNarrow() && sidebar && !quiet;
+  const isOver = useSyncExternalStore(watchWidth, () => NARROW.matches) && sidebar && !quiet;
   const [order, setOrder] = useState(menuOrder);
   const change = (ids: string[]) => {
     setOrder(ids);

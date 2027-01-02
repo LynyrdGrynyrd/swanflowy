@@ -104,7 +104,9 @@ unless you choose *Only in Notes* or limit it to another list.
   Large lists may reach other devices in parts.
 - Clear a search and show completed bullets before sorting. Sorting is unavailable on built-in pages, in tables
   and boards, and in lists that follow a fixed order.
-- Under *Settings → Appearance*, choose *Light*, *Dark* or *Like the device*.
+- Under *Settings → This device → Appearance*, choose *Light*, *Dark* or *Like the device*.
+  In *Text size*, choose *Standard*, *Large* or *Extra large*. The sample changes as you choose.
+  Each device remembers its own size, even offline. Browser zoom still works independently.
 
 ### Use a list as a template
 
