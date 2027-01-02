@@ -44,6 +44,18 @@ async function enterClient(page: Page, client = CLIENT) {
   await page.getByRole('button', { name: 'Sign in with Google' }).click();
 }
 
+async function backToSettings(page: Page, how: 'mouse' | 'keyboard' = 'mouse') {
+  const back = page.getByRole('link', { name: 'Back to Swanflowy' });
+  await expect(back).toBeVisible();
+  // WebKit can receive the reply before Playwright sees the navigation back to the app.
+  if (test.info().project.use.browserName === 'webkit') {
+    await page.route(new URL('/', page.url()).href, (route) => route.continue(), { times: 1 });
+  }
+  if (how === 'keyboard') await back.press('Enter');
+  else await back.click();
+  await expect(page).toHaveURL(/\/#\/settings$/);
+}
+
 /** As the owner does it, through the settings and back from Google. */
 async function connect(page: Page, ticked = 'Allow') {
   // With clicks: after Back, WebKit does not follow a new address that a script gives it.
@@ -54,15 +66,8 @@ async function connect(page: Page, ticked = 'Allow') {
   await enterClient(page);
   await page.getByRole('link', { name: ticked }).click();
   await expect(page.getByRole('heading', { name: 'Google is connected' })).toBeVisible();
-  // In WebKit a click can leave this link focused on the confirmation page. The sign-in test below also uses the mouse.
-  const back = page.getByRole('link', { name: 'Back to Swanflowy' });
-  await expect(back).toBeVisible();
-  // WebKit can receive the reply before Playwright sees the navigation back to the app.
-  if (test.info().project.use.browserName === 'webkit') {
-    await page.route(new URL('/', page.url()).href, (route) => route.continue(), { times: 1 });
-  }
-  await back.press('Enter');
-  await expect(page).toHaveURL(/\/#\/settings$/);
+  // Use the keyboard for setup. The sign-in and cancellation tests use the mouse.
+  await backToSettings(page, 'keyboard');
   await part(page, 'Google');
   await expect(page.getByRole('button', { name: 'Disconnect' })).toBeVisible();
   // The rest of the app hears of it with the next answer about the appointments, which can take a moment.
@@ -117,7 +122,7 @@ test('after signing in with Google, people are found with @, and their number, m
   await app.getByRole('link', { name: 'Cancel' }).click();
   await expect(app.getByRole('heading', { name: 'Google is not connected' })).toBeVisible();
   await expect(app.locator('main')).toContainText('choose Sign in again');
-  await app.getByRole('link', { name: 'Back to Swanflowy' }).click();
+  await backToSettings(app);
   // Use the keyboard from the heading. In WebKit a click can leave Tab starting inside the heading text.
   await part(app, 'Other services');
   await settings.locator('summary').press('Enter');
@@ -133,7 +138,7 @@ test('after signing in with Google, people are found with @, and their number, m
   expect((await retry).postDataJSON()).toEqual({});
   await app.getByRole('link', { name: 'Allow' }).click();
   await expect(app.locator('main')).toContainText('It has 4 contacts.');
-  await app.getByRole('link', { name: 'Back to Swanflowy' }).click();
+  await backToSettings(app);
   await part(app, 'Google');
   await expect(settings.getByRole('heading', { name: 'Contacts' })).toBeVisible();
   await expect(settings.getByText(/4 contacts, read .*\d/)).toBeVisible();
@@ -750,7 +755,7 @@ test('what was entered can be removed again, and a sign-in that was called off t
   await app.getByRole('button', { name: 'Sign in again' }).click();
   await app.getByRole('link', { name: 'Cancel' }).click();
   await expect(app.getByRole('heading')).toHaveText('Google is connected as before');
-  await app.getByRole('link', { name: 'Back to Swanflowy' }).click();
+  await backToSettings(app);
   await part(app, 'Google');
   await expect(settings).toContainText('4 contacts, read');
   await change.click();
@@ -793,7 +798,7 @@ withRoutes('the settings say what Google said was wrong, and at which address it
   await app.getByRole('button', { name: 'Sign in again' }).click();
   await app.getByRole('link', { name: 'Allow' }).click();
   await expect(app.locator('main')).toContainText('It has 4 contacts.');
-  await app.getByRole('link', { name: 'Back to Swanflowy' }).click();
+  await backToSettings(app);
   await expect(app.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
   // Google only sends the owner back to the address that they entered there.
   const other = { back: 'https://notes.example.com/api/google/back', connected: `${server.url}/api/google/back`, hasClient: true, count: 4, read: 1, may: ['contacts', 'events'] };
@@ -1094,7 +1099,7 @@ test('who left the calendar out at Google keeps the contacts, and is told how to
   await adding(app).getByRole('button', { name: 'Open the settings' }).click();
   await app.getByRole('button', { name: 'Sign in again' }).click();
   await app.getByRole('link', { name: 'Allow' }).click();
-  await app.getByRole('link', { name: 'Back to Swanflowy' }).click();
+  await backToSettings(app);
   await part(app, 'Google');
   await expect(settings).toContainText('Permission granted.');
   await expect(settings).not.toContainText('Adding to your calendar is off.');
