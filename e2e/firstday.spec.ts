@@ -302,7 +302,7 @@ const madeUpAndroid = () => {
 /** The lists of reminders that Android got since the page was loaded. */
 const handedOver = (page: import('@playwright/test').Page) =>
   page.evaluate(() => (window as unknown as { handedOver: {
-    reminders: { title: string }[]; pending: { id: string; at: string }[]; unsent: boolean; behind: boolean; ahead: number;
+    reminders: import('@swanflowy/core').Reminder[]; pending: { id: string; at: string }[]; unsent: boolean; behind: boolean; ahead: number;
   }[] }).handedOver);
 
 test('the widget and tile keep unfinished words through Back, apart from shares', async ({ page, server }) => {
@@ -407,7 +407,7 @@ test('the phone hands over its reminders when they change, and not by the clock'
   await context.close();
 });
 
-async function connectedPhone(browser: import('@playwright/test').Browser, url: string, local?: string) {
+async function connectedPhone(browser: import('@playwright/test').Browser, url: string, local?: (phone: import('@playwright/test').Page) => Promise<void>) {
   // The files of the app come without the rules of the server's pages on a phone.
   const context = await browser.newContext({ ...devices['Pixel 7'], bypassCSP: true });
   await context.addInitScript(madeUpAndroid);
@@ -425,7 +425,7 @@ async function connectedPhone(browser: import('@playwright/test').Browser, url: 
   await phone.goto(`${url}/#/`);
   if (local) {
     await phone.getByRole('button', { name: /this phone only/ }).click();
-    await write(phone, local);
+    await local(phone);
     await phone.evaluate(() => { location.hash = '#/settings'; });
     await phone.getByRole('heading', { name: 'Your server' }).click();
   }
@@ -439,11 +439,41 @@ async function connectedPhone(browser: import('@playwright/test').Browser, url: 
 test('the phone hands over its reminders made locally before the first server refresh', async ({ app, server, browser }) => {
   await synced(app);
   const at = day(1) + ' 09:00';
-  const { phone, context } = await connectedPhone(browser, server.url, 'Train @' + at);
+  const { phone, context } = await connectedPhone(browser, server.url, (page) => write(page, 'Train @' + at));
   const saved = () => phone.evaluate(() => JSON.parse(sessionStorage.getItem('atConnect') ?? 'null'));
   await expect.poll(saved).toMatchObject({ reminders: [{ title: 'Train' }], pending: [{ at }] });
   await context.unrouteAll({ behavior: 'ignoreErrors' });
   await context.close();
+});
+
+test('the phone hands over its reminders without reviving a to-do finished offline', async ({ app, server, browser }) => {
+  await synced(app);
+  const at = day(1) + ' 09:00';
+  const time = Date.now();
+  let id = '';
+  const { phone, context, last } = await connectedPhone(browser, server.url, async (page) => {
+    await page.context().setOffline(true);
+    await write(page, 'Tea @' + at);
+    await page.getByRole('button', { name: 'To-do', exact: true }).tap();
+    const reminders = async () => (await handedOver(page)).at(-1)?.reminders;
+    await expect.poll(reminders).toMatchObject([{ title: 'Tea', at }]);
+    id = (await reminders())![0]!.id;
+    await page.evaluate((answer) => {
+      sessionStorage.setItem('answered', JSON.stringify([answer]));
+      dispatchEvent(new Event('focus'));
+    }, { id, at, time, now: day() + ' 12:00' });
+    await expect(bullet(page, 'Tea').locator('.line').first()).toHaveClass(/done/);
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('answered'))).toBe('[]');
+    await page.context().setOffline(false);
+  });
+  await synced(phone);
+  await expect.poll(last).toMatchObject({ reminders: [], unsent: false, behind: false });
+  await context.unrouteAll({ behavior: 'ignoreErrors' });
+  await context.close();
+  const reader = new Outline();
+  await exchange(reader, app, server);
+  expect(reader.all().filter((n) => n.text === 'Tea @' + at)).toMatchObject([{ id, kind: 'todo', done: time }]);
+  expect(reader.isDeleted(id)).toBe(false);
 });
 
 async function changeTime(page: import('@playwright/test').Page) {
