@@ -8,7 +8,7 @@ import { phone } from '../phone.ts';
 import { Radio } from '../Radio.tsx';
 import { askPermission, minutesAhead, permissionState, remindAhead, tellServer, type Permission } from '../reminders.ts';
 import { useStore } from '../store.ts';
-import { fail, setPreference, toast, ui, type Theme } from '../ui.ts';
+import { fail, setPreference, toast, ui, type TextSize, type Theme } from '../ui.ts';
 import { Agents } from './Agents.tsx';
 import { Calendars } from './Calendars.tsx';
 import { ConnectForm } from './Connect.tsx';
@@ -25,7 +25,10 @@ import { VoiceNotes } from './VoiceNotes.tsx';
 import { Weather } from './Weather.tsx';
 import './Settings.css';
 
+const sizes: Record<TextSize, string> = { standard: 'Standard', large: 'Large', 'extra-large': 'Extra large' };
+
 export function SettingsPage() {
+  const size = useStore(ui, (s) => s.textSize);
   const theme = useStore(ui, (s) => s.theme);
   const state = useStore(sync, (s) => s.state);
   const hasServer = state !== 'local';
@@ -47,14 +50,25 @@ export function SettingsPage() {
             )}
           </Part>
         )}
-        <Part title="Appearance" now={themes[theme]}>
-          {() => (
+        <Part title="Appearance" now={themes[theme] + (size === 'standard' ? '' : ' · ' + sizes[size])}>
+          {() => <>
             <div className="choices" role="radiogroup" aria-label="Theme">
               {(Object.entries(themes) as [Theme, string][]).map(([t, label]) => (
                 <Radio key={t} checked={theme === t} onClick={() => setPreference({ theme: t })}>{label}</Radio>
               ))}
             </div>
-          )}
+            <h4>Text size</h4>
+            <div className="choices" role="radiogroup" aria-label="Text size">
+              {(Object.keys(sizes) as TextSize[]).map((s) => (
+                <Radio key={s} checked={size === s} onClick={() => setPreference({ textSize: s })}>{sizes[s]}</Radio>
+              ))}
+            </div>
+            <div className="text-preview" role="group" aria-label="Text preview">
+              <div className="heading">Saturday at the lake</div>
+              <div className="sample-bullet">Pack a picnic</div>
+              <div className="sample-note">Bring the blue blanket.</div>
+            </div>
+          </>}
         </Part>
         {hasServer ? <ServerReminders /> : <Reminders />}
         <SavedDrafts />

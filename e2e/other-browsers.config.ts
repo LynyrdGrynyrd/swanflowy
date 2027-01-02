@@ -31,6 +31,7 @@ const needsPhone = [
 const needsWindow = [/cutting and pasting a bullet moves its attachments/, /a bullet that is cut and pasted is still the same one/, /what is cut and pasted over some of its own words/, /a table of one column that is copied here/];
 const notInWebKit = [
   // Playwright's WebKit can't load a page again without a network.
+  /text size survives an offline restart/,
   /a full disk during a rename/,
   /a narrow template preview works offline/,
   /works offline, starts offline/,
@@ -46,7 +47,7 @@ const notInWebKit = [
  * and working without a connection. Not a part of `npm run e2e`, which stays as quick as it was.
  */
 export default defineConfig(usual, {
-  testMatch: /(writing|writing-marks|getting-around|focus-entry|backlinks|journal-navigation|notes-home|menu-order|moment-capture|moment-days|moment-people|box-suggestions|phone-tools|syncing|restore|safety|firstday|drafts|small-forms|restart|spoken|tables|grids|rename-tag|find-replace|sort-list|template|google|google-client)\.spec\.ts/,
+  testMatch: /(writing|writing-marks|getting-around|focus-entry|backlinks|journal-navigation|notes-home|menu-order|moment-capture|moment-days|moment-people|box-suggestions|phone-tools|syncing|restore|safety|firstday|drafts|small-forms|restart|spoken|tables|grids|rename-tag|find-replace|sort-list|template|text-size|google|google-client)\.spec\.ts/,
   // The microphone of the usual ones is a flag that only Chromium knows.
   use: { launchOptions: {} },
   projects: [

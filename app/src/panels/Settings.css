@@ -1,15 +1,21 @@
-.settings section > h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--soft); }
+.settings section > h2 { margin: 0 0 6px; font-size: 0.875rem; font-weight: 600; color: var(--soft); }
 .settings select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
 .settings fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
-.settings legend { padding: 0; margin-bottom: 5px; font-size: 15px; font-weight: 550; }
+.settings legend { padding: 0; margin-bottom: 5px; font-size: 0.9375rem; font-weight: 550; }
 .settings fieldset label { display: flex; align-items: center; gap: 9px; font-weight: 400; }
+.settings .choices button { max-width: 100%; white-space: normal; }
+.text-preview { margin-top: 16px; padding-left: var(--indent); overflow-wrap: anywhere; }
+.text-preview .heading { font-size: 1.3rem; line-height: 1.35; font-weight: 700; margin-bottom: 6px; }
+.text-preview .sample-bullet { display: list-item; list-style: disc; }
+.text-preview .sample-bullet::marker { color: var(--soft); }
+.text-preview .sample-note { color: var(--soft); font-size: 0.875rem; }
 .part { margin: 0; border-bottom: 1px solid var(--line); }
 .part:first-of-type { border-top: 1px solid var(--line); }
 .part ul { margin: 0 0 14px; padding-left: 20px; }
 .part > summary { flex-wrap: wrap; row-gap: 0; min-height: 50px; margin: 0; }
 .part h3 { max-width: calc(100% - 22px); margin: 0; font-size: 1rem; font-weight: 550; }
 /* As wide and as high before there is anything in it, so that nothing moves then. With large text it goes below. */
-.part > summary small { flex: 1 0 15ch; min-width: 0; min-height: 1lh; overflow: hidden; text-align: end; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); font-size: 14px; font-weight: 400; }
+.part > summary small { flex: 1 0 15ch; min-width: 0; min-height: 1lh; overflow: hidden; text-align: end; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); font-size: 0.875rem; font-weight: 400; }
 .part[open] { padding-bottom: 18px; }
 .part .part { margin-left: 14px; }
 .part[open] > summary h3 { font-weight: 700; }

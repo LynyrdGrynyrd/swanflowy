@@ -5,6 +5,7 @@ import { outline } from './data/engine.ts';
 import { ADDED, type Page } from './places.ts';
 import { createStore } from './store.ts';
 
+export type TextSize = 'standard' | 'large' | 'extra-large';
 export type Theme = 'auto' | 'light' | 'dark';
 /** The parts of the settings, by their titles. */
 export type PartName = 'Your server' | 'Appearance' | 'Read saved drafts' | 'Reminders' | 'Add from anywhere' | 'Lock' | 'Save a web page' | 'Calendars' | 'Google' | 'Weather' | 'Links' | 'Voice notes'
@@ -44,6 +45,7 @@ export interface UiState {
   from: string;
   showDone: boolean;
   theme: Theme;
+  textSize: TextSize;
   sidebar: boolean;
   /** Only the page, without the menu and the bars. The app calls it Focus. */
   quiet: boolean;
@@ -118,7 +120,9 @@ export const CLOSED = { menu: null, picker: null, datePicker: null, history: nul
 /** Nothing selected, in either way. */
 export const UNSELECTED = { selection: null, picked: null } satisfies Partial<UiState>;
 
+const size = saved('textSize');
 export const ui = createStore<UiState>({
+  textSize: size === 'large' || size === 'extra-large' ? size : 'standard',
   ...CLOSED, ...UNSELECTED, page: 'outline', root: ROOT, query: '', from: ROOT, showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
   sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, quiet: false, capture: null, shares: [], closing: null, editing: null, toast: null, part: '', tick: 0, refocus: 0,
 });
@@ -138,7 +142,8 @@ export function closeBox() {
 export const redraw = () => ui.set({ tick: ui.get().tick + 1 });
 
 export function applyTheme() {
-  const { theme } = ui.get();
+  const { theme, textSize } = ui.get();
+  document.documentElement.dataset.textSize = textSize;
   if (theme === 'auto') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = theme;
   // The clock and battery at the top of a phone have to stay readable.
@@ -150,14 +155,13 @@ export const NARROW = matchMedia('(max-width: 900px)');
 export const isNarrow = () => NARROW.matches;
 export const usesTouch = () => isNative || matchMedia('(pointer: coarse)').matches;
 
-export function setPreference(patch: Partial<Pick<UiState, 'showDone' | 'theme' | 'sidebar'>>) {
+export function setPreference(patch: Partial<Pick<UiState, 'showDone' | 'theme' | 'textSize' | 'sidebar'>>) {
   ui.set(patch);
   if (patch.showDone !== undefined) save('showDone', patch.showDone ? 'yes' : 'no');
   if (patch.sidebar !== undefined && !isNarrow()) save('sidebar', patch.sidebar ? 'yes' : 'no');
-  if (patch.theme !== undefined) {
-    save('theme', patch.theme);
-    applyTheme();
-  }
+  if (patch.theme !== undefined) save('theme', patch.theme);
+  if (patch.textSize !== undefined) save('textSize', patch.textSize);
+  if (patch.theme !== undefined || patch.textSize !== undefined) applyTheme();
 }
 
 // ---- said aloud ----------------------------------------------------------------
