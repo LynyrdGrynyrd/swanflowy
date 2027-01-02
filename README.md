@@ -229,6 +229,9 @@ To write something down without opening the outline first, there are the *Add so
 the quick settings, holding the app's icon, and sharing a text, link or picture from another app. *Settings → Add from
 anywhere* has a button for the first two.
 
+For a shortcut to your day, choose [*Open Today*](docs/guide.md#open-today-from-the-android-home-screen)
+under *Widgets → Swanflowy*. Your to-dos stay inside the app.
+
 **Without a server, new changes stay on the phone.** The app asks you to save a copy when your oldest bullet is
 a week old, or sooner if you reach 20 bullets. Choosing *Ask me next week* or preparing a copy with no files missing
 gives you another week.

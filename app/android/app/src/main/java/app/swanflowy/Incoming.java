@@ -22,6 +22,7 @@ record Incoming(String as, boolean voice, String text, List<Uri> streams, int fi
     }
 
     static final String ADD = "app.swanflowy.ADD";
+    private static final String TODAY = "app.swanflowy.TODAY";
 
     record Copy(String path, String name, String type) {}
 
@@ -30,10 +31,22 @@ record Incoming(String as, boolean voice, String text, List<Uri> streams, int fi
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
 
-    /** Null when the app was only opened. */
+    static Intent today(Context context) {
+        return new Intent(TODAY).setClass(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
+    private static boolean fresh(Intent intent) {
+        // Recents repeats the intent the app was first started with.
+        return intent != null && intent.getAction() != null && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
+    }
+
+    static boolean opensToday(Intent intent) {
+        return fresh(intent) && TODAY.equals(intent.getAction());
+    }
+
+    /** Null when there is nothing to add. */
     static Incoming read(Intent intent, String ownPackage) {
-        // Reopening the app from the list of recent apps repeats the intent it was first started with.
-        if (intent == null || intent.getAction() == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null;
+        if (!fresh(intent)) return null;
         switch (intent.getAction()) {
             case ADD -> {
                 String as = intent.getStringExtra("as");

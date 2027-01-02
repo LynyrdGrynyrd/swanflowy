@@ -16,6 +16,7 @@ import android.view.View;
 import android.webkit.ServiceWorkerClient;
 import android.webkit.ServiceWorkerController;
 import android.webkit.ServiceWorkerWebSettings;
+import android.widget.TextView;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
 import java.time.Duration;
@@ -23,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -59,7 +61,8 @@ public class WidgetTest {
     private final List<JSObject> received = new ArrayList<>();
     private int prompts;
     private Runnable unlock, cancel;
-    private View notes, tasks;
+    private View notes, tasks, today;
+    private int opened;
     private ActivityController<MainActivity> screen;
 
     private View widget(Class<? extends AppWidgetProvider> type, int layout) throws Exception {
@@ -81,6 +84,7 @@ public class WidgetTest {
     public void homeScreen() throws Exception {
         notes = widget(NoteWidget.class, R.layout.note_widget);
         tasks = widget(AddWidget.class, R.layout.add_widget);
+        today = widget(TodayWidget.class, R.layout.today_widget);
         PackageInfo web = new PackageInfo();
         web.packageName = "org.chromium.webview";
         web.versionName = "144.0";
@@ -91,7 +95,8 @@ public class WidgetTest {
         assertTrue(widget.findViewById(button).performClick());
         Intent next = shadowOf(app).getNextStartedActivity();
         assertEquals(MainActivity.class.getName(), next.getComponent().getClassName());
-        return next;
+        // Android delivers a copy. Robolectric shares the saved intent, which the activity marks as handled.
+        return new Intent(next);
     }
 
     private void start(Intent intent) {
@@ -103,11 +108,19 @@ public class WidgetTest {
         });
         screen.start().resume().visible();
         // The first tap can be handled before the page is ready to listen.
+        listen("add", received::add);
+        listen("today", event -> {
+            assertEquals(0, event.length());
+            opened++;
+        });
+    }
+
+    private void listen(String name, Consumer<JSObject> receive) {
         var bridge = screen.get().getBridge();
         var phone = bridge.getPlugin("Phone").getInstance();
-        PluginCall listener = new PluginCall(null, "Phone", "1", "addListener", new JSObject().put("eventName", "add")) {
+        PluginCall listener = new PluginCall(null, "Phone", name, "addListener", new JSObject().put("eventName", name)) {
             @Override public void resolve(JSObject event) {
-                received.add(event);
+                receive.accept(event);
             }
         };
         bridge.execute(() -> phone.addListener(listener));
@@ -145,6 +158,47 @@ public class WidgetTest {
         expect(3, "todo", false);
         screen.newIntent(tap(notes, R.id.speak));
         expect(4, "note", true);
+    }
+
+    @Test
+    public void openTodaySurvivesStartupButDoesNotReplayFromRecents() throws Exception {
+        assertEquals("Open Today", today.<TextView>findViewById(R.id.today).getText().toString());
+        Intent first = tap(today, R.id.today);
+        assertTrue(first.getExtras() == null || first.getExtras().isEmpty());
+        start(first);
+        assertEquals(Intent.ACTION_MAIN, first.getAction());
+        expectCount(0);
+        assertEquals(1, opened);
+        screen.newIntent(tap(today, R.id.today).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY));
+        expectCount(0);
+        assertEquals(1, opened);
+        screen.newIntent(tap(today, R.id.today));
+        expectCount(0);
+        assertEquals(2, opened);
+    }
+
+    @Test
+    public void todayWaitsForUnlockOnFirstTapAndAfterAMinuteAway() throws Exception {
+        shadowOf(app.getSystemService(KeyguardManager.class)).setIsDeviceSecure(true);
+        app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().putBoolean("on", true).commit();
+        start(tap(today, R.id.today));
+        cancel.run();
+        screen.pause().stop().restart().start().resume();
+        expectCount(0);
+        assertEquals(0, opened);
+        unlock.run();
+        expectCount(0);
+        assertEquals(1, opened);
+
+        screen.pause().stop();
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(60));
+        screen.newIntent(tap(today, R.id.today));
+        screen.restart().start().resume();
+        expectCount(0);
+        assertEquals(1, opened);
+        unlock.run();
+        expectCount(0);
+        assertEquals(2, opened);
     }
 
     @Test

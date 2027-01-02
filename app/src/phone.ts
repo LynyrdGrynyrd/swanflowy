@@ -1,10 +1,12 @@
 import { App as NativeApp } from '@capacitor/app';
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { isPages, type Capture } from '@swanflowy/core';
+import { go } from './address.ts';
 import { isNative } from './data/api.ts';
 import { connect, disk } from './data/engine.ts';
 import type { Asked } from './passkey.ts';
-import { fail, openCapture } from './ui.ts';
+import { PLACES } from './places.ts';
+import { fail, openBox, openCapture, toast } from './ui.ts';
 
 /** Something to add: from the home screen, the quick settings, or shared by another app. */
 interface Add { as: Capture; voice: boolean; text: string; files: { path: string; name: string; type: string }[]; unreadable?: number }
@@ -35,6 +37,7 @@ interface PhonePlugin {
   addListener(event: 'words', fn: (data: { text: string }) => void): Promise<PluginListenerHandle>;
   /** `problem`: "language" when Android still has to download it, or something to show. */
   addListener(event: 'ended', fn: (data: { text: string; problem?: string }) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'today', fn: () => void): Promise<PluginListenerHandle>;
   addListener(event: 'add', fn: (data: Add) => void): Promise<PluginListenerHandle>;
 }
 export const phone = registerPlugin<PhonePlugin>('Phone');
@@ -51,6 +54,11 @@ async function signedIn(link: string) {
 export function startPhone() {
   if (!isNative) return;
   void NativeApp.addListener('appUrlOpen', ({ url }) => void signedIn(url).catch(fail));
+  void phone.addListener('today', () => {
+    // Changing pages closes forms, including ones with unsaved words.
+    if (openBox()) return toast('Finish here first, then tap Open Today again.');
+    go(PLACES.today.to);
+  });
   // Keep the order even when the first share takes longer to read.
   let pending = Promise.resolve();
   void phone.addListener('add', (addition) => {

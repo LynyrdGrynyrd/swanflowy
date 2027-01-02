@@ -44,11 +44,17 @@ public class PhonePlugin extends Plugin {
     }
 
     private void accept(Intent intent) {
-        Incoming incoming = Incoming.read(intent, getContext().getPackageName());
-        if (incoming == null) return;
+        Runnable send;
+        if (Incoming.opensToday(intent)) {
+            send = () -> notifyListeners("today", new JSObject(), true);
+        } else {
+            Incoming incoming = Incoming.read(intent, getContext().getPackageName());
+            if (incoming == null) return;
+            send = () -> notifyListeners("add", addition(getContext(), incoming), true);
+        }
         // Once is enough, also when Android makes the screen anew.
         intent.setAction(Intent.ACTION_MAIN);
-        lock().whenOpen(() -> getBridge().execute(() -> notifyListeners("add", addition(getContext(), incoming), true)));
+        lock().whenOpen(() -> getBridge().execute(send));
     }
 
     static JSObject addition(Context context, Incoming incoming) {

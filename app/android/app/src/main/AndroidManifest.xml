@@ -69,6 +69,13 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/note_widget" />
         </receiver>
 
+        <receiver android:name=".TodayWidget" android:exported="false" android:label="@string/open_today">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/today_widget" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
