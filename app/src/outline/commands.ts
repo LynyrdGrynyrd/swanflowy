@@ -35,7 +35,7 @@ export interface Command {
 }
 
 /** These need the bullet to be in its place in the outline. */
-const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'table', 'row', 'column', 'column-left', 'column-right', 'no-column', 'expand', 'collapse', 'several', 'duplicate', 'quiet']);
+const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'table', 'row', 'column', 'column-left', 'column-right', 'no-column', 'expand', 'collapse', 'several', 'duplicate', 'template', 'quiet']);
 
 /** What is left to do with a mirror whose original is in the trash. The row itself offers to restore that. */
 const FOR_BROKEN = new Set(['several', 'move', 'copy', 'delete']);
@@ -114,6 +114,9 @@ export function commandsFor(rows: Row[], undoKey?: symbol): Command[] {
     { id: 'mirror', icon: Diamond, group: 3, label: 'Mirror to…', words: 'reference copy', run: () => ui.set({ picker: { mode: 'mirror', ids, undoKey } }) },
     // The copies go below the last one, which is no place for those from elsewhere.
     !title && together && { id: 'duplicate', icon: Copy, group: 3, label: 'Duplicate', words: 'copy', keys: `${MOD}D`, run: duplicateRows },
+    one && !title && !place && !undoKey && !ui.get().query && row.key === row.id && row.id === row.cid && {
+      id: 'template', icon: CalendarDays, group: 3, label: 'Use as template…', run: () => ui.set({ template: row.id }),
+    },
     one && YEARLY.includes(row.cid) && yearToEnd(outline, row.cid) !== null && { id: 'year', icon: CalendarPlus, group: 3, label: 'Start a new year', words: 'again', run: () => ui.set({ newYear: row.cid }) },
     one && { id: 'link', icon: Link, group: 3, label: 'Copy link', words: 'url reference', run: () => copyLink(row) },
     one && { id: 'share', icon: Share2, group: 3, label: 'Share as a file', words: 'export html web page send print pdf zip photos', run: () => void share(row.cid) },

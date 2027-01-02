@@ -1,0 +1,8 @@
+.template table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.template th { color: var(--soft); font-size: 0.875rem; text-align: start; padding-bottom: 5px; }
+.template th:last-child { color: var(--accent); }
+.template td {
+  padding-block: 8px; padding-inline-start: inherit; padding-inline-end: 8px;
+  white-space: pre-wrap; vertical-align: top; border-top: 1px solid var(--line);
+}
+.template td small { display: block; margin-top: 2px; }
