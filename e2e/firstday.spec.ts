@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { devices } from '@playwright/test';
 import { Outline } from '@swanflowy/core';
-import { bullet, caretIn, day, exchange, expect, expectOutline, focusedText, holdWrites, menu, outlineOf, PASSWORD, pasteFiles, synced, test, withFiles, write } from './fixtures.ts';
+import { bullet, caretIn, choose, day, exchange, expect, expectOutline, focusedText, holdWrites, menu, outlineOf, PASSWORD, pasteFiles, PNG, synced, test, withFiles, write } from './fixtures.ts';
 
 // What people ran into who used it for the first time, and what went wrong on a bad day.
 
@@ -1027,16 +1027,17 @@ test('a full Android disk keeps Done available through a restart', async ({ page
   await expect(row.locator('.line').first()).toHaveClass(/done/);
 });
 
-test('the Android photo chooser requests multiple images while file attachments stay unrestricted', async ({ page, server }) => {
-  await page.addInitScript(madeUpAndroid);
-  await page.goto(server.url + '/#/');
-  await page.getByRole('button', { name: /this phone only/ }).click();
+phoneWithFiles('the Android photo chooser can be canceled and retried offline while file attachments stay unrestricted', async ({ page, server }) => {
+  const box = await localPhone(page, server.url);
   await page.getByRole('button', { name: 'Add a page…' }).click();
   await page.getByLabel('Moments').fill('Kim');
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Write one down' }).click();
+  const words = box.getByLabel('What is on your mind?');
+  await words.fill('First concert');
+  await page.context().setOffline(true);
   for (const name of ['Add photos', 'Attach file']) {
-    const button = page.getByRole('button', { name });
+    const button = box.getByRole('button', { name });
     await expect(button).toBeVisible();
     const waiting = page.waitForEvent('filechooser');
     await button.click();
@@ -1044,5 +1045,22 @@ test('the Android photo chooser requests multiple images while file attachments 
     expect(chooser.isMultiple()).toBe(true);
     expect(await chooser.element().getAttribute('accept') ?? '').toBe(name === 'Add photos' ? 'image/*' : '');
     await chooser.setFiles([]);
+    await expect(words).toHaveValue('First concert');
+    await expect(box.getByRole('button', { name: /^Remove / })).toHaveCount(0);
   }
+  await choose(page, () => box.getByRole('button', { name: 'Add photos' }).click(),
+    { name: 'stage.png', mimeType: 'image/png', buffer: PNG });
+  await expect(box.getByRole('button', { name: 'Remove stage.png' })).toBeVisible();
+  await box.getByRole('button', { name: 'Add', exact: true }).click();
+  const photo = page.getByRole('button', { name: 'Enlarge stage.png' });
+  await expect(photo).toHaveJSProperty('naturalWidth', 10);
+
+  // Reload the app bundle from localhost. The phone still has no sync server.
+  await page.context().setOffline(false);
+  await page.reload();
+  await expectOutline(page, 'First concert');
+  await expect(photo).toHaveJSProperty('naturalWidth', 10);
+  await photo.click();
+  const fullSize = page.getByRole('dialog', { name: 'stage.png' }).locator('img');
+  await expect(fullSize).toHaveJSProperty('naturalWidth', 10);
 });
