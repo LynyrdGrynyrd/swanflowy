@@ -49,20 +49,26 @@ jobs:
         with: { name: browser-tests, path: test-results, if-no-files-found: ignore, retention-days: 7 }
 
   other-browsers:
-    name: Some browser tests in WebKit and Firefox
+    name: Some browser tests in ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: WebKit, browser: webkit }
+          - { name: Firefox, browser: firefox }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version-file: .nvmrc, cache: npm }
       - run: npm ci
       - run: npm run build
-      - run: npx playwright install --with-deps webkit firefox
-      - run: npx playwright test --config e2e/other-browsers.config.ts
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npx playwright test --config e2e/other-browsers.config.ts --project=${{ matrix.browser }}
       - uses: actions/upload-artifact@v7
         if: failure()
-        with: { name: other-browsers, path: test-results, if-no-files-found: ignore, retention-days: 7 }
+        with: { name: "other-browsers-${{ matrix.browser }}", path: test-results, if-no-files-found: ignore, retention-days: 7 }
 
   android:
     name: Android app
