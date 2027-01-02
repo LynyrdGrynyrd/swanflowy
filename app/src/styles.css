@@ -515,6 +515,10 @@ button.danger { background: var(--danger); color: var(--bg); }
 @media (max-height: 480px) and (pointer: coarse) {
   .veil:has(> :is(.capture, .dates)) { padding: max(6px, env(safe-area-inset-top)) 6px max(6px, env(safe-area-inset-bottom)); }
 }
+/* An overlay keyboard leaves the viewport tall. Keep the same room for large labels. */
+@media (max-width: 340px) and (pointer: coarse) {
+  .veil:has(> .capture) { padding-inline: max(6px, env(safe-area-inset-left)) max(6px, env(safe-area-inset-right)); }
+}
 /* Leave room for the destination and Add when the keyboard is open. */
 @container (max-height: 480px) {
   .capture .kinds { padding: 6px 0 0 6px; gap: 2px; }
