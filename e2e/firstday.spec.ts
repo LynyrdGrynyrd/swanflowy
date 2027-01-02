@@ -880,6 +880,33 @@ const share = (page: import('@playwright/test').Page, text: string, paths: strin
     dispatchEvent(new CustomEvent('add', { detail: { as: 'note', voice: false, text, files, unreadable } }));
   }, { text, paths, unreadable });
 
+test('Open Today works offline and leaves an unfinished share alone', async ({ page, server }) => {
+  const box = await localPhone(page, server.url);
+  await write(page, 'Collect the tickets @' + day(0));
+  // Only the files bundled with the Android app are available offline.
+  await page.route('**/*', (route) => {
+    const { origin, pathname } = new URL(route.request().url());
+    if (origin !== server.url || !pathname.startsWith('/assets/')) return route.abort('internetdisconnected');
+    return route.fulfill({ path: join('app/dist', pathname) });
+  });
+  const tap = () => page.evaluate(() => dispatchEvent(new CustomEvent('today')));
+  await tap();
+  await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible();
+  await expect(page.locator('.entry', { hasText: 'Collect the tickets' })).toBeVisible();
+  await expect(box).toHaveCount(0);
+  await tap();
+  await page.goBack();
+  await expect(page.locator('.outline')).toBeVisible();
+
+  await share(page, 'Check the platform');
+  const field = box.getByRole('textbox');
+  await field.fill('Platform 8');
+  await tap();
+  await expect(page.getByText('Finish here first, then tap Open Today again.')).toBeVisible();
+  await expect(field).toHaveValue('Platform 8');
+  await expect(page).toHaveURL(/#\/$/);
+});
+
 test('Android learns of a late snooze without asking for permission for old reminders', async ({ page, server }) => {
   await localPhone(page, server.url);
   await write(page, 'Old task @' + day(-3) + ' 09:00');

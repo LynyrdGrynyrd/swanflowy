@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_background" android:clipToOutline="true" android:theme="@android:style/Theme.DeviceDefault.DayNight">
+    <TextView android:id="@+id/today" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:gravity="center_vertical" android:paddingStart="16dp" android:paddingEnd="8dp" android:drawablePadding="8dp"
+        android:maxLines="1" android:ellipsize="end" android:drawableStart="@drawable/ic_today"
+        android:text="@string/open_today" android:textColor="@color/accent" android:textSize="16sp"
+        android:autoSizeTextType="uniform" android:autoSizeMinTextSize="12dp" android:autoSizeMaxTextSize="16sp"
+        android:focusable="true" android:background="?android:attr/selectableItemBackground" />
+</FrameLayout>

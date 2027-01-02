@@ -22,6 +22,14 @@ restore and where focus lands. In the restored child, compose a word using sugge
 and press Android Back to close the keyboard. Check that the new word is still there. Record the
 Android and WebView versions.
 
+## Open Today
+
+Add the *Open Today* widget. Check its preview and resize the button with large text and TalkBack on.
+Only the button should appear, even with a to-do due today. Try it offline with the app locked.
+Cancel the unlock prompt, return and unlock. Check that Today opens once. Open Notes, leave for a
+minute and try the widget again. Check that it waits for unlock. Return through Recents after
+navigating away from Today and make sure the earlier tap does not take you back there.
+
 ## What runs automatically
 
 On each push, `scripts/try-apk.sh` tests updates from 0.19.0 and the newest release below the candidate.

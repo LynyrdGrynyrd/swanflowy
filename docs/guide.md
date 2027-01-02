@@ -591,3 +591,11 @@ stands a `'`, so that no spreadsheet takes it for a formula. The import takes it
 Press and hold an empty spot on your home screen and choose **Widgets → Swanflowy → Add a note**.
 Tap **Add a note** to type or the microphone to dictate. If Swanflowy is locked, unlock it first.
 Check the words and tap **Add** to save them in *Inbox*. The widget only shows the two buttons, even when unlocked.
+
+## Open Today from the Android home screen
+
+Press and hold an empty spot on your home screen and choose **Widgets → Swanflowy → Open Today**.
+Tap the button to see Today in the app, even offline. Unlock Swanflowy first if asked.
+The widget and its preview show only the button. Task titles and checkboxes stay in the app.
+
+If a form is open, finish it or close it and tap **Open Today** again.

@@ -5,9 +5,11 @@
     <string name="add_something">Add something…</string>
     <string name="add_todo">Add a to-do</string>
     <string name="add_note">Add a note</string>
+    <string name="open_today">Open Today</string>
     <string name="speak">Speak</string>
     <string name="widget_description">Write or say something</string>
     <string name="note_widget_description">Write or dictate a note for your Inbox</string>
+    <string name="today_widget_description">Go straight to Today in Swanflowy</string>
     <string name="speak_note">Dictate a note</string>
     <string name="tile">Add to Swanflowy</string>
     <string name="reminders">Reminders</string>
