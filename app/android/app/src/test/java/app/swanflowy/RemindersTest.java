@@ -11,6 +11,7 @@ import android.app.Application;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.content.Intent;
+import android.os.Looper;
 import androidx.work.ListenableWorker;
 import androidx.work.WorkInfo;
 import androidx.work.WorkManager;
@@ -18,6 +19,7 @@ import androidx.work.testing.TestWorkerBuilder;
 import androidx.work.testing.WorkManagerTestInitHelper;
 import app.swanflowy.Agenda.Item;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.PluginCall;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -45,6 +47,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowAlarmManager;
 
 /** The reminders together with Android's own alarms and notifications. */
 @RunWith(RobolectricTestRunner.class)
@@ -270,6 +273,79 @@ public class RemindersTest {
 
     private int waiting() throws Exception {
         return (int) WorkManager.getInstance(app).getWorkInfosForUniqueWork("answer").get().stream().filter((w) -> w.getState() == WorkInfo.State.ENQUEUED).count();
+    }
+
+    private void checkPermission(PermissionState decision, String expected) {
+        RemindersPlugin plugin = new RemindersPlugin() {
+            @Override public Application getContext() { return app; }
+            @Override public PermissionState getPermissionState(String alias) {
+                assertEquals(NOTIFICATIONS, alias);
+                return decision;
+            }
+        };
+        List<String> states = new ArrayList<>();
+        plugin.permission(new PluginCall(null, "Reminders", "1", "permission", new JSObject()) {
+            @Override public void resolve(JSObject result) { states.add(result.getString("state")); }
+        });
+        assertEquals(List.of(expected), states);
+    }
+
+    /** Android forgets the alarm, then wakes the receiver declared in the manifest. */
+    private void restart(String action) {
+        app.getSystemService(AlarmManager.class).cancelAll();
+        app.sendBroadcast(new Intent(action).setPackage(app.getPackageName()));
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    /** Move the wall clock forward without waiting, then deliver the scheduled PendingIntent. */
+    private void ringAtOffset(int hours) {
+        TimeZone.setDefault(TimeZone.getTimeZone(ZoneOffset.ofHours(hours)));
+        var alarms = shadowOf(app.getSystemService(AlarmManager.class));
+        assertEquals(1, alarms.getScheduledAlarms().size());
+        alarms.fireAlarm(alarms.peekNextScheduledAlarm());
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    @Test
+    public void allowingNotificationsBeforeTheReminderIsDueNeedsNoNewHandOver() throws Exception {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true);
+        TimeZone home = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+            shadowOf(notifications).setNotificationsEnabled(false);
+            checkPermission(PermissionState.DENIED, "denied");
+            Item tea = item("tea", 10);
+            schedule(List.of(tea), false, false);
+            assertEquals(tea.time(ZoneId.systemDefault()), alarm());
+
+            shadowOf(notifications).setNotificationsEnabled(true);
+            checkPermission(PermissionState.GRANTED, "granted");
+            restart(Intent.ACTION_BOOT_COMPLETED);
+            assertEquals(tea.time(ZoneId.systemDefault()), alarm());
+            assertEquals(List.of(), shown());
+
+            ringAtOffset(1);
+            assertEquals(List.of(tea.title()), shown());
+            press("In an hour");
+            Long later = alarm();
+            assertNotNull(later);
+            restart(Intent.ACTION_MY_PACKAGE_REPLACED);
+            assertEquals(later, alarm());
+            assertEquals(List.of(), shown());
+
+            ringAtOffset(2);
+            assertEquals(List.of(tea.title()), shown());
+            press("Done");
+            restart(Intent.ACTION_BOOT_COMPLETED);
+            assertNull(alarm());
+            assertEquals(List.of(), shown());
+            JSONArray done = Reminders.answered(app);
+            assertEquals(1, done.length());
+            assertEquals(tea.id(), done.getJSONObject(0).getString("id"));
+            assertEquals(tea.at(), done.getJSONObject(0).getString("at"));
+        } finally {
+            TimeZone.setDefault(home);
+        }
     }
 
     @Test
