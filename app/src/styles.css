@@ -115,7 +115,12 @@ aside .foot { position: sticky; bottom: calc(-12px - env(safe-area-inset-bottom)
 }
 .switch input, .settings fieldset input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
 
-main { --edge: max(20px, env(safe-area-inset-right)); max-width: 860px; margin: 0 auto; padding: 8px var(--edge) 45vh max(20px, env(safe-area-inset-left)); }
+main {
+  --page-width: 860px;
+  --left-edge: max(20px, env(safe-area-inset-left));
+  --edge: max(20px, env(safe-area-inset-right));
+  max-width: var(--page-width); margin: 0 auto; padding: 8px var(--edge) 45vh var(--left-edge);
+}
 /* A board or a table gets the width it can use. */
 main:has(> .outline > :is(.board, .table)) { max-width: 1500px; }
 @media (min-width: 901px) {
@@ -144,6 +149,8 @@ span.player { display: flex; align-items: center; flex: none; }
 /* A title starts where those of the other pages do, and the bullets below it hang to the right of that. */
 .outline > :not(.rows, .board, .add-row) { margin-left: calc(6px - var(--gutter)); }
 .outline > .board { margin-left: calc(2px - var(--gutter)); }
+/* Keep the menu at the usual page edge if a board or table arrives under the pointer. */
+.outline > .title { margin-right: max(0px, (100% + var(--gutter) + var(--left-edge) + var(--edge) - var(--page-width)) / 2); }
 .outline > .chips { margin-bottom: 8px; }
 .outline > section { margin-block: 14px; }
 .outline > section p { margin: 0 0 6px; }
@@ -632,7 +639,7 @@ kbd { font: inherit; }
 @media (max-width: 640px) {
   :root { --indent: 22px; --gutter: 24px; --reach: 10px; }
   .page .plots { grid-template-columns: 1fr; gap: 18px; }
-  main { --edge: max(12px, env(safe-area-inset-right)); padding-left: max(10px, env(safe-area-inset-left)); }
+  main { --edge: max(12px, env(safe-area-inset-right)); --left-edge: max(10px, env(safe-area-inset-left)); }
   /* Open at full width. With no room for text, Chromium can leave the caret before the first letter. */
   .search { min-width: 0; width: 40px; padding: 0 12px; }
   .search:focus-within, .search.active { width: 52vw; }
