@@ -68,6 +68,7 @@ export interface UiState {
   newCard: string | null;
   /** The bullet that an event for Google Calendar is filled in from. */
   newEvent: string | null;
+  template: string | null;
   /** Choosing a page to add to the menu. */
   addPage: boolean;
   allLinks: boolean;
@@ -112,7 +113,7 @@ export const save = (key: string, value: string) => {
 };
 
 /** The boxes that lie over the page, all closed, the lowest last. Two are not among them: the quick box stays open below the others, and the end of the day below that. */
-export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, fillUp: null, newCard: null, newEvent: null, addPage: false, allLinks: false, renameTag: false, replace: false, sortList: false, reorder: false, newYear: null, picture: null, help: false, sheet: null } satisfies Partial<UiState>;
+export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, fillUp: null, newCard: null, newEvent: null, template: null, addPage: false, allLinks: false, renameTag: false, replace: false, sortList: false, reorder: false, newYear: null, picture: null, help: false, sheet: null } satisfies Partial<UiState>;
 
 /** Nothing selected, in either way. */
 export const UNSELECTED = { selection: null, picked: null } satisfies Partial<UiState>;

@@ -84,7 +84,9 @@ function finder(text: string, find: string, matchCase: boolean) {
 }
 
 /** A single edit uses the same numbering as the full preview, including when only one edit is safe. */
-export function replaceText(before: string, find: string, replacement: string, matchCase: boolean, field: TextField, only?: number): Result {
+export function replaceText(
+  before: string, find: string, replacement: string, matchCase: boolean, field: TextField, only?: number, accept?: (hit: Hit) => boolean,
+): Result {
   const hits: Hit[] = [];
   const unchanged = { after: before, hits };
   const skip = (unsafe: string) => ({ ...unchanged, unsafe });
@@ -110,7 +112,9 @@ export function replaceText(before: string, find: string, replacement: string, m
       hit = nextHit(part.end);
       continue;
     }
-    if (before.slice(start, end) !== replacement && (!starts || (starts[start] && starts[end]))) hits.push(hit);
+    if (before.slice(start, end) !== replacement && (!starts || (starts[start] && starts[end])) && (!accept || accept(hit))) {
+      hits.push(hit);
+    }
     hit = nextHit(end);
   }
   if (!hits.length) return unchanged;

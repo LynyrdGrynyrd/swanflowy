@@ -28,7 +28,7 @@ import { PLACES, type Page } from './places.ts';
 import { caretNow, focusLater, isApart, isTitle, selectedRows } from './screen.ts';
 import { useStore } from './store.ts';
 import { CLOSED, openBox, openCapture, setPreference, ui, UNSELECTED } from './ui.ts';
-import { isCovered, onePress } from './Veil.tsx';
+import { isCovered, onePress, Veil } from './Veil.tsx';
 
 type Gate = 'checking' | 'sign-in' | 'welcome' | 'open';
 
@@ -131,6 +131,7 @@ function Main() {
   const showsHistory = useStore(ui, (s) => !!s.history);
   const newCard = useStore(ui, (s) => s.newCard);
   const newEvent = useStore(ui, (s) => s.newEvent);
+  const template = useStore(ui, (s) => s.template);
   const atPump = useStore(ui, (s) => !!s.fillUp);
   const addsPage = useStore(ui, (s) => s.addPage);
   const root = useStore(ui, (s) => s.root);
@@ -207,6 +208,14 @@ function Main() {
       {atPump && <Later load={() => import('./panels/FillUp.tsx')}>{({ FillUpBox }) => <FillUpBox />}</Later>}
       {newCard && <Later load={() => import('./panels/NewCard.tsx')}>{({ NewCardBox }) => <NewCardBox page={newCard} />}</Later>}
       {newEvent && <Later load={() => import('./panels/NewEvent.tsx')}>{({ NewEventBox }) => <NewEventBox bullet={newEvent} />}</Later>}
+      {/* Keep the menu's return focus even if the preview takes a moment to load. */}
+      {template && <Veil close={() => ui.set({ template: null })}>
+        <div className="dialog edit-review template" role="dialog" aria-label="Use as template"
+          onKeyDown={(e) => { if (hasMod(e) && e.key.toLowerCase() === 'f') e.stopPropagation(); }}>
+          <Later load={() => import('./panels/TemplateDialog.tsx')}>{({ TemplateDialog }) =>
+            <TemplateDialog key={template} source={template} root={root} />}</Later>
+        </div>
+      </Veil>}
       {addsPage && <Later load={() => import('./panels/AddPage.tsx')}>{({ AddPage }) => <AddPage />}</Later>}
       <NewYear />
       {replacing && <Later load={() => import('./panels/FindReplace.tsx')}>{({ FindReplace }) => <FindReplace root={root} />}</Later>}

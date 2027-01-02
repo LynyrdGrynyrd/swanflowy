@@ -106,6 +106,18 @@ unless you choose *Only in Notes* or limit it to another list.
   and boards, and in lists that follow a fixed order.
 - Under *Settings → Appearance*, choose *Light*, *Dark* or *Like the device*.
 
+### Use a list as a template
+
+Write `Meeting {{date}}` with a few agenda items underneath. In the bullet’s menu choose *More… → Use as template…*.
+Pick a day and compare the original and the copy. *Insert copy* puts the new list right below the original, ready
+to edit. *Undo* removes the whole copy in one step.
+
+- The date starts at today on this device. In titles and notes, `{{date}}` becomes plain text such as `2028-02-29`.
+  Code, links and other placeholders stay as written. *Duplicate* keeps even `{{date}}` as written.
+- Use plain bullets and headings. If any item has an attachment, mirror, to-do or scheduled date, the preview
+  explains why the list can’t be copied. Leave off the `@` before `{{date}}` so it won’t schedule a reminder.
+- If another device changes the list or moves it before you insert the copy, check the preview again.
+
 ## To-dos
 
 Press `Ctrl+J` (⌘J on a Mac) or tap + on a phone to open Quick add. Try “call Ana every Friday 3pm p1” to set

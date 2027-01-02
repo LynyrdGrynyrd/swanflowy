@@ -17,6 +17,7 @@ const needsPhone = [
   /a narrow phone can review a tag offline/,
   /a narrow phone replaces text offline/,
   /a narrow phone sorts offline/,
+  /a phone can review a long template/,
   /a phone: touch, toolbar, long texts fit/,
   /a phone can write about an appointment|phone tools insert|a phone can open Go to|a tap in phone search/,
   /a phone can reorder by tapping/,
@@ -31,6 +32,7 @@ const needsWindow = [/cutting and pasting a bullet moves its attachments/, /a bu
 const notInWebKit = [
   // Playwright's WebKit can't load a page again without a network.
   /a full disk during a rename/,
+  /a narrow template preview works offline/,
   /works offline, starts offline/,
   /a device can recover an unsent note offline by default/,
   /nothing is missing on the device after writing to it failed/,
@@ -44,7 +46,7 @@ const notInWebKit = [
  * and working without a connection. Not a part of `npm run e2e`, which stays as quick as it was.
  */
 export default defineConfig(usual, {
-  testMatch: /(writing|writing-marks|getting-around|focus-entry|backlinks|journal-navigation|notes-home|menu-order|moment-capture|moment-days|moment-people|box-suggestions|phone-tools|syncing|restore|safety|firstday|drafts|small-forms|restart|spoken|tables|grids|rename-tag|find-replace|sort-list|google|google-client)\.spec\.ts/,
+  testMatch: /(writing|writing-marks|getting-around|focus-entry|backlinks|journal-navigation|notes-home|menu-order|moment-capture|moment-days|moment-people|box-suggestions|phone-tools|syncing|restore|safety|firstday|drafts|small-forms|restart|spoken|tables|grids|rename-tag|find-replace|sort-list|template|google|google-client)\.spec\.ts/,
   // The microphone of the usual ones is a flag that only Chromium knows.
   use: { launchOptions: {} },
   projects: [
