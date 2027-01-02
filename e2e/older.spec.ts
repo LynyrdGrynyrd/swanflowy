@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Page } from '@playwright/test';
+import { devices, type Page } from '@playwright/test';
 import { addTo, blankNode, checkIn, GOALS, IDEAS, INBOX, insertTrees, KINDS, MOMENTS, NOTES, Outline, PRIVATE, ROOT, SYNC_VERSION, VALUES, type Node } from '@swanflowy/core';
 import { makeZip } from '../app/test/make-zip.ts';
 import { CLIENT, person } from '../server/test/made-up-google.ts';
-import { attach, bullet, caretIn, choose, confirmCopy, exchange, expect, HERE, outlineOf, part, synced, test as base, TestServer, write } from './fixtures.ts';
+import { attach, bullet, caretIn, choose, confirmCopy, day, exchange, expect, expectOutline, HERE, menu, outlineOf, part, PASSWORD, PNG, synced, test as base, TestServer, write } from './fixtures.ts';
 import { withGoogle } from './made-up-google.ts';
 
 // Phones keep their app until they are updated, and one that was offline for weeks still has edits from then.
@@ -35,8 +36,8 @@ const test = base.extend<{ age: number }, { older: string[] }>({
 });
 test.describe.configure({ mode: 'default' });
 
-/** All that a device has stored, or only the edits that it still has to send. */
-const stored = (page: Page, what: 'nodes' | 'ops') => page.evaluate((what) => new Promise<Node[]>((done) => {
+/** The rows, pending edits or files that are on this device. */
+const stored = <K extends 'nodes' | 'ops' | 'blobs'>(page: Page, what: K) => page.evaluate((what) => new Promise<K extends 'nodes' ? Node[] : unknown[]>((done) => {
   indexedDB.open('swanflowy').onsuccess = (e) => {
     const db = (e.target as IDBOpenDBRequest).result;
     db.transaction(what).objectStore(what).getAll().onsuccess = (e) => { db.close(); done((e.target as IDBRequest).result); };
@@ -246,6 +247,100 @@ test.describe('Google', () => {
 
 test.describe('tables', () => {
   test.use({ age: 2 });
+
+  test('a deleted table and photo survive cancel, offline restore and an older server', async ({ browser, device, server }) => {
+    // Make the ZIP with the app. Nothing else from the source server reaches the phone.
+    const child = 'Pack a lunch @' + day(1) + ' 09:15';
+    const source = new TestServer();
+    const writer = await browser.newPage();
+    let buffer: Buffer;
+    try {
+      await source.start();
+      const setup = await writer.request.post(source.url + '/api/setup', {
+        headers: { 'x-swanflowy': '1' }, data: { code: source.code, password: PASSWORD, device: 'Writer' },
+      });
+      expect(setup.ok()).toBe(true);
+      await writer.goto(source.url + '/#/');
+      await write(writer, 'Trip\n  ' + child + '\n  Supplies\n    Item\n      Count\n    Apples\n      9');
+      await menu(writer, 'Supplies', 'Show as table');
+      await menu(writer, 'Pack a lunch', 'To-do');
+      await attach(writer, 'Pack a lunch', { name: 'park.png', mimeType: 'image/png', buffer: PNG });
+      await expect(bullet(writer, 'Pack a lunch').locator('img')).toHaveJSProperty('naturalWidth', 10);
+      await synced(writer);
+      await menu(writer, 'Trip', 'Delete');
+      await expectOutline(writer, '');
+      await synced(writer);
+      await writer.goto(source.url + '/#/settings');
+      await part(writer, 'Copy and export');
+      const [save] = await Promise.all([
+        writer.waitForEvent('download'), writer.getByRole('button', { name: 'Save a copy' }).click(),
+      ]);
+      buffer = readFileSync(await save.path());
+    } finally {
+      await writer.close();
+      await source.dispose();
+    }
+
+    await server.stop();
+    server.builtIn.app = HERE;
+    await server.start();
+    const phone = await device(devices['Pixel 7']);
+    const warning = () => expect(phone.locator('.sync')).toHaveAttribute('aria-label', /server still runs version/);
+    await warning();
+    await phone.goto(server.url + '/#/settings');
+    await part(phone, 'Import and restore');
+    await phone.getByText('Restore from a Swanflowy ZIP').click();
+    await phone.context().setOffline(true);
+    const dialog = phone.getByRole('dialog', { name: 'Restore this ZIP?' });
+    const button = phone.getByRole('button', { name: 'Choose the copy' });
+    const review = async () => {
+      await choose(phone, () => button.click(), { name: 'trip.zip', mimeType: 'application/zip', buffer });
+      await expect(dialog).toContainText('8 new bullets. 7 will go to Trash. 1 file in the ZIP.');
+    };
+    await review();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(button).toBeFocused();
+    for (const store of ['nodes', 'ops', 'blobs'] as const) expect(await stored(phone, store)).toHaveLength(0);
+    await review();
+    await confirmCopy(phone);
+    await expect(phone.locator('.toast')).toContainText('7 in Trash');
+    // Pasting into the empty outline can also leave a deleted blank bullet.
+    await expect.poll(async () => (await stored(phone, 'ops')).length).toBeGreaterThanOrEqual(8);
+    const pending = await stored(phone, 'ops');
+    await phone.context().setOffline(false);
+    await phone.evaluate(() => dispatchEvent(new Event('online')));
+    await warning();
+    await phone.reload();
+    await warning();
+    expect(await stored(phone, 'ops')).toEqual(pending);
+    expect(await stored(phone, 'blobs')).toHaveLength(1);
+
+    await server.stop();
+    server.builtIn.server = HERE;
+    await server.start();
+    await phone.reload();
+    await synced(phone);
+    await expect.poll(async () => (await stored(phone, 'ops')).length).toBe(0);
+    const reader = await device();
+    await synced(reader);
+    await expectOutline(reader, '');
+    await reader.goto(server.url + '/#/trash');
+    await expect(reader.locator('.entry')).toHaveCount(1);
+    await reader.getByRole('button', { name: 'Restore: Trip' }).click();
+    await expect(reader.locator('.entry')).toHaveCount(0);
+    await synced(reader);
+    await reader.goto(server.url + '/#/');
+    await expect(reader.locator('.cell .text')).toHaveText(['Item', 'Count', 'Apples', '9']);
+    await expect(bullet(reader, 'Pack a lunch').locator('img')).toHaveJSProperty('naturalWidth', 10);
+    const copy = new Outline();
+    await exchange(copy, reader, server);
+    const tasks = copy.all().filter((n) => n.text === child);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]!.kind).toBe('todo');
+    expect(tasks[0]!.files).toHaveLength(1);
+    const photo = await reader.request.get(server.url + '/api/files/' + tasks[0]!.files[0]!.hash);
+    expect(await photo.body()).toEqual(PNG);
+  });
 
   test('a table waits for a server that knows it, and is still there when the owner goes back to a version without tables', async ({ server, device, older }) => {
     const update = async (what: Partial<typeof server.builtIn>) => {
