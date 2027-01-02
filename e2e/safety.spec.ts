@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { Outline, NOTES } from '@swanflowy/core';
-import { attach, bullet, caretIn, choose, exchange, expect, expectOutline, HERE, holdWrites, menu, outlineOf, part, PASSWORD, synced, test, withFiles, write } from './fixtures.ts';
+import { attach, bullet, caretIn, choose, exchange, expect, expectOutline, HERE, holdWrites, menu, openOutline, outlineOf, part, PASSWORD, synced, test, withFiles, write } from './fixtures.ts';
 
 const withRoutes = test.extend({ webkitProfile: 'routes' });
 
@@ -339,7 +339,7 @@ async function signOutWithTwoTabs(app: Page, messages = true) {
   await write(app, all);
   await synced(app);
   const second = await app.context().newPage();
-  await second.goto(app.url());
+  await openOutline(second, app.url());
   await expectOutline(second, all);
   await synced(second);
   // From a page that was closed, when there was no room to store it since.

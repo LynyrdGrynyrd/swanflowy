@@ -126,6 +126,12 @@ interface Fixtures {
   problems: string[];
 }
 
+// The outline can be ready before the last image loads in a new tab.
+export async function openOutline(page: Page, url: string) {
+  await page.goto(url, { waitUntil: 'commit' });
+  await page.waitForSelector('.outline');
+}
+
 export const test = base.extend<Fixtures>({
   webkitProfile: 'private',
   problems: async ({}, use) => {
@@ -166,8 +172,7 @@ export const test = base.extend<Fixtures>({
       page.on('pageerror', (e) => { if (!LEFT.test(String(e.stack))) problems.push(String(e.stack)); });
       page.on('console', (m) => { if (m.type() === 'error' && !EXPECTED.test(m.text()) && !LEFT_FONT.test(m.text()) && !NO_ICON.test(m.text())) problems.push(m.text()); });
       // Without an address a phone starts on Today.
-      await page.goto(`${server.url}/#/`);
-      await page.waitForSelector('.outline');
+      await openOutline(page, `${server.url}/#/`);
       return page;
     });
     for (const c of contexts) await c.close();

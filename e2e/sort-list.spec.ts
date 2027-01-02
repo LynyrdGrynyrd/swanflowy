@@ -77,10 +77,11 @@ test('a peer edit requires a fresh review and a later move survives Undo and Red
 });
 
 test('a date that changed at midnight needs another look before sorting', async ({ app }) => {
-  await app.clock.setFixedTime(new Date('2030-04-03T23:59:59'));
   await write(app, 'Plans\n  Train @2030-04-04\n  Bus');
   await enter(app, 'Plans');
   await synced(app);
+  // Let sync clear its timer before Playwright replaces the clock.
+  await app.clock.setFixedTime(new Date('2030-04-03T23:59:59'));
   await open(app).click();
   await expect(preview(app)).toContainText(['Bus', 'Train Tomorrow']);
   await app.clock.setFixedTime(new Date('2030-04-04T00:00:01'));
