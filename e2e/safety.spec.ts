@@ -593,6 +593,12 @@ withRoutes('a failed tab notification leaves one undoable import on both tabs', 
   await expectOutline(other, '');
 });
 
+async function expectKeptCopy(app: Page) {
+  await expect(app.getByRole('alert')).toContainText('kept the copy in this browser');
+  // The account is signed out. Reloading before this form arrives can cancel its script in Firefox.
+  await expect(app.getByLabel('Password', { exact: true })).toBeVisible();
+}
+
 withRoutes('sign-out keeps a file saved before its tab could announce the import', async ({ app }) => {
   await synced(app);
   const other = await app.context().newPage();
@@ -603,7 +609,7 @@ withRoutes('sign-out keeps a file saved before its tab could announce the import
   await app.getByRole('button', { name: 'Sign out here' }).click();
   await pauseAfterSave(other);
   await app.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(app.getByRole('alert')).toContainText('kept the copy in this browser');
+  await expectKeptCopy(app);
   await other.close();
   await app.reload();
   await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
@@ -640,7 +646,7 @@ for (const messages of [true, false]) {
     await saving;
     if (messages) await expect(app.getByRole('button', { name: /lose 1 unsynced edit/ })).toBeVisible();
     release();
-    await expect(app.getByRole('alert')).toContainText('kept the copy in this browser');
+    await expectKeptCopy(app);
     await other.close();
     await app.reload();
     await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
@@ -818,9 +824,7 @@ withRoutes('signing out keeps the last words of a tab that nobody heard of', asy
   await part(app, 'Signed-in devices');
   await app.getByRole('button', { name: 'Sign out here' }).click();
   await app.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(app.getByRole('alert')).toContainText('kept the copy in this browser');
-  // The account is signed out. Reloading before this form arrives can cancel its script in Firefox.
-  await expect(app.getByLabel('Password', { exact: true })).toBeVisible();
+  await expectKeptCopy(app);
   await app.reload();
   await app.locator('aside').getByRole('link', { name: 'Notes' }).click();
   await expectOutline(app, 'Known\nWaiting');
