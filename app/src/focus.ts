@@ -1,6 +1,6 @@
 /** Where the focus goes when what had it goes away. Otherwise a keyboard would have to begin at the top of the page again. */
 
-const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select, textarea, summary';
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select, textarea, summary, [tabindex="0"]';
 
 /** What Tab goes through in a part of the page. */
 export const stops = (part: ParentNode) => [...part.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tabIndex >= 0 && !el.closest('[inert]'));

@@ -108,6 +108,16 @@ unless you choose *Only in Notes* or limit it to another list.
   In *Text size*, choose *Standard*, *Large* or *Extra large*. The sample changes as you choose.
   Each device remembers its own size, even offline. Browser zoom still works independently.
 
+### Keep a list open beside your writing
+
+Choose *More… → Open beside* in a bullet’s menu. The reference shows the list and its notes. You can select
+words to copy them and fold a branch without changing the original. Choose *Open in editor* to write in that
+list. Use Back to return to what you were writing.
+
+- When there isn’t room for both lists, choose *Show reference*. Escape or Back closes the overlay.
+- *Close reference* removes it. Focus mode hides it temporarily. Reloading starts with no reference.
+- References are for ordinary lists. They leave out tables, boards, Private, Journal and Moments, even through mirrors.
+
 ### Use a list as a template
 
 Write `Meeting {{date}}` with a few agenda items underneath. In the bullet’s menu choose *More… → Use as template…*.

@@ -1,0 +1,32 @@
+.shell:has(> .reference) { padding-right: 22rem; }
+.shell > .reference {
+  position: fixed; top: 0; right: 0; bottom: 0; width: 22rem; border-left: 1px solid var(--line);
+  padding-top: env(safe-area-inset-top); background: var(--bg);
+}
+.reference { display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.reference-tools { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px 8px 20px; border-bottom: 1px solid var(--line); }
+.reference-tools > :first-child, .reference-more, .show-reference { color: var(--accent); font-size: .9375rem; font-weight: 550; }
+.reference-body { padding: 20px 18px max(20px, env(safe-area-inset-bottom)); overflow: auto; overscroll-behavior: contain; }
+.reference-body h2, .reference-body li > div { white-space: pre-wrap; }
+.reference-body h2 { font-size: 1.3rem; line-height: 1.35; margin-bottom: 4px; }
+.reference-body h2:focus { outline: none; }
+.reference-path { color: var(--soft); font-size: .875rem; margin-bottom: 6px; }
+.reference-body p { color: var(--soft); font-size: .875rem; white-space: pre-wrap; }
+.reference-body ul { padding: 0; margin: 12px 0; list-style: none; }
+.reference-body li { display: flex; align-items: flex-start; padding-block: 4px; }
+.reference-body li button, .reference-dot { display: grid; place-items: center; flex: none; width: 1.6rem; height: 1.5rem; color: var(--soft); }
+.reference-body [aria-expanded=true] svg { transform: rotate(90deg); }
+/* Keep the reader within reach below the sticky header, including far down a list. */
+.shell > .show-reference {
+  position: sticky; top: calc(52px + env(safe-area-inset-top)); z-index: 4;
+  display: block; width: 100%; min-height: 44px; background: var(--bg); border-bottom: 1px solid var(--line);
+}
+:root:has(.shell > .show-reference) { scroll-padding-top: calc(102px + env(safe-area-inset-top)); }
+@media (pointer: coarse) {
+  .shell > .show-reference { top: calc(60px + env(safe-area-inset-top)); }
+  :root:has(.shell > .show-reference) { scroll-padding-top: calc(110px + env(safe-area-inset-top)); }
+  .reference button, .reference-body li button, .reference-dot { min-width: 44px; min-height: 44px; }
+  .reference-body li > div { padding-top: calc(22px - .75rem); }
+  .veil:has(> .reference) { bottom: var(--lift, 0px); padding: max(8px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom)); }
+}
+@media print { .shell:has(> .reference) { padding-right: 0; } .reference, .shell > .show-reference { display: none; } }

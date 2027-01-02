@@ -6,17 +6,18 @@ import { addTo, deadlineIn, dueIn, withDeadline, workDate, filesOnPage, isDay, l
 import { go, linkTo, openBullet, reveal } from '../address.ts';
 import { known } from '../appointments.ts';
 import { isNative } from '../data/api.ts';
-import { connected, outline } from '../data/engine.ts';
+import { connected, outline, sync } from '../data/engine.ts';
 import { MOD, OPEN, SHIFT } from '../keys.ts';
 import { chooseMusic, music, play } from '../music.ts';
 import { ADDED } from '../places.ts';
 import { focusLater, isTitle, outermost, placeOf, run, widthOf } from '../screen.ts';
-import { fail, setPreference, toast, ui } from '../ui.ts';
+import { fail, setPreference, toast, ui, UNSELECTED } from '../ui.ts';
 import {
   deleteColumn, duplicateRows, insertColumn, insertRow, isBroken, listOf, moveColumn, pickFiles, removeRows, removeSelected, setKind, setPriority, showAs, textOf, toggleDoneRows, toggleStar, undo,
 } from './actions.ts';
 import { setQuiet } from './motion.ts';
 import { labelOf } from './names.ts';
+import { canReference } from './referenceRows.ts';
 import { pick } from './spot.ts';
 
 export interface Command {
@@ -35,7 +36,7 @@ export interface Command {
 }
 
 /** These need the bullet to be in its place in the outline. */
-const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'table', 'row', 'column', 'column-left', 'column-right', 'no-column', 'expand', 'collapse', 'several', 'duplicate', 'template', 'quiet']);
+const OUTLINE_ONLY = new Set(['note', 'h1', 'h2', 'h3', 'quote', 'code', 'board', 'table', 'row', 'column', 'column-left', 'column-right', 'no-column', 'expand', 'collapse', 'several', 'duplicate', 'template', 'reference', 'quiet']);
 
 /** What is left to do with a mirror whose original is in the trash. The row itself offers to restore that. */
 const FOR_BROKEN = new Set(['several', 'move', 'copy', 'delete']);
@@ -112,6 +113,11 @@ export function commandsFor(rows: Row[], undoKey?: symbol): Command[] {
     canGo && { id: 'move', icon: CornerDownRight, group: 3, label: 'Move to…', keys: title ? undefined : `${MOD}${SHIFT}M`, run: () => ui.set({ picker: { mode: 'move', ids, undoKey } }) },
     { id: 'copy', icon: ClipboardCopy, group: 3, label: 'Copy', words: 'export clipboard text list', run: (r) => write(textOf(r), 'Copied', listOf(r)) },
     { id: 'mirror', icon: Diamond, group: 3, label: 'Mirror to…', words: 'reference copy', run: () => ui.set({ picker: { mode: 'mirror', ids, undoKey } }) },
+    // A row beneath a mirror has two paths. Open the original list first to pin that child.
+    one && !undoKey && !place && (title || row.key === row.id) && !ui.get().quiet && sync.get().state !== 'signed-out' &&
+      canReference(outline, row.id) && {
+        id: 'reference', icon: Columns3, group: 3, label: 'Open beside', run: () => ui.set({ ...UNSELECTED, reference: row.id }),
+      },
     // The copies go below the last one, which is no place for those from elsewhere.
     !title && together && { id: 'duplicate', icon: Copy, group: 3, label: 'Duplicate', words: 'copy', keys: `${MOD}D`, run: duplicateRows },
     one && !title && !place && !undoKey && !ui.get().query && row.key === row.id && row.id === row.cid && {

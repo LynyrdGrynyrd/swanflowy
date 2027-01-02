@@ -576,7 +576,7 @@ kbd { font: inherit; }
   .add-top { display: none; }
   /* Keep Quick add clear of the file controls, even when the page has not scrolled. */
   main:has(.files) ~ .bubble { display: none; }
-  .shell:not(.quiet) > .topbar:has(+ main .files) .add-top { display: grid; color: var(--accent); }
+  .shell:not(.quiet) > .topbar:has(~ main .files) .add-top { display: grid; color: var(--accent); }
   .attachment > button { min-height: 44px; }
   .attachment > button:last-child { min-width: 44px; justify-content: center; }
   .attachment audio { min-width: 0; }
