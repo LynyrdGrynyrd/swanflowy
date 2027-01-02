@@ -1,12 +1,28 @@
 import { addTo, blankNode, INBOX, link, mirror, NEWER, nodeLink, NOTES, Outline, PRIVATE, remove, ROOT } from '@swanflowy/core';
 import { bullet, caretIn, exchange, expect, expectOutline, focusedText, synced, test, write } from './fixtures.ts';
 
+test.extend({ webkitProfile: 'routes' })('Notes actions still open when a board arrives during the click', async ({ app, server }) => {
+  await synced(app);
+  const copy = new Outline();
+  copy.run(addTo(copy, NOTES, [{ text: 'Packing', children: [] }]).drafts);
+  copy.run([{ t: 'set', id: NOTES, f: 'view', v: 'board' }]);
+  await app.route('**/api/sync', async (route) => {
+    const response = await route.fetch();
+    await app.locator('.title .more').hover();
+    await app.mouse.down();
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await exchange(copy, app, server);
+  await expect(app.getByRole('group', { name: 'Packing' })).toBeVisible();
+  await app.mouse.up();
+  await expect(app.getByRole('menu', { name: 'Actions' })).toBeVisible();
+});
+
 test('while Notes is in Trash both bookmarks and Go to still reach live items from Home', async ({ app, server }) => {
   const copy = new Outline();
   copy.run(addTo(copy, NOTES, [{ text: 'Hidden', kind: 'todo', children: [] }]).drafts);
   copy.run([{ t: 'set', id: NOTES, f: 'view', v: 'board' }]);
   await exchange(copy, app, server);
-  // Switching to the board moves the title button.
   await expect(app.getByRole('group', { name: 'Hidden' })).toBeVisible();
   await app.locator('.title .more').click();
   const actions = app.getByRole('menu', { name: 'Actions' });

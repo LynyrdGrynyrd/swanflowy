@@ -329,6 +329,46 @@ async function withoutMessages(app: Page) {
   expect(await app.evaluate(() => 'BroadcastChannel' in globalThis)).toBe(false);
 }
 
+withRoutes('Sign out here asks for confirmation even when the devices arrive mid-click', async ({ app, device }) => {
+  await device();
+  await app.bringToFront();
+  let release!: () => void;
+  const waiting = new Promise<void>((done) => { release = done; });
+  await app.route('**/api/sessions', async (route) => {
+    const response = await route.fetch();
+    await waiting;
+    await route.fulfill({ response });
+  });
+  await app.getByRole('link', { name: 'Settings' }).click();
+  await part(app, 'Signed-in devices');
+  await expect(app.getByText('One moment…')).toBeVisible();
+  await app.getByRole('button', { name: 'Sign out here' }).hover();
+  await app.mouse.down();
+  release();
+  await expect(app.getByText('(this one)')).toBeVisible();
+  await app.mouse.up();
+  await expect(app.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(app.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Sign out on Test' })).toBeVisible();
+});
+
+withRoutes('signing out on a narrow screen shows what is still offline in large text', async ({ app }) => {
+  await synced(app);
+  await app.route('**/api/**', (route) => route.abort());
+  await write(app, 'Lunch');
+  await app.getByRole('link', { name: 'Settings' }).click();
+  await part(app, 'Appearance');
+  await app.getByRole('radio', { name: 'Extra large' }).click();
+  await app.setViewportSize({ width: 320, height: 640 });
+  await part(app, 'Signed-in devices');
+  await expect(app.getByText('This shows when the server can be reached.')).toBeVisible();
+  await app.getByRole('button', { name: 'Sign out here' }).click();
+  const confirm = app.getByRole('button', { name: /Sign out and lose .*unsynced edit/ });
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  await app.getByRole('button', { name: 'Cancel' }).click();
+  await expect(app.getByRole('button', { name: 'Sign out here' })).toBeVisible();
+});
+
 async function signOutWithTwoTabs(app: Page, messages = true) {
   if (!messages) await withoutMessages(app);
   const all = `

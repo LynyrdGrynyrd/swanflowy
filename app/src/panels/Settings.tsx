@@ -229,13 +229,8 @@ function Devices() {
   const end = (s: SessionList[number]) => void api.send(`/api/sessions/${s.id}`, { method: 'DELETE' }).then(load, fail);
   return (
     <>
-      {!list ? <NoAnswer now={list} /> : list.map((s) => (
-        <div className="entry" key={s.id}>
-          <div className="what"><span>{s.name}{s.current && ' (this one)'}</span><small>Last used {describeMoment(s.seen, false)}</small></div>
-          {!s.current && <button onClick={() => end(s)}>Sign out</button>}
-        </div>
-      ))}
-      <div className="buttons">
+      {/* The list can arrive while the button is being pressed. Keep it below the controls. */}
+      <div className="buttons sign-out">
         {!sure ? <button aria-disabled={busy} onClick={() => !busy && signOut()}>{isNative ? 'Disconnect from server' : 'Sign out here'}</button> : (
           <>
             <button className="danger" disabled={busy} onClick={signOut}>{isNative ? 'Disconnect' : losing ? `Sign out and lose ${losing}` : 'Sign out'}</button>
@@ -245,6 +240,12 @@ function Devices() {
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       {sure && <p>{isNative ? 'The outline stays on this phone, but stops syncing.' : 'The copy of your outline in this browser is removed. The one on your server stays.'}{drafts && ' This also deletes saved drafts on this device.'}</p>}
+      {!list ? <NoAnswer now={list} /> : list.map((s) => (
+        <div className="entry" key={s.id}>
+          <div className="what"><span>{s.name}{s.current && ' (this one)'}</span><small>Last used {describeMoment(s.seen, false)}</small></div>
+          {!s.current && <button aria-label={`Sign out on ${s.name}`} onClick={() => end(s)}>Sign out</button>}
+        </div>
+      ))}
     </>
   );
 }

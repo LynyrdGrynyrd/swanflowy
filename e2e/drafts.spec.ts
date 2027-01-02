@@ -309,7 +309,7 @@ test('deleting saved drafts leaves words in an open field until the next edit', 
 async function beginSignOut(app: Page) {
   await app.getByRole('link', { name: 'Settings' }).click();
   await app.getByRole('heading', { name: 'Signed-in devices' }).click();
-  // The button moves when the list of devices arrives.
+  // Exercise sign-out with the list already loaded.
   await expect(app.getByText('(this one)')).toBeVisible();
   await app.getByRole('button', { name: 'Sign out here' }).click();
 }
