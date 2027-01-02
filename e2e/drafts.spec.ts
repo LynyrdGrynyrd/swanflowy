@@ -306,6 +306,14 @@ test('deleting saved drafts leaves words in an open field until the next edit', 
   await expect.poll(() => saved(app)).toEqual(['New words after the choice']);
 });
 
+async function beginSignOut(app: Page) {
+  await app.getByRole('link', { name: 'Settings' }).click();
+  await app.getByRole('heading', { name: 'Signed-in devices' }).click();
+  // The button moves when the list of devices arrives.
+  await expect(app.getByText('(this one)')).toBeVisible();
+  await app.getByRole('button', { name: 'Sign out here' }).click();
+}
+
 test('signing out clears drafts even while another tab is writing', async ({ app }) => {
   const other = await app.context().newPage();
   await other.goto(app.url());
@@ -313,9 +321,7 @@ test('signing out clears drafts even while another tab is writing', async ({ app
   await words(other).pressSequentially('Private words');
   await expect.poll(() => saved(app)).toEqual(['Private words']);
   const before = await book(app);
-  await app.getByRole('link', { name: 'Settings' }).click();
-  await app.getByRole('heading', { name: 'Signed-in devices' }).click();
-  await app.getByRole('button', { name: 'Sign out here' }).click();
+  await beginSignOut(app);
   await expect(app.getByText(/also deletes saved drafts/)).toBeVisible();
   await app.getByRole('button', { name: 'Sign out', exact: true }).click();
   for (const page of [app, other]) {
@@ -726,9 +732,7 @@ test('signing out in another tab cannot leave a saved Moments name visible behin
     // A person choosing Stay should not be able to keep using a signed-out tab.
     await dialog.dismiss();
   });
-  await app.getByRole('link', { name: 'Settings' }).click();
-  await app.getByRole('heading', { name: 'Signed-in devices' }).click();
-  await app.getByRole('button', { name: 'Sign out here' }).click();
+  await beginSignOut(app);
   await app.getByRole('button', { name: 'Sign out', exact: true }).click();
   await other.bringToFront();
   await expect(app.locator('.welcome')).toBeVisible();
