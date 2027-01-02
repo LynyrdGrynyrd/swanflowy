@@ -131,6 +131,7 @@ function Main() {
   const showsHistory = useStore(ui, (s) => !!s.history);
   const newCard = useStore(ui, (s) => s.newCard);
   const newEvent = useStore(ui, (s) => s.newEvent);
+  const reference = useStore(ui, (s) => s.reference);
   const template = useStore(ui, (s) => s.template);
   const atPump = useStore(ui, (s) => !!s.fillUp);
   const addsPage = useStore(ui, (s) => s.addPage);
@@ -179,6 +180,8 @@ function Main() {
       <button className="skip primary" onClick={skipToPage}>Skip to the page</button>
       <Sidebar />
       <TopBar />
+      {reference && <Later quiet load={() => import('./outline/Reference.tsx')}>{({ Reference }) =>
+        <Reference key={reference} id={reference} day={day} />}</Later>}
       <main>
         <WindowTitle />
         {state === 'signed-out' && (

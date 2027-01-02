@@ -71,6 +71,8 @@ export interface UiState {
   /** The bullet that an event for Google Calendar is filled in from. */
   newEvent: string | null;
   template: string | null;
+  reference: string | null;
+  referenceDialog: boolean;
   /** Choosing a page to add to the menu. */
   addPage: boolean;
   allLinks: boolean;
@@ -115,7 +117,7 @@ export const save = (key: string, value: string) => {
 };
 
 /** The boxes that lie over the page, all closed, the lowest last. Two are not among them: the quick box stays open below the others, and the end of the day below that. */
-export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, fillUp: null, newCard: null, newEvent: null, template: null, addPage: false, allLinks: false, renameTag: false, replace: false, sortList: false, reorder: false, newYear: null, picture: null, help: false, sheet: null } satisfies Partial<UiState>;
+export const CLOSED = { menu: null, picker: null, datePicker: null, history: null, checkIn: null, fillUp: null, newCard: null, newEvent: null, template: null, referenceDialog: false, addPage: false, allLinks: false, renameTag: false, replace: false, sortList: false, reorder: false, newYear: null, picture: null, help: false, sheet: null } satisfies Partial<UiState>;
 
 /** Nothing selected, in either way. */
 export const UNSELECTED = { selection: null, picked: null } satisfies Partial<UiState>;
@@ -123,7 +125,7 @@ export const UNSELECTED = { selection: null, picked: null } satisfies Partial<Ui
 const size = saved('textSize');
 export const ui = createStore<UiState>({
   textSize: size === 'large' || size === 'extra-large' ? size : 'standard',
-  ...CLOSED, ...UNSELECTED, page: 'outline', root: ROOT, query: '', from: ROOT, showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
+  ...CLOSED, ...UNSELECTED, reference: null, page: 'outline', root: ROOT, query: '', from: ROOT, showDone: saved('showDone') !== 'no', theme: (saved('theme') as Theme | null) ?? 'auto',
   sidebar: saved('sidebar') !== 'no' && innerWidth > 1100, quiet: false, capture: null, shares: [], closing: null, editing: null, toast: null, part: '', tick: 0, refocus: 0,
 });
 
