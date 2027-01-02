@@ -66,7 +66,8 @@ linked('a rename follows in links and notes, across Undo, Redo and reload, prese
   await app.keyboard.press('ControlOrMeta+Shift+z');
   await expect(labels).toHaveText(['Paris trip', 'Paris trip', 'Paris']);
   await synced(app);
-  await app.reload();
+  // Firefox can already show the new document's links while Playwright still waits for load.
+  await app.reload({ waitUntil: 'commit' });
   await expect(labels).toHaveText(['Paris trip', 'Paris trip', 'Paris']);
 });
 

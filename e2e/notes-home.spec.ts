@@ -6,6 +6,8 @@ test('while Notes is in Trash both bookmarks and Go to still reach live items fr
   copy.run(addTo(copy, NOTES, [{ text: 'Hidden', kind: 'todo', children: [] }]).drafts);
   copy.run([{ t: 'set', id: NOTES, f: 'view', v: 'board' }]);
   await exchange(copy, app, server);
+  // Switching to the board moves the title button.
+  await expect(app.getByRole('group', { name: 'Hidden' })).toBeVisible();
   await app.locator('.title .more').click();
   const actions = app.getByRole('menu', { name: 'Actions' });
   await expect(actions).toBeVisible();
